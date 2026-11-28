@@ -237,35 +237,35 @@ def create_sales_orders():
 	make_sales_order(company="_Test Company 2", qty=10,
 		customer="_Test Customer 1",
 		transaction_date="2018-02-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 1",
 		transaction_date="2018-02-15",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 2",
 		transaction_date="2017-10-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=15, customer="_Test Customer 2",
 		transaction_date="2017-09-23",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=20, customer="_Test Customer 3",
 		transaction_date="2017-06-15",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 3",
 		transaction_date="2017-07-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")

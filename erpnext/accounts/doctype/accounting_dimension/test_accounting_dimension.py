@@ -111,3 +111,7 @@ def disable_dimension():
 	dimension2 = frappe.get_doc("Accounting Dimension", "Location")
 	dimension2.disabled = 1
 	dimension2.save()
+
+	# Creating a dimension adds custom fields, whose ALTER TABLE commits it. Disabling must be committed too, or the
+	# class's rollback leaves the dimensions enabled (Location is mandatory for balance sheet accounts) for later tests
+	frappe.db.commit()  # nosemgrep
