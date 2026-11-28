@@ -170,7 +170,7 @@ def make_sales_invoices():
 			company="_Test Company UAE VAT",
 			customer="_Test UAE Customer",
 			currency="AED",
-			warehouse="Finished Goods - _TCUV",
+			warehouse="Stores - _TCUV",
 			debit_to="Debtors - _TCUV",
 			income_account="Sales - _TCUV",
 			expense_account="Cost of Goods Sold - _TCUV",

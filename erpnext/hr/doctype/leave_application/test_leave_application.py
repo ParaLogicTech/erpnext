@@ -335,8 +335,6 @@ class TestLeaveApplication(FrappeTestCase):
 		)).insert()
 		date = add_days(nowdate(), -7)
 		frappe.db.set_value("Employee", employee.name, "date_of_joining", date)
-		# Attendance reads the joining date with get_value(cache=True), whose entries set_value doesn't clear
-		self.addCleanup(frappe.db.value_cache.clear)
 		self.addCleanup(frappe.db.set_value, "Employee", employee.name, "date_of_joining", "2010-01-01")
 		allocate_leaves(employee, leave_period, leave_type.name, 10)
 
