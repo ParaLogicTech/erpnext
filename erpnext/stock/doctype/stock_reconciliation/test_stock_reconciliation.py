@@ -4,9 +4,9 @@
 # ERPNext - web based ERP (http://erpnext.com)
 # For license information, please see license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
@@ -23,9 +23,10 @@ from erpnext.stock.utils import get_incoming_rate, get_stock_value_on
 from erpnext.tests.utils import rollback_to_savepoint
 
 
-class TestStockReconciliation(unittest.TestCase):
+class TestStockReconciliation(FrappeTestCase):
 	@classmethod
 	def setUpClass(self):
+		super().setUpClass()
 		create_batch_or_serial_no_items()
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
 

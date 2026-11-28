@@ -2,12 +2,10 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
 import frappe.defaults
 import frappe.model
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, cint, flt, nowdate, today
 
 import erpnext
@@ -29,9 +27,10 @@ test_dependencies = ["Item", "Cost Center", "Payment Term", "Payment Terms Templ
 test_ignore = ["Serial No"]
 
 
-class TestPurchaseInvoice(unittest.TestCase):
+class TestPurchaseInvoice(FrappeTestCase):
 	@classmethod
 	def setUpClass(self):
+		super().setUpClass()
 		unlink_payment_on_cancel_of_invoice()
 		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)
 

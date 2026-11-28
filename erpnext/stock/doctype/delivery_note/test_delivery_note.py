@@ -3,11 +3,10 @@
 
 
 import json
-import unittest
 
 import frappe
 import frappe.defaults
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, cint, cstr, flt, nowdate, nowtime, today
 
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
@@ -31,7 +30,7 @@ from erpnext.stock.stock_ledger import get_previous_sle
 from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
 
 
-class TestDeliveryNote(unittest.TestCase):
+class TestDeliveryNote(FrappeTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 

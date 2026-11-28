@@ -1,12 +1,11 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import unittest
 
 import frappe
 import frappe.defaults
 from frappe.permissions import add_user_permission, remove_user_permission
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
@@ -35,7 +34,7 @@ def get_sle(**args):
 		values, as_dict=1)
 
 
-class TestStockEntry(unittest.TestCase):
+class TestStockEntry(FrappeTestCase):
 	def setUp(self):
 		# tests reuse serial nos and check stock balances, so undo each test's entries even when it fails
 		frappe.db.savepoint("stock_entry_test")

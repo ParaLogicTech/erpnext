@@ -1,12 +1,12 @@
 # Copyright (c) 2018, Frappe and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestQualityProcedure(unittest.TestCase):
+class TestQualityProcedure(FrappeTestCase):
 	def test_quality_procedure(self):
 		test_create_procedure = create_procedure()
 		test_create_nested_procedure = create_nested_procedure()

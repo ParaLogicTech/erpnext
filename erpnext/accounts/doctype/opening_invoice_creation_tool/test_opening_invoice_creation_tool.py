@@ -1,9 +1,9 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 test_dependencies = ["Customer", "Supplier"]
 from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_creation_tool import (
@@ -11,7 +11,7 @@ from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_crea
 )
 
 
-class TestOpeningInvoiceCreationTool(unittest.TestCase):
+class TestOpeningInvoiceCreationTool(FrappeTestCase):
 	def make_invoices(self, invoice_type="Sales"):
 		doc = frappe.get_single("Opening Invoice Creation Tool")
 		args = get_opening_invoice_creation_dict(invoice_type=invoice_type)

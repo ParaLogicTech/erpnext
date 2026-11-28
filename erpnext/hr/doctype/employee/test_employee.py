@@ -2,10 +2,9 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
 import frappe.utils
+from frappe.tests.utils import FrappeTestCase
 
 import erpnext
 from erpnext.hr.doctype.employee.employee import EmployeeLeftValidationError
@@ -13,7 +12,7 @@ from erpnext.hr.doctype.employee.employee import EmployeeLeftValidationError
 test_records = frappe.get_test_records("Employee")
 
 
-class TestEmployee(unittest.TestCase):
+class TestEmployee(FrappeTestCase):
 	def test_birthday_reminders(self):
 		employee = frappe.get_doc("Employee", frappe.db.sql_list("select name from tabEmployee where status = 'Active' limit 1")[0])
 		employee.date_of_birth = "1992" + frappe.utils.nowdate()[4:]

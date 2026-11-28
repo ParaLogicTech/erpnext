@@ -1,16 +1,16 @@
 # Copyright (c) 2013, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import unittest
 
 import frappe
 import frappe.defaults
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.selling.report.sales_analytics.sales_analytics import execute
 
 
-class TestAnalytics(unittest.TestCase):
+class TestAnalytics(FrappeTestCase):
 	def test_sales_analytics(self):
 		self.maxDiff = None
 

@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import random_string
 
 from erpnext.manufacturing.doctype.job_card.job_card import OperationMismatchError
@@ -11,7 +11,7 @@ from erpnext.manufacturing.doctype.work_order.test_work_order import make_job_ca
 from erpnext.manufacturing.doctype.workstation.test_workstation import make_workstation
 
 
-class TestJobCard(unittest.TestCase):
+class TestJobCard(FrappeTestCase):
 	def test_job_card(self):
 		data = frappe.get_cached_value("BOM",
 			{"docstatus": 1, "with_operations": 1, "company": "_Test Company"}, ["name", "item"])

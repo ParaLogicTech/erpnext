@@ -30,6 +30,10 @@ on:
         description: "CRM branch"
         default: "version-15"
         type: string
+      parallel_tests:
+        description: "Also run the suite like vanilla: run-parallel-tests over a few builds, one site each (trial)"
+        default: false
+        type: boolean
 
 concurrency:
   group: server-${{ github.event_name }}-${{ github.event.number || github.ref }}
@@ -230,6 +234,71 @@ jobs:
           fi
         env:
           MODULES: ${{ matrix.modules }}
+
+      - name: Show bench output
+        if: ${{ always() }}
+        run: |
+          # an earlier failure has no bench output to show
+          cd /home/runner/frappe-bench 2>/dev/null || exit 0
+          cat bench_start.log || true
+          for f in logs/*.log*; do
+            echo "Printing log: $f"
+            cat "$f"
+          done
+
+  # Trial: the suite run as vanilla ERPNext and frappe run theirs, split over a few builds by test count, with no
+  # restore between modules. Only on a manual run with parallel_tests set
+  parallel-test:
+    name: Parallel Test (${{ matrix.build }}/4)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.parallel_tests }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [1, 2, 3, 4]
+
+    services:
+      mariadb:
+        image: mariadb:10.6.24
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+
+      - name: Setup Bench
+        uses: ./.github/actions/setup-bench
+        with:
+          frappe_repo: ${{ inputs.frappe_repo }}
+          frappe_branch: ${{ inputs.frappe_branch }}
+          crm_repo: ${{ inputs.crm_repo }}
+          crm_branch: ${{ inputs.crm_branch }}
+          github_token: ${{ github.token }}
+
+      - name: Build
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench build --app frappe
+          wget -q --tries=3 --waitretry=5 --retry-connrefused https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-2/wkhtmltox_0.12.6.1-2.jammy_amd64.deb
+          sudo apt-get -qq install -y --no-install-recommends ./wkhtmltox_0.12.6.1-2.jammy_amd64.deb
+          wkhtmltopdf --version
+
+      - name: Run Tests
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site set-config allow_tests true
+          bench --site test_site set-config mail_server localhost
+          bench --site test_site set-config mail_port 2525
+          bench --site test_site set-config mail_login test@example.com
+          bench --site test_site set-config mail_password test
+          bench --site test_site set-config auto_email_id test@example.com
+          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 4
 
       - name: Show bench output
         if: ${{ always() }}

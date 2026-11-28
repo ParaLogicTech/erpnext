@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 import json
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
@@ -17,7 +17,7 @@ from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import Empt
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 
 
-class TestItemAlternative(unittest.TestCase):
+class TestItemAlternative(FrappeTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		make_items()

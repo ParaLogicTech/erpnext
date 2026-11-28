@@ -1,15 +1,15 @@
 # Copyright (c) 2018, Frappe and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.quality_management.doctype.quality_goal.test_quality_goal import create_goal, create_unit
 from erpnext.quality_management.doctype.quality_procedure.test_quality_procedure import create_procedure
 
 
-class TestQualityReview(unittest.TestCase):
+class TestQualityReview(FrappeTestCase):
 
 	def test_quality_review(self):
 		create_procedure()

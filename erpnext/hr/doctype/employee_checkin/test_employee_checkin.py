@@ -1,10 +1,10 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 from datetime import timedelta
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import now_datetime, nowdate, to_timedelta
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
@@ -15,7 +15,7 @@ from erpnext.hr.doctype.employee_checkin.employee_checkin import (
 )
 
 
-class TestEmployeeCheckin(unittest.TestCase):
+class TestEmployeeCheckin(FrappeTestCase):
 	def test_add_log_based_on_employee_field(self):
 		employee = make_employee("test_add_log_based_on_employee_field@example.com")
 		employee = frappe.get_doc("Employee", employee)

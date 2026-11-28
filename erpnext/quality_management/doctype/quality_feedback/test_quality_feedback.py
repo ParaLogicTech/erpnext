@@ -1,16 +1,16 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.quality_management.doctype.quality_feedback_template.test_quality_feedback_template import create_template
 
 test_dependencies = ["Customer Group", "Territory"]
 
 
-class TestQualityFeedback(unittest.TestCase):
+class TestQualityFeedback(FrappeTestCase):
 
 	def test_quality_feedback(self):
 		create_template()

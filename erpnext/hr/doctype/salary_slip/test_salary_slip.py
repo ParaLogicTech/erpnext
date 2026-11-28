@@ -3,10 +3,9 @@
 
 import calendar
 import random
-import unittest
 
 import frappe
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, add_months, flt, get_first_day, get_last_day, getdate, nowdate
 from frappe.utils.make_random import get_random
 
@@ -21,7 +20,7 @@ from erpnext.hr.doctype.payroll_entry.payroll_entry import get_month_details
 from erpnext.hr.doctype.salary_structure.salary_structure import make_salary_slip
 
 
-class TestSalarySlip(unittest.TestCase):
+class TestSalarySlip(FrappeTestCase):
 	def setUp(self):
 		make_earning_salary_component(setup=True)
 		make_deduction_salary_component(setup=True)

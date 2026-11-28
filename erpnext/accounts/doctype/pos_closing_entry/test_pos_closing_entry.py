@@ -1,8 +1,8 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from erpnext.accounts.doctype.pos_profile.test_pos_profile import make_pos_profile
@@ -10,7 +10,7 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sal
 from erpnext.stock.doctype.item.test_item import make_item
 
 
-class TestPOSClosingEntry(unittest.TestCase):
+class TestPOSClosingEntry(FrappeTestCase):
 	def test_pos_closing_entry(self):
 		# a failed run would leave its invoices, which the next run counts
 		frappe.db.savepoint("pos_closing_entry_test")

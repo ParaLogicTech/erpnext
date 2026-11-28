@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, get_last_day, now, nowdate
 
 import erpnext
@@ -14,7 +14,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_pu
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 
 
-class TestAssetMovement(unittest.TestCase):
+class TestAssetMovement(FrappeTestCase):
 	def setUp(self):
 		create_asset_data()
 		make_location()

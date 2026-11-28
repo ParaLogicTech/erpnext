@@ -1,15 +1,15 @@
 import json
 import random
-import unittest
 
 import frappe
 import frappe.utils
 from frappe.model import mapper
 from frappe.test_runner import make_test_records
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, nowdate
 
 
-class TestMapper(unittest.TestCase):
+class TestMapper(FrappeTestCase):
 	def test_map_docs(self):
 		"""Test mapping of multiple source docs on a single target doc"""
 

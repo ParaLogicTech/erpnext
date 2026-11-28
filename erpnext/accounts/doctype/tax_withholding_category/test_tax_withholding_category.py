@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import today
 
 from erpnext.accounts.utils import get_fiscal_year
@@ -11,9 +11,10 @@ from erpnext.accounts.utils import get_fiscal_year
 test_dependencies = ["Supplier Group"]
 
 
-class TestTaxWithholdingCategory(unittest.TestCase):
+class TestTaxWithholdingCategory(FrappeTestCase):
 	@classmethod
 	def setUpClass(self):
+		super().setUpClass()
 		# create relevant supplier, etc
 		create_records()
 		create_tax_with_holding_category()

@@ -1,15 +1,15 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
 
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 
 
-class TestTrainingEvent(unittest.TestCase):
+class TestTrainingEvent(FrappeTestCase):
 	def setUp(self):
 		create_training_program("Basic Training")
 		self.employee = make_employee("robert_loan@trainig.com")

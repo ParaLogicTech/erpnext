@@ -1,6 +1,6 @@
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 import erpnext
 
@@ -10,7 +10,7 @@ def test_method():
 	return "original"
 
 
-class TestInit(unittest.TestCase):
+class TestInit(FrappeTestCase):
 	def test_regional_overrides(self):
 		frappe.flags.country = "India"
 		self.assertEqual(test_method(), "overridden")

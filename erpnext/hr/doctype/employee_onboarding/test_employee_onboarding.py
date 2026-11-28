@@ -1,15 +1,15 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from erpnext.hr.doctype.employee_onboarding.employee_onboarding import IncompleteTaskError, make_employee
 
 
-class TestEmployeeOnboarding(unittest.TestCase):
+class TestEmployeeOnboarding(FrappeTestCase):
 	def test_employee_onboarding_incomplete_task(self):
 		if frappe.db.exists("Employee Onboarding", {"employee_name": "Test Researcher"}):
 			frappe.delete_doc("Employee Onboarding", {"employee_name": "Test Researcher"})

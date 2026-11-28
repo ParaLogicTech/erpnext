@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.doctype.tax_rule.tax_rule import (
 	ConflictingTaxRule,
@@ -15,7 +15,7 @@ from erpnext.accounts.doctype.tax_rule.tax_rule import (
 test_records = frappe.get_test_records("Tax Rule")
 
 
-class TestTaxRule(unittest.TestCase):
+class TestTaxRule(FrappeTestCase):
 	def setUp(self):
 		frappe.db.sql("delete from `tabTax Rule`")
 
