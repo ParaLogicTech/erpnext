@@ -446,12 +446,102 @@ class TestPaymentEntry(unittest.TestCase):
 
 		self.validate_gl_entries(pe.name, expected_gle)
 
+	def test_unallocated_amount_at_another_exchange_rate(self):
+		# invoice of 100 USD at 50, paid with 120 USD at 62.9
+		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
+			currency="USD", conversion_rate=50)
+		pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank USD - _TC")
+		pe.reference_no = "1"
+		pe.reference_date = "2016-01-01"
+		pe.source_exchange_rate = 62.9
+		pe.target_exchange_rate = 62.9
+		pe.paid_amount = pe.received_amount = 120
+		pe.set_amounts()
+
+		# the overpayment in USD, not the exchange difference
+		self.assertEqual(pe.total_allocated_amount, 100)
+		self.assertEqual(pe.unallocated_amount, 20)
+		self.assertEqual(pe.difference_amount, -1290)
+
+		pe.set_exchange_gain_loss(exchange_gain_loss_account="_Test Exchange Gain/Loss - _TC")
+		self.assertEqual(pe.difference_amount, 0)
+		pe.save()
+		pe.submit()
+
+		gl_entries = [(d.account, d.debit, d.credit, d.against_voucher) for d in self.get_gle(pe.name)]
+		self.assertEqual(sorted(gl_entries, key=str), sorted([
+			("_Test Bank USD - _TC", 7548, 0, None),
+			("_Test Exchange Gain/Loss - _TC", 0, 1290, None),
+			("_Test Receivable USD - _TC", 0, 5000, si.name),
+			("_Test Receivable USD - _TC", 0, 1258, None),
+		], key=str))
+
+	def test_advance_against_order_at_another_exchange_rate(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
+
+		# order of 100 USD at 50, advance of 100 USD at 62.9
+		so = make_sales_order(customer="_Test Customer USD", currency="USD", qty=1, rate=100, do_not_save=True)
+		so.conversion_rate = 50
+		so.insert()
+		so.submit()
+
+		pe = get_payment_entry("Sales Order", so.name, bank_account="_Test Bank USD - _TC")
+		pe.reference_no = "1"
+		pe.reference_date = "2016-01-01"
+		pe.source_exchange_rate = pe.target_exchange_rate = 62.9
+		pe.insert()
+
+		# the advance is at the payment's rate, with no exchange difference yet
+		self.assertEqual(pe.references[0].exchange_rate, 62.9)
+		self.assertEqual(pe.unallocated_amount, 0)
+		self.assertEqual(pe.difference_amount, 0)
+		self.assertFalse(pe.deductions)
+		pe.submit()
+
+		# the invoice at the order's rate takes the advance, and the exchange gain is booked once
+		si = make_sales_invoice(so.name)
+		si.conversion_rate = 50
+		si.set_advances()
+		for row in list(si.advances):
+			if row.reference_name != pe.name:
+				si.remove(row)
+		si.insert()
+		si.submit()
+
+		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "outstanding_amount"), 0)
+
+		jv = frappe.db.get_value("Journal Entry Account", {"reference_name": si.name, "parenttype": "Journal Entry"}, "parent")
+		exchange_gain = frappe.db.sql("""
+			select sum(credit - debit) from `tabGL Entry`
+			where account = '_Test Exchange Gain/Loss - _TC' and voucher_no in (%s, %s, %s)
+		""", (pe.name, si.name, jv))[0][0]
+		self.assertEqual(exchange_gain, 1290)
+
+		# the reposted payment still balances
+		pe.reload()
+		self.assertEqual(pe.difference_amount, 0)
+		self.assertFalse(pe.deductions)
+
+	def test_exchange_gain_loss_set_twice(self):
+		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
+			currency="USD", conversion_rate=50)
+		pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank USD - _TC")
+		pe.source_exchange_rate = pe.target_exchange_rate = 62.9
+		pe.set_amounts()
+
+		for _i in range(2):
+			pe.set_exchange_gain_loss(exchange_gain_loss_account="_Test Exchange Gain/Loss - _TC")
+			self.assertEqual([(d.account, d.amount) for d in pe.deductions], [("_Test Exchange Gain/Loss - _TC", -1290)])
+			self.assertEqual(pe.difference_amount, 0)
+
 	def test_payment_entry_exchange_gain_loss(self):
 		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
 			currency="USD", conversion_rate=50)
 		pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank USD - _TC")
 		pe.reference_no = "1"
 		pe.reference_date = "2016-01-01"
+		# both accounts are in USD, so both are at the payment's rate
+		pe.source_exchange_rate = 55
 		pe.target_exchange_rate = 55
 
 		pe.append("deductions", {
