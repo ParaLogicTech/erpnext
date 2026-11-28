@@ -54,6 +54,9 @@ class ItemDefaultRule(Document):
 	def after_rename(self, old_name, new_name, merge):
 		clear_item_default_rule_cache()
 
+	def on_trash(self):
+		clear_item_default_rule_cache()
+
 	def validate_duplicate(self):
 		filters = {}
 
@@ -357,4 +360,11 @@ def get_item_default_rule_names():
 
 
 def clear_item_default_rule_cache():
-	frappe.cache.delete_value("item_default_rule_names")
+	# Cleared again when the transaction ends: another request may cache the old names before this one commits,
+	# and a rollback brings the old names back
+	def clear():
+		frappe.cache.delete_value("item_default_rule_names")
+
+	clear()
+	frappe.db.after_commit.add(clear)
+	frappe.db.after_rollback.add(clear)
