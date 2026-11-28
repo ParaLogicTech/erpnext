@@ -141,16 +141,19 @@ def get_columns(filters):
 	return columns
 
 
-def get_conditions(filters):
+def get_conditions(filters, doctype):
 	conditions = ""
 
 	if filters.get("company"):
 		conditions += " AND par.company=%s" % frappe.db.escape(filters.get("company"))
 
-	if filters.get("cost_center") or filters.get("project"):
-		conditions += """
-			AND (child.`cost_center`=%s OR child.`project`=%s)
-			""" % (frappe.db.escape(filters.get("cost_center")), frappe.db.escape(filters.get("project")))
+	for fieldname in ("cost_center", "project"):
+		if filters.get(fieldname):
+			field = get_field_expression(doctype, fieldname)
+			if field == "NULL":
+				frappe.throw(_("Cannot filter {0} by {1}").format(_(doctype), _(frappe.unscrub(fieldname))))
+
+			conditions += " AND {0}={1}".format(field, frappe.db.escape(filters.get(fieldname)))
 
 	if filters.get("from_date"):
 		conditions += " AND par.transaction_date>='%s'" % filters.get("from_date")
@@ -160,10 +163,26 @@ def get_conditions(filters):
 	return conditions
 
 
+def get_field_expression(doctype, fieldname):
+	# Cost Center and Project may be on the items, on the document (e.g. as accounting dimensions) or on neither.
+	# The item's value comes first.
+	item_doctype = doctype + " Item"
+	has_item_field = frappe.get_meta(item_doctype).has_field(fieldname)
+	has_parent_field = frappe.get_meta(doctype).has_field(fieldname)
+
+	if has_item_field and has_parent_field:
+		return f"ifnull(nullif(child.`{fieldname}`, ''), par.`{fieldname}`)"
+	elif has_item_field:
+		return f"child.`{fieldname}`"
+	elif has_parent_field:
+		return f"par.`{fieldname}`"
+	else:
+		return "NULL"
+
+
 def get_data(filters):
-	conditions = get_conditions(filters)
-	purchase_order_entry = get_po_entries(conditions)
-	mr_records, procurement_record_against_mr = get_mapped_mr_details(conditions)
+	purchase_order_entry = get_po_entries(get_conditions(filters, "Purchase Order"))
+	mr_records, procurement_record_against_mr = get_mapped_mr_details(get_conditions(filters, "Material Request"))
 	pr_records = get_mapped_pr_records()
 	pi_records = get_mapped_pi_records()
 
@@ -276,8 +295,8 @@ def get_po_entries(conditions):
 		SELECT
 			child.name,
 			child.parent,
-			child.cost_center,
-			child.project,
+			{cost_center} as cost_center,
+			{project} as project,
 			child.warehouse,
 			child.material_request,
 			child.material_request_item,
@@ -299,4 +318,8 @@ def get_po_entries(conditions):
 			{conditions}
 		GROUP BY
 			par.name, child.item_code
-		""".format(conditions=conditions), as_dict=1)  # nosec
+		""".format(
+			conditions=conditions,
+			cost_center=get_field_expression("Purchase Order", "cost_center"),
+			project=get_field_expression("Purchase Order", "project"),
+		), as_dict=1)  # nosec
