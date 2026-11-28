@@ -64,6 +64,23 @@ def before_tests():
 
 	frappe.db.commit()
 
+	make_global_test_records()
+
+
+def make_global_test_records():
+	# Only when tests run: `bench execute` of before_tests (as in CI's setup) isn't in a test context
+	if not frappe.flags.in_test:
+		return
+
+	from frappe.test_runner import make_test_records
+
+	from erpnext.tests import global_test_dependencies
+
+	for doctype in global_test_dependencies:
+		make_test_records(doctype, commit=True)
+
+	frappe.db.commit()
+
 
 @frappe.whitelist()
 def get_exchange_rate(
