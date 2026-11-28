@@ -79,8 +79,6 @@ def make_global_test_records():
 	for doctype in global_test_dependencies:
 		make_test_records(doctype, commit=True)
 
-	frappe.db.commit()
-
 
 @frappe.whitelist()
 def get_exchange_rate(

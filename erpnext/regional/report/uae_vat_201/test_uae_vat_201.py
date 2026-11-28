@@ -46,9 +46,8 @@ class TestUaeVat201(FrappeTestCase):
 		filters = {"company": "_Test Company UAE VAT"}
 		total_emiratewise = get_total_emiratewise(filters)
 		amounts_by_emirate = {}
-		for data in total_emiratewise:
-			inv_emirate, addr_emirate, amount, vat = data
-			amounts_by_emirate[inv_emirate or addr_emirate] = {
+		for emirate, amount, vat in total_emiratewise:
+			amounts_by_emirate[emirate] = {
 				"raw_amount": amount,
 				"raw_vat_amount": vat,
 			}

@@ -114,4 +114,4 @@ def disable_dimension():
 
 	# Creating a dimension adds custom fields, whose ALTER TABLE commits it. Disabling must be committed too, or the
 	# class's rollback leaves the dimensions enabled (Location is mandatory for balance sheet accounts) for later tests
-	frappe.db.commit()
+	frappe.db.commit()  # nosemgrep
