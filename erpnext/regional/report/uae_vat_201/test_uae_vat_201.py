@@ -13,12 +13,20 @@ from erpnext.regional.report.uae_vat_201.uae_vat_201 import (
 	get_tourist_tax_return_total,
 	get_zero_rated_total,
 )
+from erpnext.regional.united_arab_emirates.setup import make_custom_fields
 from erpnext.stock.doctype.warehouse.test_warehouse import get_warehouse_account
 
 test_dependencies = ["Territory", "Customer Group", "Supplier Group", "Item"]
 
 
 class TestUaeVat201(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# The company's country setup adds the UAE custom fields, whose ALTER TABLE commits the company half made, and
+		# invoices made in the same transaction don't save the new fields. Adding the fields first avoids both.
+		make_custom_fields()
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 
@@ -34,9 +42,9 @@ class TestUaeVat201(FrappeTestCase):
 
 		create_warehouse("_Test UAE VAT Supplier Warehouse", company="_Test Company UAE VAT")
 
-		make_item("_Test UAE VAT Item", properties={"is_zero_rated": 0, "is_exempt": 0})
-		make_item("_Test UAE VAT Zero Rated Item", properties={"is_zero_rated": 1, "is_exempt": 0})
-		make_item("_Test UAE VAT Exempt Item", properties={"is_zero_rated": 0, "is_exempt": 1})
+		make_item("_Test UAE VAT Item")
+		make_item("_Test UAE VAT Zero Rated Item")
+		make_item("_Test UAE VAT Exempt Item")
 
 		make_sales_invoices()
 
@@ -61,7 +69,8 @@ class TestUaeVat201(FrappeTestCase):
 		self.assertEqual(get_exempt_total(filters), 100)
 		standard_rated_expenses_total, standard_rated_expenses_tax = get_standard_rated_expenses(filters)
 		self.assertEqual(standard_rated_expenses_total, 250)
-		self.assertEqual(standard_rated_expenses_tax, 1)
+		# the item taxes of the 250 at 5% VAT
+		self.assertEqual(standard_rated_expenses_tax, 12.5)
 
 
 def make_company(company_name, abbr):
@@ -164,7 +173,7 @@ def make_item(item_code, properties=None):
 
 
 def make_sales_invoices():
-	def make_sales_invoices_wrapper(emirate, item, tax=True, tourist_tax=False):
+	def make_sales_invoices_wrapper(emirate, item, tax=True, tourist_tax=False, is_zero_rated=0, is_exempt=0):
 		si = create_sales_invoice(
 			company="_Test Company UAE VAT",
 			customer="_Test UAE Customer",
@@ -178,6 +187,9 @@ def make_sales_invoices():
 			do_not_save=1,
 		)
 		si.vat_emirate = emirate
+		# zero rated and exempt are set on the invoice's items, not on the Item
+		si.items[0].is_zero_rated = is_zero_rated
+		si.items[0].is_exempt = is_exempt
 		if tax:
 			si.append(
 				"taxes",
@@ -205,9 +217,9 @@ def make_sales_invoices():
 	# Sales Invoice with Tourist Tax Return
 	make_sales_invoices_wrapper("Dubai", uae_item, True, True)
 	# Sales Invoice with Exempt Item
-	make_sales_invoices_wrapper("Sharjah", uae_exempt_item, False)
+	make_sales_invoices_wrapper("Sharjah", uae_exempt_item, False, is_exempt=1)
 	# Sales Invoice with Zero Rated Item
-	make_sales_invoices_wrapper("Sharjah", uae_zero_rated_item, False)
+	make_sales_invoices_wrapper("Sharjah", uae_zero_rated_item, False, is_zero_rated=1)
 
 
 def create_purchase_invoices():
