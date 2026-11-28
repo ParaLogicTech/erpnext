@@ -1,14 +1,14 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 
 
-class TestLoanApplication(unittest.TestCase):
+class TestLoanApplication(FrappeTestCase):
 	def setUp(self):
 		self.create_loan_type()
 		self.applicant = make_employee("kate_loan@loan.com")

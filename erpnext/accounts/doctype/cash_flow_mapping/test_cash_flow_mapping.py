@@ -1,12 +1,12 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestCashFlowMapping(unittest.TestCase):
+class TestCashFlowMapping(FrappeTestCase):
 	def setUp(self):
 		if frappe.db.exists("Cash Flow Mapping", "Test Mapping"):
 			frappe.delete_doc("Cash Flow Mappping", "Test Mapping")

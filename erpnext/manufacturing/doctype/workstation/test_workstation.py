@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.manufacturing.doctype.workstation.workstation import (
 	NotInWorkingHoursError,
@@ -15,7 +15,7 @@ test_dependencies = ["Warehouse"]
 test_records = frappe.get_test_records("Workstation")
 
 
-class TestWorkstation(unittest.TestCase):
+class TestWorkstation(FrappeTestCase):
 
 	def test_validate_timings(self):
 		check_if_within_operating_hours("_Test Workstation 1", "Operation 1", "2013-02-02 11:00:00", "2013-02-02 19:00:00")

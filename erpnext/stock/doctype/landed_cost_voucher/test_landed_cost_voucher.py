@@ -2,9 +2,8 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -17,7 +16,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
 
 
-class TestLandedCostVoucher(unittest.TestCase):
+class TestLandedCostVoucher(FrappeTestCase):
 	def test_landed_cost_voucher(self):
 		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)
 

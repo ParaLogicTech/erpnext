@@ -1,10 +1,10 @@
-import unittest
 
 import frappe
 from frappe.contacts.address_and_contact import filter_dynamic_link_doctypes
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestSearch(unittest.TestCase):
+class TestSearch(FrappeTestCase):
 	# Search for the word "cond", part of the word "conduire" (Lead) in french.
 	def test_contact_search_in_foreign_language(self):
 		frappe.local.lang = "fr"

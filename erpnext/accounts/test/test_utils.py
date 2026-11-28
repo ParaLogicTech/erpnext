@@ -1,10 +1,9 @@
-import unittest
-
 from crm.crm.utils import get_shipping_address
 from frappe.test_runner import make_test_objects
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestUtils(unittest.TestCase):
+class TestUtils(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

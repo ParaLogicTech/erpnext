@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cint, flt, getdate, today
 
 from erpnext.accounts.doctype.loyalty_program.loyalty_program import get_loyalty_program_details_with_points
@@ -12,9 +12,10 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_per
 from erpnext.tests.utils import set_return_against_row_references
 
 
-class TestLoyaltyProgram(unittest.TestCase):
+class TestLoyaltyProgram(FrappeTestCase):
 	@classmethod
 	def setUpClass(self):
+		super().setUpClass()
 		set_perpetual_inventory(0)
 		# create relevant item, customer, loyalty program, etc
 		create_records()

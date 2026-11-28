@@ -1,9 +1,9 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt, now_datetime, nowdate
 
 from erpnext.manufacturing.doctype.production_plan.production_plan import (
@@ -15,7 +15,7 @@ from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 
 
-class TestProductionPlan(unittest.TestCase):
+class TestProductionPlan(FrappeTestCase):
 	def setUp(self):
 		for item in ["Test Production Item 1", "Subassembly Item 1",
 			"Raw Material Item 1", "Raw Material Item 2"]:

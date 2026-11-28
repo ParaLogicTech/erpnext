@@ -1,15 +1,15 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
 from frappe import ValidationError, _
+from frappe.tests.utils import FrappeTestCase
 
 # test_records = frappe.get_test_records('Bank Account')
 
 
-class TestBankAccount(unittest.TestCase):
+class TestBankAccount(FrappeTestCase):
 
 	def test_validate_iban(self):
 		valid_ibans = [

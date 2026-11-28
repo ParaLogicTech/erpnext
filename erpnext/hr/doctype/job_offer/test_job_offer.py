@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.hr.doctype.designation.test_designation import create_designation
@@ -13,7 +13,7 @@ from erpnext.hr.doctype.staffing_plan.test_staffing_plan import make_company
 # test_records = frappe.get_test_records('Job Offer')
 
 
-class TestJobOffer(unittest.TestCase):
+class TestJobOffer(FrappeTestCase):
 	def test_job_offer_creation_against_vacancies(self):
 		# a designation of its own, as the other tests' staffing plan has vacancies for theirs
 		designation = "_Test Job Offer Designation"

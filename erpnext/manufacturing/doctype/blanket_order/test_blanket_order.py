@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, today
 
 from erpnext import get_company_currency
@@ -11,7 +11,7 @@ from erpnext import get_company_currency
 from .blanket_order import make_purchase_order, make_sales_order
 
 
-class TestBlanketOrder(unittest.TestCase):
+class TestBlanketOrder(FrappeTestCase):
 	def test_sales_order_creation(self):
 		bo = make_blanket_order(blanket_order_type="Selling")
 

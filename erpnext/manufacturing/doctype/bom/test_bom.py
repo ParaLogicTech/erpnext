@@ -2,10 +2,9 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
 from frappe.test_runner import make_test_records
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cstr, flt
 
 from erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool import update_cost
@@ -16,7 +15,7 @@ test_records = frappe.get_test_records("BOM")
 test_ignore = ["Project"]
 
 
-class TestBOM(unittest.TestCase):
+class TestBOM(FrappeTestCase):
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")

@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils.data import add_days, add_months, add_to_date, date_diff, flt, nowdate
 
 from erpnext.accounts.doctype.subscription.subscription import get_prorata_factor
@@ -41,7 +41,7 @@ def create_plan():
 		plan.insert()
 
 
-class TestSubscription(unittest.TestCase):
+class TestSubscription(FrappeTestCase):
 
 	def setUp(self):
 		create_plan()

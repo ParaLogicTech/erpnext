@@ -2,14 +2,13 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
 import frappe.defaults
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days
 
 
-class TestPurchaseOrder(unittest.TestCase):
+class TestPurchaseOrder(FrappeTestCase):
 	def test_make_purchase_order(self):
 		from erpnext.buying.doctype.supplier_quotation.supplier_quotation import make_purchase_order
 

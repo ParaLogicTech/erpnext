@@ -1,10 +1,10 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestShareType(unittest.TestCase):
+class TestShareType(FrappeTestCase):
 	pass

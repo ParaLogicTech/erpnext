@@ -1,10 +1,10 @@
 # Copyright (c) 2017, sathishpy@gmail.com and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestBankStatementSettings(unittest.TestCase):
+class TestBankStatementSettings(FrappeTestCase):
 	pass

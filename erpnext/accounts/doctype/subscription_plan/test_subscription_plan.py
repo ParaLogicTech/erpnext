@@ -1,8 +1,8 @@
+from frappe.tests.utils import FrappeTestCase
+
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
-
-class TestSubscriptionPlan(unittest.TestCase):
+class TestSubscriptionPlan(FrappeTestCase):
 	pass

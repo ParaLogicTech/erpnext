@@ -1,9 +1,9 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
 test_dependencies = ["Item", "Sales Invoice", "Stock Entry", "Batch"]
@@ -26,7 +26,7 @@ def make_pick_list_item(qty):
 	return item_code
 
 
-class TestPickList(unittest.TestCase):
+class TestPickList(FrappeTestCase):
 
 	def test_pick_list_picks_warehouse_for_each_item(self):
 		item_code = make_pick_list_item(5)

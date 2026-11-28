@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
-import unittest
 
 import frappe
 from dateutil.relativedelta import relativedelta
+from frappe.tests.utils import FrappeTestCase
 
 import erpnext
 from erpnext.accounts.utils import get_fiscal_year, getdate, nowdate
@@ -18,7 +18,7 @@ from erpnext.hr.doctype.salary_slip.test_salary_slip import (
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_salary_structure
 
 
-class TestPayrollEntry(unittest.TestCase):
+class TestPayrollEntry(FrappeTestCase):
 	def setUp(self):
 		# submitting salary slips sets it for the rest of the request, which is the whole test run here
 		self.addCleanup(setattr, frappe.flags, "via_payroll_entry", False)

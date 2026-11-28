@@ -1,15 +1,15 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from erpnext.hr.doctype.employee_advance.employee_advance import make_bank_entry
 
 
-class TestEmployeeAdvance(unittest.TestCase):
+class TestEmployeeAdvance(FrappeTestCase):
 	def test_paid_amount_and_status(self):
 		advance = make_employee_advance()
 

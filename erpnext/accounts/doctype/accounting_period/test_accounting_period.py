@@ -1,9 +1,9 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_months, nowdate
 
 from erpnext.accounts.doctype.accounting_period.accounting_period import OverlapError
@@ -11,7 +11,7 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
 
-class TestAccountingPeriod(unittest.TestCase):
+class TestAccountingPeriod(FrappeTestCase):
     def test_overlap(self):
         ap1 = create_accounting_period(start_date="2018-04-01",
             end_date="2018-06-30", company="Wind Power LLC")

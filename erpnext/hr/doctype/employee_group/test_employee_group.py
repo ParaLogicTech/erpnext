@@ -1,13 +1,13 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
 
 
-class TestEmployeeGroup(unittest.TestCase):
+class TestEmployeeGroup(FrappeTestCase):
 	pass
 
 

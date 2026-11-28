@@ -4,10 +4,9 @@
 # ERPNext - web based ERP (http://erpnext.com)
 # For license information, please see license.txt
 
-import unittest
 
 import frappe
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, today
 
 import erpnext
@@ -22,7 +21,7 @@ from erpnext.stock.stock_balance import get_indented_qty, update_bin_qty
 from erpnext.tests.utils import assert_raises_and_rollback
 
 
-class TestMaterialRequest(unittest.TestCase):
+class TestMaterialRequest(FrappeTestCase):
 	def setUp(self):
 		erpnext.set_perpetual_inventory(0)
 

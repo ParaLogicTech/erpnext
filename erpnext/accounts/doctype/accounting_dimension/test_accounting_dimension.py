@@ -1,16 +1,16 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import delete_accounting_dimension
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
 
-class TestAccountingDimension(unittest.TestCase):
+class TestAccountingDimension(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 

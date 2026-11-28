@@ -2,11 +2,11 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
-import unittest
 
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.test_runner import make_test_objects
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.controllers.item_variant import (
 	InvalidItemAttributeValueError,
@@ -83,7 +83,7 @@ def get_item_tax_rows(taxes):
 	return [{key: value for key, value in d.items() if key not in ("doctype", "parentfield")} for d in taxes]
 
 
-class TestItem(unittest.TestCase):
+class TestItem(FrappeTestCase):
 	def setUp(self):
 		frappe.flags.attribute_values = None
 

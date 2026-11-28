@@ -1,9 +1,9 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, now_datetime
 
 import erpnext
@@ -12,7 +12,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.tests.utils import create_test_contact_and_address
 
 
-class TestDeliveryTrip(unittest.TestCase):
+class TestDeliveryTrip(FrappeTestCase):
 	def setUp(self):
 		driver = create_driver()
 		vehicle = create_vehicle()

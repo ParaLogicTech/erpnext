@@ -2,11 +2,10 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
-import unittest
 
 import frappe
 import frappe.defaults
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import cint, cstr, flt, random_string, today
 
 import erpnext
@@ -17,7 +16,7 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
 
 
-class TestPurchaseReceipt(unittest.TestCase):
+class TestPurchaseReceipt(FrappeTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)

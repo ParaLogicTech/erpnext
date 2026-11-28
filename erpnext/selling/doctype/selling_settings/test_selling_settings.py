@@ -1,10 +1,10 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestSellingSettings(unittest.TestCase):
+class TestSellingSettings(FrappeTestCase):
 	pass
