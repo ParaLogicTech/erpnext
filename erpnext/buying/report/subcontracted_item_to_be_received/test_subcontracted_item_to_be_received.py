@@ -7,7 +7,7 @@ from pprint import pprint
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
+from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.buying.report.subcontracted_item_to_be_received.subcontracted_item_to_be_received import execute
 from erpnext.stock.doctype.stock_entry.test_stock_entry import make_stock_entry
@@ -17,8 +17,9 @@ class TestSubcontractedItemToBeReceived(FrappeTestCase):
 
 	def test_pending_and_received_qty(self):
 		po = create_purchase_order(item_code="_Test FG Item", is_subcontracted=1)
-		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=100, basic_rate=100)
-		make_stock_entry(item_code="_Test Item Home Desktop 100", target="_Test Warehouse 1 - _TC", qty=100, basic_rate=100)
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=100, basic_rate=100)
+		make_stock_entry(item_code="_Test Item Home Desktop 100", target="_Test Warehouse - _TC", qty=100, basic_rate=100)
+		transfer_raw_materials(po.name)
 		make_purchase_receipt_against_po(po.name)
 		po.reload()
 		_col, data = execute(filters=frappe._dict({"supplier": po.supplier,
@@ -28,6 +29,16 @@ class TestSubcontractedItemToBeReceived(FrappeTestCase):
 		self.assertEqual(data[0]["received_qty"], 5)
 		self.assertEqual(data[0]["purchase_order"], po.name)
 		self.assertEqual(data[0]["supplier"], po.supplier)
+
+
+def transfer_raw_materials(po):
+	# The receipt consumes the raw materials sent to the supplier
+	se = frappe.get_doc(make_rm_stock_entry(po))
+	for d in se.items:
+		d.s_warehouse = "_Test Warehouse - _TC"
+
+	se.save()
+	se.submit()
 
 
 def make_purchase_receipt_against_po(po, quantity=5):

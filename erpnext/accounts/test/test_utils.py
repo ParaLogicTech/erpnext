@@ -1,3 +1,4 @@
+import frappe
 from crm.crm.utils import get_shipping_address
 from frappe.test_runner import make_test_objects
 from frappe.tests.utils import FrappeTestCase
@@ -11,11 +12,16 @@ class TestUtils(FrappeTestCase):
 
 	def test_get_party_shipping_address(self):
 		address = get_shipping_address("Customer", "_Test Customer 1")
-		self.assertEqual(address, "_Test Billing Address 2 Title-Billing")
+		self.assertEqual(address, get_address_name("_Test Billing Address 2 Title"))
 
 	def test_get_party_shipping_address2(self):
 		address = get_shipping_address("Customer", "_Test Customer 2")
-		self.assertEqual(address, "_Test Shipping Address 2 Title-Shipping")
+		self.assertEqual(address, get_address_name("_Test Shipping Address 2 Title"))
+
+
+def get_address_name(address_title):
+	# Addresses are named by a naming series
+	return frappe.db.get_value("Address", {"address_title": address_title})
 
 
 ADDRESS_RECORDS = [

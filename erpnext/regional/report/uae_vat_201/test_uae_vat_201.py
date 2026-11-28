@@ -91,24 +91,11 @@ def make_company(company_name, abbr):
 
 
 def set_vat_accounts():
-	if not frappe.db.exists("UAE VAT Settings", "_Test Company UAE VAT"):
-		vat_accounts = frappe.get_all(
-			"Account",
-			fields=["name"],
-			filters={"company": "_Test Company UAE VAT", "is_group": 0, "account_type": "Tax"},
-		)
-
-		uae_vat_accounts = []
-		for account in vat_accounts:
-			uae_vat_accounts.append({"doctype": "UAE VAT Account", "account": account.name})
-
-		frappe.get_doc(
-			{
-				"company": "_Test Company UAE VAT",
-				"uae_vat_accounts": uae_vat_accounts,
-				"doctype": "UAE VAT Settings",
-			},
-		).insert()
+	# The report takes the VAT accounts from the Company
+	frappe.db.set_value("Company", "_Test Company UAE VAT", {
+		"sales_tax_account": "VAT 5% - _TCUV",
+		"sales_tax_on_purchase_account": "VAT 5% - _TCUV",
+	})
 
 
 def make_customer():
@@ -118,6 +105,7 @@ def make_customer():
 				"doctype": "Customer",
 				"customer_name": "_Test UAE Customer",
 				"customer_type": "Company",
+				"customer_group": "_Test Customer Group",
 			},
 		)
 		customer.insert()
