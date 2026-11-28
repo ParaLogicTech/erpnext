@@ -510,11 +510,13 @@ class TestPaymentEntry(unittest.TestCase):
 
 		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "outstanding_amount"), 0)
 
+		# the reconciliation journal entry books to the company's exchange gain/loss account
 		jv = frappe.db.get_value("Journal Entry Account", {"reference_name": si.name, "parenttype": "Journal Entry"}, "parent")
+		exchange_gain_loss_account = frappe.get_cached_value("Company", si.company, "exchange_gain_loss_account")
 		exchange_gain = frappe.db.sql("""
 			select sum(credit - debit) from `tabGL Entry`
-			where account = '_Test Exchange Gain/Loss - _TC' and voucher_no in (%s, %s, %s)
-		""", (pe.name, si.name, jv))[0][0]
+			where account = %s and voucher_no in (%s, %s, %s)
+		""", (exchange_gain_loss_account, pe.name, si.name, jv))[0][0]
 		self.assertEqual(exchange_gain, 1290)
 
 		# the reposted payment still balances
