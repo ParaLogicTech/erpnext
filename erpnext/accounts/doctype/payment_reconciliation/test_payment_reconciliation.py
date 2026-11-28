@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation import (
@@ -14,7 +14,7 @@ from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation impo
 from erpnext.accounts.utils import get_balance_on_voucher
 
 
-class TestPaymentReconciliation(unittest.TestCase):
+class TestPaymentReconciliation(FrappeTestCase):
 	def setUp(self):
 		self.customer = frappe.get_doc({
 			"doctype": "Customer",

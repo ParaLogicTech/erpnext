@@ -1,10 +1,9 @@
 # Copyright (c) 2013, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import unittest
-from datetime import datetime
-
 import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import getdate
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from erpnext.buying.report.procurement_tracker.procurement_tracker import execute
@@ -13,17 +12,17 @@ from erpnext.stock.doctype.material_request.test_material_request import make_ma
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 
 
-class TestProcurementTracker(unittest.TestCase):
+class TestProcurementTracker(FrappeTestCase):
 	def test_result_for_procurement_tracker(self):
+		# Purchase Orders have no cost center field unless a site adds one (e.g. as an accounting dimension)
 		filters = {
 			"company": "_Test Procurement Company",
-			"cost_center": "Main - _TPC",
 		}
 		expected_data = self.generate_expected_data()
 		report = execute(filters)
 
-		length = len(report[1])
-		self.assertEqual(expected_data, report[1][length - 1])
+		row = next(d for d in report[1] if d.get("purchase_order") == expected_data["purchase_order"])
+		self.assertEqual(expected_data, row)
 
 	def generate_expected_data(self):
 		if not frappe.db.exists("Company", "_Test Procurement Company"):
@@ -43,14 +42,13 @@ class TestProcurementTracker(unittest.TestCase):
 		pr = make_purchase_receipt(po.name)
 		pr.get("items")[0].cost_center = "Main - _TPC"
 		pr.submit()
-		frappe.db.commit()
-		date_obj = datetime.date(datetime.now())
+		date_obj = getdate()
 
 		po.load_from_db()
 
 		expected_data = {
 			"material_request_date": date_obj,
-			"cost_center": "Main - _TPC",
+			"cost_center": None,
 			"project": None,
 			"requesting_site": "_Test Procurement Warehouse - _TPC",
 			"requestor": "Administrator",

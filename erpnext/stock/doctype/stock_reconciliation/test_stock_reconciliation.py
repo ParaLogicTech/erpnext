@@ -4,9 +4,9 @@
 # ERPNext - web based ERP (http://erpnext.com)
 # For license information, please see license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
@@ -23,9 +23,10 @@ from erpnext.stock.utils import get_incoming_rate, get_stock_value_on
 from erpnext.tests.utils import rollback_to_savepoint
 
 
-class TestStockReconciliation(unittest.TestCase):
+class TestStockReconciliation(FrappeTestCase):
 	@classmethod
 	def setUpClass(self):
+		super().setUpClass()
 		create_batch_or_serial_no_items()
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
 
@@ -418,8 +419,9 @@ def create_stock_reconciliation(**args):
 	# the entered valuation rate replaces the current one only with reset_rate
 	sr.reset_rate = 1 if args.rate not in (None, "") or args.batch_details else 0
 	sr.company = args.company or "_Test Company"
+	# only an opening entry may use a balance sheet account
 	sr.expense_account = args.expense_account or \
-		("Stock Adjustment - _TC" if frappe.get_all("Stock Ledger Entry") else "Temporary Opening - _TC")
+		("Temporary Opening - _TC" if sr.purpose == "Opening Stock" else "Stock Adjustment - _TC")
 	sr.cost_center = args.cost_center \
 		or frappe.get_cached_value("Company", sr.company, "cost_center") \
 		or "_Test Cost Center - _TC"

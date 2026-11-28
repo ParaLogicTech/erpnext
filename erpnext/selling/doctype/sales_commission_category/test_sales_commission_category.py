@@ -1,9 +1,10 @@
+from frappe.tests.utils import FrappeTestCase
+
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
 # import frappe
-import unittest
 
 
-class TestSalesCommissionCategory(unittest.TestCase):
+class TestSalesCommissionCategory(FrappeTestCase):
 	pass

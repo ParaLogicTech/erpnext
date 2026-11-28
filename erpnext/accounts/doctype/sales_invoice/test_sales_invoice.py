@@ -3,12 +3,11 @@
 
 import copy
 import time
-import unittest
 
 import frappe
 from frappe.model.dynamic_links import get_dynamic_link_map
 from frappe.model.naming import make_autoname
-from frappe.tests.utils import change_settings
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
@@ -25,7 +24,7 @@ from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_tra
 from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
 
 
-class TestSalesInvoice(unittest.TestCase):
+class TestSalesInvoice(FrappeTestCase):
 	def make(self):
 		w = frappe.copy_doc(test_records[0])
 		w.is_pos = 0
@@ -35,6 +34,7 @@ class TestSalesInvoice(unittest.TestCase):
 
 	@classmethod
 	def setUpClass(cls):
+		super().setUpClass()
 		unlink_payment_on_cancel_of_invoice()
 
 		# POS invoices take payment accounts from the Mode of Payment

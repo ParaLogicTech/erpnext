@@ -2,9 +2,9 @@
 # See license.txt
 
 import json
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -14,7 +14,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 test_dependencies = ["Territory", "Customer Group", "Supplier Group", "Item"]
 
 
-class TestGSTR3BReport(unittest.TestCase):
+class TestGSTR3BReport(FrappeTestCase):
 	def test_gstr_3b_report(self):
 
 		month_number_mapping = {

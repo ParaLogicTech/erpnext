@@ -1,9 +1,9 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate, random_string
 
 from erpnext.hr.doctype.expense_claim.expense_claim import make_bank_entry
@@ -12,7 +12,7 @@ test_records = frappe.get_test_records("Expense Claim")
 test_dependencies = ["Employee"]
 
 
-class TestExpenseClaim(unittest.TestCase):
+class TestExpenseClaim(FrappeTestCase):
 	def test_total_expense_claim_for_project(self):
 		frappe.db.sql("""delete from `tabTask` where project = "_Test Project 1" """)
 		frappe.db.sql("""delete from `tabProject` where name = "_Test Project 1" """)

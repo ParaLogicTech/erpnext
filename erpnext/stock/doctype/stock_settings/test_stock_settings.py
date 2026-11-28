@@ -1,12 +1,12 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestStockSettings(unittest.TestCase):
+class TestStockSettings(FrappeTestCase):
 	def setUp(self):
 		frappe.db.set_single_value("Stock Settings", "clean_description_html", 0)
 

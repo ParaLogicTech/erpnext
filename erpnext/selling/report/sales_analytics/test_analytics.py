@@ -1,16 +1,16 @@
 # Copyright (c) 2013, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import unittest
 
 import frappe
 import frappe.defaults
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.selling.report.sales_analytics.sales_analytics import execute
 
 
-class TestAnalytics(unittest.TestCase):
+class TestAnalytics(FrappeTestCase):
 	def test_sales_analytics(self):
 		self.maxDiff = None
 
@@ -237,35 +237,35 @@ def create_sales_orders():
 	make_sales_order(company="_Test Company 2", qty=10,
 		customer="_Test Customer 1",
 		transaction_date="2018-02-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 1",
 		transaction_date="2018-02-15",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 2",
 		transaction_date="2017-10-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=15, customer="_Test Customer 2",
 		transaction_date="2017-09-23",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=20, customer="_Test Customer 3",
 		transaction_date="2017-06-15",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")
 
 	make_sales_order(company="_Test Company 2",
 		qty=10, customer="_Test Customer 3",
 		transaction_date="2017-07-10",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		currency="EUR")

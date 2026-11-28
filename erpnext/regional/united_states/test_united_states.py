@@ -1,11 +1,11 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestUnitedStates(unittest.TestCase):
+class TestUnitedStates(FrappeTestCase):
     def test_irs_1099_custom_field(self):
 
         if not frappe.db.exists("Supplier", "_US 1099 Test Supplier"):

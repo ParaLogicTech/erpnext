@@ -1,9 +1,9 @@
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestAccountsSettings(unittest.TestCase):
+class TestAccountsSettings(FrappeTestCase):
 	def tearDown(self):
 		# Just in case `save` method succeeds, we need to take things back to default so that other tests
 		# don't break

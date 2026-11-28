@@ -1,14 +1,14 @@
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.account_balance.account_balance import execute
 
 
-class TestAccountBalance(unittest.TestCase):
+class TestAccountBalance(FrappeTestCase):
 	def test_account_balance(self):
 		frappe.db.sql("delete from `tabSales Invoice` where company='_Test Company 2'")
 		frappe.db.sql("delete from `tabGL Entry` where company='_Test Company 2'")
@@ -60,7 +60,7 @@ def make_sales_invoice():
 	create_sales_invoice(company="_Test Company 2",
 		customer="_Test Customer 2",
 		currency="EUR",
-		warehouse="Finished Goods - _TC2",
+		warehouse="Stores - _TC2",
 		debit_to="Debtors - _TC2",
 		income_account="Sales - _TC2",
 		expense_account="Cost of Goods Sold - _TC2",

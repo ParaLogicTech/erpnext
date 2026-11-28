@@ -1,14 +1,14 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 from erpnext.hr.doctype.employee_group.test_employee_group import make_employee_group
 from erpnext.support.doctype.issue_priority.test_issue_priority import make_priorities
 
 
-class TestServiceLevel(unittest.TestCase):
+class TestServiceLevel(FrappeTestCase):
 
 	def test_service_level(self):
 		employee_group = make_employee_group()

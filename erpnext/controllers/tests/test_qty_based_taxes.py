@@ -1,14 +1,14 @@
-import unittest
 from uuid import uuid4 as _uuid4
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
 def uuid4():
     return str(_uuid4())
 
 
-class TestTaxes(unittest.TestCase):
+class TestTaxes(FrappeTestCase):
     def setUp(self):
         self.company = frappe.get_doc({
             "doctype": "Company",
@@ -45,6 +45,13 @@ class TestTaxes(unittest.TestCase):
             "item_code": uuid4(),
             "item_group": self.item_group.name,
             "is_stock_item": 0,
+        }).insert()
+        # Item taxes come from Item Default Rules
+        frappe.get_doc({
+            "doctype": "Item Default Rule",
+            "item_default_rule_name": uuid4(),
+            "item_code": self.item.name,
+            "company": self.company.name,
             "taxes": [
                 {
                     "item_tax_template": self.item_tax_template.name,
@@ -55,7 +62,7 @@ class TestTaxes(unittest.TestCase):
         self.customer = frappe.get_doc({
             "doctype": "Customer",
             "customer_name": uuid4(),
-            "customer_group": "All Customer Groups",
+            "customer_group": "_Test Customer Group",
         }).insert()
         self.supplier = frappe.get_doc({
             "doctype": "Supplier",
@@ -75,11 +82,15 @@ class TestTaxes(unittest.TestCase):
                 "schedule_date": frappe.utils.nowdate(),
                 "delivery_date": frappe.utils.nowdate(),
                 "customer": self.customer.name,
+                "quotation_to": "Customer",
+                "party_name": self.customer.name,
                 "buying_price_list" if dt.startswith("Purchase") else "selling_price_list"
                 : "Standard Buying" if dt.startswith("Purchase") else "Standard Selling",
                 "items": [
                     {
                         "item_code": self.item.name,
+                        # otherwise the default warehouse of another company is set
+                        "warehouse": frappe.db.get_value("Warehouse", {"company": self.company.name, "is_group": 0}),
                         "qty": 300,
                         "rate": 100,
                     },
@@ -98,12 +109,3 @@ class TestTaxes(unittest.TestCase):
             doc.insert()
             self.assertEqual(doc.taxes[0].tax_amount, 600)
             self.created_docs.append(doc)
-
-    def tearDown(self):
-        for doc in self.created_docs:
-            doc.delete()
-        self.item.delete()
-        self.item_group.delete()
-        self.item_tax_template.delete()
-        self.account.delete()
-        self.company.delete()

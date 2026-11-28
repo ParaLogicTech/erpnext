@@ -13,3 +13,6 @@
 
 # Apply eslint fixes to JS files with jinja includes
 028209c87f5d3a023e8ea06d517032b54dddc415
+
+# Switch test classes to FrappeTestCase
+3cdc111b64197604c9ea24cb93ca034d343c95c9

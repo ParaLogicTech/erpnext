@@ -1,10 +1,10 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import unittest
 
 import frappe
 from frappe.permissions import clear_user_permissions_for_doctype
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, getdate, now_datetime, nowdate
 
 from erpnext.hr.doctype.leave_allocation.test_leave_allocation import create_leave_allocation
@@ -52,13 +52,14 @@ _test_records = [
 ]
 
 
-class TestLeaveApplication(unittest.TestCase):
+class TestLeaveApplication(FrappeTestCase):
 	def setUp(self):
 		for dt in ["Leave Application", "Leave Allocation", "Salary Slip", "Leave Ledger Entry"]:
 			frappe.db.sql("DELETE FROM `tab%s`" % dt)  # nosec
 
 	@classmethod
 	def setUpClass(cls):
+		super().setUpClass()
 		set_leave_approver()
 
 	def tearDown(self):
@@ -334,6 +335,7 @@ class TestLeaveApplication(unittest.TestCase):
 		)).insert()
 		date = add_days(nowdate(), -7)
 		frappe.db.set_value("Employee", employee.name, "date_of_joining", date)
+		self.addCleanup(frappe.db.set_value, "Employee", employee.name, "date_of_joining", "2010-01-01")
 		allocate_leaves(employee, leave_period, leave_type.name, 10)
 
 		leave_application = frappe.get_doc(dict(
@@ -371,7 +373,6 @@ class TestLeaveApplication(unittest.TestCase):
 		))
 
 		self.assertTrue(leave_application.insert())
-		frappe.db.set_value("Employee", employee.name, "date_of_joining", "2010-01-01")
 
 	def test_max_continuous_leaves(self):
 		employee = get_employee()

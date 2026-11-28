@@ -1,15 +1,15 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from erpnext.hr.doctype.leave_block_list.leave_block_list import get_applicable_block_dates
 
 
-class TestLeaveBlockList(unittest.TestCase):
+class TestLeaveBlockList(FrappeTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 

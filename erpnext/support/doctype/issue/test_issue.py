@@ -2,10 +2,10 @@
 # See license.txt
 
 import datetime
-import unittest
 from datetime import timedelta
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_datetime, now_datetime
 
 from erpnext.support.doctype.service_level_agreement.test_service_level_agreement import (
@@ -13,7 +13,7 @@ from erpnext.support.doctype.service_level_agreement.test_service_level_agreemen
 )
 
 
-class TestIssue(unittest.TestCase):
+class TestIssue(FrappeTestCase):
 	def test_response_time_and_resolution_time_based_on_different_sla(self):
 		frappe.db.set_single_value("Support Settings", "track_service_level_agreement", 1)
 		create_service_level_agreements_for_issues()

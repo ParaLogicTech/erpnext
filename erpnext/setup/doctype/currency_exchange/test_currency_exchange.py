@@ -1,8 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cint, flt
 
 from erpnext.setup.utils import get_exchange_rate
@@ -39,7 +39,7 @@ def save_new_records(test_records):
 			curr_exchange.insert()
 
 
-class TestCurrencyExchange(unittest.TestCase):
+class TestCurrencyExchange(FrappeTestCase):
 	def clear_cache(self):
 		cache = frappe.cache
 		key = "currency_exchange_rate:{0}:{1}".format("USD", "INR")

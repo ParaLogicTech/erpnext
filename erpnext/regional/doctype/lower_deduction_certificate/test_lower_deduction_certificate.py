@@ -1,9 +1,10 @@
+from frappe.tests.utils import FrappeTestCase
+
 # Copyright (c) 2020, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
 # import frappe
-import unittest
 
 
-class TestLowerDeductionCertificate(unittest.TestCase):
+class TestLowerDeductionCertificate(FrappeTestCase):
 	pass

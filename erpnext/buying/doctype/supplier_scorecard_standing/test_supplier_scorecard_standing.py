@@ -1,8 +1,8 @@
+from frappe.tests.utils import FrappeTestCase
+
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
-
-class TestSupplierScorecardStanding(unittest.TestCase):
+class TestSupplierScorecardStanding(FrappeTestCase):
 	pass

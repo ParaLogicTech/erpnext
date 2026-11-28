@@ -1,10 +1,10 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
-import unittest
 
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.test_runner import make_test_records
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cint
 
 import erpnext
@@ -15,7 +15,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 test_records = frappe.get_test_records("Warehouse")
 
 
-class TestWarehouse(unittest.TestCase):
+class TestWarehouse(FrappeTestCase):
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")

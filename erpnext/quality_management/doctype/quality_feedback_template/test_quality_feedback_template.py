@@ -1,12 +1,12 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 
 
-class TestQualityFeedbackTemplate(unittest.TestCase):
+class TestQualityFeedbackTemplate(FrappeTestCase):
 
 	def test_quality_feedback_template(self):
 		test_create_template = create_template()

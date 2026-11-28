@@ -2,9 +2,9 @@
 # See license.txt
 
 import datetime
-import unittest
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, now_datetime, nowdate
 from frappe.utils.make_random import get_random
 
@@ -16,7 +16,7 @@ from erpnext.hr.doctype.salary_structure.test_salary_structure import (
 from erpnext.projects.doctype.timesheet.timesheet import OverlapError, make_salary_slip, make_sales_invoice
 
 
-class TestTimesheet(unittest.TestCase):
+class TestTimesheet(FrappeTestCase):
 	def setUp(self):
 		for dt in ["Salary Slip", "Salary Structure", "Salary Structure Assignment", "Timesheet"]:
 			frappe.db.sql("delete from `tab%s`" % dt)

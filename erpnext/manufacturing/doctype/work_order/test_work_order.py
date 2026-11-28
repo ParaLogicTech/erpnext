@@ -2,9 +2,8 @@
 # License: GNU General Public License v3. See license.txt
 
 
-import unittest
-
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, cint, flt, now, time_diff_in_hours
 
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
@@ -22,7 +21,7 @@ from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.utils import get_bin
 
 
-class TestWorkOrder(unittest.TestCase):
+class TestWorkOrder(FrappeTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		self.warehouse = "_Test Warehouse 2 - _TC"
