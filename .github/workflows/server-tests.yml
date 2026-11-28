@@ -151,11 +151,13 @@ jobs:
             modules: Accounts
           - name: Setup
             modules: Setup
-          - name: Selling, Buying, HR
-            modules: Selling,Buying,HR
-          - name: Manufacturing, Projects, Assets
-            modules: Manufacturing,Projects,Assets
-          - name: Maintenance and smaller modules
+          - name: Selling, Buying
+            modules: Selling,Buying
+          - name: HR, Projects
+            modules: HR,Projects
+          - name: Manufacturing, Assets
+            modules: Manufacturing,Assets
+          - name: Other Modules
             modules: Maintenance,Vehicles,Support,Regional,Quality Management,Utilities
 
     services:
