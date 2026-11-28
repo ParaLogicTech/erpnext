@@ -1,7 +1,6 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import json
 
 import frappe
 from frappe import _
@@ -211,9 +210,13 @@ def notify_errors(exceptions_list):
 		Please rectify these issues :") + "<br>"
 
 	for exception in exceptions_list:
-		exception = json.loads(exception)
-		error_message = """<div class='small text-muted'>{0}</div><br>""".format(_(exception.get("message")))
-		content += error_message
+		# message_log entries are dicts, a traceback is plain text
+		if isinstance(exception, dict):
+			message = exception.get("message")
+		else:
+			message = frappe.utils.escape_html(exception)
+
+		content += """<div class='small text-muted'>{0}</div><br>""".format(message)
 
 	content += _("Regards,") + "<br>" + _("Administrator")
 
