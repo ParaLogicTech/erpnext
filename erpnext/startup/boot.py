@@ -55,6 +55,7 @@ def load_country_and_currency(bootinfo):
 
 def update_party_type_details(bootinfo):
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_valid_payment_reference_doctypes
+	from erpnext.accounts.utils import get_advance_against_voucher_types
 
 	party_account_types = frappe.db.sql("select name, ifnull(account_type, '') from `tabParty Type`")
 	bootinfo.party_account_types = frappe._dict(party_account_types)
@@ -62,6 +63,8 @@ def update_party_type_details(bootinfo):
 	bootinfo.valid_payment_reference_doctypes = {}
 	for party_type in bootinfo.party_account_types.keys():
 		bootinfo.valid_payment_reference_doctypes[party_type] = get_valid_payment_reference_doctypes(party_type)
+
+	bootinfo.advance_against_voucher_types = get_advance_against_voucher_types()
 
 
 def update_price_list_rate_restriction(bootinfo):

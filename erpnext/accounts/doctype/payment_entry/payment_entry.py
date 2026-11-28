@@ -22,7 +22,7 @@ from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation impo
 from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, is_cashier
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.accounts.party import _get_contact_details, get_party_account, get_party_name
-from erpnext.accounts.utils import get_account_currency, get_balance_on
+from erpnext.accounts.utils import get_account_currency, get_advance_against_voucher_types, get_balance_on
 from erpnext.controllers.accounts_controller import (
 	AccountsController,
 	get_supplier_block_status,
@@ -647,8 +647,15 @@ class PaymentEntry(AccountsController):
 			self.total_allocated_amount = 0
 			self.base_total_allocated_amount = 0
 
+		# An advance against an order is at the payment's rate, as when an invoice takes it later.
+		# An invoice reference keeps the invoice's rate, so a payment at another rate has an exchange difference.
+		advance_against_voucher_types = get_advance_against_voucher_types()
+
 		total_allocated_amount, base_total_allocated_amount = 0, 0
 		for d in self.get("references"):
+			if d.reference_doctype in advance_against_voucher_types:
+				d.exchange_rate = self.get_party_exchange_rate()
+
 			d.allocated_amount = flt(d.allocated_amount, self.precision("paid_amount"))
 			if flt(d.allocated_amount):
 				total_allocated_amount += flt(d.allocated_amount)
@@ -667,22 +674,20 @@ class PaymentEntry(AccountsController):
 			flt(d.amount) for d in self.get("deductions") if not d.is_exchange_gain_loss
 		)
 
-		if self.payment_type == "Receive" and self.base_total_allocated_amount < (
-			self.base_paid_amount_before_tax + deductions_to_consider
-		):
-			self.unallocated_amount = (
-				self.base_paid_amount_before_tax
-				+ deductions_to_consider
-				- self.base_total_allocated_amount
-			) / self.source_exchange_rate
-		elif self.payment_type == "Pay" and self.base_total_allocated_amount < (
-			self.base_received_amount_before_tax - deductions_to_consider
-		):
-			self.unallocated_amount = (
-				self.base_received_amount_before_tax
-				- deductions_to_consider
-				- self.base_total_allocated_amount
-			) / self.target_exchange_rate
+		# In the party's currency: references are valued at their own exchange rates, so comparing company
+		# currency amounts would count the exchange difference of a payment at another rate as unallocated
+		if self.payment_type == "Receive":
+			self.unallocated_amount = max(0.0, (
+				flt(self.paid_amount_before_tax)
+				+ deductions_to_consider / self.source_exchange_rate
+				- flt(self.total_allocated_amount)
+			))
+		elif self.payment_type == "Pay":
+			self.unallocated_amount = max(0.0, (
+				flt(self.received_amount_before_tax)
+				- deductions_to_consider / self.target_exchange_rate
+				- flt(self.total_allocated_amount)
+			))
 
 		self.unallocated_amount -= flt(self.refund_amount)
 		self.unallocated_amount = flt(self.unallocated_amount, self.precision("unallocated_amount"))
@@ -691,10 +696,14 @@ class PaymentEntry(AccountsController):
 		if not self.paid_from or not self.paid_to:
 			return
 
-		self.set_difference_amount()
-		exchange_gain_loss = flt(self.difference_amount, self.precision("amount", "deductions"))
-
 		exchange_gain_loss_rows = [row for row in self.get("deductions") if row.is_exchange_gain_loss]
+
+		# the difference is net of the existing exchange gain/loss rows, which this replaces
+		self.set_difference_amount()
+		exchange_gain_loss = flt(
+			self.difference_amount + sum(flt(row.amount) for row in exchange_gain_loss_rows),
+			self.precision("amount", "deductions"),
+		)
 		exchange_gain_loss_row = exchange_gain_loss_rows.pop(0) if exchange_gain_loss_rows else None
 
 		for row in exchange_gain_loss_rows:
@@ -703,6 +712,7 @@ class PaymentEntry(AccountsController):
 		if not exchange_gain_loss:
 			if exchange_gain_loss_row:
 				self.remove(exchange_gain_loss_row)
+				self.set_difference_amount()
 			return
 
 		if not exchange_gain_loss_account:

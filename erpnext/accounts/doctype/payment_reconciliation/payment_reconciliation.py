@@ -1011,6 +1011,11 @@ def reconcile_payments_against_invoices(reconciliation_list):
 
 
 def repost_reconciled_payment_voucher(doc):
+	# reconciling can change the references' rates (amounts are set when reconciling the references),
+	# so the exchange gain/loss is recalculated to keep the entry balanced
+	if doc.doctype == "Payment Entry":
+		doc.set_exchange_gain_loss()
+
 	doc.save()
 	doc.make_gl_entries(cancel=1, adv_adj=1)
 	doc.make_gl_entries(cancel=0, adv_adj=1)

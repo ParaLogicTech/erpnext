@@ -429,11 +429,11 @@ frappe.ui.form.on("Payment Entry", {
 		frm.toggle_display("write_off_difference_amount", (frm.doc.difference_amount && frm.doc.party
 			&& (frm.doc.total_allocated_amount > party_amount)));
 
+		// also when both accounts are in the party's currency: paid at another rate than the references
 		frm.toggle_display("set_exchange_gain_loss",
 			(frm.doc.paid_amount && frm.doc.received_amount && frm.doc.difference_amount
-				&& ((frm.doc.paid_from_account_currency != company_currency
-					|| frm.doc.paid_to_account_currency != company_currency)
-					&& frm.doc.paid_from_account_currency != frm.doc.paid_to_account_currency)));
+				&& (frm.doc.paid_from_account_currency != company_currency
+					|| frm.doc.paid_to_account_currency != company_currency)));
 
 		frm.refresh_fields();
 	},
@@ -790,7 +790,7 @@ frappe.ui.form.on("Payment Entry", {
 			}
 
 			frm.events.apply_taxes(frm);
-			frm.events.set_unallocated_amount(frm);
+			frm.events.set_total_allocated_amount(frm);
 		}
 	},
 
@@ -808,7 +808,7 @@ frappe.ui.form.on("Payment Entry", {
 			}
 
 			frm.events.apply_taxes(frm);
-			frm.events.set_unallocated_amount(frm);
+			frm.events.set_total_allocated_amount(frm);
 		}
 		frm.set_paid_amount_based_on_received_amount = false;
 	},
@@ -1102,7 +1102,13 @@ frappe.ui.form.on("Payment Entry", {
 	set_total_allocated_amount: function(frm) {
 		var total_allocated_amount = 0.0;
 		var base_total_allocated_amount = 0.0;
+		const advance_against_voucher_types = frappe.boot.advance_against_voucher_types || [];
 		$.each(frm.doc.references || [], function(i, row) {
+			// an advance against an order is at the payment's rate, as on the server
+			if (advance_against_voucher_types.includes(row.reference_doctype)) {
+				row.exchange_rate = frm.events.get_party_exchange_rate(frm);
+			}
+
 			row.allocated_amount = flt(row.allocated_amount, precision("paid_amount"));
 			if (row.allocated_amount) {
 				total_allocated_amount += flt(row.allocated_amount);
@@ -1125,25 +1131,20 @@ frappe.ui.form.on("Payment Entry", {
 		}
 		const included_taxes = get_included_taxes(frm);
 
+		// In the party's currency, as on the server
 		if (frm.doc.party) {
-			if (
-				frm.doc.payment_type == "Receive"
-				&& frm.doc.base_total_allocated_amount < frm.doc.base_paid_amount_before_tax + deductions_to_consider
-			) {
-				unallocated_amount = (
-					frm.doc.base_paid_amount_before_tax
-					+ deductions_to_consider
-					- frm.doc.base_total_allocated_amount
-				) / frm.doc.source_exchange_rate;
-			} else if (
-				frm.doc.payment_type == "Pay"
-				&& frm.doc.base_total_allocated_amount < frm.doc.base_received_amount_before_tax - deductions_to_consider
-			) {
-				unallocated_amount = (
-					frm.doc.base_received_amount_before_tax
-					- deductions_to_consider
-					- frm.doc.base_total_allocated_amount
-				) / frm.doc.target_exchange_rate;
+			if (frm.doc.payment_type == "Receive") {
+				unallocated_amount = Math.max(0, (
+					flt(frm.doc.paid_amount_before_tax)
+					+ deductions_to_consider / frm.doc.source_exchange_rate
+					- flt(frm.doc.total_allocated_amount)
+				));
+			} else if (frm.doc.payment_type == "Pay") {
+				unallocated_amount = Math.max(0, (
+					flt(frm.doc.received_amount_before_tax)
+					- deductions_to_consider / frm.doc.target_exchange_rate
+					- flt(frm.doc.total_allocated_amount)
+				));
 			}
 		}
 
