@@ -1118,7 +1118,7 @@ class TransactionController(StockController):
 				mismatch = False
 				for d in other_item_code_rows:
 					other_rate = flt(d.get(rate_field))
-					if abs(flt(other_rate - new_rate)) < 0.01:
+					if abs(flt(other_rate - new_rate)) >= 0.01:
 						mismatch = True
 						break
 
