@@ -138,7 +138,7 @@ class DiscountRule(Document):
 			rule_dict["item_group_lft"] = frappe.get_cached_value("Item Group", rule_dict.get("item_group"), "lft")
 
 		if rule_dict.get("applies_to_item_group"):
-			rule_dict["applies_to_item_group_lft"] = frappe.get_cached_value("Item Group", rule_dict.get("item_group"), "lft")
+			rule_dict["applies_to_item_group_lft"] = frappe.get_cached_value("Item Group", rule_dict.get("applies_to_item_group"), "lft")
 
 		if rule_dict.get("customer_group"):
 			rule_dict["customer_group_lft"] = frappe.get_cached_value("Customer Group", rule_dict.get("customer_group"), "lft")
@@ -264,7 +264,7 @@ def get_filters_dict(item, transaction, user=None):
 	if applies_to_item:
 		filters["applies_to_item"] = applies_to_item.get("name")
 		filters["applies_to_item_brand"] = applies_to_item.get("brand")
-		filters["applies_to_item_item_group"] = applies_to_item.get("item_group")
+		filters["applies_to_item_group"] = applies_to_item.get("item_group")
 
 	return filters
 

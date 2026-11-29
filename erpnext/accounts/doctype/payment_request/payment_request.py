@@ -197,7 +197,7 @@ class PaymentRequest(AccountsController):
 				))
 
 			if self.project and reference_doc.get("project") and self.project != reference_doc.get("project"):
-				frappe.throw(_("{0} {1} in Payment Request does not match with {1} in Reference Document").format(
+				frappe.throw(_("{0} {1} in Payment Request does not match with {2} in Reference Document").format(
 					_("Project"),
 					frappe.bold(self.project),
 					frappe.bold(reference_doc.project),
@@ -622,6 +622,7 @@ class PaymentRequest(AccountsController):
 					frappe.throw(_("Cannot send {0} notification because notifications are muted for this Payment Request").format(
 						notification_key,
 					))
+				return False
 
 			if not self.payment_url:
 				if throw:
@@ -736,7 +737,7 @@ class PaymentRequest(AccountsController):
 		out.grand_total = PaymentRequest.get_balance_payment_request_amount(reference_doc, exclude=exclude)
 		out.currency = reference_doc.get("currency") or erpnext.get_default_currency()
 
-		out.subject = _("Payment Request for {0}").format(reference_doc.get("reference_name"))
+		out.subject = _("Payment Request for {0}").format(reference_doc.name)
 
 		return out
 
@@ -975,7 +976,7 @@ def make_payment_order(source_name, target_doc=None):
 			"payment_request": source_name,
 			"mode_of_payment": source.mode_of_payment,
 			"bank_account": source.bank_account,
-			"account": source.account,
+			"account": source.payment_account,
 		})
 
 	doclist = get_mapped_doc("Payment Request", source_name, {

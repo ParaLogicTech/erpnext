@@ -674,7 +674,7 @@ def get_qty_amount_data_for_cumulative(pr_doc, doc, apply_on_data=None):
 		values.extend(warehouses)
 
 	if apply_on_data:
-		condition = f" and `tab{child_doctype}`.{apply_on_field} in ({','.join(['%s'] * len(apply_on_data))})"
+		condition += f" and `tab{child_doctype}`.{apply_on_field} in ({','.join(['%s'] * len(apply_on_data))})"
 		values.extend(apply_on_data)
 
 	data_set = frappe.db.sql(f"""

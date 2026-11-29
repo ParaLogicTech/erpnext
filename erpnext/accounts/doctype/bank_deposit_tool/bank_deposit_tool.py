@@ -395,7 +395,8 @@ class BankDepositTool(Document):
 
 		if self.mode_of_payment:
 			journal_entries = [d for d in journal_entries if self.mode_of_payment in (d.mode_of_payment, d.deposit_against_mode_of_payment)]
-			journal_entries = journal_entries[:self.limit]
+			if self.limit:
+				journal_entries = journal_entries[:self.limit]
 
 		return journal_entries
 
