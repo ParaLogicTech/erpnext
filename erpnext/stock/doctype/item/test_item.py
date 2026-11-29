@@ -822,6 +822,10 @@ class TestItemValidationsAndUOM(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, new_item(retain_sample=1).insert)
 		new_item(retain_sample=1, has_batch_no=1).insert()
 
+		if not frappe.db.exists("Asset Category", "Computers"):
+			from erpnext.assets.doctype.asset.test_asset import create_asset_category
+
+			create_asset_category()
 		new_item(is_fixed_asset=1, is_stock_item=0, asset_category="Computers").insert()
 
 		item = new_item(is_vehicle=1, has_serial_no=0).insert()

@@ -85,10 +85,17 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(scan_barcode("ITEM-DETAILS-NOTHING"), {})
 
 	def test_scan_packing_slip(self):
-		from erpnext.stock.doctype.packing_slip.test_packing_slip import create_packing_slip, make_test_packing_items
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKED_ITEM,
+			PACKING_MATERIAL,
+			SOURCE_WAREHOUSE,
+			create_packing_slip,
+			make_test_packing_items,
+		)
 
 		make_test_packing_items()
-		make_stock_entry(item_code="_Test Packing Slip Item", target=WAREHOUSE, qty=5, basic_rate=10)
+		make_stock_entry(item_code=PACKED_ITEM, target=SOURCE_WAREHOUSE, qty=5, basic_rate=10)
+		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=5, basic_rate=1)
 		packing_slip = create_packing_slip(qty=1)
 
 		self.addCleanup(frappe.cache.delete_keys, "erpnext:barcode_scan:")

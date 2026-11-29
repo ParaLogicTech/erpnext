@@ -40,6 +40,12 @@ class TestTask(FrappeTestCase):
 		make_item(LABOUR_ITEM, {"is_stock_item": 0, "stock_uom": "Hour"})
 		make_item(NON_SALES_ITEM, {"is_stock_item": 0, "is_sales_item": 0})
 
+		# The first assignment adds the _assign column, and the ALTER TABLE would commit inside a test
+		if not frappe.db.has_column("Task", "_assign"):
+			from frappe.database.schema import add_column
+
+			add_column("Task", "_assign", "Text")
+
 	def setUp(self):
 		# Roll back each test, or a task left Working blocks the employee in the next one
 		frappe.db.savepoint("before_test_task")

@@ -13,12 +13,27 @@ class TestDepartment(FrappeTestCase):
         frappe.delete_doc("Department", doc.name)
 
     def test_root_department_inserted_again(self):
-        # Company fixtures insert the root again for every new company, ignoring the duplicate
-        root = frappe.get_doc({
-            "doctype": "Department", "department_name": "All Departments", "is_group": 1, "parent_department": "",
-        })
-        root.insert(ignore_if_duplicate=True)
-        self.assertFalse(root.parent_department)
+        from frappe.utils.nestedset import get_root_of
+
+        from erpnext.setup.setup_wizard.operations.install_fixtures import install_post_company_fixtures
+
+        frappe.db.savepoint("before_test_root_department")
+        self.addCleanup(frappe.db.rollback, save_point="before_test_root_department")
+        root = get_root_of("Department")
+        root_bounds = frappe.db.get_value("Department", root, ["lft", "rgt"])
+
+        # A new company's fixtures insert the root again, ignoring the duplicate, and its departments under it
+        company = frappe.get_doc({"doctype": "Company", "company_name": "_Test Department Company", "abbr": "_TDC", "default_currency": "INR"})
+        company.db_insert()
+        install_post_company_fixtures(frappe._dict({"company_name": company.name}))
+
+        self.assertEqual(get_root_of("Department"), root)
+        self.assertFalse(frappe.db.get_value("Department", root, "parent_department"))
+        lft, rgt = frappe.db.get_value("Department", root, ["lft", "rgt"])
+        self.assertEqual(lft, root_bounds[0])
+        accounts = frappe.db.get_value("Department", "Accounts - _TDC", ["parent_department", "lft", "rgt"], as_dict=1)
+        self.assertEqual(accounts.parent_department, root)
+        self.assertTrue(lft < accounts.lft < accounts.rgt < rgt)
 
 
 def create_department(department_name, parent_department=None):
