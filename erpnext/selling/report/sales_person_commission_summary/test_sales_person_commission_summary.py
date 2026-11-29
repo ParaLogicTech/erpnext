@@ -124,6 +124,25 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		data = sorted(run_report(date_type="Clearing Date")[1], key=lambda d: d.sales_person)
 		self.assertEqual([(d.name, d.deduction_on_contribution_amount, d.commission_amount) for d in data], [(si.name, 60, 54), (si.name, 40, 36)])
 
+		# Split at the credit note, the two ranges add up to the whole one
+		def commission_by_sales_person(**filters):
+			out = {}
+			for d in run_report(**filters)[1]:
+				out[d.sales_person] = out.get(d.sales_person, 0) + d.commission_amount
+			return out
+
+		with self.subTest("Posting Date"):
+			self.assertEqual(commission_by_sales_person(), {"_Test Sales Person": 50, "_Test Sales Person 1": 36})
+			before = commission_by_sales_person(to_date="2026-11-02")
+			after = commission_by_sales_person(from_date="2026-11-03")
+			self.assertEqual((before, after), ({"_Test Sales Person": 60, "_Test Sales Person 1": 36}, {"_Test Sales Person": -10}))
+
+		# By clearing date the invoice shows only in the range with its clearing date, the last payment
+		with self.subTest("Clearing Date"):
+			self.assertEqual(commission_by_sales_person(date_type="Clearing Date", to_date="2026-11-04"), {})
+			self.assertEqual(commission_by_sales_person(date_type="Clearing Date", from_date="2026-11-05"),
+				{"_Test Sales Person": 54, "_Test Sales Person 1": 36})
+
 	def test_filters(self):
 		si = make_invoice([(600, CATEGORY, 10), (400, None, 0)], "2026-11-02")
 		# Invoiced before the period, cleared in it

@@ -185,6 +185,11 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		self.assertEqual((group.party, group.tax_id, group.payment_terms, group.credit_limit),
 			(CUSTOMER, "AR-TAX-1", "_Test Payment Term Template", 5000))
 
+		# With a second level the customer's rows are groups, and its total still gets the party's details
+		group = get_data(group_by="Group by Customer", group_by_2="Group by Territory")[0].rows[0]
+		total = frappe._dict(group.totals)
+		self.assertEqual((group.rows[0].get("_isGroup"), total.party_name, total.currency), (1, CUSTOMER, "INR"))
+
 	def test_date_range_totals(self):
 		make_invoice(100, "2025-01-10")
 		within = make_invoice(200, "2025-03-10")
