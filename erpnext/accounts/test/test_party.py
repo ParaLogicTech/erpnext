@@ -245,6 +245,9 @@ class TestParty(FrappeTestCase):
 		self.assertRaises(PartyDisabled, validate_party_frozen_disabled, "Letter of Credit", loc.name)
 
 	def test_taxes(self):
+		# Tax Rules from other tests match a customer without an address
+		frappe.db.delete("Tax Rule", {"company": COMPANY})
+
 		self.assertIsNone(set_taxes(None, CUSTOMER, "Customer"))
 		self.assertIsNone(set_taxes(COMPANY, CUSTOMER, "Customer"))
 		frappe.db.set_value("Sales Taxes and Charges Template", "_Test Tax 1 - _TC", "is_default", 1)
