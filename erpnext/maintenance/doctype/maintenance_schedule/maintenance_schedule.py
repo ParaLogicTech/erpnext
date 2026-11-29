@@ -51,7 +51,7 @@ class MaintenanceSchedule(TransactionBase):
 			if date_template_pair not in date_template_pairs:
 				date_template_pairs.add(date_template_pair)
 			else:
-				frappe.throw(_("Row {0}: Duplicate schedule found".format(d.idx)))
+				frappe.throw(_("Row {0}: Duplicate schedule found").format(d.idx))
 
 	def sort_schedules(self):
 		self.schedules.sort(key=lambda x: x.get("scheduled_date"))
@@ -190,20 +190,20 @@ def schedule_next_service_template(
 	future_reference_date = add_days(schedule.reference_date, remind_days_before)
 	future_rows = [d for d in doc.get("schedules") if getdate(d.scheduled_date) > future_reference_date]
 
+	# Without a reference, rows can't be matched by reference: they would match every row without one
+	has_reference = schedule.reference_doctype and schedule.reference_name
+	reference_rows = [d for d in doc.get("schedules") if (
+		has_reference
+		and d.reference_doctype == schedule.reference_doctype
+		and d.reference_name == schedule.reference_name
+	)]
+
 	if service_type == "Maintenance":
-		existing_row = [d for d in doc.get("schedules") if (
-			d.reference_doctype == schedule.reference_doctype
-			and d.reference_name == schedule.reference_name
-			and d.service_type == "Maintenance"
-		)]
+		existing_row = [d for d in reference_rows if d.service_type == "Maintenance"]
 		if not existing_row:
 			existing_row = [d for d in future_rows if d.service_type == "Maintenance"]
 	else:
-		existing_row = [d for d in doc.get("schedules") if (
-			d.reference_doctype == schedule.reference_doctype
-			and d.reference_name == schedule.reference_name
-			and d.service_template == template_details.next_service_template
-		)]
+		existing_row = [d for d in reference_rows if d.service_template == template_details.next_service_template]
 		if not existing_row:
 			existing_row = [d for d in future_rows if d.service_template == template_details.next_service_template]
 
@@ -429,7 +429,7 @@ def send_maintenance_schedule_reminder_notifications():
 			frappe.db.rollback()
 			frappe.log_error(
 				title="Error sending Maintenance Schedule Reminder Notification",
-				reference_doctype="Maintenance Scheduler",
+				reference_doctype="Maintenance Schedule",
 				reference_name=d.ms_name,
 			)
 			frappe.db.commit()

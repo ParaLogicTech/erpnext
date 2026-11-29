@@ -51,7 +51,7 @@ class OpportunityERP(Opportunity):
 
 		dup = frappe.get_value("Opportunity", filters=filters)
 		if dup:
-			frappe.throw(_("{0} already exists for this scheduled maintenance".format(frappe.get_desk_link("Opportunity", dup))))
+			frappe.throw(_("{0} already exists for this scheduled maintenance").format(frappe.get_desk_link("Opportunity", dup)))
 
 	def set_item_details(self):
 		for d in self.items:

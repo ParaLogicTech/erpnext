@@ -1996,6 +1996,9 @@ def make_packing_slip(work_orders, package_type=None, target_doc=None):
 
 	# Map from Work Orders
 	for wo_doc in pack_from_work_orders:
+		# A new Packing Slip has the user's default company, so take the Work Order's
+		if wo_doc.company and not target_doc.get("items"):
+			target_doc.company = wo_doc.company
 		if wo_doc.customer and not target_doc.customer:
 			target_doc.customer = wo_doc.customer
 		if wo_doc.fg_warehouse and not target_doc.target_warehouse:

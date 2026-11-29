@@ -681,7 +681,7 @@ def create_service_template_tasks(project, exp_start_date=None):
 
 	project_doc = frappe.get_doc("Project", project)
 	if not project_doc.service_templates:
-		frappe.throw(_("No Service Template set in {0}".format(get_link_from_name("Project", project))))
+		frappe.throw(_("No Service Template set in {0}").format(get_link_from_name("Project", project)))
 
 	tasks_created = []
 	tasks_exists = False
@@ -1061,7 +1061,7 @@ def reopen_task(task):
 	task_doc.check_clocking_permission()
 
 	if task_doc.status not in ["Completed", "Cancelled"]:
-		frappe.throw(_("Cannot resume {0} because its status is {1}").format(
+		frappe.throw(_("Cannot reopen {0} because its status is {1}").format(
 			get_link(task_doc),
 			frappe.bold(task_doc.status),
 		))
@@ -1283,7 +1283,7 @@ def check_task_assigned(task_doc, throw=False):
 		return True
 
 	if throw:
-		frappe.throw(_("{0} is not set for {0}").format(
+		frappe.throw(_("{0} is not set for {1}").format(
 			task_doc.meta.get_label("assigned_to"),
 			get_link(task_doc),
 		))
@@ -1424,7 +1424,7 @@ def check_employee_attendance(employee, date=None, throw=False):
 
 	date = getdate(date)
 
-	attendance = get_employee_attendance(employee)
+	attendance = get_employee_attendance(employee, date)
 	if not attendance and throw:
 		frappe.throw(_("{0} ({1}) does not have an attendance for {2}. Cannot start task without attendance").format(
 			frappe.bold(frappe.get_cached_value("Employee", employee, "employee_name")),
