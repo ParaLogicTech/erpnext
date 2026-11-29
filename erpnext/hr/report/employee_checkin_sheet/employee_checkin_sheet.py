@@ -259,7 +259,7 @@ def calculate_totals(employee, data, filters):
 		elif attendance_status == "On Leave":
 			leave_details = leave_type_map.get(d.leave_type, frappe._dict())
 
-			if not d.is_holiday or leave_details.include_holidays:
+			if not d.is_holiday or leave_details.include_holiday:
 				totals["total_leave"] += 1
 
 		elif attendance_status == "Holiday":
@@ -269,7 +269,7 @@ def calculate_totals(employee, data, filters):
 			leave_details = leave_type_map.get(d.leave_type, frappe._dict())
 			leave_count = 0.5 if attendance_status == "Half Day" else 1
 
-			if not d.is_holiday or leave_details.include_holidays:
+			if not d.is_holiday or leave_details.include_holiday:
 				if leave_details.is_lwp:
 					totals["total_deduction"] += leave_count
 					totals["total_lwp"] += leave_count
