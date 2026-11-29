@@ -27,7 +27,7 @@ def execute(filters=None):
 	columns = get_columns(filters)
 
 	frappe.utils.call_hook_method(
-		"update_monthly_trial_balance_report",
+		"update_trial_balance_report",
 		data=data,
 		columns=columns,
 		filters=filters,

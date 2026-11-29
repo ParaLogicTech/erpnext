@@ -105,9 +105,14 @@ class ItemsToBeBilled:
 	def get_select_fields_and_joins(self, doctype):
 		fieldnames = self.get_fieldnames()
 
+		if frappe.get_meta(doctype + " Item").has_field("project"):
+			project_field = "IF(i.project IS NULL or i.project = '', o.project, i.project) as project"
+		else:
+			project_field = "o.project"
+
 		select_fields = [
 			"o.name", "o.company", "o.branch",
-			"o.creation", "o.currency", "o.project",
+			"o.creation", "o.currency", project_field,
 			f"o.{fieldnames.party} as party", f"o.{fieldnames.party_name} as party_name",
 			"i.item_code", "i.item_name", "i.warehouse", "i.name as row_name",
 			"i.idx",

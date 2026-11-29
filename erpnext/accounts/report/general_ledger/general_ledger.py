@@ -58,11 +58,11 @@ def validate_filters(filters, account_details):
 	elif filters.account_filter == "Multiple Accounts":
 		filters.account_list = frappe.parse_json(filters.accounts) or []
 
-	filters.account_list = get_accounts_with_children(filters.account_list)
-
 	for account in filters.account_list:
 		if not account_details.get(account):
 			frappe.throw(_("Account {0} does not exists").format(account))
+
+	filters.account_list = get_accounts_with_children(filters.account_list)
 
 	if filters.from_date > filters.to_date:
 		frappe.throw(_("From Date must be before To Date"))
@@ -166,7 +166,9 @@ def get_result(filters, account_details, accounting_dimensions):
 	gl_entries = get_gl_entries(filters, accounting_dimensions)
 
 	voucher_nos = set((d.voucher_type, d.voucher_no) for d in gl_entries)
-	supplier_invoice_no_map = get_supplier_invoice_nos(voucher_nos)
+	# Bill nos are shown against payments, also when the bill itself isn't in the report
+	against_voucher_nos = set((d.against_voucher_type, d.against_voucher) for d in gl_entries if d.against_voucher)
+	supplier_invoice_no_map = get_supplier_invoice_nos(voucher_nos | against_voucher_nos)
 	invoice_details = get_invoice_details(filters, voucher_nos)
 
 	if not filters.get("merge_similar_entries"):
@@ -230,6 +232,14 @@ def get_result(filters, account_details, accounting_dimensions):
 def get_gl_entries(filters, accounting_dimensions):
 	currency_map = get_currency(filters)
 	filters.ledger_currency = currency_map.get("presentation_currency") or currency_map.get("company_currency")
+
+	# An Account Group without accounts has no entries, rather than all of them
+	if filters.account_filter == "Account Group" and filters.account_group and not filters.account_list:
+		return []
+
+	if filters.get("include_default_book_entries"):
+		filters.company_fb = frappe.get_cached_value("Company", filters.company or get_default_company(), "default_finance_book")
+
 	dimensions_fields = ", " + ", ".join([f"gle.{d.fieldname}" for d in accounting_dimensions]) if accounting_dimensions else ""
 
 	sales_person_join = ""
@@ -341,7 +351,7 @@ def get_conditions(filters, accounting_dimensions):
 		if voucher_filter_method == "Posted Against Voucher":
 			conditions.append("gle.against_voucher = %(voucher_no)s")
 		elif voucher_filter_method == "Posted By and Against Voucher":
-			conditions.append("gle.voucher_no = %(voucher_no)s or gle.against_voucher = %(voucher_no)s")
+			conditions.append("(gle.voucher_no = %(voucher_no)s or gle.against_voucher = %(voucher_no)s)")
 		else:
 			conditions.append("gle.voucher_no = %(voucher_no)s")
 

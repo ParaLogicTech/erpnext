@@ -289,7 +289,9 @@ class PaymentAgeingReport:
 
 			sales_team_join = ""
 			if voucher_type == "Sales Invoice":
-				sales_team_join = "left join `tabSales Team` sp on sp.parent = v.name"
+				# With a Sales Person filter, the contribution is the filtered sales persons' share
+				sales_person_condition = "and sp.sales_person in %(sales_person)s" if self.filters.sales_person else ""
+				sales_team_join = f"left join `tabSales Team` sp on sp.parent = v.name and sp.parenttype = 'Sales Invoice' {sales_person_condition}"
 				select_fields += [
 					"GROUP_CONCAT(DISTINCT sp.sales_person SEPARATOR ', ') as sales_person",
 					"sum(ifnull(sp.allocated_percentage, 100)) as allocated_percentage",
@@ -301,9 +303,9 @@ class PaymentAgeingReport:
 				select v.name as against_voucher, {select_fields_str}
 				from `tab{voucher_type}` v
 				{sales_team_join}
-				where v.name in %s
+				where v.name in %(voucher_nos)s
 				group by v.name
-			""", [voucher_nos], as_dict=1)
+			""", {"voucher_nos": list(voucher_nos), "sales_person": list(self.filters.sales_person or [])}, as_dict=1)
 
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
@@ -346,7 +348,6 @@ class PaymentAgeingReport:
 		for gle in self.payment_gles:
 			row = gle
 			row.payment_amount = flt(row[self.payment_dr_or_cr]) - flt(row[self.invoice_dr_or_cr])
-			row.allocated_payment_amount = flt(flt(row.payment_amount) * flt(row.allocated_percentage) / 100)
 
 			# Voucher details
 			voucher_details = None
@@ -381,6 +382,9 @@ class PaymentAgeingReport:
 
 			for account in self.adjustment_details.accounts:
 				row["adj_" + scrub(account)] = adjustments_obj.get(account, 0)
+
+			# The invoice's Sales Team share, set from the voucher details above
+			row.allocated_payment_amount = flt(flt(row.payment_amount) * flt(row.allocated_percentage) / 100)
 
 			# Ageing data
 			if self.filters.ageing_based_on == "Due Date":
@@ -417,7 +421,7 @@ class PaymentAgeingReport:
 				if not row.branch or row.branch != self.filters.branch:
 					continue
 			if self.filters.project:
-				if not row.project or row.project != self.filters.project:
+				if not row.project or row.project not in self.filters.project:
 					continue
 
 			rows.append(row)
@@ -459,12 +463,17 @@ class PaymentAgeingReport:
 				group_object.totals["voucher_no"] = "'{0}: {1}'".format(_(group_object.group_label), group_object.group_value or "None")
 
 			if group_object.group_field == "party":
+				# With a second grouping level, the first rows are groups
+				first_row = group_object.rows[0]
+				while first_row.get("_isGroup"):
+					first_row = first_row.rows[0]
+
 				group_object.totals["party"] = group_object.group_value
-				group_object.totals["party_name"] = group_object.rows[0].get("party_name")
-				group_object.totals["currency"] = group_object.rows[0].get("currency")
-				group_object.totals["account_manager"] = group_object.rows[0].get("account_manager")
-				group_object.totals["customer_group"] = group_object.rows[0].get("customer_group")
-				group_object.totals["territory"] = group_object.rows[0].get("customer_territory")
+				group_object.totals["party_name"] = first_row.get("party_name")
+				group_object.totals["currency"] = first_row.get("currency")
+				group_object.totals["account_manager"] = first_row.get("account_manager")
+				group_object.totals["customer_group"] = first_row.get("customer_group")
+				group_object.totals["territory"] = first_row.get("customer_territory")
 
 		return group_report_data(
 			data,
@@ -487,7 +496,7 @@ class PaymentAgeingReport:
 			"colors": ["light-blue", "blue", "purple", "orange", "red"],
 			"type": "percentage",
 			"fieldtype": "Currency",
-			"options": getattr(self, "account_currency", None),
+			"options": self.filters.account_currency,
 		}
 
 	def get_columns(self):

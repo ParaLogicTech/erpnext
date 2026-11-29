@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, formatdate, get_link_to_form, getdate
+from frappe.utils import add_to_date, cint, cstr, formatdate, get_link_to_form, getdate
 from frappe.utils.dashboard import cache_source
 from frappe.utils.dateutils import get_from_date_from_timespan, get_period_beginning, get_period_ending
 from frappe.utils.nestedset import get_descendants_of
@@ -56,6 +56,12 @@ class AccountBalanceTimeline:
 	def validate_filters(self):
 		self.filters.accumulated_values = cint(self.filters.accumulated_values)
 
+		# The MultiSelect filter gives a comma separated string
+		root_types = self.filters.root_type or []
+		if isinstance(root_types, str):
+			root_types = root_types.split(",")
+		self.root_types = [cstr(d).strip() for d in root_types if cstr(d).strip()]
+
 		if self.filters.account and not frappe.db.exists("Account", self.filters.account):
 			frappe.throw(
 				_("Account {0} does not exists in the dashboard chart {1}").format(
@@ -78,8 +84,8 @@ class AccountBalanceTimeline:
 			accounts_filters["company"] = self.filters.company
 		if self.filters.account_type:
 			accounts_filters["account_type"] = self.filters.account_type
-		if self.filters.root_type:
-			accounts_filters["root_type"] = ("in", self.filters.root_type)
+		if self.root_types:
+			accounts_filters["root_type"] = ("in", self.root_types)
 
 		accounts = []
 		if self.filters.account:
@@ -153,7 +159,7 @@ class AccountBalanceTimeline:
 
 		for account, filtered_gles in gle_map.items():
 			if filtered_gles:
-				dataset = self.build_dataset(filtered_gles, dataset_name=account)
+				dataset = self.build_dataset(filtered_gles, dataset_name=account, root_type=filtered_gles[0].root_type)
 				datasets.append(dataset)
 
 	def build_root_type_result(self, datasets):
@@ -226,13 +232,13 @@ class AccountBalanceTimeline:
 
 	def get_dataset_name(self):
 		if self.filters.account:
-			self.dataset_name = self.filters.account
+			return self.filters.account
 		elif self.filters.account_type:
-			self.dataset_name = _("{0} Accounts Balance".format(self.filters.account_type))
-		elif self.filters.root_type and len(self.filters.root_type) == 1:
-			self.dataset_name = _("{0} Accounts Balance".format(self.filters.root_type))
+			return _("{0} Accounts Balance").format(_(self.filters.account_type))
+		elif len(self.root_types) == 1:
+			return _("{0} Accounts Balance").format(_(self.root_types[0]))
 		else:
-			self.dataset_name = self.chart_name or _("Account Balance Timeline")
+			return self.chart_name or _("Account Balance Timeline")
 
 	def get_currency(self):
 		if self.filters.company:

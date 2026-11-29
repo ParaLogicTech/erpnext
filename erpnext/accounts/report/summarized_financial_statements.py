@@ -380,9 +380,9 @@ class SummarizedFinancialReport:
 				try:
 					values[f] = frappe.safe_eval(d.expression, eval_globals, eval_locals=variable_context)
 				except Exception as e:
-					frappe.msgprint(_("Error evaluating variable {0}: {1}".format(
+					frappe.msgprint(_("Error evaluating variable {0}: {1}").format(
 						frappe.bold(d.variable_name), repr(e),
-					)), indicator="orange")
+					), indicator="orange")
 
 			variable_values[d.variable_name] = values
 
@@ -436,9 +436,9 @@ class SummarizedFinancialReport:
 			try:
 				formula_values[f] = frappe.safe_eval(row.options, eval_globals, eval_locals=formula_context)
 			except Exception as e:
-				frappe.msgprint(_("Error evaluating formula {0} on Row #{1}: {2}".format(
+				frappe.msgprint(_("Error evaluating formula {0} on Row #{1}: {2}").format(
 					frappe.bold(row.section_name), row.idx, repr(e),
-				)), indicator="orange")
+				), indicator="orange")
 
 		return formula_values
 
@@ -659,6 +659,7 @@ class SummarizedFinancialReport:
 		row["format_precision"] = d.format_precision
 		row["currency"] = erpnext.get_company_currency(self.filters.company)
 		row["right_align"] = d.right_align
+		row["reverse_sign"] = d.reverse_sign
 		row["indent"] = cint(indent)
 		row["is_child"] = cint(indent) > 0
 
@@ -842,7 +843,7 @@ class SummarizedFinancialReport:
 			]
 
 			if dimension_field:
-				fields.append(self.filters.dimension_field)
+				fields.append(dimension_field)
 
 			fields += extra_dimension_fields
 
