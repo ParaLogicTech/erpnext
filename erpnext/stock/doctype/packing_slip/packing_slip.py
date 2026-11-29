@@ -2063,6 +2063,8 @@ def map_target_document(target_doctype, target_doc, packing_slip):
 
 	if not target_doc:
 		target_doc = frappe.new_doc(target_doctype)
+		if target_doc.meta.has_field("company"):
+			target_doc.company = packing_slip.company
 
 	if (
 		packing_slip.customer and not target_doc.get("customer") and target_doc.meta.has_field("customer")

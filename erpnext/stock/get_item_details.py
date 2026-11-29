@@ -1084,9 +1084,11 @@ def get_item_price(args, item_code, ignore_party=False):
 			if has_uom_other_than_stock_uom:
 				return has_uom_other_than_stock_uom[0]
 
-		return convertible_prices[0] if convertible_prices else None
+			return convertible_prices[0]
 
-	return prices[0] if prices else None
+	# A price without a UOM applies to any UOM
+	prices_without_uom = [d for d in prices if not d.uom]
+	return prices_without_uom[0] if prices_without_uom else None
 
 
 def get_last_purchase_rate(
@@ -1168,8 +1170,8 @@ def get_pos_profile_item_details(args, pos_profile=None):
 def get_serial_nos_by_fifo(args, sales_order=None):
 	if frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
 		return "\n".join(frappe.db.sql_list("""select name from `tabSerial No`
-			where item_code=%(item_code)s and warehouse=%(warehouse)s and
-			sales_order=IF(%(sales_order)s IS NULL, sales_order, %(sales_order)s)
+			where item_code=%(item_code)s and warehouse=%(warehouse)s
+			and ifnull(sales_order, '') = ifnull(%(sales_order)s, '')
 			order by purchase_date, purchase_time
 			asc limit %(qty)s""",
 			{
@@ -1183,10 +1185,10 @@ def get_serial_nos_by_fifo(args, sales_order=None):
 def get_serial_no_batchwise(args, sales_order=None):
 	if frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
 		return "\n".join(frappe.db.sql_list("""select name from `tabSerial No`
-			where item_code=%(item_code)s and warehouse=%(warehouse)s and
-			sales_order=IF(%(sales_order)s IS NULL, sales_order, %(sales_order)s)
-			and batch_no=IF(%(batch_no)s IS NULL, batch_no, %(batch_no)s) order
-			by purchase_date, purchase_time limit %(qty)s""", {
+			where item_code=%(item_code)s and warehouse=%(warehouse)s
+			and ifnull(sales_order, '') = ifnull(%(sales_order)s, '')
+			and (%(batch_no)s IS NULL or batch_no = %(batch_no)s)
+			order by purchase_date, purchase_time limit %(qty)s""", {
 				"item_code": args.item_code,
 				"warehouse": args.warehouse,
 				"batch_no": args.batch_no,
@@ -1243,7 +1245,7 @@ def get_item_packaging_details(item_code, carton_type=None, weight_uom=None, get
 
 	item_doc = frappe.get_cached_doc("Item", item_code) if item_code else frappe._dict()
 
-	package_row = [d for d in item_doc.get("package_types") if cstr(d.carton_type) == cstr(carton_type)]
+	package_row = [d for d in item_doc.get("package_types") or [] if cstr(d.carton_type) == cstr(carton_type)]
 	package_row = package_row[0] if package_row else None
 	if not package_row and item_doc.get("package_types") and cint(get_default):
 		package_row = item_doc.package_types[0]
@@ -1284,7 +1286,7 @@ def get_conversion_factor(item_code, uom):
 		template_item = frappe.get_cached_doc("Item", item.variant_of)
 		template_item_conversion_factors = dict([(c.uom, c.conversion_factor) for c in template_item.uoms])
 		if uom in template_item_conversion_factors:
-			conversion_factor = flt(item_conversion_factors.get(uom))
+			conversion_factor = flt(template_item_conversion_factors.get(uom))
 
 	# then look for global conversion factor for stock uom first then the rest of the item's convertible uoms
 	if not conversion_factor:
@@ -1458,7 +1460,7 @@ def apply_price_list(args, as_doc=False, doc=None):
 			children.append(item_details)
 
 	if as_doc:
-		args.price_list_currency = parent.price_list_currency,
+		args.price_list_currency = parent.price_list_currency
 		args.plc_conversion_rate = parent.plc_conversion_rate
 		if args.get("items"):
 			for i, item in enumerate(args.get("items")):
