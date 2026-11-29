@@ -50,6 +50,8 @@ class TestTask(FrappeTestCase):
 		# Roll back each test, or a task left Working blocks the employee in the next one
 		frappe.db.savepoint("before_test_task")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_task")
+		# Tests send the assignment notification email at once, and sending it commits
+		self.enterContext(patch("frappe.are_emails_muted", return_value=True))
 
 	def test_circular_reference(self):
 		task1 = create_task("_Test Task 1", add_days(nowdate(), -15), add_days(nowdate(), -10))
