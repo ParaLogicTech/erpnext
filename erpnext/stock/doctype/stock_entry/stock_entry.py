@@ -1392,7 +1392,7 @@ class StockEntry(TransactionController):
 
 			if alternative_item_code and alternative_required_item:
 				required_item_row = alternative_required_item
-				self.modify_row_for_alternative_item(item, alternative_required_item)
+				self.modify_row_for_alternative_item(item, alternative_item_code)
 			else:
 				required_item_row = wo_required_items_dict.get(item.item_code)
 
