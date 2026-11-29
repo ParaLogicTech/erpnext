@@ -34,7 +34,7 @@ class ExchangeRateRevaluation(Document):
 		self.validate_mandatory()
 		company_currency = erpnext.get_company_currency(self.company)
 		precision = get_field_precision(frappe.get_meta("Exchange Rate Revaluation Account")
-			.get_field("new_balance_in_base_currency"), company_currency)
+			.get_field("new_balance_in_base_currency"), currency=company_currency)
 
 		account_details = self.get_accounts_from_gle()
 		for d in account_details:
