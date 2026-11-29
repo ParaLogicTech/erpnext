@@ -1,21 +1,35 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 import json
+from unittest.mock import MagicMock
 
 import frappe
 import frappe.permissions
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import add_days, flt, getdate, nowdate
+from frappe.utils import add_days, add_to_date, flt, getdate, now_datetime, nowdate
 
 from erpnext.controllers.stock_controller import WarehouseRequired
 from erpnext.controllers.transaction_controller import update_child_items
 from erpnext.manufacturing.doctype.work_order.work_order import create_work_orders
+from erpnext.projects.doctype.task.test_task import make_service_template
 from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
 from erpnext.selling.doctype.sales_order.sales_order import (
+	close_or_unclose_sales_orders,
+	create_pick_list,
+	get_events,
+	get_supplier,
+	make_appointment,
 	make_delivery_note,
+	make_delivery_note_from_packing_slips,
 	make_material_request,
+	make_packing_slip,
+	make_proforma_invoice,
+	make_project,
+	make_purchase_invoice,
+	make_purchase_order,
 	make_raw_material_request,
 	make_sales_invoice,
+	update_status,
 )
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -950,6 +964,355 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(so.items[1].alt_uom_qty, 10)
 
 		self.assertEqual(so.total_alt_uom_qty, 60)
+
+
+class TestSalesOrderStatusAndMappers(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_item("_Test SO Service Item", {"is_stock_item": 0})
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_so_mappers")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_so_mappers")
+
+	def test_close_and_reopen(self):
+		coupon = make_coupon_code("_Test SO Service Item")
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
+		so.coupon_code = coupon
+		so.insert()
+		so.submit()
+		self.assertEqual(frappe.db.get_value("Coupon Code", coupon, "used"), 1)
+
+		close_or_unclose_sales_orders(json.dumps([so.name]), "Closed")
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "Closed")
+
+		close_or_unclose_sales_orders(json.dumps([so.name]), "Draft")
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "To Bill")
+
+		# Closing and reopening doesn't give the coupon back
+		update_status("Closed", so.name)
+		update_status("Draft", so.name)
+		self.assertEqual(frappe.db.get_value("Coupon Code", coupon, "used"), 1)
+
+		# Cancelling does, also when the order is closed
+		update_status("Closed", so.name)
+		frappe.get_doc("Sales Order", so.name).cancel()
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "Cancelled")
+		self.assertEqual(frappe.db.get_value("Coupon Code", coupon, "used"), 0)
+
+	def test_close_skips_completed_orders(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+		si = make_sales_invoice(so.name)
+		si.insert()
+		si.submit()
+
+		close_or_unclose_sales_orders(json.dumps([so.name]), "Closed")
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "Completed")
+
+	def test_cancel_with_submitted_documents(self):
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=10, basic_rate=100)
+		so = make_sales_order(qty=2)
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 1
+		dn.insert()
+		dn.submit()
+		assert_cannot_cancel(self, so.name)
+
+		dn.cancel()
+		si = make_sales_invoice(so.name)
+		si.insert()
+		si.submit()
+		assert_cannot_cancel(self, so.name)
+
+	@change_settings("Selling Settings", {"allow_against_multiple_purchase_orders": 0})
+	def test_validate_po(self):
+		so = make_sales_order(qty=1, rate=100, do_not_save=True)
+		so.po_no = "_Test SO PO 1"
+		so.po_date = add_days(nowdate(), 5)
+		so.delivery_date = so.items[0].delivery_date = add_days(nowdate(), 1)
+		self.assertRaises(frappe.ValidationError, so.insert)
+
+		so.po_date = nowdate()
+		so.insert()
+
+		# The same customer's purchase order on another order is only a warning
+		frappe.clear_messages()
+		other = frappe.copy_doc(so)
+		other.insert()
+		self.assertIn("_Test SO PO 1", str(frappe.get_message_log()))
+
+	def test_validate_serial_no_based_delivery(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
+		so.items[0].ensure_delivery_based_on_produced_serial_no = 1
+		self.assertRaises(frappe.ValidationError, so.insert)
+
+		serial_item = make_item("_Test SO Serialized Item", {"is_stock_item": 1, "has_serial_no": 1, "serial_no_series": "SOSN-.####"}).name
+		so.items[0].item_code = serial_item
+		# No active BOM
+		self.assertRaises(frappe.ValidationError, so.insert)
+
+		# The same item with and without it
+		so.append("items", {"item_code": serial_item, "qty": 1, "rate": 100, "delivery_date": so.items[0].delivery_date})
+		self.assertRaises(frappe.ValidationError, so.validate_serial_no_based_delivery)
+		so.items.reverse()
+		self.assertRaises(frappe.ValidationError, so.validate_serial_no_based_delivery)
+
+	def test_supplier_after_purchase_order(self):
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test SO Service Item", "qty": 2, "rate": 100, "supplier": "_Test Supplier", "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 3, "rate": 100, "supplier": "_Test Supplier 1", "warehouse": "_Test Warehouse - _TC"},
+		])
+
+		self.assertEqual(names(get_supplier("Supplier", "", "name", 0, 20, {"parent": so.name})), ["_Test Supplier", "_Test Supplier 1"])
+
+		frappe.flags.args = frappe._dict({"default_supplier": "_Test Supplier 1"})
+		self.addCleanup(setattr, frappe.flags, "args", None)
+		po = make_purchase_order(so.name)
+		self.assertEqual(po.supplier, "_Test Supplier 1")
+		self.assertEqual([(d.sales_order_item, d.qty) for d in po.items], [(d.name, d.qty) for d in so.items])
+
+		po.items = po.items[1:]
+		po.insert()
+		po.submit()
+		self.assertEqual(names(get_supplier("Supplier", "", "name", 0, 20, {"parent": so.name})), ["_Test Supplier"])
+
+		# Only what isn't ordered yet is mapped
+		self.assertEqual([d.sales_order_item for d in make_purchase_order(so.name).items], [so.items[0].name])
+
+		# The ordered row's supplier can't change, whichever row of the same item comes first
+		frappe.db.set_value("Sales Order Item", so.items[0].name, "modified", add_to_date(now_datetime(), seconds=10), update_modified=False)
+		so.reload()
+		so.save()
+		so.items[1].supplier = "_Test Supplier"
+		self.assertRaises(frappe.ValidationError, so.save)
+
+	def test_drop_ship_purchase_order(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=2, rate=100, do_not_save=True)
+		so.items[0].delivered_by_supplier = 1
+		self.assertRaises(frappe.ValidationError, so.insert)
+
+		so.items[0].supplier = "_Test Supplier"
+		so.insert()
+		so.submit()
+
+		po = make_purchase_order(so.name)
+		self.assertEqual((po.customer, po.items[0].qty), ("_Test Customer", 2))
+		self.assertEqual(po.items[0].schedule_date, so.items[0].delivery_date)
+
+	def test_make_purchase_invoice(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=2, rate=100)
+		pi = make_purchase_invoice("_Test Supplier", so.name)
+
+		self.assertEqual((pi.supplier, pi.update_stock, pi.discount_amount), ("_Test Supplier", 1, 0))
+		self.assertEqual([(d.qty, d.rate, d.price_list_rate) for d in pi.items], [(2, 0, 0)])
+
+	def test_make_project_and_appointment(self):
+		template = make_service_template()
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
+		so.items[0].service_template = template.name
+		so.append("items", frappe.copy_doc(so.items[0]))
+		so.append("sales_team", {"sales_person": "_Test Sales Person", "allocated_percentage": 100})
+		so.insert()
+		so.submit()
+
+		project = make_project(so.name)
+		self.assertEqual((project.sales_order, project.customer, project.sales_person), (so.name, "_Test Customer", "_Test Sales Person"))
+		self.assertEqual([(d.service_template, d.sales_order) for d in project.service_templates], [(template.name, so.name)])
+
+		appointment = make_appointment(so.name)
+		self.assertEqual((appointment.appointment_for, appointment.party_name), ("Customer", "_Test Customer"))
+		self.assertEqual([d.service_template for d in appointment.service_templates], [template.name])
+
+		appointment.flags.ignore_mandatory = True
+		appointment.flags.ignore_validate = True
+		appointment.insert()
+		self.assertRaises(frappe.ValidationError, make_appointment, so.name)
+
+	def test_make_proforma_invoice(self):
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test SO Service Item", "qty": 4, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 50, "warehouse": "_Test Warehouse - _TC"},
+		])
+
+		proforma = make_proforma_invoice(so.name)
+		self.assertEqual([(d.sales_order_item, d.qty) for d in proforma.items], [(d.name, d.qty) for d in so.items])
+		proforma.items[0].qty = 3
+		proforma.items = proforma.items[:1]
+		proforma.insert()
+		proforma.submit()
+
+		# Only what isn't on a Proforma Invoice yet
+		proforma = make_proforma_invoice(so.name)
+		self.assertEqual([(d.sales_order_item, d.qty) for d in proforma.items], [(so.items[0].name, 1), (so.items[1].name, 1)])
+
+		# Only the items, into an existing invoice
+		frappe.flags.args = frappe._dict({"only_items": 1})
+		self.addCleanup(setattr, frappe.flags, "args", None)
+		target = frappe.new_doc("Proforma Invoice")
+		target.customer = "_Test Customer 1"
+		target = make_proforma_invoice(so.name, target)
+		self.assertEqual((target.customer, len(target.items)), ("_Test Customer 1", 2))
+
+	def test_create_pick_list(self):
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=10, basic_rate=100)
+		so = make_sales_order(qty=5)
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 2
+		dn.insert()
+		dn.submit()
+
+		pick_list = create_pick_list(so.name)
+		self.assertEqual([(d.sales_order_item, d.qty, d.stock_qty) for d in pick_list.locations], [(so.items[0].name, 3, 3)])
+
+	def test_get_events(self):
+		so = make_sales_order(qty=1, rate=100, do_not_save=True)
+		so.delivery_date = so.items[0].delivery_date = add_days(nowdate(), 3)
+		so.insert()
+
+		events = get_events(nowdate(), add_days(nowdate(), 5))
+		self.assertIn(so.name, [d.name for d in events])
+		self.assertNotIn(so.name, [d.name for d in get_events(add_days(nowdate(), 4), add_days(nowdate(), 5))])
+
+	def test_on_recurring(self):
+		reference = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
+		reference.transaction_date = "2030-01-01"
+		reference.delivery_date = reference.items[0].delivery_date = "2030-01-11"
+		reference.insert()
+
+		new_order = frappe.copy_doc(reference)
+		new_order.transaction_date = getdate("2030-02-01")
+		auto_repeat = MagicMock()
+
+		# The next schedule date after the reference's delivery date
+		auto_repeat.get_next_schedule_date.return_value = getdate("2030-02-11")
+		new_order.on_recurring(reference, auto_repeat)
+		self.assertEqual((new_order.delivery_date, new_order.items[0].delivery_date), (getdate("2030-02-11"), getdate("2030-02-11")))
+
+		# Unless that's not after the new order's date: then as many days after it as on the reference
+		auto_repeat.get_next_schedule_date.return_value = getdate("2030-01-15")
+		new_order.on_recurring(reference, auto_repeat)
+		self.assertEqual(getdate(new_order.delivery_date), getdate("2030-02-11"))
+
+	def test_packing_slip_qty(self):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKED_ITEM,
+			SOURCE_WAREHOUSE,
+			make_test_packing_items,
+		)
+		make_test_packing_items()
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+
+		# Without a warehouse, the order's one is the target
+		ps = make_packing_slip(so.name)
+		self.assertEqual((ps.target_warehouse, ps.items[0].qty), (SOURCE_WAREHOUSE, 10))
+
+		# A qty to pack in stock UOM
+		self.assertEqual(make_packing_slip(so.name, qty_to_pack=7).items[0].qty, 7)
+
+		frappe.flags.args = frappe._dict({"warehouse": "_Test Warehouse 1 - _TC"})
+		self.addCleanup(setattr, frappe.flags, "args", None)
+		self.assertEqual(make_packing_slip(so.name).target_warehouse, "_Test Warehouse 1 - _TC")
+
+	def test_delivery_note_from_packing_slips(self):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKED_ITEM,
+			PACKED_WAREHOUSE,
+			SOURCE_WAREHOUSE,
+			create_packing_slip_from_sales_order,
+			make_test_packing_items,
+		)
+		make_test_packing_items()
+		make_stock_entry(item_code=PACKED_ITEM, target=SOURCE_WAREHOUSE, qty=20, basic_rate=100)
+		so = make_sales_order(item_list=[
+			{"item_code": PACKED_ITEM, "qty": 10, "rate": 100, "warehouse": SOURCE_WAREHOUSE},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 50, "warehouse": SOURCE_WAREHOUSE},
+		], do_not_save=True)
+		so.skip_delivery_note = 0
+		so.insert()
+		so.submit()
+
+		# Without packing slips, packed items only gives none
+		dn = make_delivery_note_from_packing_slips(so.name, packing_filter="Packed Items Only")
+		self.assertEqual(dn.items, [])
+
+		ps = create_packing_slip_from_sales_order(so, qty=6)
+
+		dn = make_delivery_note_from_packing_slips(so.name, packing_filter="Packed Items Only", warehouse=PACKED_WAREHOUSE)
+		self.assertEqual([(d.packing_slip, d.qty) for d in dn.items], [(ps.name, 6)])
+		self.assertEqual(dn.set_warehouse, PACKED_WAREHOUSE)
+
+		# Unpacked qty comes from the order, after the packed rows
+		frappe.flags.args = frappe._dict({"packing_filter": "", "warehouse": None})
+		self.addCleanup(setattr, frappe.flags, "args", None)
+		dn = make_delivery_note_from_packing_slips(so.name)
+		self.assertEqual([(d.packing_slip, d.item_code, d.qty) for d in dn.items], [
+			(ps.name, PACKED_ITEM, 6),
+			(None, PACKED_ITEM, 4),
+		])
+
+		# Only the packing slips of the selected rows
+		frappe.flags.selected_children = {"items": [so.items[1].name]}
+		self.addCleanup(setattr, frappe.flags, "selected_children", None)
+		dn = make_delivery_note_from_packing_slips(so.name, packing_filter="Packed Items Only")
+		self.assertEqual(dn.items, [])
+
+	def test_claim_billing(self):
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 50, "warehouse": "_Test Warehouse - _TC", "claim_customer": "_Test Customer 1"},
+		])
+
+		def get_billed_rows(**args):
+			# As "Get Items From" does on an invoice with its customer set
+			target = frappe.new_doc("Sales Invoice")
+			target.update(args)
+			return [d.sales_order_item for d in make_sales_invoice(so.name, target, only_items=1).items]
+
+		self.assertEqual(get_billed_rows(), [d.name for d in so.items])
+		self.assertEqual(get_billed_rows(claim_billing=1, customer="_Test Customer 1"), [so.items[1].name])
+		self.assertEqual(get_billed_rows(claim_billing=1, customer="_Test Customer", bill_to="_Test Customer 1"), [so.items[1].name])
+		self.assertEqual(get_billed_rows(claim_billing=1, customer="_Test Customer 2"), [])
+
+		# Rows already on the invoice aren't added again
+		target = make_sales_invoice(so.name)
+		self.assertEqual(len(make_sales_invoice(so.name, target).items), 2)
+
+
+def names(results):
+	return [d[0] for d in results]
+
+
+def assert_cannot_cancel(test_case, sales_order):
+	# A failed cancel leaves its earlier writes, which a request would roll back
+	frappe.db.savepoint("before_cancel")
+	test_case.assertRaises(frappe.ValidationError, frappe.get_doc("Sales Order", sales_order).cancel)
+	frappe.db.rollback(save_point="before_cancel")
+
+
+def make_coupon_code(item_code):
+	pricing_rule = frappe.get_doc({
+		"doctype": "Pricing Rule",
+		"title": f"_Test SO Coupon Rule {frappe.generate_hash(length=6)}",
+		"apply_on": "Item Code",
+		"items": [{"item_code": item_code}],
+		"coupon_code_based": 1,
+		"selling": 1,
+		"rate_or_discount": "Discount Percentage",
+		"discount_percentage": 10,
+		"company": "_Test Company",
+		"currency": "INR",
+	}).insert()
+
+	code = f"_TEST{frappe.generate_hash(length=6).upper()}"
+	return frappe.get_doc({
+		"doctype": "Coupon Code",
+		"coupon_name": code,
+		"coupon_code": code,
+		"coupon_type": "Promotional",
+		"pricing_rule": pricing_rule.name,
+		"maximum_use": 5,
+	}).insert().name
 
 
 def make_sales_order(**args):

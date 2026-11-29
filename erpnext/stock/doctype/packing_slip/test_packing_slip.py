@@ -1,12 +1,517 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
 
-
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
-# test_records = frappe.get_test_records('Packing Slip')
+from erpnext.selling.doctype.sales_order.sales_order import make_packing_slip as make_packing_slip_from_sales_order
+from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.packing_slip.packing_slip import (
+	make_delivery_note,
+	make_sales_invoice,
+	make_target_packing_slip,
+	make_unpack_packing_slip,
+	reassign_sales_order,
+)
+from erpnext.stock.doctype.packing_slip.packing_slip import (
+	make_stock_entry as make_stock_entry_from_packing_slip,
+)
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.utils import assert_raises_and_rollback
+
+test_dependencies = ["Item", "Warehouse", "Customer"]
+
+COMPANY = "_Test Company"
+SOURCE_WAREHOUSE = "_Test Warehouse - _TC"
+PACKED_WAREHOUSE = "_Test Warehouse 1 - _TC"
+OTHER_WAREHOUSE = "_Test Warehouse 2 - _TC"
+REJECTED_WAREHOUSE = "_Test Rejected Warehouse - _TC"
+
+PACKED_ITEM = "_Test Packing Slip Item"
+EXPENSIVE_ITEM = "_Test Packing Slip Item 2"
+PACKING_MATERIAL = "_Test Packing Slip Carton"
+PACKAGE_TYPE = "_Test Packing Slip Box"
+PALLET_TYPE = "_Test Packing Slip Pallet"
 
 
 class TestPackingSlip(FrappeTestCase):
-	pass
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_test_packing_items()
+
+	def setUp(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
+		make_stock_entry(item_code=PACKED_ITEM, target=SOURCE_WAREHOUSE, qty=100, basic_rate=100)
+		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=100, basic_rate=10)
+
+	def test_packing_from_stock(self):
+		source_qty = get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE)
+		packed_qty = get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE)
+		material_qty = get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE)
+
+		ps = create_packing_slip(qty=10)
+
+		self.assertEqual(ps.status, "In Stock")
+		self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(ps.title, PACKAGE_TYPE)
+		self.assertEqual(ps.packed_items, PACKED_ITEM)
+		self.assertEqual(ps.can_reassign, 1)
+
+		# Packaging material comes from the Package Type
+		self.assertEqual(len(ps.packaging_items), 1)
+		self.assertEqual(ps.packaging_items[0].item_code, PACKING_MATERIAL)
+		self.assertEqual(ps.packaging_items[0].qty, 1)
+
+		# Weights: 10 x 2 kg net, 10 x 0.1 kg item tare, 1 x 0.5 kg carton tare
+		self.assertEqual(ps.total_qty, 10)
+		self.assertEqual(ps.total_net_weight, 20)
+		self.assertEqual(ps.total_tare_weight, 1.5)
+		self.assertEqual(ps.total_gross_weight, 21.5)
+		self.assertEqual(ps.weight_uom, "Kg")
+
+		self.assertEqual(get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE), source_qty - 10)
+		self.assertEqual(get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE), packed_qty + 10)
+		self.assertEqual(get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE), material_qty - 1)
+
+		# The packed item's valuation includes the consumed packaging material
+		self.assertEqual(ps.items[0].cost_percentage, 100)
+		packed_sle = frappe.get_all("Stock Ledger Entry", filters={
+			"voucher_type": "Packing Slip", "voucher_no": ps.name, "warehouse": PACKED_WAREHOUSE,
+		}, fields=["actual_qty", "stock_value_difference", "packing_slip"])
+		self.assertEqual(len(packed_sle), 1)
+		self.assertEqual(packed_sle[0].packing_slip, ps.name)
+		self.assertEqual(flt(packed_sle[0].stock_value_difference), 10 * 100 + 10)
+
+		ps.cancel()
+		self.assertEqual(ps.status, "Cancelled")
+		self.assertFalse(ps.warehouse)
+		self.assertEqual(get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE), source_qty)
+		self.assertEqual(get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE), packed_qty)
+		self.assertEqual(get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE), material_qty)
+
+	def test_cost_percentage_split_by_valuation(self):
+		make_stock_entry(item_code=EXPENSIVE_ITEM, target=SOURCE_WAREHOUSE, qty=10, basic_rate=300)
+
+		ps = create_packing_slip(items=[
+			{"item_code": PACKED_ITEM, "qty": 1},
+			{"item_code": EXPENSIVE_ITEM, "qty": 1},
+		], do_not_submit=True)
+
+		self.assertEqual(ps.items[0].cost_percentage, 25)
+		self.assertEqual(ps.items[1].cost_percentage, 75)
+
+	def test_qty_and_weight_validations(self):
+		ps = create_packing_slip(qty=0, do_not_save=True)
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		ps = create_packing_slip(qty=-1, do_not_save=True)
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		ps = create_packing_slip(qty=1, do_not_save=True)
+		ps.items[0].net_weight_per_unit = -1
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		non_stock_item = make_item("_Test Packing Slip Non Stock Item", {"is_stock_item": 0})
+		ps = create_packing_slip(items=[{"item_code": non_stock_item.name, "qty": 1}], do_not_save=True)
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+	def test_insufficient_stock(self):
+		ps = create_packing_slip(qty=get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE) + 1, do_not_submit=True)
+		assert_raises_and_rollback(self, frappe.ValidationError, ps.submit)
+
+	def test_packing_against_sales_order(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+
+		ps = make_packing_slip_from_sales_order(so.name, warehouse=PACKED_WAREHOUSE)
+		self.assertEqual(ps.customer, so.customer)
+		self.assertEqual(ps.target_warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(ps.items[0].qty, 10)
+		self.assertEqual(ps.items[0].sales_order_item, so.items[0].name)
+		self.assertEqual(ps.items[0].source_warehouse, SOURCE_WAREHOUSE)
+		self.assertEqual(ps.package_type, None)
+
+		ps.package_type = PACKAGE_TYPE
+		ps.items[0].qty = 6
+		ps.insert()
+		ps.submit()
+
+		self.assertEqual(ps.title, f"{PACKAGE_TYPE} for {so.customer_name}")
+		self.assertEqual(ps.can_reassign, 0)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 6)
+
+		# Only the unpacked qty can be packed next
+		ps2 = make_packing_slip_from_sales_order(so.name, warehouse=PACKED_WAREHOUSE)
+		self.assertEqual(ps2.items[0].qty, 4)
+
+		# Over-packing
+		ps2.package_type = PACKAGE_TYPE
+		ps2.items[0].qty = 5
+		ps2.insert()
+		assert_raises_and_rollback(self, frappe.ValidationError, ps2.submit)
+
+		ps.cancel()
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 0)
+
+	def test_sales_order_validations(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE, do_not_submit=True)
+		ps = create_packing_slip(qty=1, do_not_save=True)
+		ps.items[0].sales_order = so.name
+		ps.items[0].sales_order_item = so.items[0].name
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		so.submit()
+		so.update_status("On Hold")
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		so.update_status("Draft")
+		ps.insert()
+		self.assertEqual(ps.customer, so.customer)
+
+	def test_deliver_packing_slip(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip_from_sales_order(so)
+
+		dn = make_delivery_note(ps.name)
+		self.assertEqual(dn.customer, so.customer)
+		self.assertEqual(len(dn.items), 1)
+		self.assertEqual(dn.items[0].packing_slip, ps.name)
+		self.assertEqual(dn.items[0].packing_slip_item, ps.items[0].name)
+		self.assertEqual(dn.items[0].sales_order_item, so.items[0].name)
+		self.assertEqual(dn.items[0].warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(dn.items[0].qty, 10)
+		self.assertEqual(dn.items[0].rate, so.items[0].rate)
+		dn.insert()
+		dn.submit()
+
+		ps.reload()
+		self.assertEqual(ps.status, "Delivered")
+		self.assertFalse(ps.warehouse)
+
+		# A delivered package cannot be delivered again
+		self.assertRaises(frappe.ValidationError, make_delivery_note(ps.name).insert)
+
+		dn.cancel()
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+		self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
+
+	def test_partial_delivery_not_allowed(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip_from_sales_order(so)
+
+		dn = make_delivery_note(ps.name)
+		dn.items[0].qty = 5
+		self.assertRaises(frappe.ValidationError, dn.insert)
+
+	def test_invoice_packing_slip_with_stock_update(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip_from_sales_order(so)
+
+		si = make_sales_invoice(ps.name)
+		self.assertEqual(si.update_stock, 1)
+		self.assertEqual(si.items[0].packing_slip, ps.name)
+		self.assertEqual(si.items[0].warehouse, PACKED_WAREHOUSE)
+		si.insert()
+		si.submit()
+
+		ps.reload()
+		self.assertEqual(ps.status, "Delivered")
+
+		si.cancel()
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+
+	def test_nesting_packing_slips(self):
+		ps1 = create_packing_slip(qty=5)
+		ps2 = create_packing_slip(qty=3)
+
+		pallet = make_pallet([ps1.name, ps2.name])
+		self.assertEqual(pallet.company, COMPANY)
+		self.assertEqual(len(pallet.items), 2)
+		self.assertEqual(pallet.items[0].source_packing_slip, ps1.name)
+		self.assertEqual(pallet.items[0].packing_slip_item, ps1.items[0].name)
+		self.assertEqual(pallet.items[0].source_warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(pallet.target_warehouse, PACKED_WAREHOUSE)
+		self.assertEqual([d.source_packing_slip for d in pallet.packing_slips], [ps1.name, ps2.name])
+
+		pallet.insert()
+
+		# Nested totals: source packages' weights plus the pallet's own packaging
+		self.assertEqual(pallet.total_qty, 8)
+		self.assertEqual(pallet.total_net_weight, ps1.total_net_weight + ps2.total_net_weight)
+		self.assertEqual(pallet.total_tare_weight, ps1.total_tare_weight + ps2.total_tare_weight + 5)
+
+		pallet.submit()
+		for ps in (ps1, ps2):
+			ps.reload()
+			self.assertEqual(ps.status, "Nested")
+			self.assertFalse(ps.warehouse)
+
+		# A nested package cannot be delivered on its own
+		self.assertRaises(frappe.ValidationError, make_delivery_note(ps1.name).insert)
+
+		pallet.cancel()
+		for ps in (ps1, ps2):
+			ps.reload()
+			self.assertEqual(ps.status, "In Stock")
+			self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
+
+	def test_nesting_validations(self):
+		draft_ps = create_packing_slip(qty=1, do_not_submit=True)
+		pallet = make_pallet(draft_ps.name)
+		self.assertRaises(frappe.ValidationError, pallet.insert)
+
+		ps = create_packing_slip(qty=1)
+		pallet = make_pallet(ps.name)
+		pallet.items[0].qty = 2
+		self.assertRaises(frappe.ValidationError, pallet.insert)
+
+		customer_ps = create_packing_slip(qty=1, customer="_Test Customer")
+		pallet = make_pallet(customer_ps.name)
+		pallet.customer = "_Test Customer 1"
+		self.assertRaises(frappe.ValidationError, pallet.insert)
+
+	def test_unpack_packing_slip(self):
+		packed_qty = get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE)
+		material_qty = get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE)
+
+		ps = create_packing_slip(qty=10)
+
+		unpack = make_unpack_packing_slip(ps.name)
+		self.assertEqual(unpack.is_unpack, 1)
+		self.assertEqual(unpack.unpack_against, ps.name)
+		self.assertEqual(unpack.target_warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(unpack.items[0].qty, -10)
+		self.assertEqual(unpack.items[0].unpack_against_row, ps.items[0].name)
+		self.assertEqual(unpack.packaging_items[0].qty, -1)
+
+		unpack.insert()
+		self.assertEqual(unpack.total_qty, -10)
+		self.assertLess(unpack.total_gross_weight, 0)
+		unpack.submit()
+		self.assertEqual(unpack.status, "Unpacked")
+
+		ps.reload()
+		self.assertEqual(ps.status, "Unpacked")
+		self.assertFalse(ps.warehouse)
+
+		# Contents stay in the warehouse, out of the package. Packaging material goes back.
+		self.assertEqual(get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE), packed_qty + 10)
+		self.assertEqual(get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE), material_qty)
+		self.assertEqual(get_packed_qty_in_warehouse(ps.name, PACKED_WAREHOUSE), 0)
+
+		unpack.cancel()
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+
+	def test_unpack_validations(self):
+		ps = create_packing_slip(qty=10)
+
+		unpack = make_unpack_packing_slip(ps.name)
+		unpack.items[0].qty = 10
+		self.assertRaises(frappe.ValidationError, unpack.insert)
+
+		unpack = make_unpack_packing_slip(ps.name)
+		unpack.items[0].qty = -5
+		self.assertRaises(frappe.ValidationError, unpack.insert)
+
+		unpack = make_unpack_packing_slip(ps.name)
+		unpack.package_type = PALLET_TYPE
+		self.assertRaises(frappe.ValidationError, unpack.insert)
+
+	def test_transfer_and_issue_packing_slip(self):
+		ps = create_packing_slip(qty=5)
+
+		ste = make_stock_entry_from_packing_slip(ps.name, frappe.get_doc({
+			"doctype": "Stock Entry",
+			"company": COMPANY,
+			"purpose": "Material Transfer",
+			"stock_entry_type": "Material Transfer",
+			"to_warehouse": OTHER_WAREHOUSE,
+		}))
+		self.assertEqual(ste.items[0].packing_slip, ps.name)
+		self.assertEqual(ste.items[0].s_warehouse, PACKED_WAREHOUSE)
+		self.assertEqual(ste.items[0].t_warehouse, OTHER_WAREHOUSE)
+		ste.insert()
+		ste.submit()
+
+		# The package moves with its contents
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+		self.assertEqual(ps.warehouse, OTHER_WAREHOUSE)
+		self.assertEqual(get_packed_qty_in_warehouse(ps.name, OTHER_WAREHOUSE), 5)
+
+		issue = make_stock_entry_from_packing_slip(ps.name, frappe.get_doc({
+			"doctype": "Stock Entry",
+			"company": COMPANY,
+			"purpose": "Material Issue",
+			"stock_entry_type": "Material Issue",
+		}))
+		self.assertEqual(issue.items[0].s_warehouse, OTHER_WAREHOUSE)
+		issue.insert()
+		issue.submit()
+
+		ps.reload()
+		self.assertEqual(ps.status, "Unpacked")
+		self.assertFalse(ps.warehouse)
+
+		issue.cancel()
+		ste.cancel()
+		ps.reload()
+		self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
+
+	def test_packing_with_rejected_qty(self):
+		source_qty = get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE)
+		rejected_qty = get_bin_qty(PACKED_ITEM, REJECTED_WAREHOUSE)
+
+		ps = create_packing_slip(items=[{"item_code": PACKED_ITEM, "qty": 8, "rejected_qty": 2}], do_not_submit=True)
+		self.assertEqual(ps.total_qty, 8)
+		self.assertEqual(ps.total_rejected_qty, 2)
+
+		ps.items[0].rejected_warehouse = None
+		assert_raises_and_rollback(self, frappe.ValidationError, ps.submit)
+
+		ps.reload()
+		ps.items[0].rejected_warehouse = REJECTED_WAREHOUSE
+		ps.save()
+		ps.submit()
+
+		self.assertEqual(get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE), source_qty - 10)
+		self.assertEqual(get_bin_qty(PACKED_ITEM, REJECTED_WAREHOUSE), rejected_qty + 2)
+		self.assertEqual(get_packed_qty_in_warehouse(ps.name, PACKED_WAREHOUSE), 8)
+
+	def test_reassign_sales_order(self):
+		ps = create_packing_slip(qty=4)
+		self.assertEqual(ps.can_reassign, 1)
+		self.assertFalse(ps.customer)
+
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		reassign_sales_order([ps.name], so.name)
+
+		ps.reload()
+		self.assertEqual(ps.customer, so.customer)
+		self.assertEqual(ps.is_reassigned, 1)
+		self.assertEqual(ps.items[0].sales_order, so.name)
+		self.assertEqual(ps.items[0].sales_order_item, so.items[0].name)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 4)
+
+		# The same Sales Order again
+		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name], so.name)
+
+		# Unassign
+		reassign_sales_order([ps.name])
+		ps.reload()
+		self.assertFalse(ps.customer)
+		self.assertEqual(ps.is_reassigned, 0)
+		self.assertFalse(ps.items[0].sales_order)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 0)
+
+	def test_reassign_validations(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps_for_order = create_packing_slip_from_sales_order(so, qty=2)
+		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps_for_order.name])
+
+		ps = create_packing_slip(qty=20)
+		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name], so.name)
+
+		other_item_so = make_sales_order(item_code="_Test Item", qty=50, warehouse=SOURCE_WAREHOUSE)
+		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name], other_item_so.name)
+
+
+def make_test_packing_items():
+	make_item(PACKED_ITEM, {
+		"is_stock_item": 1,
+		"stock_uom": "Nos",
+		"net_weight_per_unit": 2,
+		"tare_weight_per_unit": 0.1,
+		"weight_uom": "Kg",
+	})
+	make_item(EXPENSIVE_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+	make_item(PACKING_MATERIAL, {
+		"is_stock_item": 1,
+		"is_packaging_material": 1,
+		"stock_uom": "Nos",
+		"tare_weight_per_unit": 0.5,
+		"weight_uom": "Kg",
+	})
+
+	make_package_type(PACKAGE_TYPE, material_qty=1)
+	make_package_type(PALLET_TYPE, material_qty=10)
+
+
+def make_package_type(name, material_qty):
+	if frappe.db.exists("Package Type", name):
+		return frappe.get_doc("Package Type", name)
+
+	return frappe.get_doc({
+		"doctype": "Package Type",
+		"package_type_name": name,
+		"package_uom": "Nos",
+		"weight_uom": "Kg",
+		"packaging_items": [{
+			"item_code": PACKING_MATERIAL,
+			"qty": material_qty,
+			"uom": "Nos",
+			"source_warehouse": SOURCE_WAREHOUSE,
+		}],
+	}).insert()
+
+
+def create_packing_slip(qty=1, items=None, **args):
+	args = frappe._dict(args)
+	ps = frappe.new_doc("Packing Slip")
+	ps.company = args.company or COMPANY
+	ps.package_type = args.package_type or PACKAGE_TYPE
+	ps.target_warehouse = args.target_warehouse or PACKED_WAREHOUSE
+	if args.customer:
+		ps.customer = args.customer
+
+	for d in items or [{"item_code": PACKED_ITEM, "qty": qty}]:
+		row = ps.append("items", d)
+		row.source_warehouse = row.source_warehouse or SOURCE_WAREHOUSE
+
+	if args.do_not_save:
+		ps.run_method("set_missing_values")
+		return ps
+
+	ps.insert()
+	if not args.do_not_submit:
+		ps.submit()
+
+	return ps
+
+
+def create_packing_slip_from_sales_order(so, qty=None):
+	ps = make_packing_slip_from_sales_order(so.name, warehouse=PACKED_WAREHOUSE)
+	ps.package_type = PACKAGE_TYPE
+	if qty is not None:
+		ps.items[0].qty = qty
+
+	ps.insert()
+	ps.submit()
+	return ps
+
+
+def make_pallet(packing_slips):
+	pallet = make_target_packing_slip(packing_slips)
+	pallet.package_type = PALLET_TYPE
+	pallet.run_method("set_missing_values")
+	return pallet
+
+
+def get_bin_qty(item_code, warehouse):
+	return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty"))
+
+
+def get_packed_qty_in_warehouse(packing_slip, warehouse):
+	return flt(frappe.db.sql("""
+		select sum(actual_qty) from `tabStock Ledger Entry`
+		where packing_slip = %s and warehouse = %s and is_cancelled = 0
+	""", (packing_slip, warehouse))[0][0])

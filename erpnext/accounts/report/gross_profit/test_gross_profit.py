@@ -1,0 +1,178 @@
+# Copyright (c) 2025, Frappe Technologies Pvt. Ltd. and Contributors
+# See license.txt
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.accounts.report.gross_profit.gross_profit import execute, get_item_incoming_rate_data
+
+ITEM = "_Test Gross Profit Item"
+SERVICE = "_Test Gross Profit Service"
+WAREHOUSE = "_Test Warehouse - _TC"
+DATE = "2026-11-10"
+
+
+class TestGrossProfit(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		if not frappe.db.exists("Brand", "_Test Gross Profit Brand"):
+			frappe.get_doc({"doctype": "Brand", "brand": "_Test Gross Profit Brand"}).insert()
+		make_item(ITEM, {"is_stock_item": 1, "brand": "_Test Gross Profit Brand", "valuation_method": "FIFO"})
+		make_item(SERVICE, {"is_stock_item": 0, "brand": "_Test Gross Profit Brand"})
+		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=20, rate=40, posting_date="2026-11-01")
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_gross_profit")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_gross_profit")
+
+	def test_invoice_with_stock(self):
+		si = make_invoice(ITEM, 2, 100, update_stock=1, sales_team={"_Test Sales Person": 100})
+		make_invoice(SERVICE, 1, 50)
+
+		columns, data = run_report()
+		self.assertEqual([get_values(d) for d in data], [(si.name, ITEM, 2, 200, 80, 120, 60, 150)])
+		row = data[0]
+		self.assertEqual((row.revenue_per_unit, row.cogs_per_unit, row.gross_profit_per_unit, row.sales_person), (100, 40, 60, "_Test Sales Person"))
+		fieldnames = [c["fieldname"] for c in columns]
+		self.assertIn("item_code", fieldnames)
+		self.assertNotIn("split_percentage", fieldnames)
+		self.assertNotIn("reference", fieldnames)
+
+		# Non-stock items have no cost
+		data = run_report(include_non_stock_items=1)[1]
+		self.assertEqual(sorted(get_values(d)[1:] for d in data), sorted([(ITEM, 2, 200, 80, 120, 60, 150), (SERVICE, 1, 50, 0, 50, 100, 0)]))
+
+		self.assertIn("allocated_percentage", [c["fieldname"] for c in run_report(sales_person="Sales Team")[0]])
+		self.assertEqual(run_report(sales_person="_Test Sales Person 1")[1], [])
+
+	def test_invoice_from_delivery_note(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		dn = create_delivery_note(item_code=ITEM, warehouse=WAREHOUSE, qty=3, rate=100, posting_date=DATE)
+		si = make_sales_invoice(dn.name)
+		si.set_posting_time = 1
+		si.posting_date = DATE
+		si.insert()
+		si.submit()
+
+		data = run_report()[1]
+		self.assertEqual([get_values(d) for d in data], [(si.name, ITEM, 3, 300, 120, 180, 60, 150)])
+
+		# A credit note against the delivery has no cost
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		credit_note = make_sales_return(si.name)
+		credit_note.set_posting_time = 1
+		credit_note.posting_date = DATE
+		credit_note.items[0].qty = -1
+		credit_note.insert()
+		credit_note.submit()
+		data = run_report(sales_invoice=credit_note.name)[1]
+		self.assertEqual([get_values(d)[2:5] for d in data], [(-1, -100, 0)])
+
+	def test_split_billing(self):
+		si = make_invoice(ITEM, 2, 100, update_stock=1)
+		# Depreciation billing splits the cost between the customer and the insurer
+		si.db_set("depreciation_type", "After Depreciation Amount")
+		frappe.db.set_value("Sales Invoice Item", si.items[0].name, "depreciation_percentage", 30)
+
+		columns, data = run_report()
+		self.assertEqual((data[0].split_percentage, data[0].cogs), (70, 56))
+		self.assertIn("split_percentage", [c["fieldname"] for c in columns])
+
+		si.db_set("depreciation_type", "Depreciation Amount Only")
+		self.assertEqual(run_report()[1][0].cogs, 24)
+
+		frappe.db.set_value("Sales Invoice Item", si.items[0].name, "ignore_depreciation", 1)
+		self.assertEqual(run_report()[1][0].cogs, 80)
+
+	def test_grouping(self):
+		si = make_invoice(ITEM, 2, 100, update_stock=1)
+		other = make_invoice(ITEM, 1, 60, update_stock=1, customer="_Test Customer 1")
+
+		columns, data = run_report(group_by_1="Group by Customer", group_by_2="Group by Invoice")
+		total = data[0].totals
+		self.assertEqual((total.reference, total.revenue, total.cogs, total.gross_profit), ("'Total'", 260, 120, 140))
+		# Groups with the higher margin come first
+		self.assertEqual([(d.group_value, d.totals.revenue, d.totals.cogs) for d in data[0].rows], [
+			("_Test Customer", 200, 80), ("_Test Customer 1", 60, 40),
+		])
+		customer_group = data[0].rows[0]
+		self.assertEqual(customer_group.totals.doc_type, "Customer")
+		invoice_group = customer_group.rows[0]
+		self.assertEqual((invoice_group.totals.doc_type, invoice_group.totals.reference, invoice_group.totals.posting_date), ("Sales Invoice", si.name, frappe.utils.getdate(DATE)))
+		fieldnames = [c["fieldname"] for c in columns]
+		self.assertIn("reference", fieldnames)
+		self.assertNotIn("parent", fieldnames)
+
+		data = run_report(group_by_1="Group by Item", totals_only=1)[1]
+		self.assertEqual([(d.reference, d.item_name, d.brand, d.cogs_per_unit) for d in data[0].rows], [(ITEM, ITEM, "_Test Gross Profit Brand", 40)])
+		self.assertEqual(data[0].rows[0].doc_type, "Item")
+		self.assertTrue(other.name)
+
+	def test_filters(self):
+		make_invoice(ITEM, 2, 100, update_stock=1)
+
+		for filters in [
+			{"customer": "_Test Customer"},
+			{"customer_group": "_Test Customer Group"},
+			{"item_group": "Products"},
+			{"brand": "_Test Gross Profit Brand"},
+			{"warehouse": WAREHOUSE},
+			{"cost_center": "_Test Cost Center - _TC"},
+			{"company": "_Test Company"},
+		]:
+			self.assertEqual(len(run_report(**filters)[1]), 1, filters)
+
+		for filters in [
+			{"customer": "_Test Customer 1"},
+			{"brand": "_Test Brand"},
+			{"project": "_Test Project"},
+			{"has_project": 1},
+			{"from_date": "2026-11-11", "to_date": "2026-11-12"},
+		]:
+			self.assertEqual(run_report(**filters)[1], [], filters)
+
+		self.assertRaises(frappe.ValidationError, run_report, from_date="2026-11-12", to_date=DATE)
+
+	def test_incoming_rate_sources(self):
+		rows = [
+			frappe._dict({"doctype": "Sales Invoice", "name": "draft", "docstatus": 0, "update_stock": 1, "item_code": ITEM}),
+			frappe._dict({"doctype": "Delivery Note", "name": "draft", "docstatus": 0, "item_code": ITEM}),
+			frappe._dict({"doctype": "Sales Order", "name": "order", "item_code": ITEM}),
+			frappe._dict({"doctype": "Quotation", "item_code": SERVICE, "transaction_date": DATE}),
+			frappe._dict({"doctype": "Quotation"}),
+		]
+		data = get_item_incoming_rate_data(rows, get_last_purchase_rate=True)
+		self.assertEqual(data.source_map, {
+			0: (None, None), 1: (None, None),
+			# Other documents use the last purchase rate
+			2: ("item_last_purchase_rate", (ITEM, frappe.utils.getdate())),
+			3: ("item_last_purchase_rate", (SERVICE, frappe.utils.getdate(DATE))),
+		})
+		self.assertEqual(data.item_last_purchase_rate[SERVICE, frappe.utils.getdate(DATE)], 0)
+
+
+def make_invoice(item_code, qty, rate, update_stock=0, sales_team=None, customer="_Test Customer"):
+	from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+	si = create_sales_invoice(item_code=item_code, qty=qty, rate=rate, update_stock=update_stock, posting_date=DATE,
+		warehouse=WAREHOUSE, customer=customer, do_not_save=1)
+	for sales_person, percentage in (sales_team or {}).items():
+		si.append("sales_team", {"sales_person": sales_person, "allocated_percentage": percentage})
+	si.insert()
+	si.submit()
+	return si
+
+
+def run_report(**filters):
+	return execute({"item_code": None, "from_date": DATE, "to_date": DATE, "brand": "_Test Gross Profit Brand", **filters})
+
+
+def get_values(row):
+	return (row.parent, row.item_code, row.qty, row.revenue, row.cogs, row.gross_profit, row.profit_margin, row.profit_markup)

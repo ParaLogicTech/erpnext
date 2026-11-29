@@ -2,10 +2,13 @@
 # License: GNU General Public License v3. See license.txt
 
 
+import json
+from unittest.mock import patch
+
 import frappe
 from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase
-from frappe.utils import cstr, flt, getdate
+from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.utils import cstr, flt, getdate, now_datetime
 
 from erpnext.accounts.party import get_due_date
 from erpnext.exceptions import PartyDisabled, PartyFrozen
@@ -286,6 +289,261 @@ class TestCustomer(FrappeTestCase):
 
 		due_date = get_due_date("2017-01-22", party_type="Customer", party="_Test Customer")
 		self.assertEqual(due_date, getdate("2017-01-22"))
+
+
+class TestCustomerContactsAndNotifications(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_customer")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_customer")
+
+	def test_naming_by_customer_name(self):
+		with patch.object(frappe.defaults, "get_global_default", return_value="Customer Name"):
+			first = make_customer(customer_name="  _Test   Named Customer ")
+			second = make_customer(customer_name="_Test Named Customer")
+			third = make_customer(customer_name="_Test Named Customer")
+
+		self.assertEqual((first.name, first.customer_name), ("_Test Named Customer", "_Test Named Customer"))
+		self.assertEqual((second.name, third.name), ("_Test Named Customer - 1", "_Test Named Customer - 2"))
+
+	def test_customer_group_selection(self):
+		frappe.get_doc({
+			"doctype": "Customer Group",
+			"customer_group_name": "_Test Customer Group Locked",
+			"parent_customer_group": "All Customer Groups",
+			# Only group nodes can disable their selection
+			"is_group": 1,
+			"disable_selection": 1,
+		}).insert()
+		with self.assertRaises(frappe.ValidationError) as error:
+			make_customer(customer_group="_Test Customer Group Locked")
+		self.assertIn("not allowed to select", str(error.exception))
+
+		# Only when it's selected, not when the group is locked later
+		customer = make_customer()
+		frappe.db.set_value("Customer Group", "_Test Customer Group", "disable_selection", 1)
+		self.addCleanup(frappe.clear_document_cache, "Customer Group", "_Test Customer Group")
+		customer.save()
+		customer.customer_group = "_Test Customer Group Locked"
+		self.assertRaises(frappe.ValidationError, customer.save)
+
+	def test_customer_group_overrides(self):
+		frappe.get_doc({
+			"doctype": "Customer Group",
+			"customer_group_name": "_Test Customer Group Cash",
+			"parent_customer_group": "All Customer Groups",
+			"customer_type": "Company",
+			"cash_billing": "Yes",
+			"is_goodwill_customer": "No",
+		}).insert()
+
+		customer = make_customer(customer_group="_Test Customer Group Cash", customer_type="Individual")
+		self.assertEqual((customer.customer_type, customer.cash_billing, customer.is_goodwill_customer), ("Company", 1, 0))
+
+		from erpnext.selling.doctype.customer.customer import get_customer_override_values
+		out = get_customer_override_values(json.dumps({"customer_group": "_Test Customer Group Cash"}))
+		self.assertEqual(out["values"], {"customer_type": "Company", "cash_billing": 1, "is_goodwill_customer": 0})
+
+		customer.cash_billing = 0
+		self.assertRaises(frappe.ValidationError, customer.save)
+
+	def test_default_bank_account(self):
+		bank = frappe.db.get_value("Bank", {}) or frappe.get_doc({"doctype": "Bank", "bank_name": "_Test Customer Bank"}).insert().name
+		bank_account = frappe.get_doc({
+			"doctype": "Bank Account",
+			"account_name": "_Test Customer Bank Account",
+			"bank": bank,
+			"is_company_account": 0,
+		}).insert(ignore_mandatory=True)
+		with self.assertRaises(frappe.ValidationError) as error:
+			make_customer(default_bank_account=bank_account.name)
+		self.assertIn("is not a company bank account", str(error.exception))
+
+	def test_duplicate_tax_ids(self):
+		make_customer(tax_id="1234567-8")
+
+		# A warning unless the settings say so
+		make_customer(tax_id="1234567-8")
+		with change_settings("Selling Settings", {"validate_duplicate_customer_ntn": 1}):
+			self.assertRaises(frappe.ValidationError, make_customer, tax_id="1234567-8")
+
+			# Unchanged tax ids of existing customers aren't checked again
+			existing = frappe.get_last_doc("Customer", {"tax_id": "1234567-8"})
+			existing.save()
+
+			with change_settings("Selling Settings", {"role_allowed_to_duplicate_customer_ntn": "System Manager"}):
+				make_customer(tax_id="1234567-8")
+
+	def test_duplicate_mobile_no(self):
+		make_customer(mobile_no="03001234567", customer_type="Individual")
+
+		with change_settings("Selling Settings", {"validate_duplicate_customer_mobile": "For Individual Customers"}):
+			self.assertRaises(frappe.ValidationError, make_customer, mobile_no="03001234567", customer_type="Individual")
+			make_customer(mobile_no="03001234567", customer_type="Company")
+
+		with change_settings("Selling Settings", {"validate_duplicate_customer_mobile": "For All Customers"}):
+			self.assertRaises(frappe.ValidationError, make_customer, mobile_no="03001234567", customer_type="Company")
+
+		with change_settings("Selling Settings", {"validate_duplicate_customer_email": "For All Customers"}):
+			make_customer(email_id="duplicate_customer@example.com")
+			self.assertRaises(frappe.ValidationError, make_customer, email_id="duplicate_customer@example.com")
+
+	def test_primary_contact(self):
+		customer = make_customer(contact_first_name="Ali", mobile_no="03001234567", mobile_no_2="03007654321", email_id="ali@example.com")
+		contact = frappe.get_doc("Contact", customer.customer_primary_contact)
+		self.assertEqual((contact.first_name, contact.mobile_no, contact.mobile_no_2, contact.email_id), ("Ali", "03001234567", "03007654321", "ali@example.com"))
+		self.assertTrue(contact.has_link("Customer", customer.name))
+
+		# Changes on the customer go to the contact
+		customer.reload()
+		customer.mobile_no = "03111234567"
+		customer.save()
+		self.assertEqual(frappe.db.get_value("Contact", contact.name, "mobile_no"), "03111234567")
+
+		# And the contact's back to the customer when asked
+		frappe.db.set_value("Contact", contact.name, "first_name", "Ahmed")
+		customer.reload()
+		customer.flags.pull_contact = True
+		customer.save()
+		self.assertEqual(frappe.db.get_value("Customer", customer.name, "contact_first_name"), "Ahmed")
+
+		from erpnext.selling.doctype.customer.customer import get_customer_primary_contact, get_primary_contact_details
+		self.assertEqual(get_primary_contact_details(contact.name)["mobile_no"], "03111234567")
+		self.assertIn(contact.name, [d[0] for d in get_customer_primary_contact("Contact", "", "name", 0, 20, {"customer": customer.name})])
+
+		# Without contact details, the customer's contact is the default one
+		other = make_customer()
+		self.assertIsNone(other.customer_primary_contact)
+
+	def test_primary_address(self):
+		customer = make_customer(address_line1="1 Mall Road", city="Lahore", country="Pakistan")
+		address = frappe.get_doc("Address", customer.customer_primary_address)
+		self.assertEqual((address.address_line1, address.city, address.country), ("1 Mall Road", "Lahore", "Pakistan"))
+		self.assertIn("1 Mall Road", frappe.db.get_value("Customer", customer.name, "primary_address"))
+
+		customer.reload()
+		customer.city = "Karachi"
+		customer.save()
+		self.assertEqual(frappe.db.get_value("Address", address.name, "city"), "Karachi")
+
+		from erpnext.selling.doctype.customer.customer import get_primary_address_details
+		self.assertEqual(get_primary_address_details(address.name)["city"], "Karachi")
+
+		# City and country are needed to make an address
+		with self.assertRaises(frappe.ValidationError) as error:
+			make_customer(address_line1="2 Mall Road")
+		self.assertIn("mandatory to create address", str(error.exception))
+
+	def test_customer_from_lead(self):
+		from crm.crm.doctype.lead.test_lead import make_lead
+
+		lead = make_lead()
+		contact = frappe.get_doc({
+			"doctype": "Contact",
+			"first_name": "_Test Lead Contact",
+			"links": [{"link_doctype": "Lead", "link_name": lead.name}],
+		}).insert()
+		address = frappe.get_doc({
+			"doctype": "Address",
+			"address_title": "_Test Lead Address",
+			"address_line1": "3 Mall Road",
+			"city": "Lahore",
+			"country": "Pakistan",
+			"links": [{"link_doctype": "Lead", "link_name": lead.name}],
+		}).insert()
+
+		customer = make_customer(lead_name=lead.name)
+		self.assertEqual(frappe.db.get_value("Lead", lead.name, ["customer", "status"]), (customer.name, "Converted"))
+		self.assertTrue(frappe.get_doc("Contact", contact.name).has_link("Customer", customer.name))
+		self.assertTrue(frappe.get_doc("Address", address.name).has_link("Customer", customer.name))
+
+		# Deleting the customer unlinks the lead
+		frappe.delete_doc("Customer", customer.name)
+		self.assertEqual(frappe.db.get_value("Lead", lead.name, ["customer", "status"]), (None, "Interested"))
+
+	def test_duplicate_credit_limit(self):
+		customer = make_customer()
+		customer.append("credit_limits", {"company": "_Test Company", "credit_limit": 1000})
+		customer.append("credit_limits", {"company": "_Test Company", "credit_limit": 2000})
+		with self.assertRaises(frappe.ValidationError) as error:
+			customer.save()
+		self.assertIn("already defined for the Company", str(error.exception))
+
+	def test_mappers(self):
+		from erpnext.selling.doctype.customer.customer import make_opportunity, make_quotation
+
+		customer = make_customer(contact_first_name="Ali", email_id="ali@example.com")
+		quotation = make_quotation(customer.name)
+		self.assertEqual((quotation.quotation_to, quotation.party_name, quotation.contact_person), ("Customer", customer.name, customer.customer_primary_contact))
+
+		opportunity = make_opportunity(customer.name)
+		self.assertEqual((opportunity.opportunity_from, opportunity.party_name, opportunity.contact_person), ("Customer", customer.name, customer.customer_primary_contact))
+
+	def test_internal_company_customer(self):
+		from erpnext.selling.doctype.customer.customer import is_internal_company_customer
+
+		# One customer per represented company
+		customer = frappe.db.get_value("Customer", {"represents_company": "_Test Company 1"})
+		if not customer:
+			customer = make_customer(is_internal_customer=1, represents_company="_Test Company 1", companies=[{"company": "_Test Company"}]).name
+		frappe.db.set_value("Customer", customer, "is_internal_customer", 1)
+		self.addCleanup(frappe.clear_document_cache, "Customer", customer)
+		self.assertEqual(is_internal_company_customer(customer, "_Test Company 1"), 1)
+		self.assertEqual(is_internal_company_customer(customer, "_Test Company"), 0)
+		self.assertEqual(is_internal_company_customer("_Test Customer", "_Test Company 1"), 0)
+		self.assertEqual(is_internal_company_customer(None, "_Test Company 1"), 0)
+
+	def test_birthday_notifications(self):
+		from erpnext.selling.doctype.customer import customer as customer_module
+
+		today = getdate()
+		birthday = make_customer(date_of_birth=today.replace(year=1990))
+		make_customer(date_of_birth="1990-01-01" if (today.month, today.day) != (1, 1) else "1990-01-02")
+
+		self.assertTrue(birthday.validate_notification("Customer Birthday"))
+		self.assertFalse(make_customer().validate_notification("Customer Birthday"))
+		self.assertRaises(frappe.ValidationError, make_customer().validate_notification, "Customer Birthday", throw=True)
+		self.assertEqual([d.name for d in customer_module.get_customers_for_birthday_notifications(today)], [birthday.name])
+		self.assertEqual(str(customer_module.get_customer_birthday_scheduled_time("2030-01-01")), "2030-01-01 00:00:00")
+
+		with patch.object(customer_module.Customer, "send_customer_birthday_notification") as send:
+			customer_module.send_customer_birthday_notifications()
+			send.assert_not_called()
+
+			with patch.object(customer_module, "automated_customer_birthday_enabled", return_value=True), patch.object(frappe.db, "commit"):
+				customer_module.send_customer_birthday_notifications()
+				send.assert_called_once()
+
+				# Once a day
+				customer_module.send_customer_birthday_notifications()
+				send.assert_called_once()
+
+		with patch.object(customer_module.Customer, "run_method") as run_method:
+			birthday.send_customer_birthday_notification()
+		run_method.assert_called_once_with("notify_customer_birthday")
+
+	def test_birthday_notification_time(self):
+		from erpnext.selling.doctype.customer import customer as customer_module
+
+		with (
+			patch.object(customer_module, "automated_customer_birthday_enabled", return_value=True),
+			patch.object(customer_module, "now_datetime", return_value=now_datetime().replace(hour=0, minute=0)),
+			patch.object(customer_module, "get_customer_birthday_scheduled_time", return_value=now_datetime().replace(hour=23)),
+			patch.object(customer_module, "get_customers_for_birthday_notifications") as get_customers,
+		):
+			customer_module.send_customer_birthday_notifications()
+		get_customers.assert_not_called()
+
+
+def make_customer(**args):
+	customer = frappe.get_doc({
+		"doctype": "Customer",
+		"customer_name": f"_Test Customer {frappe.generate_hash(length=8)}",
+		"customer_group": "_Test Customer Group",
+		"territory": "_Test Territory",
+	})
+	customer.update(args)
+	customer.insert()
+	return customer
 
 
 def get_customer_dict(customer_name):

@@ -10,7 +10,13 @@ from erpnext.manufacturing.doctype.production_plan.test_production_plan import m
 from erpnext.manufacturing.doctype.work_order.work_order import (
 	OverProductionError,
 	StockOverProductionError,
+	create_bulk_packing_slips,
+	create_pick_list,
+	create_work_orders,
+	make_packing_slip,
+	make_purchase_order,
 	make_stock_entry,
+	make_work_order,
 	stop_unstop,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -381,6 +387,164 @@ class TestWorkOrder(FrappeTestCase):
 		self.assertEqual(len(ste.items), 1)
 		ste1 = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 1))
 		self.assertEqual(len(ste1.items), 3)
+
+
+FG_ITEM = "_Test Work Order Packing FG"
+RM_ITEM = "_Test Work Order Packing RM"
+WIP_WAREHOUSE = "_Test Warehouse - _TC"
+FG_WAREHOUSE = "_Test Warehouse 1 - _TC"
+
+
+class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKAGE_TYPE,
+			make_package_type,
+			make_test_packing_items,
+		)
+
+		super().setUpClass()
+		make_item(FG_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(RM_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		cls.bom = frappe.db.get_value("BOM", {"item": FG_ITEM, "is_active": 1, "is_default": 1}) \
+			or make_bom(item=FG_ITEM, raw_materials=[RM_ITEM], rate=10).name
+
+		make_test_packing_items()
+		cls.package_type = make_package_type(PACKAGE_TYPE, 1).name
+
+	def setUp(self):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import PACKING_MATERIAL, SOURCE_WAREHOUSE
+
+		frappe.db.savepoint("before_test_work_order_packing")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_work_order_packing")
+
+		test_stock_entry.make_stock_entry(item_code=RM_ITEM, target=WIP_WAREHOUSE, qty=100, basic_rate=10)
+		test_stock_entry.make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=100, basic_rate=1)
+
+	def test_make_packing_slip(self):
+		wo = make_packed_test_work_order(10, produced_qty=6)
+
+		ps = make_packing_slip(frappe.as_json([wo.name]))
+		self.assertEqual([(d.work_order, d.item_code, d.qty, d.source_warehouse) for d in ps.items], [(wo.name, FG_ITEM, 6, FG_WAREHOUSE)])
+		ps.package_type = self.package_type
+		ps.insert()
+		ps.submit()
+
+		wo.reload()
+		self.assertEqual((wo.packed_qty, wo.per_packed), (6, 60))
+
+		# Nothing left to pack
+		self.assertEqual(make_packing_slip([wo.name]).items, [])
+
+		# Qty per Carton limits the qty of a new Packing Slip
+		wo = make_packed_test_work_order(10, produced_qty=6)
+		wo.db_set("qty_per_carton", 4)
+		self.assertEqual([d.qty for d in make_packing_slip([wo.name]).items], [4])
+
+		self.assertRaises(frappe.ValidationError, make_packing_slip, [])
+
+	def test_make_packing_slip_for_multiple_customers(self):
+		wo_1 = make_packed_test_work_order(5, produced_qty=5)
+		wo_2 = make_packed_test_work_order(5, produced_qty=5)
+		wo_1.db_set("customer", "_Test Customer")
+		wo_2.db_set("customer", "_Test Customer 1")
+		self.assertRaises(frappe.ValidationError, make_packing_slip, [wo_1.name, wo_2.name])
+
+		wo_2.db_set("customer", "_Test Customer")
+		ps = make_packing_slip([wo_1.name, wo_2.name])
+		self.assertEqual(ps.customer, "_Test Customer")
+		self.assertEqual(sorted(d.work_order for d in ps.items), sorted([wo_1.name, wo_2.name]))
+
+	def test_create_bulk_packing_slips(self):
+		wo = make_packed_test_work_order(10, produced_qty=6)
+
+		self.assertRaises(frappe.ValidationError, create_bulk_packing_slips, wo.name, self.package_type, 2, 0)
+		self.assertRaises(frappe.ValidationError, create_bulk_packing_slips, wo.name, None, 2, 1)
+		# More than what's unpacked
+		self.assertRaises(frappe.ValidationError, create_bulk_packing_slips, wo.name, self.package_type, 4, 2)
+
+		names = create_bulk_packing_slips(wo.name, self.package_type, 2, 3)
+		self.assertEqual(len(names), 3)
+		self.assertEqual([frappe.db.get_value("Packing Slip", name, "docstatus") for name in names], [1, 1, 1])
+
+		wo.reload()
+		self.assertEqual(wo.packed_qty, 6)
+
+	def test_make_purchase_order(self):
+		wo = make_packed_test_work_order(10)
+		draft_wo = make_wo_order_test_record(production_item=FG_ITEM, bom_no=self.bom, qty=5, stock_uom="Nos", do_not_submit=True)
+
+		po = make_purchase_order(frappe.as_json([wo.name, draft_wo.name]), supplier="_Test Supplier")
+		self.assertEqual(po.is_subcontracted, 1)
+		self.assertEqual(po.supplier, "_Test Supplier")
+		self.assertEqual(
+			[(d.item_code, d.qty, d.work_order, d.bom, d.warehouse) for d in po.items],
+			[(FG_ITEM, 10, wo.name, self.bom, FG_WAREHOUSE)],
+		)
+
+		# Only what's not transferred for manufacture yet
+		transfer_materials(wo, 4)
+		po = make_purchase_order([wo.name])
+		self.assertEqual([d.qty for d in po.items], [6])
+
+		self.assertRaises(frappe.ValidationError, make_purchase_order, [])
+
+	def test_create_work_orders(self):
+		so = make_sales_order(item_code=FG_ITEM, qty=3, rate=100)
+
+		names = create_work_orders(frappe.as_json([{
+			"item_code": FG_ITEM,
+			"bom_no": self.bom,
+			"production_qty": 3,
+			"warehouse": FG_WAREHOUSE,
+			"sales_order": so.name,
+			"sales_order_item": so.items[0].name,
+		}]), "_Test Company")
+		wo = frappe.get_doc("Work Order", names[0])
+		self.assertEqual((wo.production_item, wo.qty, wo.fg_warehouse), (FG_ITEM, 3, FG_WAREHOUSE))
+		self.assertEqual((wo.customer, wo.sales_order, wo.order_line_no), ("_Test Customer", so.name, 1))
+		self.assertEqual(wo.expected_delivery_date, so.delivery_date)
+
+		self.assertRaises(frappe.ValidationError, create_work_orders, [{"item_code": FG_ITEM, "production_qty": 1}], "_Test Company")
+		self.assertRaises(frappe.ValidationError, create_work_orders, [{"item_code": FG_ITEM, "bom_no": self.bom}], "_Test Company")
+
+		wo = make_work_order(self.bom, FG_ITEM, qty=4)
+		self.assertEqual([(d.item_code, d.required_qty) for d in wo.required_items], [(RM_ITEM, 4)])
+
+	def test_create_pick_list(self):
+		wo = make_packed_test_work_order(10)
+		pick_list = create_pick_list(wo.name, for_qty=5)
+		self.assertEqual(pick_list.for_qty, 5)
+		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 5)])
+
+
+def make_packed_test_work_order(qty, produced_qty=0):
+	wo = make_wo_order_test_record(
+		production_item=FG_ITEM,
+		bom_no=frappe.db.get_value("BOM", {"item": FG_ITEM, "is_active": 1, "is_default": 1}),
+		qty=qty,
+		stock_uom="Nos",
+		wip_warehouse=WIP_WAREHOUSE,
+		fg_warehouse=FG_WAREHOUSE,
+	)
+
+	if produced_qty:
+		transfer_materials(wo, produced_qty)
+		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", produced_qty))
+		se.insert()
+		se.submit()
+		wo.reload()
+
+	return wo
+
+
+def transfer_materials(wo, qty):
+	se = frappe.get_doc(make_stock_entry(wo.name, "Material Transfer for Manufacture", qty))
+	for d in se.items:
+		d.s_warehouse = WIP_WAREHOUSE
+	se.insert()
+	se.submit()
 
 
 def get_scrap_item_details(bom_no):
