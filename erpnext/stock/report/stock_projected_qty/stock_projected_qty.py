@@ -97,15 +97,21 @@ def get_grouped_data(columns, data, filters, item_map):
 
 	total_fields = [c["fieldname"] for c in columns if c["fieldtype"] in ["Float", "Currency", "Int"]]
 
+	# An item's details for its total row. With a second grouping level, the item group's rows are groups.
+	item_rows = {}
+	for d in data:
+		item_rows.setdefault(d.get("item_code"), d)
+
 	def postprocess_group(group_object, grouped_by):
 		if not group_object.group_field:
 			group_object.totals["item_code"] = "'Total'"
 		elif group_object.group_field == "item_code":
 			group_object.totals["item_code"] = group_object.group_value
 
+			item_row = item_rows[group_object.group_value]
 			copy_fields = ["item_name", "item_group", "brand", "uom", "disable_item_formatter"]
 			for f in copy_fields:
-				group_object.totals[f] = group_object.rows[0][f]
+				group_object.totals[f] = item_row.get(f)
 		else:
 			group_object.totals["item_code"] = "'{0}: {1}'".format(group_object.group_label, group_object.group_value or "None")
 

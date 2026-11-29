@@ -803,6 +803,11 @@ class ReceivablePayableReport:
 		total_fields = [c["fieldname"] for c in columns
 			if c["fieldtype"] in ["Float", "Currency", "Int"] and c["fieldname"] not in ("age", "cumulative_outstanding")]
 
+		# A party's details for its total row. With a second grouping level, the party group's rows are groups.
+		party_rows = {}
+		for d in data:
+			party_rows.setdefault(d.get("party"), d)
+
 		def postprocess_group(group_object, grouped_by):
 			# Copy grouped by into total row
 			for f, g in grouped_by.items():
@@ -812,12 +817,12 @@ class ReceivablePayableReport:
 				group_object.totals["party"] = "'Total'"
 			elif group_object.group_field == "party":
 				group_object.totals["party"] = group_object.group_value
-				group_object.totals["party_name"] = group_object.rows[0].get("party_name")
+				group_object.totals["party_name"] = party_rows[group_object.group_value].get("party_name")
 			else:
 				group_object.totals["party"] = "'{0}: {1}'".format(_(group_object.group_label), group_object.group_value or "None")
 
 			if group_object.group_field == "party":
-				group_object.totals["currency"] = group_object.rows[0].get("currency")
+				group_object.totals["currency"] = party_rows[group_object.group_value].get("currency")
 				group_object.totals["account_manager"] = self.get_account_manager(group_object.group_value)
 				group_object.totals["customer_group"] = self.get_customer_group(group_object.group_value)
 				group_object.totals["territory"] = self.get_territory(group_object.group_value)

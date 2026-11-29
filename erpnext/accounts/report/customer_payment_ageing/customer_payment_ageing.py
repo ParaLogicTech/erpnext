@@ -452,6 +452,11 @@ class PaymentAgeingReport:
 		total_fields = [c["fieldname"] for c in columns
 			if c["fieldtype"] in ["Float", "Currency", "Int"] and c["fieldname"] != "age"]
 
+		# A party's details for its total row. With a second grouping level, the party group's rows are groups.
+		party_rows = {}
+		for d in data:
+			party_rows.setdefault(d.get("party"), d)
+
 		def postprocess_group(group_object, grouped_by):
 			# Copy grouped by into total row
 			for f, g in grouped_by.items():
@@ -463,17 +468,13 @@ class PaymentAgeingReport:
 				group_object.totals["voucher_no"] = "'{0}: {1}'".format(_(group_object.group_label), group_object.group_value or "None")
 
 			if group_object.group_field == "party":
-				# With a second grouping level, the first rows are groups
-				first_row = group_object.rows[0]
-				while first_row.get("_isGroup"):
-					first_row = first_row.rows[0]
-
+				party_row = party_rows[group_object.group_value]
 				group_object.totals["party"] = group_object.group_value
-				group_object.totals["party_name"] = first_row.get("party_name")
-				group_object.totals["currency"] = first_row.get("currency")
-				group_object.totals["account_manager"] = first_row.get("account_manager")
-				group_object.totals["customer_group"] = first_row.get("customer_group")
-				group_object.totals["territory"] = first_row.get("customer_territory")
+				group_object.totals["party_name"] = party_row.get("party_name")
+				group_object.totals["currency"] = party_row.get("currency")
+				group_object.totals["account_manager"] = party_row.get("account_manager")
+				group_object.totals["customer_group"] = party_row.get("customer_group")
+				group_object.totals["territory"] = party_row.get("customer_territory")
 
 		return group_report_data(
 			data,
