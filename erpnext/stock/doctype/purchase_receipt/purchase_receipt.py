@@ -310,7 +310,7 @@ class PurchaseReceipt(BuyingController):
 		return_against_label = self.meta.get_label("return_against")
 
 		if self.supplier != against_doc.supplier:
-			frappe.throw(_("Supplier must be same as {1} {2} ({3}").format(
+			frappe.throw(_("Supplier must be same as {0} {1} ({2})").format(
 				return_against_label, against_doc.name, frappe.bold(against_doc.supplier),
 			))
 

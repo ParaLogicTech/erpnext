@@ -188,7 +188,7 @@ class DeliveryNote(SellingController):
 				frappe.throw(_("Row #{0}: Sales Order {1} is not submitted").format(d.idx, d.sales_order))
 
 			if d.sales_invoice and frappe.db.get_value("Sales Invoice", d.sales_invoice, "docstatus", cache=1) != 1:
-				frappe.throw(_("Row #{0}: Sales Invoice {1} is not submitted").format(d.idx, d.delivery_note))
+				frappe.throw(_("Row #{0}: Sales Invoice {1} is not submitted").format(d.idx, d.sales_invoice))
 
 		if self.return_against and frappe.db.get_value("Delivery Note", self.return_against, "docstatus", cache=1) != 1:
 			frappe.throw(_("Return Against Delivery Note {0} is not submitted").format(self.return_against))
@@ -560,7 +560,7 @@ class DeliveryNote(SellingController):
 		return_against_label = self.meta.get_label("return_against")
 
 		if self.customer != against_doc.customer:
-			frappe.throw(_("Customer must be same as {1} {2} ({3}").format(
+			frappe.throw(_("Customer must be same as {0} {1} ({2})").format(
 				return_against_label, against_doc.name, frappe.bold(against_doc.customer),
 			))
 
