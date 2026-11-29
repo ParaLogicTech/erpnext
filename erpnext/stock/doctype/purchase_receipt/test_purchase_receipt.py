@@ -610,6 +610,20 @@ def get_items(**args):
 	}]
 
 
+class TestPurchaseReceiptReturn(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_purchase_receipt_return")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_purchase_receipt_return")
+
+	def test_return_for_another_supplier(self):
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
+
+		pr = make_purchase_receipt(qty=2, rate=100)
+		return_pr = make_purchase_return(pr.name)
+		return_pr.supplier = "_Test Supplier 1"
+		self.assertRaisesRegex(frappe.ValidationError, f"Supplier must be same as .*{pr.name}", return_pr.validate_return_against, pr)
+
+
 def make_purchase_receipt(**args):
 	if not frappe.db.exists("Location", "Test Location"):
 		frappe.get_doc({

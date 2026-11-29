@@ -633,6 +633,28 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		self.addCleanup(frappe.clear_document_cache, "Selling Settings", "Selling Settings")
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=20, basic_rate=100)
 
+	def test_previous_documents_submitted(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = create_sales_invoice(do_not_submit=1)
+		dn = create_delivery_note(do_not_save=True)
+		dn.items[0].sales_invoice = si.name
+		self.assertRaisesRegex(frappe.ValidationError, f"Sales Invoice {si.name} is not submitted", dn.validate_previous_docstatus)
+
+		so = make_sales_order(do_not_submit=True)
+		dn.items[0].update({"sales_invoice": None, "sales_order": so.name})
+		self.assertRaisesRegex(frappe.ValidationError, f"Sales Order {so.name} is not submitted", dn.validate_previous_docstatus)
+
+		dn.items[0].sales_order = None
+		dn.return_against = create_delivery_note(do_not_submit=True).name
+		self.assertRaisesRegex(frappe.ValidationError, "Return Against Delivery Note .* is not submitted", dn.validate_previous_docstatus)
+
+	def test_return_for_another_customer(self):
+		dn = create_delivery_note(qty=2)
+		return_dn = make_sales_return(dn.name)
+		return_dn.customer = "_Test Customer 1"
+		self.assertRaisesRegex(frappe.ValidationError, f"Customer must be same as .*{dn.name}", return_dn.validate_return_against, dn)
+
 	def test_order_required(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 

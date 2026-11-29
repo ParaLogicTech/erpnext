@@ -2,6 +2,8 @@
 # License: GNU General Public License v3. See license.txt
 
 
+import json
+
 import frappe
 import frappe.defaults
 from frappe.permissions import add_user_permission, remove_user_permission
@@ -10,7 +12,7 @@ from frappe.utils import flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
-from erpnext.stock.doctype.item.test_item import create_item, make_item_variant, set_item_variant_settings
+from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant, set_item_variant_settings
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.doctype.stock_entry.stock_entry import make_stock_in_entry, move_sample_to_retention_warehouse
@@ -1104,6 +1106,284 @@ class TestStockEntry(FrappeTestCase):
 				["Miscellaneous Expenses - TCP1", 0.0, 100.0],
 			]),
 		)
+
+
+class TestStockEntryForkCode(FrappeTestCase):
+	"""Covers fork code in Stock Entry: Stock Entry Types, warehouse rules, Work Order rows and backflushing"""
+
+	def setUp(self):
+		frappe.db.savepoint("stock_entry_fork_test")
+		# cleanups run last in, first out: the caches are cleared after the rollback
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		# also forgets the vouchers to repost, which a company without perpetual inventory leaves in the flags
+		self.addCleanup(rollback_to_savepoint, "stock_entry_fork_test")
+
+	def make_stock_entry_type(self, name, **values):
+		self.addCleanup(frappe.clear_document_cache, "Stock Entry Type", name)
+		return frappe.get_doc({"doctype": "Stock Entry Type", "name": name, **values}).insert()
+
+	def test_stock_entry_type_settings(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry import get_expense_account, get_item_expense_accounts
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+		frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test SE Store"}).insert()
+		store = create_warehouse("_Test SE Typed Store", {"warehouse_type": "_Test SE Store"})
+		receipt_type = self.make_stock_entry_type("_Test SE Receipt", purpose="Material Receipt",
+			posting_date="2025-01-15", customer_provided="Yes", target_warehouse_type="_Test SE Store",
+			expense_account="_Test Account Cost for Goods Sold - _TC")
+
+		se = make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100,
+			do_not_save=True)
+		se.stock_entry_type = receipt_type.name
+		se.customer = "_Test Customer"
+		self.assertRaisesRegex(frappe.ValidationError, "Target Warehouse must be of type", se.insert)
+
+		se.items[0].t_warehouse = store
+		se.insert()
+		self.assertEqual(str(se.posting_date), "2025-01-15")
+		self.assertEqual(se.customer_provided, 1)
+		self.assertEqual(se.items[0].allow_zero_valuation_rate, 1)
+
+		# the type's expense account comes before the company's stock adjustment account
+		self.assertEqual(get_expense_account("_Test Company", stock_entry_type=receipt_type.name),
+			"_Test Account Cost for Goods Sold - _TC")
+		self.assertEqual(get_item_expense_accounts(json.dumps({
+			"company": "_Test Company", "items": [{"name": "row1"}], "is_opening": "No",
+		})), {"row1": frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account")})
+
+		issue_type = self.make_stock_entry_type("_Test SE Issue", purpose="Material Issue", is_opening="No",
+			source_warehouse_type="_Test SE Store")
+		se = make_stock_entry(item_code="_Test Item", source="_Test Warehouse - _TC", qty=1, do_not_save=True)
+		se.stock_entry_type = issue_type.name
+		self.assertRaisesRegex(frappe.ValidationError, "Source Warehouse must be of type", se.insert)
+
+	def test_item_validations(self):
+		make_item("_Test SE Non Stock Item", {"is_stock_item": 0})
+		for item_code, qty, message in [
+			("_Test SE Non Stock Item", 1, "is not a stock Item"),
+			("_Test Item", -1, "quantity must be positive number"),
+			("_Test Item", 0, "Qty is mandatory"),
+		]:
+			with self.subTest(item_code=item_code, qty=qty):
+				se = make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=qty, basic_rate=100,
+					do_not_save=True)
+				self.assertRaisesRegex(frappe.ValidationError, message, se.insert)
+
+		se = make_stock_entry(item_code="_Test Serialized Item With Series", source="_Test Warehouse - _TC",
+			target="_Test Warehouse 1 - _TC", qty=1, do_not_save=True)
+		self.assertRaisesRegex(frappe.MandatoryError, "Please specify Serial No", se.insert)
+
+	def test_warehouse_validations(self):
+		se = make_stock_entry(item_code="_Test Item", source="_Test Warehouse - _TC",
+			target="_Test Warehouse 1 - _TC", qty=1, do_not_save=True)
+
+		# a row with one warehouse gets the other one from the header
+		se.from_warehouse, se.to_warehouse = "_Test Warehouse - _TC", "_Test Warehouse 1 - _TC"
+		se.items[0].t_warehouse = None
+		se.set_missing_warehouses()
+		self.assertEqual(se.items[0].t_warehouse, "_Test Warehouse 1 - _TC")
+		se.items[0].s_warehouse = None
+		se.set_missing_warehouses()
+		self.assertEqual(se.items[0].s_warehouse, "_Test Warehouse - _TC")
+
+		se.from_warehouse = se.to_warehouse = None
+		for s_warehouse, t_warehouse, message in [
+			(None, "_Test Warehouse 1 - _TC", "Source Warehouse is mandatory"),
+			("_Test Warehouse - _TC", None, "Target Warehouse is mandatory"),
+			("_Test Warehouse - _TC", "_Test Warehouse - _TC", "Source and Target Warehouse cannot be same"),
+		]:
+			with self.subTest(message=message):
+				se.items[0].s_warehouse, se.items[0].t_warehouse = s_warehouse, t_warehouse
+				self.assertRaisesRegex(frappe.ValidationError, message, se.insert)
+
+		frappe.db.set_value("Company", "_Test Company", "material_transfer_transit_warehouse", None)
+		se = make_stock_entry(item_code="_Test Item", purpose="Send to Warehouse", source="_Test Warehouse - _TC",
+			qty=1, do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "Please set Transit Warehouse", se.insert)
+
+	def test_purpose_validations(self):
+		se = make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100,
+			do_not_save=True)
+		# called directly: inserting would stop first at the links to documents that don't exist
+		se.job_card = "_Test Job Card"
+		self.assertRaisesRegex(frappe.ValidationError, "type Stock Entry is not allowed", se.validate_purpose)
+
+		se.job_card = None
+		se.items[0].packing_slip = "_Test Packing Slip"
+		self.assertRaisesRegex(frappe.ValidationError, "against Packing Slip is not allowed", se.validate_packing_slips)
+
+	def test_item_details_and_cost_centers(self):
+		se = make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100,
+			do_not_save=True)
+
+		details = se.get_item_details(json.dumps({"item_code": "_Test Item", "qty": 2}))
+		self.assertEqual(details.qty, 2)
+		self.assertEqual(details.expense_account,
+			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"))
+		self.assertRaisesRegex(frappe.ValidationError, "Item Code not provided", se.get_item_details, {})
+
+		se.append("items", {"item_code": "_Test Item 2", "t_warehouse": "_Test Warehouse - _TC", "qty": 1})
+		for i, d in enumerate(se.items):
+			d.name = f"row{i}"
+			d.cost_center = None
+		se.set_item_cost_centers(row=se.items[1].name)
+		self.assertFalse(se.items[0].cost_center)
+		self.assertTrue(se.items[1].cost_center)
+		se.set_item_cost_centers()
+		self.assertTrue(se.items[0].cost_center)
+
+	def test_header_cost_center_on_gl_entries(self):
+		from erpnext.accounts.doctype.cost_center.test_cost_center import create_cost_center
+
+		company = "_Test Company with perpetual inventory"
+		cost_center = "_Test SE Cost Center - TCP1"
+		create_cost_center(cost_center_name="_Test SE Cost Center", company=company,
+			parent_cost_center="_Test Company with perpetual inventory - TCP1")
+		se = make_stock_entry(item_code="_Test Item", target="Stores - TCP1", company=company, qty=1, basic_rate=100,
+			expense_account="Stock Adjustment - TCP1", do_not_save=True)
+		se.cost_center = cost_center
+		se.insert()
+		se.submit()
+
+		gl_cost_centers = frappe.get_all("GL Entry", filters={"voucher_type": "Stock Entry", "voucher_no": se.name},
+			pluck="cost_center")
+		self.assertEqual(len(gl_cost_centers), 2)
+		self.assertEqual({d for d in gl_cost_centers if d}, {cost_center})
+
+	def test_material_request_validations(self):
+		from erpnext.stock.doctype.material_request.material_request import make_stock_entry as make_mr_stock_entry
+		from erpnext.stock.doctype.material_request.test_material_request import make_material_request
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+		mr = make_material_request(material_request_type="Material Issue", qty=2)
+
+		se = frappe.get_doc(make_mr_stock_entry(mr.name))
+		se.items[0].item_code = "_Test Item 2"
+		self.assertRaisesRegex(frappe.ValidationError, "Item does not match Material Request", se.insert)
+
+		# called directly: submitting would stop first at the link to a cancelled document
+		draft_mr = make_material_request(material_request_type="Material Issue", qty=2, do_not_submit=True)
+		se.items[0].item_code = "_Test Item"
+		se.items[0].material_request = draft_mr.name
+		self.assertRaisesRegex(frappe.InvalidStatusError, "is not submitted", se.update_previous_doc_status)
+
+	def test_before_print(self):
+		se = make_stock_entry(item_code="_Test Item", source="_Test Warehouse - _TC",
+			target="_Test Warehouse 1 - _TC", qty=1, do_not_save=True)
+		se.from_warehouse, se.to_warehouse = "_Test Warehouse - _TC", "_Test Warehouse 1 - _TC"
+		se.before_print()
+		self.assertEqual((se.from_warehouse_name, se.to_warehouse_name), ("_Test Warehouse", "_Test Warehouse 1"))
+		self.assertEqual((se.s_warehouses, se.t_warehouses), (["_Test Warehouse"], ["_Test Warehouse 1"]))
+		self.assertEqual(se.fg_items, [])
+
+		se.purpose = "Repack"
+		se.append("items", {"item_code": "_Test Item 2", "t_warehouse": "_Test Warehouse - _TC", "qty": 1})
+		se.before_print()
+		self.assertEqual([d.item_code for d in se.fg_items], ["_Test Item 2"])
+
+	def test_work_order_rows_for_rejected_and_reconciled_qty(self):
+		from erpnext.manufacturing.doctype.work_order.test_work_order import (
+			FG_ITEM,
+			FG_WAREHOUSE,
+			RM_ITEM,
+			WIP_WAREHOUSE,
+			make_bom,
+			make_packed_test_work_order,
+		)
+
+		make_item(FG_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(RM_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		if not frappe.db.get_value("BOM", {"item": FG_ITEM, "is_active": 1, "is_default": 1}):
+			make_bom(item=FG_ITEM, raw_materials=[RM_ITEM], rate=10)
+		make_stock_entry(item_code=RM_ITEM, target=WIP_WAREHOUSE, qty=10, basic_rate=10)
+		wo = make_packed_test_work_order(10, produced_qty=10)
+		make_stock_entry(item_code=FG_ITEM, target=FG_WAREHOUSE, qty=10, basic_rate=100)
+
+		# called directly: inserting would stop first at the link to a Work Order that doesn't exist
+		se = make_stock_entry(item_code=FG_ITEM, source=FG_WAREHOUSE, qty=1, do_not_save=True)
+		se.items[0].work_order = "_Test Missing Work Order"
+		self.assertRaisesRegex(frappe.ValidationError, "does not exist", se.validate_work_order)
+
+		se.items[0].work_order = wo.name
+		se.items[0].item_code = RM_ITEM
+		self.assertRaisesRegex(frappe.ValidationError, "does not match with", se.insert)
+
+		# an issue against the Work Order is reconciled qty, a transfer is rejected qty
+		se = make_stock_entry(item_code=FG_ITEM, source=FG_WAREHOUSE, qty=2, do_not_save=True)
+		se.items[0].work_order = wo.name
+		se.submit()
+		se = make_stock_entry(item_code=FG_ITEM, source=FG_WAREHOUSE, target="_Test Warehouse 2 - _TC", qty=3,
+			do_not_save=True)
+		se.items[0].work_order = wo.name
+		se.submit()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, ["reconciled_qty", "rejected_qty"]), (2, 3))
+
+		se = make_stock_entry(item_code=FG_ITEM, source=FG_WAREHOUSE, qty=9, do_not_save=True)
+		se.items[0].work_order = wo.name
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be greater than maximum quantity", se.submit)
+
+	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "Material Transferred for Manufacture"})
+	def test_consumption_before_manufacture(self):
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
+
+		wo = make_consumption_test_work_order("_Test SE Consumption FG", "_Test SE Consumption RM", rm_qty=1)
+		submit_wo_stock_entry(wo, "Material Transfer for Manufacture", 10)
+		submit_wo_stock_entry(wo, "Material Consumption for Manufacture", 4)
+
+		# the Manufacture entry takes over what was consumed, and backflushes no more for it
+		se = submit_wo_stock_entry(wo, "Manufacture", 4)
+		self.assertEqual([(d.item_code, d.qty) for d in se.items], [("_Test SE Consumption FG", 4)])
+		self.assertEqual([(d.material_item_code, d.qty, d.cost_percentage) for d in se.consumed_materials],
+			[("_Test SE Consumption RM", 4, 100)])
+
+		se = frappe.get_doc(make_wo_stock_entry(wo.name, "Manufacture", 6))
+		self.assertEqual(sorted((d.item_code, d.qty) for d in se.items),
+			[("_Test SE Consumption FG", 6), ("_Test SE Consumption RM", 6)])
+		self.assertEqual(se.consumed_materials, [])
+
+	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "BOM"})
+	def test_alternative_item_from_work_order(self):
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
+		from erpnext.stock.doctype.item_alternative.test_item_alternative import make_items
+
+		make_items()
+		wo = make_wo_order_test_record(production_item="Test Finished Goods - A", qty=5,
+			source_warehouse="_Test Warehouse - _TC", wip_warehouse="Test Supplier Warehouse - _TC", do_not_submit=True)
+		for d in wo.required_items:
+			if d.item_code == "Test FG A RW 1":
+				d.item_code = "Alternate Item For A RW 1"
+				d.original_item = "Test FG A RW 1"
+		wo.save()
+		wo.submit()
+
+		se = frappe.get_doc(make_wo_stock_entry(wo.name, "Manufacture", 5))
+		self.assertEqual(sorted(d.item_code for d in se.items),
+			["Alternate Item For A RW 1", "Test FG A RW 2", "Test Finished Goods - A"])
+
+
+def make_consumption_test_work_order(fg_item, rm_item, rm_qty):
+	from erpnext.manufacturing.doctype.work_order.test_work_order import make_bom, make_wo_order_test_record
+
+	make_item(fg_item, {"is_stock_item": 1, "stock_uom": "Nos"})
+	make_item(rm_item, {"is_stock_item": 1, "stock_uom": "Nos"})
+	bom = make_bom(item=fg_item, raw_materials=[rm_item], rm_qty=rm_qty, rate=10).name
+	make_stock_entry(item_code=rm_item, target="_Test Warehouse 2 - _TC", qty=100, basic_rate=10)
+
+	wo = make_wo_order_test_record(production_item=fg_item, bom_no=bom, qty=10, stock_uom="Nos",
+		source_warehouse="_Test Warehouse 2 - _TC", do_not_submit=True)
+	wo.allow_material_consumption = 1
+	wo.submit()
+	return wo
+
+
+def submit_wo_stock_entry(wo, purpose, qty):
+	from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
+
+	se = frappe.get_doc(make_wo_stock_entry(wo.name, purpose, qty))
+	se.insert()
+	se.submit()
+	return se
 
 
 def make_serialized_item(item_code=None, serial_no=None, target_warehouse=None):
