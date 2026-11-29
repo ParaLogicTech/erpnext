@@ -101,33 +101,10 @@ class ReceivablePayableReport:
 		for gle in self.gl_entries_till_date:
 			# Checked first: the voucher check below is true for every entry
 			if self.filters.party_type == "Employee" and gle.against_voucher_type == "Employee Advance":
-				ea_details = self.employee_advance_map.get(gle.against_voucher, frappe._dict())
-				if (
-					("Employee Advance", gle.against_voucher) not in vouchers_visited
-					and self.is_in_cost_center(ea_details)
-					and self.is_in_project(ea_details)
-				):
-					vouchers_visited.add(("Employee Advance", gle.against_voucher))
-					gle.outstanding_amount, gle.return_amount, gle.payment_amount = self.get_employee_advance_outstanding(
-						gle, self.filters.report_date,
-					)
+				self.add_employee_advance_entry(gle, vouchers_visited, gles_to_add)
+				continue
 
-					if abs(gle.outstanding_amount) >= 0.1 / 10 ** self.currency_precision:
-						ea = gle.copy()
-						ea.credit = 0
-						ea.debit = gle.payment_amount
-						# Paid out to the employee, and claimed against it
-						ea.invoiced_amount = flt(gle.payment_amount, self.currency_precision)
-						ea.paid_amount = flt(ea.invoiced_amount - gle.outstanding_amount - gle.return_amount, self.currency_precision)
-						ea.voucher_type = gle.against_voucher_type
-						ea.voucher_no = gle.against_voucher
-						ea.remarks = ea_details.purpose
-						ea.cost_center = ea_details.cost_center
-						ea.project = ea_details.project
-
-						gles_to_add.append(ea)
-
-			elif (
+			if (
 				self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
 				and self.is_in_cost_center(gle)
 				and self.is_in_project(gle)
@@ -649,6 +626,38 @@ class ReceivablePayableReport:
 		gle.invoiced_amount = flt(gle.invoiced_amount, self.currency_precision)
 		gle.paid_amount = flt(gle.paid_amount, self.currency_precision)
 		gle.return_amount = flt(gle.return_amount, self.currency_precision)
+
+	def add_employee_advance_entry(self, gle, vouchers_visited, gles_to_add):
+		# One row per Employee Advance, for all entries against it
+		key = ("Employee Advance", gle.against_voucher)
+		if key in vouchers_visited:
+			return
+
+		ea_details = self.employee_advance_map.get(gle.against_voucher, frappe._dict())
+		if not self.is_in_cost_center(ea_details) or not self.is_in_project(ea_details):
+			return
+
+		vouchers_visited.add(key)
+		gle.outstanding_amount, gle.return_amount, gle.payment_amount = self.get_employee_advance_outstanding(
+			gle, self.filters.report_date,
+		)
+
+		if abs(gle.outstanding_amount) < 0.1 / 10 ** self.currency_precision:
+			return
+
+		ea = gle.copy()
+		ea.credit = 0
+		ea.debit = gle.payment_amount
+		# Paid out to the employee, and claimed against it
+		ea.invoiced_amount = flt(gle.payment_amount, self.currency_precision)
+		ea.paid_amount = flt(ea.invoiced_amount - gle.outstanding_amount - gle.return_amount, self.currency_precision)
+		ea.voucher_type = gle.against_voucher_type
+		ea.voucher_no = gle.against_voucher
+		ea.remarks = ea_details.purpose
+		ea.cost_center = ea_details.cost_center
+		ea.project = ea_details.project
+
+		gles_to_add.append(ea)
 
 	def get_employee_advance_outstanding(self, gle, report_date):
 		claimed_amount, payment_amount, return_amount = 0.0, 0.0, 0.0
