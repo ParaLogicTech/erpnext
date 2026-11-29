@@ -1086,7 +1086,7 @@ def get_item_price(args, item_code, ignore_party=False):
 
 			return convertible_prices[0]
 
-	# A price without a UOM applies to any UOM
+	# A price without a UOM is for the stock UOM, and converts to any UOM
 	prices_without_uom = [d for d in prices if not d.uom]
 	return prices_without_uom[0] if prices_without_uom else None
 
