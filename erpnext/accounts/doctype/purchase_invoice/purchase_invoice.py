@@ -362,7 +362,7 @@ class PurchaseInvoice(BuyingController):
 		return_party_type, return_party, _return_party_name = self.get_billing_party()
 		against_party_type, against_party, _return_party_name = against_doc.get_billing_party()
 		if (return_party_type, return_party) != (against_party_type, against_party):
-			frappe.throw(_("Billing {0} must be same as {1} {2} ({3}").format(
+			frappe.throw(_("Billing {0} must be same as {1} {2} ({3})").format(
 				against_party_type, return_against_label, against_doc.name, frappe.bold(against_party),
 			))
 

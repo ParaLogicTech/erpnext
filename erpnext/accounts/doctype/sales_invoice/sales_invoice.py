@@ -460,7 +460,8 @@ class SalesInvoice(SellingController):
 			dn_required = frappe.get_cached_value("Selling Settings", None, "dn_required") == "Required after Sales Invoice"
 			if self.get("transaction_type"):
 				tt_dn_required = frappe.get_cached_value("Transaction Type", self.get("transaction_type"), "dn_required")
-				dn_required = tt_dn_required == "Required after Sales Invoice"
+				if tt_dn_required:
+					dn_required = tt_dn_required == "Required after Sales Invoice"
 
 			out.delivery_note_required = cint(bool(dn_required))
 
@@ -969,7 +970,7 @@ class SalesInvoice(SellingController):
 		return_party_type, return_party, _return_party_name = self.get_billing_party()
 		against_party_type, against_party, _return_party_name = against_doc.get_billing_party()
 		if (return_party_type, return_party) != (against_party_type, against_party):
-			frappe.throw(_("Billing {0} must be same as {1} {2} ({3}").format(
+			frappe.throw(_("Billing {0} must be same as {1} {2} ({3})").format(
 				against_party_type, return_against_label, against_doc.name, frappe.bold(against_party),
 			))
 
@@ -1354,8 +1355,8 @@ class SalesInvoice(SellingController):
 						self.get_gl_dict({
 							"account": discount_account,
 							"against": billing_party_name or billing_party,
-							"debit": base_discount_amount if discount_account_currency == self.company_currency else discount_amount,
-							"debit_in_account_currency": discount_amount,
+							"debit": base_discount_amount,
+							"debit_in_account_currency": base_discount_amount if discount_account_currency == self.company_currency else discount_amount,
 							"cost_center": item.cost_center or self.cost_center,
 							"project": item.get("project") or self.project,
 						}, discount_account_currency, item=item),
