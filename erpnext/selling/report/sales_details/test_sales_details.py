@@ -12,6 +12,8 @@ from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_orde
 from erpnext.selling.report.sales_details.sales_details import SalesPurchaseDetailsReport, execute
 from erpnext.stock.doctype.item.test_item import make_item
 
+test_dependencies = ["Project"]
+
 CUSTOMER = "_Test Sales Details Customer"
 ITEM = "_Test Sales Details Item"
 OTHER_ITEM = "_Test Sales Details Other Item"

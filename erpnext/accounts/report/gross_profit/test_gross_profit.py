@@ -6,6 +6,8 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.report.gross_profit.gross_profit import execute, get_item_incoming_rate_data
 
+test_dependencies = ["Project"]
+
 ITEM = "_Test Gross Profit Item"
 SERVICE = "_Test Gross Profit Service"
 WAREHOUSE = "_Test Warehouse - _TC"

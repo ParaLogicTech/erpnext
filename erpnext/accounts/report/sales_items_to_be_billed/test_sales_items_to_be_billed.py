@@ -8,6 +8,8 @@ from frappe.utils import add_to_date, getdate, now_datetime
 from erpnext.accounts.report.purchase_items_to_be_billed.purchase_items_to_be_billed import execute as execute_purchase
 from erpnext.accounts.report.sales_items_to_be_billed.sales_items_to_be_billed import execute
 
+test_dependencies = ["Project"]
+
 STOCK_ITEM = "_Test To Be Billed Stock Item"
 SERVICE_ITEM = "_Test To Be Billed Service Item"
 BUNDLE_ITEM = "_Test To Be Billed Bundle Item"

@@ -11,6 +11,8 @@ from erpnext.accounts.report.monthly_trial_balance.monthly_trial_balance import 
 from erpnext.accounts.report.trial_balance.trial_balance import execute as execute_trial_balance
 
 # No other GL Entries are this far ahead
+test_dependencies = ["Project"]
+
 YEAR = "_Test Fiscal Year 2033"
 ASSET = "_Test MTB Asset - _TC"
 INCOME = "_Test MTB Income - _TC"

@@ -22,6 +22,8 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 
+test_dependencies = ["Project"]
+
 WAREHOUSE = "_Test Warehouse - _TC"
 OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 ITEM = "_Test Stock Controller Item"

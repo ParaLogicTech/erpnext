@@ -11,6 +11,8 @@ from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journ
 from erpnext.accounts.report.general_ledger.general_ledger import execute
 
 # No other GL Entries are this far ahead
+test_dependencies = ["Project"]
+
 FROM_DATE = "2033-01-01"
 TO_DATE = "2033-01-31"
 BANK = "_Test GL Bank - _TC"

@@ -34,6 +34,8 @@ from erpnext.stock.get_item_details import (
 	scan_barcode,
 )
 
+test_dependencies = ["Project"]
+
 COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
 ITEM = "_Test Item Details Item"

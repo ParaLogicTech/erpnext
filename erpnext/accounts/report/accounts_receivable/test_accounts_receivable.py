@@ -6,6 +6,8 @@ from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_ent
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport, execute
 
+test_dependencies = ["Project"]
+
 
 class TestAccountsReceivable(FrappeTestCase):
 	def test_accounts_receivable(self):

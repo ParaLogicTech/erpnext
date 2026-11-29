@@ -7,6 +7,8 @@ from frappe.tests.utils import FrappeTestCase
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
 from erpnext.accounts.report.supplier_payment_ageing.supplier_payment_ageing import execute as execute_supplier
 
+test_dependencies = ["Project"]
+
 CUSTOMER = "_Test Payment Ageing Customer"
 FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
