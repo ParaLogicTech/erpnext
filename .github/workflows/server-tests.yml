@@ -133,10 +133,31 @@ jobs:
             cat "$f"
           done
 
-  # As in vanilla ERPNext and frappe: test files are split over a few builds by test count, one fresh site each. Test
-  # classes roll back what they create (FrappeTestCase), and the shared test records are made once by before_tests
+  # The test builds split the test files by each file's time in earlier runs, kept in the Actions cache by the
+  # save-timings job. This job picks the latest timings once, so every build splits by the same ones (a build that
+  # picked newer timings than the others would skip or repeat files). PRs read the timings saved on version-15.
+  timings:
+    name: Find Test Timings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.lookup.outputs.cache-matched-key }}
+
+    steps:
+      - name: Find Latest Timings
+        id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: test-timings.json
+          key: test-timings-latest
+          restore-keys: test-timings-
+          lookup-only: true
+
+  # Test files are split over a few builds, one fresh site each. Test classes roll back what they create
+  # (FrappeTestCase), and the shared test records are made once by before_tests
   test:
     name: Test (${{ matrix.build }}/5)
+    needs: timings
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -176,7 +197,17 @@ jobs:
           sudo apt-get -qq install -y --no-install-recommends ./wkhtmltox_0.12.6.1-2.jammy_amd64.deb
           wkhtmltopdf --version
 
-      # The mail settings only give sendmail a default outgoing account: nothing is sent, as the scheduler doesn't run
+      # Without saved timings (none yet, or expired), the builds split by each file's number of tests.
+      # Every cache step uses the same path: the cache only matches a restore to a save of the same path
+      - name: Restore Test Timings
+        if: ${{ needs.timings.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: test-timings.json
+          key: ${{ needs.timings.outputs.key }}
+
+      # The mail settings only give sendmail a default outgoing account: nothing is sent, as the scheduler doesn't run.
+      # run_parallel_tests.py is bench run-parallel-tests with the split by time (see the timings job)
       - name: Run Tests
         working-directory: /home/runner/frappe-bench
         run: |
@@ -186,7 +217,23 @@ jobs:
           bench --site test_site set-config mail_login test@example.com
           bench --site test_site set-config mail_password test
           bench --site test_site set-config auto_email_id test@example.com
-          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 5 --with-coverage
+          cd sites
+          ../env/bin/python "${GITHUB_WORKSPACE}/.github/helper/run_parallel_tests.py" \
+            --site test_site \
+            --build-number ${{ matrix.build }} \
+            --total-builds 5 \
+            --timings "${GITHUB_WORKSPACE}/test-timings.json" \
+            --timings-out test-timings-${{ matrix.build }}.json \
+            --with-coverage
+
+      - name: Upload Test Timings
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-timings-${{ matrix.build }}
+          path: /home/runner/frappe-bench/sites/test-timings-${{ matrix.build }}.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       # Bench runs commands from sites/, so that's where coverage.xml is written. Codecov merges the builds' uploads.
       # Not failing the job on upload errors: a Codecov outage shouldn't turn the tests red.
@@ -207,3 +254,46 @@ jobs:
             echo "Printing log: $f"
             cat "$f"
           done
+
+  # Only version-15's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
+  # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one
+  save-timings:
+    name: Save Test Timings
+    needs: [timings, test]
+    if: ${{ always() && github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' && needs.timings.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+
+      - name: Restore Test Timings
+        if: ${{ needs.timings.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: test-timings.json
+          key: ${{ needs.timings.outputs.key }}
+
+      - name: Download Build Timings
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-timings-*
+          path: build-timings
+          merge-multiple: true
+
+      - name: Merge Timings
+        run: |
+          shopt -s nullglob
+          python .github/helper/merge_test_timings.py \
+            --previous test-timings.json \
+            --app-root . \
+            --out merged-timings.json \
+            build-timings/*.json
+          mv merged-timings.json test-timings.json
+
+      - name: Save Test Timings
+        uses: actions/cache/save@v4
+        with:
+          path: test-timings.json
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
