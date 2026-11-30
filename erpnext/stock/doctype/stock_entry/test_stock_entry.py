@@ -1370,6 +1370,19 @@ class TestStockEntryForkCode(FrappeTestCase):
 		amended.insert()
 		self.assertEqual(amended.job_card, job_card.name)
 
+	def test_consumption_qty_follows_bom(self):
+		# 2 raw materials per finished good
+		wo = make_consumption_test_work_order("_Test SE Consumption FG 2", "_Test SE Consumption RM 2", rm_qty=2)
+		submit_wo_stock_entry(wo, "Material Transfer for Manufacture", 10)
+
+		for qty, consumed_qty in [(4, 8), (3, 6)]:
+			se = submit_wo_stock_entry(wo, "Material Consumption for Manufacture", qty)
+			self.assertEqual([(d.item_code, d.qty) for d in se.items], [("_Test SE Consumption RM 2", consumed_qty)])
+
+		# The Manufacture entry takes the rest
+		se = submit_wo_stock_entry(wo, "Manufacture", 10)
+		self.assertEqual([(d.item_code, d.qty) for d in se.items if d.s_warehouse], [("_Test SE Consumption RM 2", 6)])
+
 	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "BOM"})
 	def test_alternative_item_from_work_order(self):
 		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
