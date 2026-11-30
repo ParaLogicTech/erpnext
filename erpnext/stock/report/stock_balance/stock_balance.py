@@ -7,7 +7,7 @@ from typing import ClassVar
 import frappe
 from frappe import _
 from frappe.desk.reportview import build_match_conditions
-from frappe.utils import cint, combine_datetime, cstr, flt, getdate, today
+from frappe.utils import cint, cstr, flt, getdate, today
 
 from erpnext.stock.get_item_details import get_item_group_customs_tariff_number
 from erpnext.stock.utils import has_valuation_read_permission, update_included_uom_in_dict_report
@@ -210,9 +210,6 @@ class StockBalanceReport:
 		for sle in self.sles:
 			key = self.get_balance_key(sle)
 			stock_balance = self.get_balance_dict(key)
-
-			if not stock_balance.received_date:
-				stock_balance.received_dt = combine_datetime(sle.posting_date, sle.posting_time)
 
 			qty_diff = flt(sle.actual_qty)
 			value_diff = flt(sle.stock_value_difference)
