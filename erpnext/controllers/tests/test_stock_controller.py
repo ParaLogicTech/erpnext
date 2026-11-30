@@ -95,10 +95,10 @@ class TestStockController(FrappeTestCase):
 	def test_expense_account_and_warehouse_checks(self):
 		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=100)
 
-		# A balance sheet expense account: checked only with a Transaction Type that doesn't allow it
+		# A balance sheet expense account: allowed only by a Transaction Type that allows it
 		dn = create_delivery_note(item_code=ITEM, qty=1, do_not_save=True)
 		dn.items[0].expense_account = "_Test Bank - _TC"
-		dn.check_expense_account(dn.items[0])
+		self.assertRaisesRegex(frappe.ValidationError, "must be a 'Profit or Loss' account", dn.check_expense_account, dn.items[0])
 		for name, allow in [("_Test Stock Controller Type", 0), ("_Test Stock Controller Type 2", 1)]:
 			frappe.get_doc({
 				"doctype": "Transaction Type", "transaction_type_name": name, "selling": 1, "allow_non_profit_and_loss_expense_account": allow,

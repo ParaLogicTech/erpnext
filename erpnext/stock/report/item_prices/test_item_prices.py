@@ -150,6 +150,20 @@ class TestItemPrices(FrappeTestCase):
 		row = run_report()[1][0]
 		self.assertEqual(row.pricing_rule_rate, 80)
 
+	def test_pricing_rule_latest_valid_from(self):
+		make_price(STANDARD, 100)
+		older = {"rate": 70, "valid_from": "2026-01-01"}
+		newer = {"rate": 60, "valid_from": "2026-03-01"}
+
+		# Same priority: the rule valid from the latest date wins, whichever was made first
+		for rules in [(older, newer), (newer, older)]:
+			with self.subTest(first=rules[0]["valid_from"]):
+				frappe.db.savepoint("before_valid_from_rules")
+				for rule in rules:
+					make_rule(for_price_list=STANDARD, rate_or_discount="Rate", priority="5", **rule)
+				self.assertEqual(run_report()[1][0].pricing_rule_rate, 60)
+				frappe.db.rollback(save_point="before_valid_from_rules")
+
 	def test_free_items_and_groups(self):
 		make_price(STANDARD, 100)
 		make_rule(apply_on="Item Group", item_group="All Item Groups", price_or_product_discount="Product",

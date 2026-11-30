@@ -2003,6 +2003,23 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		# A Transaction Type without its own setting keeps the Selling Settings one
 		self.assertEqual((si.delivery_note_required, si.delivery_status, si.status), (1, "To Deliver", "To Deliver"))
 
+	def test_due_date_from_billed_party(self):
+		customer_terms = frappe.get_doc({
+			"doctype": "Payment Terms Template", "template_name": "_Test SI Customer Terms",
+			"terms": [{"invoice_portion": 100, "due_date_based_on": "Day(s) after invoice date", "credit_days": 10}],
+		}).insert().name
+		self.assertFalse(frappe.get_cached_value("Company", "_Test Company", "payment_terms"))
+		for customer, terms in [("_Test Customer", customer_terms), ("_Test Customer 1", None)]:
+			frappe.db.set_value("Customer", customer, "payment_terms", terms)
+			frappe.clear_document_cache("Customer", customer)
+			self.addCleanup(frappe.clear_document_cache, "Customer", customer)
+
+		si = create_sales_invoice(customer="_Test Customer", do_not_save=1)
+		si.update({"bill_to": "_Test Customer 1", "payment_terms_template": None, "due_date": None})
+		si.insert()
+		# The party billed has no terms, so no credit days, although the customer has some
+		self.assertEqual((si.payment_terms_template, getdate(si.due_date)), (None, getdate(si.posting_date)))
+
 	def test_discount_accounting_in_another_currency(self):
 		si = create_sales_invoice(customer="_Test Customer USD", currency="USD", conversion_rate=50, debit_to="_Test Receivable USD - _TC",
 			rate=90, do_not_save=1)

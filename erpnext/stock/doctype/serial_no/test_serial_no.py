@@ -129,6 +129,10 @@ class TestSerialNoForkCode(FrappeTestCase):
 		sr.db_set("warranty_expiry_date", add_days(nowdate(), -1))
 		update_warranty_status()
 		self.assertEqual(frappe.db.get_value("Serial No", sr.name, "warranty_status"), "Out of Warranty")
+		# Also when the status was never set
+		sr.db_set("warranty_status", None)
+		update_warranty_status()
+		self.assertEqual(frappe.db.get_value("Serial No", sr.name, "warranty_status"), "Out of Warranty")
 
 		self.assertEqual(get_delivery_note_serial_no(self.ITEM, 1, dn.name), "_TSNF-D1")
 		self.assertEqual(get_serial_no_item_customer("_TSNF-D1"), {

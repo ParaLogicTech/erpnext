@@ -133,8 +133,10 @@ class TestExpenseEntry(FrappeTestCase):
 
 		# The same bill no for the same supplier
 		bill_no = f"BILL-{frappe.generate_hash(length=6)}"
-		make_expense_entry([{"supplier": SUPPLIER, "total_amount": 10, "bill_no": bill_no}]).submit()
+		submitted = make_expense_entry([{"supplier": SUPPLIER, "total_amount": 10, "bill_no": bill_no}], submit=True)
 		self.assertRaises(frappe.ValidationError, make_expense_entry, [{"supplier": SUPPLIER, "total_amount": 10, "bill_no": bill_no}])
+		# The submitted entry isn't a duplicate of itself
+		submitted.check_duplicate_bill_no()
 		make_expense_entry([{"supplier": OTHER_SUPPLIER, "total_amount": 10, "bill_no": bill_no}])
 
 		# A supplier on the Expense Entry applies to every row

@@ -4,7 +4,11 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.accounts.report.gross_profit.gross_profit import execute, get_item_incoming_rate_data
+from erpnext.accounts.report.gross_profit.gross_profit import (
+	execute,
+	get_item_incoming_rate_data,
+	update_item_valuation_rates,
+)
 
 test_dependencies = ["Project"]
 
@@ -142,6 +146,17 @@ class TestGrossProfit(FrappeTestCase):
 
 		self.assertRaises(frappe.ValidationError, run_report, from_date="2026-11-12", to_date=DATE)
 
+	def test_territory_filter(self):
+		si = make_invoice(ITEM, 2, 100, update_stock=1)
+		customer_territory = frappe.db.get_value("Customer", si.customer, "territory")
+		invoice_territory = "_Test Territory Rest Of The World"
+		self.assertNotEqual(customer_territory, invoice_territory)
+		si.db_set("territory", invoice_territory)
+
+		# The invoice's territory, as shown in the column
+		self.assertEqual(len(run_report(territory=invoice_territory)[1]), 1)
+		self.assertEqual(run_report(territory=customer_territory)[1], [])
+
 	def test_incoming_rate_sources(self):
 		rows = [
 			frappe._dict({"doctype": "Sales Invoice", "name": "draft", "docstatus": 0, "update_stock": 1, "item_code": ITEM}),
@@ -158,6 +173,19 @@ class TestGrossProfit(FrappeTestCase):
 			3: ("item_last_purchase_rate", (SERVICE, frappe.utils.getdate(DATE))),
 		})
 		self.assertEqual(data.item_last_purchase_rate[SERVICE, frappe.utils.getdate(DATE)], 0)
+
+	def test_valuation_rates_with_document(self):
+		from unittest.mock import patch
+
+		import erpnext.accounts.report.gross_profit.gross_profit as gross_profit
+
+		items = [frappe._dict({"item_code": ITEM})]
+		with patch.object(gross_profit, "get_item_incoming_rate_data", wraps=get_item_incoming_rate_data) as get_data:
+			update_item_valuation_rates(items, doc=frappe._dict({"doctype": "Quotation", "transaction_date": DATE}))
+
+		# Each row is looked up with the document's fields
+		args = get_data.call_args.args[0]
+		self.assertEqual((args[0].doctype, args[0].item_code), ("Quotation", ITEM))
 
 
 def make_invoice(item_code, qty, rate, update_stock=0, sales_team=None, customer="_Test Customer"):

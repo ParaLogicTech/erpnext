@@ -125,6 +125,12 @@ class TestParty(FrappeTestCase):
 		}).db_insert()
 		clear_caches()
 		self.assertEqual(get_party_cost_center("Customer", CUSTOMER, COMPANY, transaction_type=TRANSACTION_TYPE), "Main - _TC")
+		# A later row for the party's account without a cost center doesn't clear it
+		frappe.get_doc("Transaction Type", TRANSACTION_TYPE).append("accounts", {
+			"company": COMPANY, "account": "Debtors - _TC",
+		}).db_insert()
+		clear_caches()
+		self.assertEqual(get_party_cost_center("Customer", CUSTOMER, COMPANY, transaction_type=TRANSACTION_TYPE), "Main - _TC")
 
 		details = get_party_account_details("Customer", CUSTOMER, COMPANY)
 		self.assertEqual((details.account, details.cost_center), ("Debtors - _TC", "_Test Cost Center - _TC"))

@@ -521,6 +521,22 @@ class TestCustomerContactsAndNotifications(FrappeTestCase):
 			birthday.send_customer_birthday_notification()
 		run_method.assert_called_once_with("notify_customer_birthday")
 
+	def test_birthday_leap_day_and_disabled(self):
+		from erpnext.selling.doctype.customer.customer import get_customers_for_birthday_notifications
+
+		leap_day = make_customer(date_of_birth="1992-02-29")
+		feb_28 = make_customer(date_of_birth="1990-02-28")
+		disabled = make_customer(date_of_birth="1990-02-28", disabled=1)
+		ours = {leap_day.name, feb_28.name, disabled.name}
+
+		def birthdays(date):
+			return {d.name for d in get_customers_for_birthday_notifications(date)} & ours
+
+		# In a year without 29 February, on 28 February; disabled customers get none
+		self.assertEqual(birthdays("2031-02-28"), {leap_day.name, feb_28.name})
+		self.assertEqual(birthdays("2032-02-28"), {feb_28.name})
+		self.assertEqual(birthdays("2032-02-29"), {leap_day.name})
+
 	def test_birthday_notification_time(self):
 		from erpnext.selling.doctype.customer import customer as customer_module
 

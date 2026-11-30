@@ -73,6 +73,40 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		row = run_report(name=unpaid.name)[1][0]
 		self.assertEqual((row.commission_rate, row.age, row.late_payment_deduction_percent, row.commission_amount), (10, 20, 25, 75))
 
+		# The row with the most days the payment is over, whatever their order
+		category.reload()
+		category.set("late_payment_deduction", [{"days": 15, "deduction_percent": 40}, {"days": 10, "deduction_percent": 25}])
+		category.save()
+		frappe.clear_document_cache("Sales Commission Category", CATEGORY)
+		self.assertEqual(run_report(name=unpaid.name)[1][0].late_payment_deduction_percent, 40)
+
+	def test_credit_note_follows_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		category = frappe.get_doc("Sales Commission Category", CATEGORY)
+		category.not_payable_if_outstanding = 1
+		category.set("late_payment_deduction", [{"days": 10, "deduction_percent": 25}])
+		category.save()
+
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		credit_note = make_sales_return(si.name)
+		credit_note.update({"posting_date": "2026-11-03", "set_posting_time": 1})
+		credit_note.items[0].rate = 100
+		credit_note.insert()
+		credit_note.submit()
+		credit_note.items[0].db_set({"sales_commission_category": CATEGORY, "commission_rate": 10})
+
+		def credit_note_commission():
+			return [d.commission_amount for d in run_report(name=credit_note.name, to_date="2026-12-31")[1]]
+
+		# No commission to take back while the invoice is unpaid
+		self.assertEqual(credit_note_commission(), [0])
+
+		# Paid after 20 days: the invoice pays a quarter less, and the credit note takes back a quarter less
+		make_payment(si, 900, "2026-11-22")
+		self.assertEqual(credit_note_commission(), [-7.5])
+		self.assertEqual([d.commission_amount for d in run_report(name=si.name, to_date="2026-12-31")[1]], [75])
+
 	def test_deductions_and_credit_notes(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
@@ -90,11 +124,11 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		self.assertEqual(row[fieldname], 50)
 		self.assertIn(fieldname, [c["fieldname"] for c in columns])
 
-		# Deductions only lower the commission of categories that consider them
+		# Payment deductions only lower the commission of categories that consider them, returns always do
 		frappe.db.set_value("Sales Commission Category", CATEGORY, "consider_deductions", 0)
 		frappe.clear_document_cache("Sales Commission Category", CATEGORY)
 		row = run_report()[1][0]
-		self.assertEqual((row.deduction_on_contribution_amount, row.commission_amount), (0, 100))
+		self.assertEqual((row.deduction_on_contribution_amount, row.commission_amount), (100, 90))
 		self.assertNotIn(fieldname, [c["fieldname"] for c in run_report()[0]])
 
 	def test_credit_note_with_sales_team(self):
@@ -195,7 +229,9 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		))
 
 		data = run_report(group_by_1="Group by Customer")[1]
-		self.assertEqual((data[0].rows[0].totals.group, data[0].rows[0].totals.doc_type), (CUSTOMER, "Customer"))
+		self.assertEqual((data[0].rows[0].totals.group, data[0].rows[0].totals.doc_type, data[0].rows[0].totals.customer_name), (
+			CUSTOMER, "Customer", CUSTOMER,
+		))
 
 
 def make_invoice(items, posting_date, sales_team=None, person_category=PERSON_CATEGORY, **values):

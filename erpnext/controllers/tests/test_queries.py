@@ -150,14 +150,15 @@ class TestQueries(FrappeTestCase):
 
 		self.assertEqual(find({}), templates)
 		self.assertEqual(find({"applies_to_item": ITEM}), {for_item.name, for_all.name})
-		# A group alone doesn't filter by item
-		self.assertEqual(find({"applies_to_item_group": "_Test Queries Item Group"}), {for_item.name, for_group.name, for_all.name, other.name})
+		# A group alone lists templates for specific items only if the item is in the group
+		self.assertEqual(find({"applies_to_item_group": "_Test Queries Item Group"}), {for_group.name, for_all.name})
 
 		# Templates for an ancestor of the item's group apply too
 		# Item caches outlive the rollback
 		self.addCleanup(frappe.db.set_value, "Item", ITEM, "item_group", frappe.db.get_value("Item", ITEM, "item_group"))
 		frappe.db.set_value("Item", ITEM, "item_group", "_Test Queries Item Group")
 		self.assertEqual(find({"applies_to_item": ITEM}), {for_item.name, for_group.name, for_all.name})
+		self.assertEqual(find({"applies_to_item_group": "_Test Queries Item Group"}), {for_item.name, for_group.name, for_all.name})
 
 	def test_bom_and_workstation_query(self):
 		boms = search(queries.bom, "", {"item": "_Test FG Item"}, doctype="BOM")
