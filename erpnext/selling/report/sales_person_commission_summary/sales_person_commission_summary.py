@@ -31,29 +31,109 @@ class SalesPersonCommissionSummary:
 	def get_invoice_data(self):
 		conditions, having = self.get_conditions()
 
-		self.invoice_data = frappe.db.sql("""
-			select inv.name, inv.posting_date,
-				inv.bill_to as customer, inv.bill_to_name as customer_name, inv.territory, sp.sales_person,
-				inv.is_return, inv.return_against,
-				i.sales_commission_category as item_commission_category,
-				sp.sales_commission_category as sales_person_commission_category,
-				i.commission_rate as item_commission_rate, sp.commission_rate as sales_person_commission_rate,
-				inv.base_grand_total, inv.base_net_total, inv.outstanding_amount,
-				i.base_net_amount as base_net_amount,
-				sp.allocated_percentage,
-				(
-					select max(posting_date)
-					from `tabGL Entry`
-					where against_voucher_type = 'Sales Invoice' and against_voucher = inv.name and inv.outstanding_amount <= 0
-				) as clearing_date
-			from `tabSales Invoice` inv
-			inner join `tabSales Invoice Item` i on i.parent = inv.name
-			inner join `tabSales Team` sp on sp.parenttype = 'Sales Invoice' and sp.parent = inv.name
-			where inv.docstatus = 1 {conditions}
-			{having}
-		""".format(conditions=conditions, having=having), self.filters, as_dict=1)
+		sales_team_joins = ["sp.parent = inv.name"]
+		if self.filters.date_type != "Clearing Date":
+			# A credit note also lowers the commission of the invoice's sales persons it doesn't have, in its own range
+			sales_team_joins.append("""sp.parent = inv.return_against and inv.is_return = 1
+				and not exists(select cn_sp.name from `tabSales Team` cn_sp
+					where cn_sp.parenttype = 'Sales Invoice' and cn_sp.parent = inv.name and cn_sp.sales_person = sp.sales_person)""")
+
+		self.invoice_data = []
+		for sales_team_join in sales_team_joins:
+			self.invoice_data += frappe.db.sql("""
+				select inv.name, inv.posting_date,
+					inv.bill_to as customer, inv.bill_to_name as customer_name, inv.territory, sp.sales_person,
+					inv.is_return, inv.return_against,
+					i.sales_commission_category as item_commission_category,
+					sp.sales_commission_category as sales_person_commission_category,
+					i.commission_rate as item_commission_rate, sp.commission_rate as sales_person_commission_rate,
+					inv.base_grand_total, inv.base_net_total,
+					({outstanding}) as outstanding_amount, ({payment_amount}) as payment_amount,
+					i.base_net_amount as base_net_amount,
+					sp.allocated_percentage
+				from `tabSales Invoice` inv
+				inner join `tabSales Invoice Item` i on i.parent = inv.name
+				inner join `tabSales Team` sp on sp.parenttype = 'Sales Invoice' and {sales_team_join}
+				where inv.docstatus = 1 {conditions}
+				{having}
+			""".format(
+				outstanding=self.get_outstanding_amount_query(), payment_amount=self.get_payment_amount_query(),
+				sales_team_join=sales_team_join,
+				conditions=conditions, having=having,
+			), self.filters, as_dict=1)
+
+		self.set_clearing_dates(self.invoice_data)
+		if self.filters.date_type == "Clearing Date":
+			self.invoice_data = [d for d in self.invoice_data
+				if d.clearing_date and self.filters.from_date <= d.clearing_date <= self.filters.to_date]
 
 		return self.invoice_data
+
+	def set_clearing_dates(self, invoices):
+		# The date an invoice's balance last came down to 0, if it's still 0 on the range's end
+		invoice_names = list({d.name for d in invoices})
+		if not invoice_names:
+			return
+
+		gl_entries = " union all ".join("""
+			select inv.name, gl.posting_date, gl.debit_in_account_currency - gl.credit_in_account_currency as amount
+			from `tabSales Invoice` inv
+			inner join `tabGL Entry` gl on {0}
+			where inv.name in %(invoice_names)s and gl.posting_date <= %(to_date)s
+		""".format(condition) for condition in self.get_invoice_gl_entry_conditions())
+
+		balance_by_date = frappe.db.sql("""
+			select name, posting_date, sum(amount) as amount
+			from ({0}) gl
+			group by name, posting_date
+			order by name, posting_date
+		""".format(gl_entries), {"invoice_names": invoice_names, "to_date": self.filters.to_date}, as_dict=1)
+
+		balances = {}
+		clearing_dates = {}
+		for d in balance_by_date:
+			balances[d.name] = balances.get(d.name, 0) + d.amount
+			if balances[d.name] > 0:
+				clearing_dates[d.name] = None
+			elif not clearing_dates.get(d.name):
+				clearing_dates[d.name] = d.posting_date
+
+		# An advance allocated to the invoice can clear it before its date: it's cleared once it's made
+		for d in invoices:
+			d.clearing_date = clearing_dates.get(d.name)
+			if d.clearing_date:
+				d.clearing_date = max(d.clearing_date, d.posting_date)
+
+	def get_outstanding_amount_query(self):
+		# Outstanding on the range's end, so a past range always gives the same result
+		return " + ".join("""(
+			select ifnull(sum(gl.debit_in_account_currency - gl.credit_in_account_currency), 0)
+			from `tabGL Entry` gl
+			where {0} and gl.posting_date <= %(to_date)s
+		)""".format(condition) for condition in self.get_invoice_gl_entry_conditions())
+
+	def get_payment_amount_query(self):
+		# Paid by payments on the range's end, without the credit notes against the invoice
+		# (a POS invoice's payments and write off are the invoice's own entries)
+		_own_entries, entries_against_invoice = self.get_invoice_gl_entry_conditions()
+		return """
+			select ifnull(sum(gl.credit_in_account_currency - gl.debit_in_account_currency), 0)
+			from `tabGL Entry` gl
+			where {0} and (gl.voucher_type != 'Sales Invoice' or gl.voucher_no = inv.name)
+				and gl.posting_date <= %(to_date)s
+		""".format(entries_against_invoice)
+
+	def get_invoice_gl_entry_conditions(self):
+		# GL Entries of the invoice's outstanding amount, as Sales Invoice set_outstanding_amount takes them:
+		# its own and those against it, apart so that each uses its index
+		party_condition = """gl.party_type = 'Customer' and gl.party = ifnull(nullif(inv.bill_to, ''), inv.customer)
+			and gl.account = inv.debit_to"""
+
+		return [
+			"gl.voucher_type = 'Sales Invoice' and gl.voucher_no = inv.name and ifnull(gl.against_voucher, '') = '' and {0}"
+				.format(party_condition),
+			"gl.against_voucher_type = 'Sales Invoice' and gl.against_voucher = inv.name and {0}".format(party_condition),
+		]
 
 	def preprocess_invoice_data(self):
 		# group invoice data
@@ -75,11 +155,16 @@ class SalesPersonCommissionSummary:
 				if d.sales_commission_category else frappe._dict()
 
 			# A credit note follows its invoice: no commission to take back while the invoice is unpaid
-			outstanding_amount = d.outstanding_amount
+			invoice = d
 			if d.is_return and d.return_against in self.return_against_map:
-				outstanding_amount = self.return_against_map[d.return_against].outstanding_amount
+				invoice = self.return_against_map[d.return_against]
 
-			if commission_category_details.not_payable_if_outstanding and outstanding_amount > 0:
+			# An invoice is paid by payments: one cleared only by its credit notes was never paid
+			is_unpaid = invoice.outstanding_amount > 0
+			if not invoice.is_return and invoice.payment_amount <= 0:
+				is_unpaid = True
+
+			if commission_category_details.not_payable_if_outstanding and is_unpaid:
 				d.commission_rate = 0
 
 			# filter 0 commission
@@ -104,16 +189,14 @@ class SalesPersonCommissionSummary:
 			return {}
 
 		data = frappe.db.sql("""
-			select inv.name, inv.posting_date, inv.outstanding_amount,
-				(
-					select max(posting_date)
-					from `tabGL Entry`
-					where against_voucher_type = 'Sales Invoice' and against_voucher = inv.name and inv.outstanding_amount <= 0
-				) as clearing_date
+			select inv.name, inv.posting_date, inv.is_return,
+				({0}) as outstanding_amount, ({1}) as payment_amount
 			from `tabSales Invoice` inv
-			where inv.name in %s
-		""", [invoices], as_dict=1)
+			where inv.name in %(invoices)s
+		""".format(self.get_outstanding_amount_query(), self.get_payment_amount_query()),
+			{"invoices": invoices, "to_date": self.filters.to_date}, as_dict=1)
 
+		self.set_clearing_dates(data)
 		return {d.name: d for d in data}
 
 	def process_data(self):
@@ -132,13 +215,13 @@ class SalesPersonCommissionSummary:
 			for p in payments:
 				if p.is_return:
 					d.return_amount += p.credit - p.debit
-					# A credit note with the sales person in its Sales Team lowers the commission in its own row
-					if (p.voucher_no, d.sales_person) not in self.credit_note_sales_persons:
+					# By posting date every credit note has rows of its own instead, in its own range
+					if self.filters.date_type == "Clearing Date":
 						return_deduction += p.credit - p.debit
 				else:
 					d.paid_amount += p.credit - p.debit
 
-			if not d.outstanding_amount and payments:
+			if d.clearing_date:
 				d.age = date_diff(d.clearing_date, d.posting_date)
 
 			# A credit note takes back commission with its invoice's late payment deduction
@@ -179,7 +262,6 @@ class SalesPersonCommissionSummary:
 	def get_payment_data(self):
 		self.invoice_payment_map = {}
 		self.payment_data = []
-		self.credit_note_sales_persons = set()
 
 		if not self.data:
 			return
@@ -189,20 +271,13 @@ class SalesPersonCommissionSummary:
 				gl.against_voucher, ifnull(inv.is_return, 0) as is_return
 			from `tabGL Entry` gl
 			left join `tabSales Invoice` inv on gl.voucher_type = 'Sales Invoice' and gl.voucher_no = inv.name
-			where against_voucher_type = 'Sales Invoice' and against_voucher in %s
-			order by posting_date
-		""", [self.invoice_names], as_dict=1)
+			where gl.against_voucher_type = 'Sales Invoice' and gl.against_voucher in %(invoice_names)s
+				and gl.posting_date <= %(to_date)s
+			order by gl.posting_date
+		""", {"invoice_names": self.invoice_names, "to_date": self.filters.to_date}, as_dict=1)
 
 		for d in self.payment_data:
 			self.invoice_payment_map.setdefault(d.against_voucher, []).append(d)
-
-		# By clearing date credit notes never show, having no payments of their own
-		credit_notes = list(set(d.voucher_no for d in self.payment_data if d.is_return))
-		if credit_notes and self.filters.date_type != "Clearing Date":
-			sales_team = frappe.get_all("Sales Team", filters={
-				"parenttype": "Sales Invoice", "parent": ["in", credit_notes],
-			}, fields=["parent", "sales_person"])
-			self.credit_note_sales_persons = set((d.parent, d.sales_person) for d in sales_team)
 
 	def get_adjustment_data(self):
 		gl_entries = []
@@ -216,6 +291,7 @@ class SalesPersonCommissionSummary:
 					`tabGL Entry`
 				where
 					voucher_type not in ('Sales Invoice', 'Purchase Invoice')
+					and posting_date <= %(to_date)s
 					and (voucher_type, voucher_no) in (
 						select voucher_type, voucher_no from `tabGL Entry` gle
 						where gle.party_type = 'Customer' and ifnull(party, '') != ''
@@ -224,7 +300,7 @@ class SalesPersonCommissionSummary:
 						select voucher_type, voucher_no from `tabGL Entry` gle, `tabAccount` acc
 						where acc.name = gle.account and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
 					)
-			""", {"invoice_names": self.invoice_names}, as_dict=True)
+			""", {"invoice_names": self.invoice_names, "to_date": self.filters.to_date}, as_dict=True)
 
 		adjustment_voucher_entries = {}
 		for gle in gl_entries:
@@ -237,16 +313,15 @@ class SalesPersonCommissionSummary:
 		conditions = []
 		having_condition = []
 
-		date_field = "clearing_date" if self.filters.date_type == "Clearing Date" else "inv.posting_date"
 		if self.filters.date_type == "Clearing Date":
-			date_conditions = having_condition
+			# Paid on the range's end by an entry in the range: get_invoice_data keeps those cleared in the range
+			having_condition.append("outstanding_amount <= 0")
+			conditions.append("inv.posting_date <= %(to_date)s")
+			conditions.append("({0})".format(" or ".join("""exists(select gl.name from `tabGL Entry` gl
+				where {0} and gl.posting_date between %(from_date)s and %(to_date)s)""".format(condition)
+				for condition in self.get_invoice_gl_entry_conditions())))
 		else:
-			date_conditions = conditions
-
-		if self.filters.get("from_date"):
-			date_conditions.append("{0} >= %(from_date)s".format(date_field))
-		if self.filters.get("to_date"):
-			date_conditions.append("{0} <= %(to_date)s".format(date_field))
+			conditions.append("inv.posting_date between %(from_date)s and %(to_date)s")
 
 		if self.filters.get("company"):
 			conditions.append("inv.company = %(company)s")
@@ -263,7 +338,7 @@ class SalesPersonCommissionSummary:
 					where lft>=%s and rgt<=%s and docstatus<2)""" % (lft, rgt))
 
 		if self.filters.get("exclude_unpaid_invoices"):
-			conditions.append("inv.outstanding_amount <= 0")
+			having_condition.append("outstanding_amount <= 0")
 
 		if self.filters.get("name"):
 			conditions.append("inv.name = %(name)s")
