@@ -459,11 +459,29 @@ class DeliveryNote(SellingController):
 			allowance_type=lambda row: None if row.unbilled_stock_account else "billing",
 			from_doctype=from_doctype, row_names=row_names)
 
+	def validate_unbilled_stock_before_closing(self):
+		# A closed Delivery Note isn't billed, so the cost held in the unbilled stock account would stay there
+		for d in self.items:
+			if not d.unbilled_stock_account:
+				continue
+
+			unbilled_qty = flt(flt(d.qty) - flt(d.returned_qty) - flt(d.billed_qty), d.precision("qty"))
+			if unbilled_qty > 0:
+				frappe.throw(_("Row #{0}: {1} of Item {2} is not invoiced, its cost is held in {3}. Invoice or return it before closing").format(
+					d.idx,
+					frappe.bold(frappe.format(unbilled_qty, df=d.meta.get_field("qty"))),
+					frappe.bold(d.item_code),
+					frappe.bold(d.unbilled_stock_account),
+				))
+
 	def validate_installed_qty(self, from_doctype=None, row_names=None):
 		self.validate_completed_qty("installed_qty", "qty", self.items,
 			allowance_type=None, from_doctype=from_doctype, row_names=row_names)
 
 	def update_status(self, status):
+		if status == "Closed":
+			self.validate_unbilled_stock_before_closing()
+
 		self.set_status(status=status)
 		self.set_installation_status(update=True)
 		self.set_billing_status(update=True)
