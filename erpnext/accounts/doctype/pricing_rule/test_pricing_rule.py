@@ -456,6 +456,8 @@ class TestPricingRuleApplication(FrappeTestCase):
 		make_item(STOCK_ITEM, {"is_stock_item": 1})
 
 	def setUp(self):
+		# The tests set their own price list rates, and the restriction is on by default
+		self.enterContext(change_settings("Selling Settings", {"restrict_price_list_rate": 0}))
 		frappe.db.savepoint("before_test_pricing_rule")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_pricing_rule")
 		delete_existing_pricing_rules()

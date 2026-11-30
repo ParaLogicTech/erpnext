@@ -24,6 +24,8 @@ class TestSellingController(FrappeTestCase):
 		make_item(SERVICE_ITEM, {"is_stock_item": 0})
 
 	def setUp(self):
+		# The tests set their own price list rates, and the restriction is on by default
+		self.enterContext(change_settings("Selling Settings", {"restrict_price_list_rate": 0}))
 		# Discount Rules are cached, and the rollback doesn't clear the cache
 		self.addCleanup(clear_discount_rule_cache)
 		frappe.db.savepoint("before_test_selling_controller")
