@@ -136,14 +136,14 @@ jobs:
   # As in vanilla ERPNext and frappe: test files are split over a few builds by test count, one fresh site each. Test
   # classes roll back what they create (FrappeTestCase), and the shared test records are made once by before_tests
   test:
-    name: Test (${{ matrix.build }}/4)
+    name: Test (${{ matrix.build }}/5)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     strategy:
       fail-fast: false
       matrix:
-        build: [1, 2, 3, 4]
+        build: [1, 2, 3, 4, 5]
 
     services:
       mariadb:
@@ -186,7 +186,7 @@ jobs:
           bench --site test_site set-config mail_login test@example.com
           bench --site test_site set-config mail_password test
           bench --site test_site set-config auto_email_id test@example.com
-          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 4
+          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 5
 
       - name: Show bench output
         if: ${{ always() }}
