@@ -820,14 +820,17 @@ class TestJournalEntryForkCode(FrappeTestCase):
 		self.assertEqual((details["account"], details["party_name"], details["account_currency"]), ("Debtors - _TC", "_Test Customer", "INR"))
 		self.assertEqual(details["party_balance"], get_balance_on(party_type="Customer", party="_Test Customer", company="_Test Company", date="2033-01-01"))
 
-		# A loan type's account is an employee account too
+		# A loan type's account is an employee account too, unless the account is set for another party type
 		loan_account = "_Test Account Excise Duty - _TC"
-		frappe.get_doc({"doctype": "Loan Type", "loan_name": "_Test JE Loan Type", "loan_account": loan_account}).insert()
+		customer_account = "_Test Receivable - _TC"
+		for name, account in [("_Test JE Loan Type", loan_account), ("_Test JE Loan Type 2", customer_account)]:
+			frappe.get_doc({"doctype": "Loan Type", "loan_name": name, "loan_account": account}).insert()
+		frappe.db.set_value("Account", customer_account, "party_type", "Customer")
 
 		for account, party_type in [
 			("Debtors - _TC", "Customer"), ("Creditors - _TC", "Supplier"), ("Letters of Credit - _TC", "Letter of Credit"),
 			(frappe.get_cached_value("Company", "_Test Company", "default_employee_advance_account"), "Employee"), ("Sales - _TC", ""),
-			(loan_account, "Employee"),
+			(loan_account, "Employee"), (customer_account, "Customer"),
 		]:
 			self.assertEqual(get_account_balance_and_party_type(account, "2033-01-01", "_Test Company")["party_type"], party_type, account)
 		self.assertIsNone(get_account_balance_and_party_type("_Test No Account - _TC", "2033-01-01", "_Test Company"))
