@@ -77,7 +77,6 @@ class Company(NestedSet):
 			"default_receivable_account": {"account_type": "Receivable"},
 			"default_payable_account": {"account_type": "Payable"},
 			"default_employee_advance_account": {"account_type": ["in", ["Payable", "Receivable"]]},
-			"default_employee_loan_account": {"account_type": ["in", ["Payable", "Receivable"]]},
 			"default_expense_claim_payable_account": {"account_type": ["in", ["Payable", "Receivable"]]},
 			"default_letter_of_credit_account": {"account_type": ["in", ["Payable", "Receivable"]]},
 		}

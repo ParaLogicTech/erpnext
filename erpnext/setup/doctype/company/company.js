@@ -245,7 +245,6 @@ erpnext.company.setup_queries = function(frm) {
 		["round_off_cost_center", {}],
 		["depreciation_cost_center", {}],
 		["default_employee_advance_account", {"account_type": ["in", ["Payable", "Receivable"]]}],
-		["default_employee_loan_account", {"account_type": ["in", ["Payable", "Receivable"]]}],
 		["default_expense_claim_payable_account", {"account_type": ["in", ["Payable", "Receivable"]]}],
 		["default_letter_of_credit_account", {"account_type": ["in", ["Payable", "Receivable"]]}],
 		["expenses_included_in_asset_valuation", {"account_type": "Expenses Included In Asset Valuation"}],

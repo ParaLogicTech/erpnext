@@ -1314,8 +1314,8 @@ def get_account_balance_and_party_type(account, date, company, debit=None, credi
 
 	letter_of_credit_accounts = frappe.get_cached_value("Company", {"company_name": company},
 		["default_letter_of_credit_account"])
-	employee_accounts = frappe.get_cached_value("Company", {"company_name": company},
-		["default_employee_advance_account", "default_employee_loan_account"])
+	employee_accounts = [frappe.get_cached_value("Company", {"company_name": company}, "default_employee_advance_account")]
+	employee_accounts += frappe.get_all("Loan Type", filters={"loan_account": ["is", "set"]}, pluck="loan_account")
 
 	if account in employee_accounts:
 		party_type = "Employee"
