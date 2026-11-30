@@ -15,6 +15,20 @@ class TestItemVariant(FrappeTestCase):
 		variant = make_item_variant()
 		self.assertEqual(variant.get("quality_inspection_template"), "_Test QC Template")
 
+	def test_description_without_template_description(self):
+		frappe.db.savepoint("before_test_variant_description")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_variant_description")
+		set_item_variant_settings([{"field_name": "description"}])
+
+		template = frappe.get_doc("Item", "_Test Variant Item")
+		template.description = None
+		variant = frappe.new_doc("Item")
+		variant.variant_based_on = "Item Attribute"
+		variant.set("attributes", [{"attribute": d.attribute, "attribute_value": "Extra Small"} for d in template.attributes])
+
+		copy_attributes_to_variant(template, variant)
+		self.assertIn("Extra Small", variant.description)
+
 
 def create_variant_with_tables(item, args):
 	if isinstance(args, str):

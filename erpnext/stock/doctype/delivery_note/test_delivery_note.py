@@ -626,6 +626,105 @@ class TestDeliveryNote(FrappeTestCase):
 		self.assertEqual(si2.items[1].qty, 1)
 
 
+class TestDeliveryNoteForkCode(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_delivery_note_fork_code")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_delivery_note_fork_code")
+		self.addCleanup(frappe.clear_document_cache, "Selling Settings", "Selling Settings")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=20, basic_rate=100)
+
+	def test_previous_documents_submitted(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = create_sales_invoice(do_not_submit=1)
+		dn = create_delivery_note(do_not_save=True)
+		dn.items[0].sales_invoice = si.name
+		self.assertRaisesRegex(frappe.ValidationError, f"Sales Invoice {si.name} is not submitted", dn.validate_previous_docstatus)
+
+		so = make_sales_order(do_not_submit=True)
+		dn.items[0].update({"sales_invoice": None, "sales_order": so.name})
+		self.assertRaisesRegex(frappe.ValidationError, f"Sales Order {so.name} is not submitted", dn.validate_previous_docstatus)
+
+		dn.items[0].sales_order = None
+		dn.return_against = create_delivery_note(do_not_submit=True).name
+		self.assertRaisesRegex(frappe.ValidationError, "Return Against Delivery Note .* is not submitted", dn.validate_previous_docstatus)
+
+	def test_return_for_another_customer(self):
+		dn = create_delivery_note(qty=2)
+		return_dn = make_sales_return(dn.name)
+		return_dn.customer = "_Test Customer 1"
+		self.assertRaisesRegex(frappe.ValidationError, f"Customer must be same as .*{dn.name}", return_dn.validate_return_against, dn)
+
+	def test_order_required(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = create_sales_invoice()
+		frappe.db.set_single_value("Selling Settings", "so_required", "Yes")
+		frappe.clear_document_cache("Selling Settings", "Selling Settings")
+		dn = create_delivery_note(do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Order is required", dn.validate_order_required)
+
+		# The Transaction Type decides over the settings
+		frappe.get_doc({"doctype": "Transaction Type", "transaction_type_name": "_Test DN Type", "selling": 1,
+			"so_required": "No", "dn_required": "Required after Sales Invoice"}).insert()
+		dn.transaction_type = "_Test DN Type"
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Invoice is required", dn.validate_order_required)
+		dn.items[0].sales_invoice = si.name
+		dn.validate_order_required()
+
+		# Not for returns
+		dn = create_delivery_note(do_not_save=True)
+		dn.is_return = 1
+		dn.validate_order_required()
+
+	def test_make_proforma_invoice(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_proforma_invoice
+
+		dn = create_delivery_note(qty=5)
+		pfi = make_proforma_invoice(dn.name)
+		self.assertEqual((pfi.doctype, pfi.customer), ("Proforma Invoice", dn.customer))
+		self.assertEqual([(d.delivery_note, d.delivery_note_item, d.qty) for d in pfi.items], [(dn.name, dn.items[0].name, 5)])
+
+		pfi.items[0].qty = 2
+		pfi.insert()
+		pfi.submit()
+		dn.reload()
+		self.assertEqual(dn.items[0].proforma_qty, 2)
+		self.assertEqual(make_proforma_invoice(dn.name).items[0].qty, 3)
+
+		# Only the items, into another Proforma Invoice
+		target = frappe.new_doc("Proforma Invoice")
+		target.customer = "_Test Customer 1"
+		pfi = make_proforma_invoice(dn.name, target_doc=target, only_items=1)
+		self.assertEqual((pfi.customer, [d.qty for d in pfi.items]), ("_Test Customer 1", [3]))
+
+		return_dn = make_sales_return(dn.name)
+		return_dn.items[0].qty = -1
+		return_dn.submit()
+		self.assertRaises(frappe.ValidationError, make_proforma_invoice, return_dn.name)
+
+	def test_close_and_reopen(self):
+		dn = create_delivery_note(qty=2)
+		self.assertEqual(dn.billing_status, "To Bill")
+		dn.update_status("Closed")
+		dn.reload()
+		self.assertEqual((dn.status, dn.billing_status), ("Closed", "Not Applicable"))
+		dn.update_status("Submitted")
+		dn.reload()
+		self.assertEqual(dn.billing_status, "To Bill")
+
+	def test_packed_qty_and_print(self):
+		dn = create_delivery_note(qty=2, do_not_save=True)
+		dn.validate_packed_qty()
+		dn.items[0].packed_qty = 1
+		self.assertRaises(frappe.ValidationError, dn.validate_packed_qty)
+		dn.items[0].packed_qty = 2
+		dn.validate_packed_qty()
+
+		dn.set_company_address_doc_before_print()
+		self.assertTrue(hasattr(dn, "company_address_doc"))
+
+
 def create_delivery_note(**args):
 	dn = frappe.new_doc("Delivery Note")
 	args = frappe._dict(args)

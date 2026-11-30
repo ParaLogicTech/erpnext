@@ -2,13 +2,18 @@
 # License: GNU General Public License v3. See license.txt
 
 
+from unittest.mock import patch
+
 import frappe
 from frappe import MandatoryError
 from frappe.tests.utils import FrappeTestCase, change_settings
 
+from erpnext.accounts.doctype.pricing_rule.pricing_rule import remove_pricing_rules
+from erpnext.accounts.doctype.pricing_rule.utils import get_qty_amount_data_for_cumulative
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import get_item_details
 
 
@@ -432,6 +437,258 @@ class TestPricingRule(FrappeTestCase):
 		details = get_item_details(args)
 
 		self.assertTrue(details)
+
+
+ITEM_A = "_Test Pricing Rule Item A"
+ITEM_B = "_Test Pricing Rule Item B"
+FREE_ITEM = "_Test Pricing Rule Free Item"
+STOCK_ITEM = "_Test Pricing Rule Stock Item"
+PRICE_LIST = "_Test Price List"
+WAREHOUSE = "_Test Warehouse - _TC"
+
+
+class TestPricingRuleApplication(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		for item_code in (ITEM_A, ITEM_B, FREE_ITEM):
+			make_item(item_code, {"is_stock_item": 0})
+		make_item(STOCK_ITEM, {"is_stock_item": 1})
+
+	def setUp(self):
+		# The tests set their own price list rates, and the restriction is on by default
+		self.enterContext(change_settings("Selling Settings", {"restrict_price_list_rate": 0}))
+		frappe.db.savepoint("before_test_pricing_rule")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_pricing_rule")
+		delete_existing_pricing_rules()
+		frappe.local.message_log = []
+
+	def test_pricing_rule_validations(self):
+		def make_invalid_rule(**args):
+			self.assertRaises(frappe.ValidationError, create_pricing_rule, **args)
+
+		make_invalid_rule(items=[{"item_code": ITEM_A}, {"item_code": ITEM_A}])
+		make_invalid_rule(min_qty=10, max_qty=5)
+		make_invalid_rule(min_amt=100, max_amt=50)
+		make_invalid_rule(selling=0)
+		make_invalid_rule(rate_or_discount="Price List Rate")
+		make_invalid_rule(valid_from=frappe.utils.add_days(frappe.utils.nowdate(), 1), valid_upto=frappe.utils.nowdate())
+		make_invalid_rule(is_cumulative=1)
+		make_invalid_rule(rate_or_discount="Rate", rate=-1)
+		make_invalid_rule(price_or_product_discount="Product", mixed_conditions=1)
+		make_invalid_rule(apply_rule_on_other="Item Code")
+
+		# Max discount allowed on the item
+		frappe.db.set_value("Item", ITEM_A, "max_discount", 5)
+		# set_value also clears the cached Item, which the rollback doesn't
+		self.addCleanup(frappe.db.set_value, "Item", ITEM_A, "max_discount", 0)
+		with self.assertRaises(frappe.ValidationError) as cm:
+			create_pricing_rule(discount_percentage=10)
+		self.assertIn(ITEM_A, str(cm.exception))
+
+		# Selling or Buying must match Applicable For, and the messages are translated before the value is put in
+		with patch("erpnext.accounts.doctype.pricing_rule.pricing_rule._", side_effect=lambda message, *args, **kwargs: message) as translate:
+			make_invalid_rule(selling=0, buying=1, applicable_for="Customer", customer="_Test Customer")
+			make_invalid_rule(selling=1, buying=0, applicable_for="Supplier", supplier="_Test Supplier")
+		translate.assert_any_call("Selling must be checked, if Applicable For is selected as {0}")
+		translate.assert_any_call("Buying must be checked, if Applicable For is selected as {0}")
+
+		# A Product rule without a free item gives the same item free
+		rule = create_pricing_rule(price_or_product_discount="Product", free_qty=1)
+		self.assertEqual(rule.same_item, 1)
+
+	def test_price_rules_on_item_details(self):
+		make_item_price(ITEM_A, "_Test Price List 2", 80)
+		create_pricing_rule(rate_or_discount="Price List Rate", from_price_list="_Test Price List 2",
+			margin_type="Percentage", margin_rate_or_amount=10, include_margin_in_price_list_rate=1)
+		details = get_item_details(get_item_details_args(ITEM_A))
+		self.assertEqual(details.price_list_rate, 88)
+		self.assertFalse(details.margin_rate_or_amount)
+
+		delete_existing_pricing_rules()
+		create_pricing_rule(rate_or_discount="Rate", rate=70)
+		details = get_item_details(get_item_details_args(ITEM_A))
+		self.assertEqual((details.price_list_rate, details.discount_percentage), (70, 0))
+
+		delete_existing_pricing_rules()
+		create_pricing_rule(rate_or_discount="Discount Amount", discount_amount=15)
+		details = get_item_details(get_item_details_args(ITEM_A))
+		self.assertEqual(details.discount_amount, 15)
+
+	def test_valuation_rate_rule(self):
+		make_stock_entry(item_code=STOCK_ITEM, target=WAREHOUSE, qty=10, basic_rate=60)
+		create_pricing_rule(items=[{"item_code": STOCK_ITEM}], rate_or_discount="Valuation Rate")
+
+		details = get_item_details(get_item_details_args(STOCK_ITEM, warehouse=WAREHOUSE))
+		self.assertEqual(details.price_list_rate, 60)
+
+	def test_remove_pricing_rules(self):
+		discount_rule = create_pricing_rule(discount_percentage=10)
+		rate_rule = create_pricing_rule(title="_Test Rate Rule", items=[{"item_code": ITEM_B}],
+			rate_or_discount="Rate", rate=70)
+		product_rule = create_pricing_rule(title="_Test Product Rule", items=[{"item_code": FREE_ITEM}],
+			price_or_product_discount="Product", free_item=ITEM_B, free_qty=1)
+
+		out = remove_pricing_rules(frappe.as_json([
+			{"item_code": ITEM_A, "pricing_rules": discount_rule.name, "discount_percentage": 10},
+			{"item_code": ITEM_B, "pricing_rules": rate_rule.name, "price_list_rate": 100},
+			{"item_code": FREE_ITEM, "pricing_rules": product_rule.name},
+		]))
+
+		self.assertEqual((out[0].discount_percentage, out[0].pricing_rules, out[0].pricing_rule_removed), (0, "", True))
+		self.assertEqual((out[1].price_list_rate, out[1].pricing_rule_removed), (100, True))
+		self.assertEqual((out[2].remove_free_item, out[2].free_item_pricing_rule), (ITEM_B, product_rule.name))
+
+		# A rule that prevents ignoring isn't removed
+		frappe.db.set_value("Pricing Rule", discount_rule.name, "prevent_ignore_pricing_rule", 1)
+		frappe.clear_document_cache("Pricing Rule", discount_rule.name)
+		out = remove_pricing_rules([{"item_code": ITEM_A, "pricing_rules": discount_rule.name, "discount_percentage": 10}])
+		self.assertEqual(out[0].pricing_rules, discount_rule.name)
+		self.assertFalse(out[0].pricing_rule_removed)
+
+	def test_ignore_pricing_rule(self):
+		create_pricing_rule(discount_percentage=10)
+		so = make_test_sales_order([(ITEM_A, 1, 100)], ignore_pricing_rule=1)
+		self.assertEqual(so.items[0].discount_percentage, 0)
+		self.assertFalse(so.items[0].pricing_rules)
+
+		# Unless the rule prevents it
+		create_pricing_rule(title="_Test Prevent Ignore", items=[{"item_code": ITEM_B}], discount_percentage=5,
+			prevent_ignore_pricing_rule=1)
+		so = make_test_sales_order([(ITEM_B, 1, 100)], ignore_pricing_rule=1)
+		self.assertEqual(so.items[0].discount_percentage, 5)
+
+	def test_rule_on_other_item(self):
+		# Buy 2 of A, get 10% off B
+		create_pricing_rule(apply_rule_on_other="Item Code", other_item_code=ITEM_B, min_qty=2, discount_percentage=10)
+
+		so = make_test_sales_order([(ITEM_A, 2, 100), (ITEM_B, 1, 50)])
+		self.assertEqual([d.discount_percentage for d in so.items], [0, 10])
+		self.assertEqual(so.items[1].rate, 45)
+
+		so = make_test_sales_order([(ITEM_A, 1, 100), (ITEM_B, 1, 50)])
+		self.assertEqual([d.discount_percentage for d in so.items], [0, 0])
+
+	def test_mix_and_match_free_items(self):
+		# Buy 2 of A or B, get the cheapest one free
+		create_pricing_rule(items=[{"item_code": ITEM_A}, {"item_code": ITEM_B}], price_or_product_discount="Product",
+			mixed_conditions=1, mix_and_match=1, buy_qty=2, free_qty=1, free_qty_recursive=1)
+
+		so = make_test_sales_order([(ITEM_A, 2, 100), (ITEM_B, 1, 50)])
+		self.assertEqual([(d.item_code, d.qty, d.is_free_item, d.rate) for d in so.items], [
+			(ITEM_A, 2, 0, 100),
+			(ITEM_B, 1, 1, 0),
+		])
+
+		# With 6 in all, 2 are free: B, then the next cheapest, A, split into a paid and a free row
+		so.items[0].qty = 5
+		so.save()
+		self.assertEqual([(d.item_code, d.qty, d.is_free_item) for d in so.items], [
+			(ITEM_A, 4, 0),
+			(ITEM_A, 1, 1),
+			(ITEM_B, 1, 1),
+		])
+		self.assertEqual(so.grand_total, 400)
+
+		# Below the minimum, nothing is free and the free rows turn back into paid rows
+		so.items[0].qty = 1
+		so.remove(so.items[1])
+		so.save()
+		self.assertEqual([(d.item_code, d.qty, d.is_free_item) for d in so.items], [(ITEM_A, 1, 0), (ITEM_B, 1, 0)])
+
+	def test_mix_and_match_validate_applied_rule(self):
+		create_pricing_rule(items=[{"item_code": ITEM_A}, {"item_code": ITEM_B}], price_or_product_discount="Product",
+			mixed_conditions=1, mix_and_match=1, buy_qty=2, free_qty=1, free_qty_recursive=1, validate_applied_rule=1)
+
+		so = make_test_sales_order([(ITEM_A, 2, 100), (ITEM_B, 1, 50)])
+		self.assertFalse(any(d.is_free_item for d in so.items))
+		self.assertTrue(any("is not applied" in str(m) for m in frappe.local.message_log))
+
+	def test_transaction_rules(self):
+		create_pricing_rule(apply_on="Transaction", items=[], min_amt=100, discount_percentage=5)
+		so = make_test_sales_order([(ITEM_A, 2, 100)])
+		self.assertEqual(so.additional_discount_percentage, 5)
+		self.assertEqual(so.grand_total, 190)
+
+		# Free item for the whole transaction
+		delete_existing_pricing_rules()
+		create_pricing_rule(apply_on="Transaction", items=[], min_amt=100, price_or_product_discount="Product",
+			free_item=FREE_ITEM, free_qty=2)
+		so = make_test_sales_order([(ITEM_A, 2, 100)])
+		self.assertEqual([(d.item_code, d.qty, d.is_free_item) for d in so.items], [(ITEM_A, 2, 0), (FREE_ITEM, 2, 1)])
+
+	def test_qty_suggestion(self):
+		create_pricing_rule(min_qty=10, discount_percentage=10, threshold_percentage=20, rule_description="Bulk Discount")
+
+		so = make_test_sales_order([(ITEM_A, 9, 100)])
+		self.assertEqual(so.items[0].discount_percentage, 0)
+		self.assertTrue(any("If you sell 10" in str(m) for m in frappe.local.message_log))
+
+	def test_cumulative_qty_in_warehouse(self):
+		rule = create_pricing_rule(is_cumulative=1, warehouse=WAREHOUSE, discount_percentage=5,
+			valid_from=frappe.utils.nowdate(), valid_upto=frappe.utils.nowdate())
+		# Only submitted orders count
+		make_test_sales_order([(ITEM_A, 3, 100)]).submit()
+
+		qty, amount = get_qty_amount_data_for_cumulative(rule, frappe._dict({"doctype": "Sales Order"}), [ITEM_A])
+		# The rule's own 5% discount applies to the order
+		self.assertEqual((qty, amount), (3, 285))
+
+		# Orders from another warehouse don't count
+		qty, amount = get_qty_amount_data_for_cumulative(
+			frappe._dict(rule.as_dict(), warehouse="_Test Warehouse 1 - _TC"),
+			frappe._dict({"doctype": "Sales Order"}),
+			[ITEM_A],
+		)
+		self.assertEqual((qty, amount), (0, 0))
+
+
+def create_pricing_rule(**args):
+	doc = frappe.new_doc("Pricing Rule")
+	doc.update({
+		"title": "_Test Pricing Rule",
+		"company": "_Test Company",
+		"currency": "INR",
+		"apply_on": "Item Code",
+		"items": [{"item_code": ITEM_A}],
+		"selling": 1,
+		"price_or_product_discount": "Price",
+		"rate_or_discount": "Discount Percentage",
+	})
+	doc.update(args)
+	doc.insert()
+	return doc
+
+
+def get_item_details_args(item_code, **args):
+	return frappe._dict({
+		"item_code": item_code,
+		"company": "_Test Company",
+		"price_list": PRICE_LIST,
+		"currency": "INR",
+		"price_list_currency": "INR",
+		"conversion_rate": 1,
+		"plc_conversion_rate": 1,
+		"doctype": "Sales Order",
+		"customer": "_Test Customer",
+		"transaction_date": frappe.utils.nowdate(),
+		"qty": 1,
+		"name": None,
+		**args,
+	})
+
+
+def make_test_sales_order(items, **args):
+	so = make_sales_order(item_list=[{
+		"item_code": item_code,
+		"qty": qty,
+		"rate": rate,
+		"price_list_rate": rate,
+		"warehouse": WAREHOUSE,
+	} for item_code, qty, rate in items], selling_price_list=PRICE_LIST, do_not_save=True)
+	so.update(args)
+	so.insert()
+	return so
 
 
 def make_item_price(item, price_list_name, item_price):

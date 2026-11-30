@@ -1984,6 +1984,251 @@ class TestSalesInvoice(FrappeTestCase):
 		self.assertEqual(item_tax_rate.get(row.tax_type), row.tax_rate)
 
 
+class TestSalesInvoiceForkCode(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_sales_invoice_fork_code")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_sales_invoice_fork_code")
+		for doctype in ("Selling Settings", "Accounts Settings"):
+			self.addCleanup(frappe.clear_document_cache, doctype, doctype)
+
+	def test_delivery_status_with_transaction_type(self):
+		frappe.db.set_single_value("Selling Settings", "dn_required", "Required after Sales Invoice")
+		frappe.clear_document_cache("Selling Settings", "Selling Settings")
+		frappe.get_doc({"doctype": "Transaction Type", "transaction_type_name": "_Test SI Type", "selling": 1}).insert()
+
+		si = create_sales_invoice(qty=2, do_not_save=1)
+		si.transaction_type = "_Test SI Type"
+		si.insert()
+		si.submit()
+		# A Transaction Type without its own setting keeps the Selling Settings one
+		self.assertEqual((si.delivery_note_required, si.delivery_status, si.status), (1, "To Deliver", "To Deliver"))
+
+	def test_due_date_from_billed_party(self):
+		customer_terms = frappe.get_doc({
+			"doctype": "Payment Terms Template", "template_name": "_Test SI Customer Terms",
+			"terms": [{"invoice_portion": 100, "due_date_based_on": "Day(s) after invoice date", "credit_days": 10}],
+		}).insert().name
+		self.assertFalse(frappe.get_cached_value("Company", "_Test Company", "payment_terms"))
+		for customer, terms in [("_Test Customer", customer_terms), ("_Test Customer 1", None)]:
+			frappe.db.set_value("Customer", customer, "payment_terms", terms)
+			frappe.clear_document_cache("Customer", customer)
+			self.addCleanup(frappe.clear_document_cache, "Customer", customer)
+
+		si = create_sales_invoice(customer="_Test Customer", do_not_save=1)
+		si.update({"bill_to": "_Test Customer 1", "payment_terms_template": None, "due_date": None})
+		si.insert()
+		# The party billed has no terms, so no credit days, although the customer has some
+		self.assertEqual((si.payment_terms_template, getdate(si.due_date)), (None, getdate(si.posting_date)))
+
+	def test_discount_accounting_in_another_currency(self):
+		si = create_sales_invoice(customer="_Test Customer USD", currency="USD", conversion_rate=50, debit_to="_Test Receivable USD - _TC",
+			rate=90, do_not_save=1)
+		si.items[0].update({"price_list_rate": 100, "discount_percentage": 10, "discount_account": "Sales Expenses - _TC"})
+		si.insert()
+		si.submit()
+
+		gle = frappe.get_all("GL Entry", {"voucher_no": si.name}, ["account", "debit", "credit", "debit_in_account_currency", "credit_in_account_currency"])
+		rows = {d.account: (d.debit, d.credit, d.debit_in_account_currency, d.credit_in_account_currency) for d in gle}
+		# Company currency INR, at 50 per USD
+		self.assertEqual(rows["Sales - _TC"], (0, 5000, 0, 5000))
+		self.assertEqual(rows["Sales Expenses - _TC"], (500, 0, 500, 0))
+		self.assertEqual(rows["_Test Receivable USD - _TC"], (4500, 0, 90, 0))
+
+	def test_pos_payment_validations(self):
+		mode = frappe.get_doc({
+			"doctype": "Mode of Payment", "mode_of_payment": "_Test SI Bank Mode", "type": "Bank",
+			"reference_no_mandatory": 1, "reference_date_mandatory": 1, "party_bank_mandatory": 1,
+		}).insert()
+		card = frappe.get_doc({"doctype": "Mode of Payment", "mode_of_payment": "_Test SI Card Mode", "type": "Card", "card_type_mandatory": 1}).insert()
+
+		si = create_sales_invoice(do_not_save=1)
+		si.validate_pos_payments()
+		si.append("payments", {"mode_of_payment": "Cash", "type": "Cash", "amount": 10})
+		si.validate_pos_payments()
+		self.assertEqual(si.payments, [])
+
+		def validate(rows, is_return=0):
+			si.update({"is_pos": 1, "is_return": is_return})
+			si.set("payments", rows)
+			si.validate_pos_payments()
+
+		for rows, is_return, error in [
+			([{"mode_of_payment": "Cash", "type": "Cash", "amount": -10}], 0, "Amount must be positive"),
+			([{"mode_of_payment": "Cash", "type": "Cash", "amount": 10}], 1, "Amount must be negative"),
+			([{"mode_of_payment": mode.name, "type": "Bank", "amount": 10, "party_bank": "_Test Bank"}], 0, "Reference No is mandatory"),
+			([{"mode_of_payment": mode.name, "type": "Bank", "amount": 10, "reference_no": "R1"}], 0, "Customer Bank Name is mandatory"),
+			([{"mode_of_payment": card.name, "type": "Card", "amount": 10}], 0, "Card Type is mandatory"),
+			([{"mode_of_payment": "Cash", "type": "Cash", "amount": 5}, {"mode_of_payment": "Cash", "type": "Cash", "amount": 5}], 0, "only be one Mode of Payment of type 'Cash'"),
+		]:
+			with self.assertRaisesRegex(frappe.ValidationError, error, msg=error):
+				validate(rows, is_return)
+
+		# Only an empty mandatory field is checked
+		validate([{"mode_of_payment": mode.name, "type": "Bank", "amount": 0}])
+
+		# On submit: zero rows are removed, a mandatory reference date is set, accounts are required
+		si.update({"is_pos": 1, "is_return": 0})
+		si.set("payments", [{"mode_of_payment": "Cash", "type": "Cash", "amount": 0}])
+		si.calculate_taxes_and_totals()
+		si.update({"paid_amount": 0, "base_change_amount": 0})
+		self.assertRaisesRegex(frappe.ValidationError, "Paid Amount cannot be zero", si.validate_pos_payments_on_submit)
+		si.paid_amount = 100
+		si.set("payments", [
+			{"mode_of_payment": "Cash", "type": "Cash", "amount": 0, "account": "Cash - _TC"},
+			{"mode_of_payment": mode.name, "type": "Bank", "amount": 100, "account": "_Test Bank - _TC"},
+		])
+		si.validate_pos_payments_on_submit()
+		self.assertEqual([(d.mode_of_payment, d.idx, d.reference_date) for d in si.payments], [(mode.name, 1, si.posting_date)])
+		si.payments[0].account = None
+		self.assertRaisesRegex(frappe.ValidationError, "configure account", si.validate_pos_payments_on_submit)
+
+	def test_tax_id_and_stin(self):
+		customer = frappe.get_doc({"doctype": "Customer", "customer_name": "_Test SI Tax Customer", "customer_group": "_Test Customer Group",
+			"territory": "_Test Territory", "customer_type": "Individual"}).insert()
+		si = create_sales_invoice(customer=customer.name, do_not_save=1)
+		si.has_stin = 1
+
+		frappe.db.set_single_value("Accounts Settings", "validate_sales_invoice_tax_id", "Mandatory for Company")
+		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")
+		si.validate_tax_id_mandatory()
+		frappe.db.set_single_value("Accounts Settings", "validate_sales_invoice_tax_id", "Mandatory")
+		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")
+		self.assertRaisesRegex(frappe.ValidationError, "Identification Number is mandatory", si.validate_tax_id_mandatory)
+		si.tax_cnic = "12345"
+		si.validate_tax_id_mandatory()
+		si.tax_cnic = None
+		customer.db_set("tax_id_non_mandatory", 1)
+		frappe.clear_document_cache("Customer", customer.name)
+		si.validate_tax_id_mandatory()
+
+		# An amendment keeps the cancelled invoice's tax invoice number
+		original = create_sales_invoice()
+		original.db_set("stin", 7)
+		si.update({"amended_from": original.name, "stin": 8})
+		self.assertRaisesRegex(frappe.ValidationError, "Tax Invoice Number must be the same", si.validate_stin)
+		si.stin = 7
+		si.validate_stin()
+		si.update({"amended_from": None, "has_stin": 0})
+		si.validate_stin()
+		self.assertEqual(si.stin, 0)
+
+	def test_order_and_previous_documents(self):
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		draft_dn = create_delivery_note(do_not_submit=True)
+		frappe.db.set_single_value("Selling Settings", "so_required", "Yes")
+		frappe.db.set_single_value("Selling Settings", "dn_required", "Either Delivery Note or Sales Order")
+		frappe.clear_document_cache("Selling Settings", "Selling Settings")
+		si = create_sales_invoice(do_not_save=1)
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Order is mandatory", si.validate_order_required)
+
+		frappe.db.set_value("Customer", "_Test Customer", "so_not_required", 1)
+		frappe.clear_document_cache("Customer", "_Test Customer")
+		self.addCleanup(frappe.clear_document_cache, "Customer", "_Test Customer")
+		self.assertRaisesRegex(frappe.ValidationError, "Delivery Note or Sales Order is mandatory", si.validate_order_required)
+
+		frappe.get_doc({"doctype": "Transaction Type", "transaction_type_name": "_Test SI DN Type", "selling": 1, "dn_required": "Yes"}).insert()
+		si.transaction_type = "_Test SI DN Type"
+		self.assertRaisesRegex(frappe.ValidationError, "Delivery Note is mandatory", si.validate_order_required)
+
+		si.items[0].delivery_note = draft_dn.name
+		self.assertRaisesRegex(frappe.ValidationError, "is not submitted", si.validate_previous_docstatus)
+
+	def test_return_and_goodwill(self):
+		si = create_sales_invoice()
+		credit_note = create_sales_invoice(qty=-1, is_return=1, return_against=si.name, do_not_save=1)
+		credit_note.validate_return_against(si)
+		credit_note.debit_to = "_Test Receivable - _TC"
+		self.assertRaisesRegex(frappe.ValidationError, "Debit To Account must be same", credit_note.validate_return_against, si)
+
+		si = create_sales_invoice(do_not_save=1)
+		si.is_goodwill_invoice = 1
+		self.assertRaisesRegex(frappe.ValidationError, "not enabled for Goodwill Invoicing", si.validate_goodwill_invoicing)
+		frappe.db.set_value("Customer", "_Test Customer", "is_goodwill_customer", 1)
+		frappe.clear_document_cache("Customer", "_Test Customer")
+		self.addCleanup(frappe.clear_document_cache, "Customer", "_Test Customer")
+		si.validate_goodwill_invoicing()
+		frappe.db.set_value("Company", "_Test Company", "default_goodwill_account", "_Test Write Off - _TC")
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		si.set_goodwill_invoicing_details()
+		self.assertEqual(si.write_off_account, "_Test Write Off - _TC")
+
+	def test_status(self):
+		si = create_sales_invoice(posting_date=add_days(nowdate(), -40), do_not_save=1)
+		si.payment_schedule = []
+		si.due_date = add_days(nowdate(), -10)
+		si.insert()
+		si.submit()
+		self.assertEqual(si.status, "Overdue")
+
+		credit_note = create_sales_invoice(qty=-1, is_return=1, return_against=si.name)
+		si.reload()
+		self.assertEqual((si.status, credit_note.status), ("Credit Note Issued", "Return"))
+
+	def test_unbilled_stock(self):
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed", "parent_account": "Current Assets - _TC",
+			"company": "_Test Company"}).insert()
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account.name)
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+		dn = create_delivery_note(qty=4, rate=150)
+		self.assertEqual(dn.items[0].unbilled_stock_account, account.name)
+		stock_value = -frappe.db.get_value("Stock Ledger Entry", {"voucher_no": dn.name}, "stock_value_difference")
+
+		# Billed in part: the cost of what's billed moves from unbilled stock to the expense account
+		si = make_sales_invoice(dn.name)
+		si.items[0].qty = 1
+		si.insert()
+		si.submit()
+		self.assertEqual(si.items[0].unbilled_stock_value, stock_value / 4)
+		gle = {d.account: (d.debit, d.credit) for d in frappe.get_all("GL Entry", {"voucher_no": si.name}, ["account", "debit", "credit"])}
+		self.assertEqual(gle[account.name], (0, stock_value / 4))
+		self.assertEqual(gle[si.items[0].expense_account], (stock_value / 4, 0))
+
+	def test_make_delivery_note(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+
+		frappe.db.set_single_value("Selling Settings", "dn_required", "Required after Sales Invoice")
+		frappe.clear_document_cache("Selling Settings", "Selling Settings")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+
+		si = create_sales_invoice(qty=3, do_not_save=1)
+		# Not delivered: a non stock item
+		si.append("items", {"item_code": "_Test Non Stock Item", "qty": 2, "rate": 100, "warehouse": "_Test Warehouse - _TC",
+			"income_account": "Sales - _TC", "expense_account": "Cost of Goods Sold - _TC", "cost_center": "_Test Cost Center - _TC"})
+		si.insert()
+		si.submit()
+
+		dn = make_delivery_note(si.name)
+		self.assertEqual([(d.sales_invoice, d.sales_invoice_item, d.qty) for d in dn.items], [(si.name, si.items[0].name, 3)])
+		dn.items[0].qty = 1
+		dn.insert()
+		dn.submit()
+		si.reload()
+		self.assertEqual((si.items[0].delivered_qty, si.delivery_status), (1, "To Deliver"))
+		self.assertEqual([d.qty for d in make_delivery_note(si.name).items], [2])
+
+	def test_update_stock_and_zero_amount(self):
+		frappe.db.set_single_value("Accounts Settings", "allow_invoicing_without_updating_stock", 0)
+		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")
+		si = create_sales_invoice(do_not_save=1)
+		self.assertRaisesRegex(frappe.ValidationError, "'Update Stock' must be enabled", si.validate_update_stock_mandatory)
+		frappe.db.set_single_value("Accounts Settings", "allow_invoicing_without_updating_stock", 1)
+		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")
+		si.validate_update_stock_mandatory()
+
+		si = create_sales_invoice(rate=0, do_not_save=1)
+		si.calculate_taxes_and_totals()
+		si.validate_zero_amount_invoice()
+		frappe.db.set_single_value("Accounts Settings", "restrict_zero_amount_sales_invoice", 1)
+		self.assertRaisesRegex(frappe.ValidationError, "Grand Total cannot be 0", si.validate_zero_amount_invoice)
+
+
 def create_sales_invoice(**args):
 	si = frappe.new_doc("Sales Invoice")
 	args = frappe._dict(args)

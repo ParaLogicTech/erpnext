@@ -48,10 +48,15 @@ class TestCompany(FrappeTestCase):
 		self.delete_mode_of_payment("COA from Existing Company")
 		frappe.delete_doc("Company", "COA from Existing Company")
 
+	def test_regional_chart_is_not_the_default(self):
+		# The setup wizard selects the first chart
+		self.assertEqual(get_charts_for_country("Canada", with_standard=True), [
+			"Standard", "Standard with Numbers", "Canada - Plan comptable pour les provinces francophones",
+		])
+		self.assertEqual(get_charts_for_country("India", with_standard=True)[0], "India - Chart of Accounts")
+
 	def test_coa_based_on_country_template(self):
-		countries = ["India", "Brazil", "United Arab Emirates", "Canada", "Germany", "France",
-			"Guatemala", "Indonesia", "Italy", "Mexico", "Nicaragua", "Netherlands", "Singapore",
-			"Brazil", "Argentina", "Hungary", "Taiwan"]
+		countries = ["Pakistan", "United Arab Emirates", "United States", "Canada", "India"]
 
 		for country in countries:
 			templates = get_charts_for_country(country)

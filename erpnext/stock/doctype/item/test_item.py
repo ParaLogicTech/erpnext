@@ -2,11 +2,13 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.test_runner import make_test_objects
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, nowdate
 
 from erpnext.controllers.item_variant import (
 	InvalidItemAttributeValueError,
@@ -14,9 +16,25 @@ from erpnext.controllers.item_variant import (
 	create_variant,
 	get_variant,
 )
-from erpnext.stock.doctype.item.item import InvalidBarcode, StockExistsForTemplate, get_uom_conv_factor
+from erpnext.stock.doctype.item.item import (
+	DuplicateReorderRows,
+	InvalidBarcode,
+	StockExistsForTemplate,
+	change_uom,
+	convert_item_uom_for,
+	get_convertible_item_uoms,
+	get_item_attribute,
+	get_item_override_values,
+	get_timeline_data,
+	get_uom_conv_factor,
+	validate_end_of_life,
+	validate_is_not_template_item,
+	validate_is_stock_item,
+	validate_item_carton_type,
+)
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import get_item_details
+from erpnext.stock.utils import get_bin
 
 test_ignore = ["BOM"]
 test_dependencies = ["Warehouse", "Item Group", "Item Tax Template", "Brand"]
@@ -761,3 +779,371 @@ def create_item_default_rule(item_code, company, **defaults):
 	rule.update(defaults)
 	rule.insert()
 	return rule
+
+
+class TestItemValidationsAndUOM(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_item_validations")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_validations")
+
+	def test_naming(self):
+		self.assertRaises(frappe.ValidationError, new_item(item_code=None, item_naming_by="Item Code").insert)
+		self.assertRaises(frappe.ValidationError, new_item(item_code=None, item_name=None, item_naming_by="Item Name").insert)
+
+		item = new_item(item_code=None, item_name="  _Test Item   Named By Name ", item_naming_by="Item Name").insert()
+		self.assertEqual((item.name, item.item_code, item.item_name), ("_Test Item Named By Name",) * 3)
+
+		item = new_item(item_code=None, item_naming_by="Naming Series", naming_series="I-").insert()
+		self.assertTrue(item.name.startswith("I-"))
+		self.assertEqual(item.item_code, item.name)
+
+		# Variants get their template's code with the attributes' abbreviations
+		template = make_template()
+		variant = create_variant(template.name, {"Test Size": "Small"})
+		variant.item_code = None
+		variant.item_naming_by = "Naming Series"
+		variant.insert()
+		self.assertEqual((variant.name, variant.item_code), (f"{template.name}-S",) * 2)
+
+	def test_item_type_validations(self):
+		for values in [
+			{"is_fixed_asset": 1, "is_stock_item": 1},
+			{"is_fixed_asset": 1, "is_stock_item": 0},
+			{"retain_sample": 1, "has_batch_no": 1},
+			{"is_vehicle": 1, "is_stock_item": 0},
+			{"has_serial_no": 1, "is_stock_item": 0},
+			{"batch_number_series": "BATCH-#####"},
+			{"alt_uom": "_Test UOM 1", "alt_uom_size": 0},
+			{"sales_uom": "Box"},
+		]:
+			self.assertRaises(frappe.ValidationError, new_item(**values).insert)
+
+		frappe.db.set_single_value("Stock Settings", "sample_retention_warehouse", "_Test Warehouse - _TC")
+		self.assertRaises(frappe.ValidationError, new_item(retain_sample=1).insert)
+		new_item(retain_sample=1, has_batch_no=1).insert()
+
+		if not frappe.db.exists("Asset Category", "Computers"):
+			from erpnext.assets.doctype.asset.test_asset import create_asset_category
+
+			create_asset_category()
+		new_item(is_fixed_asset=1, is_stock_item=0, asset_category="Computers").insert()
+
+		item = new_item(is_vehicle=1, has_serial_no=0).insert()
+		self.assertEqual(item.has_serial_no, 1)
+
+		item = new_item(has_serial_no=0, serial_no_series="SER-.#####").insert()
+		self.assertIsNone(item.serial_no_series)
+
+		# A customer provided item isn't purchased or valued
+		item = new_item(is_customer_provided_item=1, customer="_Test Customer", valuation_rate=10).insert()
+		self.assertEqual((item.is_purchase_item, item.valuation_rate), (0, 0))
+
+	def test_uom_tables(self):
+		item = new_item(alt_uom="_Test UOM 1", alt_uom_size=5).insert()
+		self.assertEqual([(d.from_uom, d.from_qty, d.to_uom, d.to_qty) for d in item.uom_conversion_graph], [
+			("_Test UOM", 1, "_Test UOM 1", 5),
+		])
+		self.assertEqual({d.uom: d.conversion_factor for d in item.uoms}, {"_Test UOM": 1, "_Test UOM 1": 0.2})
+
+		# Duplicate and unused UOMs are removed
+		item.append("uoms", {"uom": "_Test UOM 1", "conversion_factor": 0.2})
+		item.append("uoms", {"uom": "Box", "conversion_factor": 3})
+		item.save()
+		self.assertEqual(sorted(d.uom for d in item.uoms), ["_Test UOM", "_Test UOM 1"])
+
+		# An Alt UOM the same as the Stock UOM is cleared
+		item = new_item(alt_uom="_Test UOM", alt_uom_size=5).insert()
+		self.assertEqual((item.alt_uom, item.alt_uom_size), ("", 1))
+
+		item = new_item(uom_conversion_graph=[{"from_uom": "_Test UOM", "from_qty": 1, "to_uom": "Box", "to_qty": 4}])
+		item.insert()
+		next(d for d in item.uoms if d.uom == item.stock_uom).conversion_factor = 2
+		self.assertRaises(frappe.ValidationError, item.validate_conversion_factor)
+
+	def test_reorder_and_weights(self):
+		reorder_row = {"warehouse": "_Test Warehouse - _TC", "warehouse_reorder_level": 5, "warehouse_reorder_qty": 10, "material_request_type": "Purchase"}
+		self.assertRaises(DuplicateReorderRows, new_item(reorder_levels=[reorder_row, reorder_row]).insert)
+		self.assertRaises(frappe.ValidationError, new_item(reorder_levels=[{**reorder_row, "warehouse_reorder_qty": 0}]).insert)
+
+		frappe.db.set_single_value("Stock Settings", "auto_indent", 0)
+		frappe.clear_messages()
+		item = new_item(reorder_levels=[reorder_row]).insert()
+		self.assertEqual(item.reorder_levels[0].warehouse_group, "_Test Warehouse - _TC")
+		self.assertIn("enable auto re-order", str(frappe.get_message_log()))
+
+		self.assertRaises(frappe.ValidationError, new_item(net_weight_per_unit=-1, weight_uom="Kg").insert)
+		# New items get a default Weight UOM
+		item = new_item(net_weight_per_unit=1)
+		item.weight_uom = None
+		self.assertRaises(frappe.ValidationError, item.validate_weight)
+
+		item = new_item(net_weight_per_unit=10, gross_weight_per_unit=12, weight_uom="Kg").insert()
+		self.assertEqual((item.net_weight_per_unit, item.tare_weight_per_unit, item.gross_weight_per_unit), (10, 2, 12))
+		item = new_item(gross_weight_per_unit=12, tare_weight_per_unit=2, weight_uom="Kg").insert()
+		self.assertEqual(item.net_weight_per_unit, 10)
+		item = new_item(is_packaging_material=1, net_weight_per_unit=10, tare_weight_per_unit=2, weight_uom="Kg").insert()
+		self.assertEqual((item.net_weight_per_unit, item.gross_weight_per_unit), (0, 2))
+
+	def test_carton_types_and_applicable_items(self):
+		carton_type = frappe.get_doc({"doctype": "Package Type", "package_type_name": "_Test Item Carton", "package_uom": "Box"}).insert().name
+		item = new_item(package_types=[{"carton_type": carton_type}, {"carton_type": carton_type}])
+		self.assertRaises(frappe.ValidationError, item.insert)
+
+		item = new_item(package_types=[{"carton_type": carton_type, "qty_per_carton": 10}]).insert()
+		validate_item_carton_type(item.name, carton_type)
+		validate_item_carton_type(item.name, None)
+		other = new_item().insert()
+		self.assertRaises(frappe.ValidationError, validate_item_carton_type, other.name, carton_type)
+
+		item.append("applicable_items", {"applicable_item_code": item.name})
+		self.assertRaises(frappe.ValidationError, item.save)
+		item.reload()
+		item.append("applicable_items", {"applicable_item_code": other.name})
+		item.append("applicable_items", {"applicable_item_code": other.name})
+		self.assertRaises(frappe.ValidationError, item.save)
+
+	def test_variants(self):
+		self.assertRaises(frappe.ValidationError, new_item(has_variants=1).insert)
+		duplicate_attributes = [{"attribute": "Test Size"}, {"attribute": "Test Size"}]
+		with patch("erpnext.stock.doctype.item.item._", side_effect=lambda message, *args, **kwargs: message) as translate:
+			self.assertRaises(frappe.ValidationError, new_item(has_variants=1, attributes=duplicate_attributes).insert)
+		translate.assert_any_call("Attribute {0} selected multiple times in Attributes Table")
+
+		set_item_variant_settings([{"field_name": "description"}])
+		template = make_template()
+		variant = create_variant(template.name, {"Test Size": "Small"})
+		variant.insert()
+		self.assertEqual(variant.attributes[0].variant_of, template.name)
+		duplicate = create_variant(template.name, {"Test Size": "Small"})
+		duplicate.item_code = f"{variant.name} Copy"
+		self.assertRaises(ItemVariantExistsError, duplicate.insert)
+
+		# The template's changes go to its variants
+		template.reload()
+		template.description = "Updated description"
+		template.save()
+		self.assertEqual(frappe.db.get_value("Item", variant.name, "description"), "Updated description <div>Test Size: Small</div>")
+
+		variant.reload()
+		variant.stock_uom = "Box"
+		self.assertRaises(frappe.ValidationError, variant.save)
+
+		template.reload()
+		template.variant_based_on = "Manufacturer"
+		self.assertRaises(frappe.ValidationError, template.save)
+		template.reload()
+		template.has_variants = 0
+		self.assertRaises(frappe.ValidationError, template.save)
+
+		self.assertRaises(frappe.ValidationError, validate_is_not_template_item, template.name)
+		validate_is_not_template_item(variant.name)
+		self.assertEqual(get_item_attribute("Test Size", "Large"), [{"attribute_value": "Large"}])
+
+		# Deleting the template deletes its variants
+		frappe.delete_doc("Item", template.name)
+		self.assertFalse(frappe.db.exists("Item", variant.name))
+
+	def test_item_override_values(self):
+		group = frappe.get_doc({
+			"doctype": "Item Group",
+			"item_group_name": "_Test Item Override Group",
+			"parent_item_group": "All Item Groups",
+			"is_stock_item": "No",
+			"has_serial_no": "No",
+			"stock_uom": "Box",
+		}).insert()
+		self.addCleanup(frappe.clear_document_cache, "Item Group", group.name)
+
+		self.assertEqual(get_item_override_values({"item_group": group.name})["values"], {
+			"is_stock_item": 0, "has_serial_no": 0, "stock_uom": "Box",
+		})
+		item = new_item(item_group=group.name, is_stock_item=1, stock_uom=None).insert()
+		self.assertEqual((item.is_stock_item, item.stock_uom), (0, "Box"))
+
+		item.is_stock_item = 1
+		with self.assertRaises(frappe.ValidationError) as error:
+			item.save()
+		self.assertIn("must have", str(error.exception))
+
+	def test_stock_transactions(self):
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		item = new_item().insert()
+		make_sales_order(item_code=item.name, qty=1, rate=100)
+
+		# The Stock UOM can't change once there are transactions
+		item.run_method("onload")
+		self.assertIn("stock_uom", item.get_onload().cant_change_fields)
+		item.stock_uom = "Box"
+		self.assertRaises(frappe.ValidationError, item.save)
+
+		make_stock_entry(item_code=item.name, target="_Test Warehouse - _TC", qty=1, rate=100)
+		item = frappe.get_doc("Item", item.name)
+		item.run_method("onload")
+		self.assertEqual(item.get_onload().stock_exists, 1)
+		self.assertEqual(sum(get_timeline_data("Item", item.name).values()), 1)
+		item.is_fixed_asset = 1
+		item.is_stock_item = 0
+		item.asset_category = "Computers"
+		self.assertRaises(frappe.ValidationError, item.save)
+
+		item.reload()
+		item.has_variants = 1
+		self.assertRaises(StockExistsForTemplate, item.save)
+
+	def test_bin_stock_uom(self):
+		item = new_item().insert()
+		get_bin(item.name, "_Test Warehouse - _TC")
+
+		# A Bin without quantities follows the new Stock UOM
+		item.stock_uom = "Box"
+		item.save()
+		self.assertEqual(frappe.db.get_value("Bin", {"item_code": item.name}, "stock_uom"), "Box")
+
+		frappe.db.set_value("Bin", {"item_code": item.name}, "ordered_qty", 1)
+		item.reload()
+		item.stock_uom = "_Test UOM"
+		self.assertRaises(frappe.ValidationError, item.save)
+
+	def test_change_uom(self):
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		item = new_item().insert()
+		so = make_sales_order(item_code=item.name, qty=2, rate=100)
+		item_price = frappe.get_doc({
+			"doctype": "Item Price", "item_code": item.name, "price_list": "_Test Price List", "price_list_rate": 100, "uom": "_Test UOM",
+		}).insert()
+
+		self.assertRaises(frappe.ValidationError, change_uom, item.name, stock_uom="_Test UOM")
+
+		change_uom(item.name, stock_uom="Box")
+		self.assertEqual(frappe.db.get_value("Item", item.name, "stock_uom"), "Box")
+		self.assertEqual(frappe.db.get_value("Sales Order Item", so.items[0].name, ["stock_uom", "uom"]), ("Box", "Box"))
+		self.assertEqual(frappe.db.get_value("Item Price", item_price.name, "uom"), "Box")
+
+		change_uom(item.name, alt_uom="_Test UOM 1", alt_uom_size=5)
+		item.reload()
+		self.assertEqual((item.alt_uom, item.alt_uom_size), ("_Test UOM 1", 5))
+		self.assertEqual(frappe.db.get_value("Sales Order Item", so.items[0].name, "alt_uom"), "_Test UOM 1")
+
+		change_uom(item.name, alt_uom="_Test UOM 1", alt_uom_size=10)
+		item.reload()
+		self.assertEqual([(d.from_uom, d.from_qty, d.to_uom, d.to_qty) for d in item.uom_conversion_graph], [
+			("Box", 1, "_Test UOM 1", 10),
+		])
+
+		change_uom(item.name, alt_uom="_Test UOM", alt_uom_size=10)
+		item.reload()
+		self.assertEqual([(d.from_uom, d.to_uom) for d in item.uom_conversion_graph], [("Box", "_Test UOM")])
+
+	def test_uom_conversion(self):
+		item = new_item(alt_uom="_Test UOM 1", alt_uom_size=5).insert()
+
+		self.assertEqual(convert_item_uom_for(10, item.name, "_Test UOM", "_Test UOM 1"), 50)
+		self.assertEqual(convert_item_uom_for(10, item.name, "_Test UOM", "_Test UOM 1", is_rate=True), 2)
+		self.assertEqual(convert_item_uom_for(10, item.name, "_Test UOM 1", "_Test UOM"), 2)
+		self.assertEqual(convert_item_uom_for(10, item.name, None, "_Test UOM 1"), 50)
+		self.assertEqual(convert_item_uom_for(10, item.name, "_Test UOM 1", "Box", conversion_factor=2), 1)
+		self.assertEqual(convert_item_uom_for(10, item.name, "_Test UOM 1", "_Test UOM 1"), 10)
+		self.assertIsNone(convert_item_uom_for(10, item.name, "Box", "_Test UOM", null_if_not_convertible=True))
+		self.assertIsNone(convert_item_uom_for(10, item.name, "_Test UOM", "Box", null_if_not_convertible=True))
+
+		kg_item = new_item(stock_uom="Kg").insert()
+		self.assertIn("Gram", get_convertible_item_uoms(kg_item.name))
+
+	def test_end_of_life_and_stock_item(self):
+		item = new_item(is_stock_item=0, end_of_life=add_days(nowdate(), -1)).insert()
+		self.addCleanup(frappe.clear_document_cache, "Item", item.name)
+
+		self.assertRaises(frappe.ValidationError, validate_end_of_life, item.name)
+		self.assertRaises(frappe.ValidationError, validate_is_stock_item, item.name)
+		validate_end_of_life(None)
+		frappe.flags.ignore_item_disabled_check = True
+		self.addCleanup(setattr, frappe.flags, "ignore_item_disabled_check", False)
+		validate_end_of_life(item.name)
+		frappe.flags.ignore_item_disabled_check = False
+
+		frappe.db.set_value("Item", item.name, {"end_of_life": None, "disabled": 1})
+		frappe.clear_document_cache("Item", item.name)
+		with self.assertRaises(frappe.ValidationError) as error:
+			validate_end_of_life(item.name)
+		self.assertIn("is disabled", str(error.exception))
+
+	def test_rename(self):
+		item = new_item().insert()
+		other = new_item(is_stock_item=0).insert()
+		self.assertRaises(frappe.ValidationError, item.before_rename, item.name, "_Test Item Missing", merge=True)
+		self.assertRaises(frappe.ValidationError, item.before_rename, item.name, other.name, merge=True)
+
+		# Items named by their name get the new name
+		item = new_item(item_code=None, item_name="_Test Item Rename Old", item_naming_by="Item Name").insert()
+
+		tax = frappe.get_doc({
+			"doctype": "Sales Taxes and Charges",
+			"parent": "_Test Item Rename Order",
+			"parenttype": "Sales Order",
+			"parentfield": "taxes",
+			"charge_type": "Actual",
+			"description": "Tax",
+			"item_wise_tax_detail": json.dumps({item.name: [10, 5]}),
+		})
+		tax.db_insert()
+
+		rename_doc("Item", item.name, "_Test Item Rename New")
+		self.assertEqual(frappe.db.get_value("Item", "_Test Item Rename New", ["item_code", "item_name"]), ("_Test Item Rename New",) * 2)
+		self.assertEqual(json.loads(frappe.db.get_value("Sales Taxes and Charges", tax.name, "item_wise_tax_detail")), {
+			"_Test Item Rename New": [10, 5],
+		})
+
+	def test_merge_with_stock_reconciliation(self):
+		item = new_item().insert()
+		records = [frappe._dict(parent="_Test Reconciliation", records=2)]
+		with patch.object(frappe.db, "sql", return_value=records), patch("erpnext.stock.doctype.item.item._", side_effect=lambda message, *args, **kwargs: message) as translate:
+			with self.assertRaises(frappe.ValidationError) as error:
+				item.validate_duplicate_item_in_stock_reconciliation("_Test Old Item", item.name)
+
+		self.assertIn("_Test Reconciliation", str(error.exception))
+		translate.assert_any_call("The items {0} and {1} are present in the following {2} : <br>")
+		translate.assert_any_call("Note: To merge the items, create a separate Stock Reconciliation for the old item {0}")
+
+	def test_vehicle_item(self):
+		item = new_item(is_vehicle=1, has_serial_no=1).insert()
+		other = new_item(is_vehicle=1, has_serial_no=1).insert()
+		for vehicle_name, item_code in [("_Test Item Vehicle", item.name), ("_Test Item Other Vehicle", other.name)]:
+			frappe.get_doc({"doctype": "Vehicle", "name": vehicle_name, "item_code": item_code, "company": "_Test Company"}).db_insert()
+
+		item.item_name = "_Test Item Vehicle Renamed"
+		item.image = "/files/_test_item_vehicle.png"
+		item.save()
+
+		self.assertEqual(frappe.db.get_value("Vehicle", "_Test Item Vehicle", ["item_name", "image"]), (item.item_name, item.image))
+		self.assertFalse(frappe.db.get_value("Vehicle", "_Test Item Other Vehicle", "image"))
+
+	def test_description_goes_to_boms(self):
+		item = new_item().insert()
+		bom_item = frappe.get_doc({
+			"doctype": "BOM Item", "parent": "_Test Item BOM", "parenttype": "BOM", "parentfield": "items",
+			"item_code": item.name, "description": item.description,
+		})
+		bom_item.db_insert()
+
+		item.description = "New description"
+		item.save()
+		self.assertEqual(frappe.db.get_value("BOM Item", bom_item.name, "description"), "New description")
+
+
+def new_item(**values):
+	item_code = f"_Test Item Validation {frappe.generate_hash(length=8)}"
+	return frappe.get_doc({
+		"doctype": "Item",
+		"item_code": item_code,
+		"item_name": item_code,
+		"item_group": "Products",
+		"stock_uom": "_Test UOM",
+		"is_stock_item": 1,
+		**values,
+	})
+
+
+def make_template():
+	return new_item(has_variants=1, description="Template", attributes=[{"attribute": "Test Size"}]).insert()

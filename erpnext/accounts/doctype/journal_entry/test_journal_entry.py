@@ -5,10 +5,10 @@ import datetime
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import flt, nowdate
+from frappe.utils import flt, getdate, nowdate
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
-from erpnext.accounts.utils import get_balance_on_voucher
+from erpnext.accounts.utils import get_balance_on, get_balance_on_voucher
 from erpnext.exceptions import InvalidAccountCurrency
 
 
@@ -611,6 +611,318 @@ class TestJournalEntry(FrappeTestCase):
 		payment_balance = get_balance_on_voucher(payment_jv.doctype, payment_jv.name,
 			"Supplier", "_Test Supplier", "_Test Payable - _TC")
 		self.assertEqual(payment_balance, -150)
+
+
+class TestJournalEntryForkCode(FrappeTestCase):
+	def setUp(self):
+		frappe.db.savepoint("before_test_journal_entry_fork_code")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_journal_entry_fork_code")
+
+	def test_reference_validations(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+		from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		so = make_sales_order(qty=1, rate=100)
+		po = create_purchase_order(qty=1, rate=100)
+		si = create_sales_invoice(rate=100)
+		draft_si = create_sales_invoice(rate=100, do_not_submit=1)
+		base_jv = make_party_jv(amount=-100)
+		base_jv.submit()
+
+		for row, error in [
+			({"reference_type": "Sales Order", "reference_name": so.name, "debit_in_account_currency": 100}, "Debit entry can not be linked with a Sales Order"),
+			({"reference_type": "Purchase Order", "reference_name": po.name, "party_type": "Supplier", "party": "_Test Supplier", "account": "Creditors - _TC",
+				"credit_in_account_currency": 100}, "Credit entry can not be linked with a Purchase Order"),
+			({"reference_type": "Sales Order", "reference_name": so.name, "party": "_Test Customer 1"}, "does not match with Sales Order"),
+			({"reference_type": "Sales Invoice", "reference_name": draft_si.name}, "is not submitted"),
+			({"reference_type": "Sales Invoice", "reference_name": si.name, "party": "_Test Customer 1"}, "Party / Account does not match"),
+			({"reference_type": "Sales Invoice", "reference_name": si.name, "credit_in_account_currency": 150}, "cannot be greater than Outstanding Amount"),
+			({"reference_type": "Journal Entry", "reference_name": base_jv.name, "account": "_Test Receivable - _TC"}, "does not have account"),
+			({"reference_type": "Journal Entry", "reference_name": base_jv.name, "debit_in_account_currency": 100}, "does not have any unmatched credit entry"),
+			({"reference_type": "Journal Entry", "reference_name": base_jv.name, "credit_in_account_currency": 150}, "greater than the outstanding balance"),
+		]:
+			jv = make_party_jv(**row)
+			self.assertRaisesRegex(frappe.ValidationError, error, jv.insert)
+
+		# Against a Journal Entry without a party balance left
+		jv = make_party_jv(reference_type="Journal Entry", reference_name=base_jv.name)
+		jv.submit()
+		jv = make_party_jv(reference_type="Journal Entry", reference_name=base_jv.name)
+		self.assertRaisesRegex(frappe.ValidationError, "does not have any debit outstanding balance", jv.insert)
+
+		# A credit note's outstanding is negative
+		credit_note = create_sales_invoice(rate=100, qty=-1, is_return=1)
+		jv = make_party_jv(reference_type="Sales Invoice", reference_name=credit_note.name, debit_in_account_currency=150)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be greater than Outstanding Amount", jv.insert)
+
+	def test_voucher_validations(self):
+		jv = make_journal_entry("Sales Expenses - _TC", "_Test Bank - _TC", 100, save=False)
+		jv.voucher_type = "Bank Entry"
+		jv.insert()
+		self.assertEqual(jv.is_opening, "No")
+		self.assertRaisesRegex(frappe.ValidationError, "Reference No & Reference Date is required", jv.submit)
+
+		jv.reload()
+		jv.cheque_date = "2033-01-01"
+		self.assertRaisesRegex(frappe.ValidationError, "Reference No is mandatory", jv.submit)
+
+		jv = make_journal_entry("_Test Bank - _TC", "Capital Stock - _TC", 100, save=False)
+		jv.voucher_type = "Opening Entry"
+		jv.submit()
+		self.assertEqual(jv.is_opening, "Yes")
+
+		jv = make_journal_entry("_Test Bank - _TC", "Cash - _TC", 100, save=False)
+		jv.accounts[0].update({"deposit_against_type": "Journal Entry", "deposit_against": make_journal_entry("Cash - _TC", "Sales - _TC", 100).name})
+		self.assertRaisesRegex(frappe.ValidationError, "is not submitted", jv.insert)
+
+	def test_print_format_fields(self):
+		customer = frappe.get_doc({
+			"doctype": "Customer", "customer_name": "_Test JE Print Customer", "customer_group": "_Test Customer Group", "territory": "_Test Territory",
+		}).insert()
+		customer.db_set("customer_name", "_Test JE Print Customer Name")
+
+		# Without a bank row, the party's amount
+		jv = make_party_jv(party=customer.name, other_account="Sales - _TC")
+		jv.insert()
+		self.assertEqual((jv.pay_to_recd_from, jv.total_amount, jv.total_amount_currency), ("_Test JE Print Customer Name", 100, "INR"))
+
+		jv = make_party_jv(party=customer.name)
+		jv.insert()
+		self.assertEqual((jv.pay_to_recd_from, jv.total_amount), ("_Test JE Print Customer Name", 100))
+
+		loc = frappe.get_doc({"doctype": "Letter of Credit", "letter_of_credit_number": "_TJE-LC-1"}).insert()
+		jv = make_journal_entry("Letters of Credit - _TC", "_Test Bank - _TC", 70, save=False)
+		jv.accounts[0].update({"party_type": "Letter of Credit", "party": loc.name})
+		jv.insert()
+		self.assertEqual((jv.pay_to_recd_from, jv.total_amount), (loc.name, 70))
+
+	def test_get_balance(self):
+		# The difference goes to the row without an amount, or to a new row
+		jv = make_journal_entry("Sales Expenses - _TC", "_Test Bank - _TC", 100, save=False)
+		jv.accounts[1].credit_in_account_currency = 0
+		jv.set_amounts_in_company_currency()
+		jv.difference = 100
+		jv.get_balance()
+		self.assertEqual([(flt(d.debit), flt(d.credit)) for d in jv.accounts], [(100, 0), (0, 100)])
+
+		jv.accounts[1].credit_in_account_currency = jv.accounts[1].credit = 130
+		jv.difference = -30
+		jv.get_balance()
+		self.assertEqual([(flt(d.debit), flt(d.credit)) for d in jv.accounts], [(100, 0), (0, 130), (30, 0)])
+
+		jv.accounts = []
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be empty", jv.get_balance)
+
+	def test_write_off_outstanding_invoices(self):
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = create_sales_invoice(rate=0.07)
+		pi = make_purchase_invoice(qty=1, rate=0.07)
+
+		for based_on, invoice, field in [("Accounts Receivable", si, "credit"), ("Accounts Payable", pi, "debit")]:
+			jv = frappe.new_doc("Journal Entry")
+			jv.update({"company": "_Test Company", "voucher_type": "Write Off Entry", "write_off_based_on": based_on, "write_off_amount": 0.07})
+			jv.get_outstanding_invoices()
+			rows = {d.reference_name: d for d in jv.accounts if d.reference_name}
+			self.assertEqual(rows[invoice.name].get(field + "_in_account_currency"), 0.07, based_on)
+			self.assertTrue(all(flt(d.outstanding_amount) <= 0.07 for d in frappe.get_all(invoice.doctype, {"name": ["in", list(rows)]}, ["outstanding_amount"])))
+			self.assertFalse(jv.accounts[-1].account)
+			self.assertEqual(flt(jv.total_debit, 2), flt(jv.total_credit, 2))
+
+	def test_clearance_date_reset_on_cancel(self):
+		cleared_jv = make_journal_entry("_Test Bank - _TC", "Sales - _TC", 100, submit=True)
+		cleared_row = cleared_jv.accounts[0]
+		cleared_row.db_set("clearance_date", "2033-01-05")
+
+		jv = make_journal_entry("Sales Expenses - _TC", "_Test Bank - _TC", 10, save=False)
+		jv.accounts[1].update({
+			"clear_against_type": "Journal Entry", "clear_against": cleared_jv.name,
+			"clear_against_detail_type": "Journal Entry Account", "clear_against_detail_name": cleared_row.name,
+		})
+		jv.submit()
+		jv.cancel()
+		self.assertIsNone(frappe.db.get_value("Journal Entry Account", cleared_row.name, "clearance_date"))
+		self.assertTrue(frappe.db.exists("Comment", {"reference_name": cleared_jv.name, "content": ["like", "Removed Clearance Date%"]}))
+
+		# An amendment doesn't keep the clearing details
+		amended = frappe.copy_doc(jv)
+		amended.update({"amended_from": jv.name, "docstatus": 0})
+		amended.insert()
+		self.assertFalse(amended.accounts[1].clear_against)
+
+	def test_payment_from_order_and_invoice(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import (
+			get_payment_entry_against_invoice,
+			get_payment_entry_against_order,
+		)
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		so = make_sales_order(qty=2, rate=100)
+		je = get_payment_entry_against_order("Sales Order", so.name)
+		party_row = [d for d in je["accounts"] if d.get("party")][0]
+		self.assertEqual((party_row["party"], party_row["credit_in_account_currency"], party_row["reference_name"]), ("_Test Customer", 200, so.name))
+		je = get_payment_entry_against_order("Sales Order", so.name, amount=50, journal_entry=True)
+		self.assertEqual(je.get("accounts", {"party": "_Test Customer"})[0].credit_in_account_currency, 50)
+		so.db_set("per_billed", 50)
+		self.assertRaisesRegex(frappe.ValidationError, "unbilled", get_payment_entry_against_order, "Sales Order", so.name)
+
+		# A credit note is paid to the customer
+		credit_note = create_sales_invoice(rate=100, qty=-1, is_return=1)
+		je = get_payment_entry_against_invoice("Sales Invoice", credit_note.name)
+		party_row = [d for d in je["accounts"] if d.get("party")][0]
+		self.assertEqual((party_row["debit_in_account_currency"], party_row["credit_in_account_currency"]), (100, 0))
+
+	def test_outstanding_lookups(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import get_against_jv, get_outstanding
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		base_jv = make_party_jv(party_type="Customer", party="_Test Customer", amount=-250, posting_date="2033-01-01")
+		base_jv.submit()
+		self.assertEqual(get_outstanding({"doctype": "Journal Entry", "docname": base_jv.name, "company": "_Test Company",
+			"party_type": "Customer", "party": "_Test Customer", "account": "Debtors - _TC"}), {"credit_in_account_currency": 250})
+
+		# Searched by party, with the balance left
+		filters = {"account": "Debtors - _TC", "party_type": "Customer", "party": "_Test Customer"}
+		make_party_jv(reference_type="Journal Entry", reference_name=base_jv.name, amount=100).submit()
+		rows = get_against_jv("Journal Entry", base_jv.name, "name", 0, 20, filters)
+		self.assertEqual([r[:3] for r in rows], [[base_jv.name, getdate("2033-01-01"), "Balance: -150.0"]])
+		rows = get_against_jv("Journal Entry", base_jv.name, "name", 0, 20, {"account": "Debtors - _TC", "party": "_Test Customer"})
+		self.assertEqual([r[0] for r in rows], [base_jv.name])
+
+		si = create_sales_invoice(rate=120)
+		self.assertEqual(get_outstanding(frappe.as_json({"doctype": "Sales Invoice", "docname": si.name, "company": "_Test Company"})), {
+			"credit_in_account_currency": 120, "exchange_rate": 1, "party_type": "Customer", "party": "_Test Customer", "account": "Debtors - _TC",
+		})
+
+		loc = frappe.get_doc({"doctype": "Letter of Credit", "letter_of_credit_number": "_TJE-LC-2"}).insert()
+		pi = make_purchase_invoice(qty=1, rate=80, do_not_save=1)
+		pi.letter_of_credit = loc.name
+		pi.credit_to = "Letters of Credit - _TC"
+		pi.insert()
+		pi.submit()
+		self.assertEqual(get_outstanding({"doctype": "Purchase Invoice", "docname": pi.name, "company": "_Test Company"}), {
+			"debit_in_account_currency": 80, "exchange_rate": 1, "party_type": "Letter of Credit", "party": loc.name, "account": "Letters of Credit - _TC",
+		})
+
+	def test_account_and_party_details(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import (
+			get_account_balance_and_party_type,
+			get_default_bank_cash_account,
+			get_party_account_and_balance,
+		)
+
+		make_party_jv(party_type="Customer", party="_Test Customer", amount=-40, posting_date="2033-01-01").submit()
+		details = get_party_account_and_balance("_Test Company", "Customer", "_Test Customer", "2033-01-01")
+		self.assertEqual((details["account"], details["party_name"], details["account_currency"]), ("Debtors - _TC", "_Test Customer", "INR"))
+		self.assertEqual(details["party_balance"], get_balance_on(party_type="Customer", party="_Test Customer", company="_Test Company", date="2033-01-01"))
+
+		# A loan type's account is an employee account too, unless the account is set for another party type
+		loan_account = "_Test Account Excise Duty - _TC"
+		customer_account = "_Test Receivable - _TC"
+		for name, account in [("_Test JE Loan Type", loan_account), ("_Test JE Loan Type 2", customer_account)]:
+			frappe.get_doc({"doctype": "Loan Type", "loan_name": name, "loan_account": account}).insert()
+		frappe.db.set_value("Account", customer_account, "party_type", "Customer")
+
+		for account, party_type in [
+			("Debtors - _TC", "Customer"), ("Creditors - _TC", "Supplier"), ("Letters of Credit - _TC", "Letter of Credit"),
+			(frappe.get_cached_value("Company", "_Test Company", "default_employee_advance_account"), "Employee"), ("Sales - _TC", ""),
+			(loan_account, "Employee"), (customer_account, "Customer"),
+		]:
+			self.assertEqual(get_account_balance_and_party_type(account, "2033-01-01", "_Test Company")["party_type"], party_type, account)
+		self.assertIsNone(get_account_balance_and_party_type("_Test No Account - _TC", "2033-01-01", "_Test Company"))
+
+		self.assertEqual(get_default_bank_cash_account("_Test Company", mode_of_payment="Cash").account, "Cash - _TC")
+		self.assertEqual(get_default_bank_cash_account("_Test Company", "Cash").account_type, "Cash")
+		self.assertEqual(get_default_bank_cash_account("_Test Company"), {})
+
+	def test_exchange_rates(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import get_average_exchange_rate, get_exchange_rate
+
+		jv = make_journal_entry("_Test Bank USD - _TC", "_Test Bank - _TC", 100, posting_date="2033-01-01", save=False)
+		jv.accounts[0].exchange_rate = 50
+		jv.accounts[1].credit_in_account_currency = 5000
+		jv.submit()
+		self.assertEqual(get_average_exchange_rate("_Test Bank USD - _TC", "USD", "INR", "2033-01-01"),
+			get_balance_on("_Test Bank USD - _TC", in_account_currency=False) / get_balance_on("_Test Bank USD - _TC"))
+
+		advance = make_journal_entry("_Test Receivable USD - _TC", "_Test Bank - _TC", -10, save=False)
+		advance.accounts[0].update({"party_type": "Customer", "party": "_Test Customer USD", "exchange_rate": 60})
+		advance.accounts[1].debit_in_account_currency = 600
+		advance.submit()
+		self.assertEqual(get_exchange_rate("2033-01-01", "_Test Receivable USD - _TC", reference_type="Journal Entry", reference_name=advance.name,
+			party_type="Customer", party="_Test Customer USD"), 60)
+		self.assertEqual(get_exchange_rate("2033-01-01", "_Test Bank - _TC"), 1)
+		self.assertRaisesRegex(frappe.ValidationError, "Please select correct account", get_exchange_rate, "2033-01-01", "_Test No Account - _TC")
+
+	def test_inter_company_journal_entry(self):
+		from erpnext.accounts.doctype.journal_entry.journal_entry import (
+			get_other_company_account,
+			get_other_company_accounts_and_cost_centers,
+			get_other_company_cost_center,
+			make_inter_company_journal_entry,
+		)
+
+		internal_supplier = frappe.get_doc({
+			"doctype": "Supplier", "supplier_name": "_Test JE Internal Supplier", "supplier_group": "_Test Supplier Group",
+			"is_internal_supplier": 1, "represents_company": "_Test Company",
+			"companies": [{"company": "_Test Company 1"}],
+		}).insert()
+		# Only one internal customer can represent a company
+		internal_customer = frappe.db.get_value("Customer", {"is_internal_customer": 1, "represents_company": "_Test Company 1"})
+		if not internal_customer:
+			internal_customer = frappe.get_doc({
+				"doctype": "Customer", "customer_name": "_Test JE Internal Customer", "customer_group": "_Test Customer Group",
+				"territory": "_Test Territory", "is_internal_customer": 1, "represents_company": "_Test Company 1",
+				"companies": [{"company": "_Test Company"}],
+			}).insert().name
+
+		frappe.get_doc({"doctype": "Account", "account_name": "_Test JE Only Account", "parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert()
+
+		jv = make_journal_entry("Sales Expenses - _TC", "Debtors - _TC", 100, save=False)
+		jv.multi_currency = 0
+		jv.accounts[1].update({"party_type": "Customer", "party": internal_customer})
+		jv.submit()
+
+		target = make_inter_company_journal_entry(jv.name, "Inter Company Journal Entry", "_Test Company 1")
+		self.assertEqual((target.company, target.voucher_type, target.inter_company_reference), ("_Test Company 1", "Inter Company Journal Entry", jv.name))
+		self.assertEqual([(d.account, d.party_type, d.party, d.debit_in_account_currency, d.credit_in_account_currency) for d in target.accounts], [
+			("Sales Expenses - _TC1", None, None, 0, 100),
+			("Creditors - _TC1", "Supplier", internal_supplier.name, 100, 0),
+		])
+
+		# Company accounts map to the other company's, other accounts by name and type
+		self.assertEqual(get_other_company_account("Debtors - _TC", "_Test Company 1"), "Debtors - _TC1")
+		self.assertEqual(get_other_company_account("Sales - _TC", "_Test Company 1"), "Sales - _TC1")
+		self.assertEqual(get_other_company_account("Sales - _TC", "_Test Company"), "Sales - _TC")
+		self.assertIsNone(get_other_company_account("_Test JE Only Account - _TC", "_Test Company 1"))
+		self.assertIsNone(get_other_company_account(None, "_Test Company 1"))
+
+		self.assertEqual(get_other_company_cost_center("Main - _TC", "_Test Company 1"), "Main - _TC1")
+		self.assertEqual(get_other_company_cost_center("_Test Cost Center - _TC", "_Test Company 1"), "Main - _TC1")
+		self.assertEqual(get_other_company_cost_center("Main - _TC", "_Test Company"), "Main - _TC")
+		self.assertIsNone(get_other_company_cost_center(None, "_Test Company"))
+
+		out = get_other_company_accounts_and_cost_centers("_Test Company 1", frappe.as_json(["Sales - _TC", "_Test JE Only Account - _TC"]), frappe.as_json(["Main - _TC"]))
+		self.assertEqual(out, {"accounts": {"Sales - _TC": "Sales - _TC1"}, "cost_centers": {"Main - _TC": "Main - _TC1"}, "default_cost_center": "Main - _TC1"})
+		self.assertEqual(get_other_company_accounts_and_cost_centers("_Test Company 1").accounts, {})
+
+
+def make_party_jv(party_type="Customer", party="_Test Customer", account="Debtors - _TC", other_account="_Test Bank - _TC", amount=100, posting_date=None, **row):
+	jv = make_journal_entry(account, other_account, -amount, posting_date=posting_date, save=False)
+	jv.multi_currency = 0
+	if row.get("debit_in_account_currency") or row.get("credit_in_account_currency"):
+		jv.accounts[0].update({"debit_in_account_currency": 0, "credit_in_account_currency": 0})
+	jv.accounts[0].update({"party_type": party_type, "party": party, **row})
+	if row.get("debit_in_account_currency") or row.get("credit_in_account_currency"):
+		amount = flt(row.get("debit_in_account_currency")) - flt(row.get("credit_in_account_currency"))
+		jv.accounts[1].update({
+			"debit_in_account_currency": max(-amount, 0), "credit_in_account_currency": max(amount, 0),
+		})
+	return jv
 
 
 def make_journal_entry(account1, account2, amount, cost_center=None, posting_date=None, exchange_rate=1, save=True, submit=False, project=None):
