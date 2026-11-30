@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
 import json
 
 import frappe
@@ -358,7 +359,7 @@ def get_pricing_rule_map(filters):
 			pr.min_qty, pr.max_qty, pr.min_amt, pr.max_amt,
 			pr.free_item, pr.same_item, pr.mix_and_match,
 			pr.free_qty, pr.buy_qty, pr.free_item_uom, pr.free_item_rate,
-			pr.rule_description, pr.`condition`
+			pr.rule_description, pr.`condition`, pr.valid_from
 		from `tabPricing Rule` pr
 		left join `tabPricing Rule Item Code` pr_item on pr_item.parent = pr.name
 		left join `tabPricing Rule Item Group` pr_group on pr_group.parent = pr.name
@@ -404,7 +405,7 @@ def get_pricing_rule_map(filters):
 				pricing_rules.sort(key=lambda d: (
 					cint(d.priority),
 					3 if d.applicable_for == "Customer" else (2 if d.applicable_for == "Customer Group" else (1 if d.applicable_for == "Territory" else 0)),
-					d.valid_from,
+					d.valid_from or datetime.date.min,
 				), reverse=True)
 
 	return pricing_rule_map
