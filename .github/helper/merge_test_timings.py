@@ -36,14 +36,16 @@ def main():
 		else:
 			merged[key] = current.get(key, previous.get(key))
 
-	with open(args.out, "w") as f:
+	# The paths are the workflow's own arguments, in a CI-only script
+	with open(args.out, "w") as f:  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal
 		json.dump(merged, f, indent=1, sort_keys=True)
 
 	print(f"{len(current)} files timed in this run, {len(merged)} in the merged timings")
 
 
 def load(path):
-	with open(path) as f:
+	# The paths are the workflow's own arguments, in a CI-only script
+	with open(path) as f:  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal
 		return json.load(f)
 
 

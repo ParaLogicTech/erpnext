@@ -52,7 +52,8 @@ class TimedParallelTestRunner(ParallelTestRunner):
 
 	def print_result(self):
 		# Written first: print_result exits when a test failed, and the times are still useful then
-		with open(self.timings_out, "w") as f:
+		# The path is the workflow's own argument, in a CI-only script
+		with open(self.timings_out, "w") as f:  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal
 			json.dump(self.file_times, f, indent=1, sort_keys=True)
 
 		super().print_result()
@@ -94,7 +95,8 @@ def main():
 
 	timings = {}
 	if args.timings and os.path.exists(args.timings):
-		with open(args.timings) as f:
+		# The path is the workflow's own argument, in a CI-only script
+		with open(args.timings) as f:  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal
 			timings = json.load(f)
 
 	with CodeCoverage(args.with_coverage, args.app):
