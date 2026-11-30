@@ -24,8 +24,11 @@ class TestUnbilledStockBalance(FrappeTestCase):
 		if not self.account:
 			self.account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
 				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
-		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", self.account)
+		# Delivery Notes post to the unbilled stock account only with perpetual inventory
+		frappe.db.set_value("Company", "_Test Company", {"stock_delivered_but_not_billed": self.account, "enable_perpetual_inventory": 1})
 		frappe.clear_document_cache("Company", "_Test Company")
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
 
 		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=10, basic_rate=100, posting_date="2026-10-01")
 
