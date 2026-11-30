@@ -239,7 +239,7 @@ class StockController(AccountsController):
 		else:
 			is_expense_account = frappe.db.get_value("Account", item.expense_account, "report_type", cache=1) == "Profit and Loss"
 			if self.doctype not in ("Purchase Receipt", "Purchase Invoice", "Stock Reconciliation", "Stock Entry") and not is_expense_account:
-				override_validation = not self.get("transaction_type") or cint(frappe.get_cached_value("Transaction Type",
+				override_validation = self.get("transaction_type") and cint(frappe.get_cached_value("Transaction Type",
 					self.get("transaction_type"), "allow_non_profit_and_loss_expense_account"))
 
 				if not override_validation:
