@@ -1,7 +1,9 @@
 """Run one build's share of the tests, split by how long each test file took in earlier runs.
 
-frappe's `run-parallel-tests` splits test files by their number of tests, so slow files pile up in one build.
-This runner weights each file by its recorded time instead, and records this run's times for the next runs.
+frappe's `run-parallel-tests` cuts the test files, in order, into slices with about the same number of tests, so
+slow files pile up in one build. This runner cuts the same ordered list where the slices take about the same time,
+and records this run's times for the next runs. The files stay in order, as some tests still depend on what earlier
+files in their build left behind: regrouping the files would make those tests fail.
 
 Run from the bench's sites folder:
 	../env/bin/python run_parallel_tests.py --site test_site --build-number 1 --total-builds 5 \
@@ -69,17 +71,30 @@ class TimedParallelTestRunner(ParallelTestRunner):
 
 
 def split_by_time(work, weights, chunk_count):
-	"""Give each file to the build with the least time so far, slowest files first, then keep the files' order."""
-	chunks = [[] for _ in range(chunk_count)]
-	chunk_weights = [0] * chunk_count
+	"""Cut the files, in order, into `chunk_count` slices so that the slowest slice takes as little time as possible."""
 
-	by_weight = sorted(range(len(work)), key=lambda i: (-weights[i], i))
-	for i in by_weight:
-		chunk_no = chunk_weights.index(min(chunk_weights))
-		chunks[chunk_no].append(i)
-		chunk_weights[chunk_no] += weights[i]
+	def cut(limit):
+		chunks = [[]]
+		chunk_weight = 0
+		for task, weight in zip(work, weights, strict=True):
+			if chunks[-1] and chunk_weight + weight > limit:
+				chunks.append([])
+				chunk_weight = 0
+			chunks[-1].append(task)
+			chunk_weight += weight
+		return chunks
 
-	return [[work[i] for i in sorted(chunk)] for chunk in chunks]
+	# The smallest time limit per slice that still fits the files in `chunk_count` slices
+	low, high = max(weights, default=0), sum(weights)
+	while high - low > 0.01:
+		limit = (low + high) / 2
+		if len(cut(limit)) <= chunk_count:
+			high = limit
+		else:
+			low = limit
+
+	chunks = cut(high)
+	return chunks + [[] for _ in range(chunk_count - len(chunks))]
 
 
 def main():
