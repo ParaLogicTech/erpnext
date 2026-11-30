@@ -41,6 +41,14 @@ class TestStockController(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_stock_controller")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_stock_controller")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		# Stock posts GL Entries only with perpetual inventory. Other tests turn it off, and their rollback leaves
+		# the cached value behind
+		frappe.db.set_value("Company", "_Test Company", "enable_perpetual_inventory", 1)
+		frappe.clear_document_cache("Company", "_Test Company")
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
 
 	def test_item_qty_from_availability(self):
 		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=10, basic_rate=100)
