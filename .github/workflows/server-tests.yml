@@ -186,7 +186,16 @@ jobs:
           bench --site test_site set-config mail_login test@example.com
           bench --site test_site set-config mail_password test
           bench --site test_site set-config auto_email_id test@example.com
-          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 5
+          bench --site test_site run-parallel-tests --app erpnext --build-number ${{ matrix.build }} --total-builds 5 --with-coverage
+
+      # Bench runs commands from sites/, so that's where coverage.xml is written. Codecov merges the builds' uploads.
+      # Not failing the job on upload errors: a Codecov outage shouldn't turn the tests red.
+      - name: Upload Coverage
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: /home/runner/frappe-bench/sites/coverage.xml
+          fail_ci_if_error: false
 
       - name: Show bench output
         if: ${{ always() }}
