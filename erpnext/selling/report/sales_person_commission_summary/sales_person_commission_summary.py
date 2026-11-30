@@ -33,7 +33,8 @@ class SalesPersonCommissionSummary:
 
 		self.invoice_data = frappe.db.sql("""
 			select inv.name, inv.posting_date,
-				inv.bill_to as customer, inv.territory, sp.sales_person,
+				inv.bill_to as customer, inv.bill_to_name as customer_name, inv.territory, sp.sales_person,
+				inv.is_return, inv.return_against,
 				i.sales_commission_category as item_commission_category,
 				sp.sales_commission_category as sales_person_commission_category,
 				i.commission_rate as item_commission_rate, sp.commission_rate as sales_person_commission_rate,
@@ -58,6 +59,7 @@ class SalesPersonCommissionSummary:
 		# group invoice data
 		self.data = {}
 		self.invoice_names = []
+		self.return_against_map = self.get_return_against_map()
 
 		for d in self.invoice_data:
 			# Determine commission category & rate
@@ -72,7 +74,12 @@ class SalesPersonCommissionSummary:
 			commission_category_details = frappe.get_cached_doc("Sales Commission Category", d.sales_commission_category)\
 				if d.sales_commission_category else frappe._dict()
 
-			if commission_category_details.not_payable_if_outstanding and d.outstanding_amount > 0:
+			# A credit note follows its invoice: no commission to take back while the invoice is unpaid
+			outstanding_amount = d.outstanding_amount
+			if d.is_return and d.return_against in self.return_against_map:
+				outstanding_amount = self.return_against_map[d.return_against].outstanding_amount
+
+			if commission_category_details.not_payable_if_outstanding and outstanding_amount > 0:
 				d.commission_rate = 0
 
 			# filter 0 commission
@@ -90,6 +97,24 @@ class SalesPersonCommissionSummary:
 		# sort data
 		self.data = list(self.data.values())
 		self.data = sorted(self.data, key=lambda d: (d.posting_date, d.name, d.sales_commission_category))
+
+	def get_return_against_map(self):
+		invoices = list({d.return_against for d in self.invoice_data if d.is_return and d.return_against})
+		if not invoices:
+			return {}
+
+		data = frappe.db.sql("""
+			select inv.name, inv.posting_date, inv.outstanding_amount,
+				(
+					select max(posting_date)
+					from `tabGL Entry`
+					where against_voucher_type = 'Sales Invoice' and against_voucher = inv.name and inv.outstanding_amount <= 0
+				) as clearing_date
+			from `tabSales Invoice` inv
+			where inv.name in %s
+		""", [invoices], as_dict=1)
+
+		return {d.name: d for d in data}
 
 	def process_data(self):
 		for d in self.data:
@@ -116,6 +141,12 @@ class SalesPersonCommissionSummary:
 			if not d.outstanding_amount and payments:
 				d.age = date_diff(d.clearing_date, d.posting_date)
 
+			# A credit note takes back commission with its invoice's late payment deduction
+			if d.is_return and d.return_against in self.return_against_map:
+				invoice = self.return_against_map[d.return_against]
+				if invoice.clearing_date:
+					d.age = date_diff(invoice.clearing_date, invoice.posting_date)
+
 			# Payment Deductions
 			voucher_tuple = ("Sales Invoice", d.name)
 			adjustments_obj = self.adjustment_details.against_vouchers.get(voucher_tuple, {})
@@ -131,11 +162,11 @@ class SalesPersonCommissionSummary:
 			commission_category_details = frappe.get_cached_doc("Sales Commission Category", d.sales_commission_category)\
 				if d.sales_commission_category else frappe._dict()
 
-			# Deduct Payment Deductions
-			d.deduction_on_contribution_amount = 0
+			# Deduct returns, and payment deductions for categories that consider them
+			d.deduction_on_contribution_amount = return_deduction
 			if commission_category_details.consider_deductions:
-				d.deduction_on_contribution_amount = d.total_deductions + return_deduction
-				d.deduction_on_contribution_amount *= (d.invoice_portion / 100) * (d.allocated_percentage / 100)
+				d.deduction_on_contribution_amount += d.total_deductions
+			d.deduction_on_contribution_amount *= (d.invoice_portion / 100) * (d.allocated_percentage / 100)
 
 			# Commission Calculation
 			d.net_contribution_amount = d.contribution_amount - d.deduction_on_contribution_amount
@@ -497,7 +528,8 @@ def get_late_payment_deduction_percent(sales_commission_category, payment_days):
 	deduction_percent = 0
 
 	if sales_commission_category.late_payment_deduction and payment_days is not None:
-		for d in sales_commission_category.late_payment_deduction:
+		# The row with the most days that the payment is over
+		for d in sorted(sales_commission_category.late_payment_deduction, key=lambda d: cint(d.days)):
 			if cint(payment_days) > cint(d.days):
 				deduction_percent = flt(d.deduction_percent)
 
