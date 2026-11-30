@@ -1317,12 +1317,15 @@ class StockEntry(TransactionController):
 			if total_pending_qty <= 0:
 				continue
 
+			material_per_fg = flt(pending_item_dict.total_transferred_qty / transferred_qty)
+
 			if self.purpose == "Material Consumption for Manufacture":
-				completed_to_remaining_ratio = fg_total_qty / total_pending_qty
+				# The material for the qty consumed; the Manufacture entry later takes what's left
+				total_required_qty = fg_total_qty * material_per_fg
 			else:
 				completed_to_remaining_ratio = fg_total_qty / remaining_qty
+				total_required_qty = pending_item_dict.total_pending_qty * completed_to_remaining_ratio
 
-			total_required_qty = pending_item_dict.total_pending_qty * completed_to_remaining_ratio
 			total_required_qty = flt(total_required_qty, qty_precision)
 
 			total_to_consume = min(total_required_qty, total_pending_qty)
@@ -1333,7 +1336,6 @@ class StockEntry(TransactionController):
 				and pending_item_dict.total_consumed_qty
 				and self.pro_doc.allow_material_consumption
 			):
-				material_per_fg = flt(pending_item_dict.total_transferred_qty / transferred_qty)
 				expected_consumed_qty = (completed_qty + fg_total_qty) * material_per_fg
 				excess_consumption = flt(pending_item_dict.total_consumed_qty) + total_to_consume - expected_consumed_qty
 				if flt(excess_consumption, qty_precision) > 0:
