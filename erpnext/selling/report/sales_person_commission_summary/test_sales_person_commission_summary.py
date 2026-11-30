@@ -214,6 +214,8 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		from erpnext.accounts.doctype.pos_profile.test_pos_profile import make_pos_profile
 
 		make_pos_profile()
+		# The POS profile sets its own price list: a price there would replace the invoice's rate
+		frappe.db.delete("Item Price", {"item_code": "_Test Item", "price_list": "_Test Price List"})
 		frappe.db.set_value("Sales Commission Category", CATEGORY, "not_payable_if_outstanding", 1)
 		# Paid in the invoice itself: its payments are its own GL Entries
 		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02", is_pos=1, payments=[

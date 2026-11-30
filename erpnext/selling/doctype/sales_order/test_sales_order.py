@@ -96,6 +96,8 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(so.per_billed, 0)
 
 	def test_make_sales_invoice_with_terms(self):
+		# Tax Rules left by other tests would add taxes, so the terms would split a larger total
+		frappe.db.delete("Tax Rule")
 		so = make_sales_order(do_not_submit=True)
 
 		self.assertRaises(frappe.ValidationError, make_sales_invoice, so.name)
