@@ -257,6 +257,10 @@ class TestSummarizedFinancialStatements(FrappeTestCase):
 		# Account rows show their period movement
 		self.assertEqual((rows[CAPITAL][capital], rows["Test SFS Reserves"].test_sfs_reserves), (1500, 500))
 
+		# Without a company, the default company's root group is used
+		with patch("erpnext.accounts.report.summarized_financial_statements.get_default_company", return_value=COMPANY):
+			self.assertEqual(execute_changes_in_equity({"report_date": REPORT_DATE})[0], columns)
+
 	def test_invalid_formulas(self):
 		group = frappe.get_doc("Account Group", "Test SFS Ratios")
 		group.append("rows", {"row_type": "Formula", "section_name": "Broken", "options": "accounts['missing']"})

@@ -186,7 +186,7 @@ def get_discount_rule_values_dict(applicable_rules, filter_sort=None):
 				else:
 					filter_precedences.append((index,))
 			else:
-				filter_precedences.append(999999)
+				filter_precedences.append((999999,))
 
 		filter_precedences = sorted(filter_precedences)
 

@@ -10,6 +10,7 @@ from erpnext.accounts.doctype.discount_rule.discount_rule import (
 	clear_discount_rule_cache,
 	get_applicable_rules,
 	get_discount_rule_values,
+	get_discount_rule_values_dict,
 	get_discount_rule_values_for_filters,
 	get_filters_dict,
 )
@@ -154,6 +155,14 @@ class TestDiscountRule(FrappeTestCase):
 		self.assertEqual(filters.user, frappe.session.user)
 		self.assertIn("System Manager", filters.role)
 		self.assertEqual(get_filters_dict(None, None).item_code, None)
+
+	def test_filter_sort_without_a_required_filter(self):
+		# A required filter that isn't in filter_sort goes last
+		rules = [
+			frappe._dict(required_filters=["brand"], brand="_Test Discount Rule Brand", max_discount=20),
+			frappe._dict(required_filters=["item_code"], item_code=ITEM, max_discount=10),
+		]
+		self.assertEqual(get_discount_rule_values_dict(rules, filter_sort=["item_code"]).max_discount, 10)
 
 
 def make_rule(max_discount, **filters):

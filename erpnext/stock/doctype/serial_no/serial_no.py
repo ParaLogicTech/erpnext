@@ -404,21 +404,21 @@ def validate_serial_no_reservation(sle, sr):
 	if sr.is_reserved:
 		if sr.reserved_customer:
 			if sle.party_type != "Customer" or sle.party != sr.reserved_customer:
-				frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved for Customer \
-					{3}. Please remove reservation or change Reservation Customer")
+				frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved for Customer "
+					"{3}. Please remove reservation or change Reservation Customer")
 					.format(label_serial_no, sr.name, sle.item_code,
 					frappe.bold(sr.reserved_customer_name or sr.reserved_customer)))
 		else:
-			frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved without a Customer.\
-				Please remove reservation or set Reservation Customer")
+			frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved without a Customer. "
+				"Please remove reservation or set Reservation Customer")
 				.format(label_serial_no, sr.name, sle.item_code))
 
 		if sr.sales_order:
 			if sle.voucher_type == "Sales Invoice":
 				if not frappe.db.exists("Sales Invoice Item", {"parent": sle.voucher_no,
 					"item_code": sle.item_code, "sales_order": sr.sales_order}):
-					frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved \
-						to fullfill Sales Order {3}").format(label_serial_no, sr.name, sle.item_code, sr.sales_order))
+					frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved "
+						"to fulfill Sales Order {3}").format(label_serial_no, sr.name, sle.item_code, sr.sales_order))
 			elif sle.voucher_type == "Delivery Note":
 				if not frappe.db.exists("Delivery Note Item", {"parent": sle.voucher_no,
 					"item_code": sle.item_code, "sales_order": sr.sales_order}):
@@ -427,8 +427,8 @@ def validate_serial_no_reservation(sle, sr):
 					if not invoice or frappe.db.exists("Sales Invoice Item",
 							{"parent": invoice, "item_code": sle.item_code,
 								"sales_order": sr.sales_order}):
-						frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved to \
-							fullfill Sales Order {3}").format(label_serial_no, sr.name, sle.item_code, sr.sales_order))
+						frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved "
+							"to fulfill Sales Order {3}").format(label_serial_no, sr.name, sle.item_code, sr.sales_order))
 
 	# if Sales Order reference in Delivery Note or Invoice validate SO reservations for item
 	if sle.voucher_type == "Sales Invoice":

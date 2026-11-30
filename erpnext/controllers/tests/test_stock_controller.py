@@ -52,12 +52,15 @@ class TestStockController(FrappeTestCase):
 			{"name": "row3", "item_code": ITEM, "warehouse": WAREHOUSE, "stock_qty": 1, "conversion_factor": 1},
 			{"name": "row4", "item_code": ITEM, "warehouse": OTHER_WAREHOUSE, "stock_qty": 1, "conversion_factor": 1},
 			{"name": "row5", "item_code": ITEM},
+			# A conversion factor of 0 counts as 1
+			{"name": "row6", "item_code": ITEM, "warehouse": OTHER_WAREHOUSE, "stock_qty": 1, "conversion_factor": 0},
 		]))
 		self.assertEqual(out, {
 			"row1": {"actual_qty": 10},
 			"row2": {"actual_qty": 10, "qty": 3},
 			"row3": {"actual_qty": 10, "qty": 0},
 			"row4": {"actual_qty": 0, "qty": 0},
+			"row6": {"actual_qty": 0, "qty": 0},
 		})
 
 	def test_gl_entries_reposted(self):

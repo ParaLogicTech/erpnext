@@ -29,6 +29,7 @@ from erpnext.stock.get_item_details import (
 	get_product_bundle_valuation_rate,
 	get_serial_no,
 	get_serial_nos_by_fifo,
+	get_skip_delivery_note,
 	get_weight_per_unit,
 	process_args,
 	scan_barcode,
@@ -53,6 +54,21 @@ class TestGetItemDetails(FrappeTestCase):
 		self.addCleanup(frappe.clear_document_cache, "Item", ITEM)
 		frappe.db.savepoint("before_test_get_item_details")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_get_item_details")
+
+	def test_skip_delivery_note_for_each_bundle(self):
+		# A bundle's item group row filled with a service item, next to another bundle with a stock item
+		make_item("_Test Item Details Service", {"is_stock_item": 0})
+		bundle = make_item("_Test Item Details Service Bundle", {"is_stock_item": 0})
+		frappe.get_doc({"doctype": "Product Bundle", "new_item_code": bundle.name, "items": [
+			{"type": "Item Group", "item_group": "_Test Item Group", "qty": 1},
+		]}).insert()
+		doc = frappe._dict(bundled_items=[
+			frappe._dict(parent_detail_docname="row1", type="Item Group", item_code="_Test Item Details Service"),
+			frappe._dict(parent_detail_docname="row2", type="Item Group", item_code=ITEM),
+		])
+
+		self.assertEqual(get_skip_delivery_note(bundle, doc=doc, row_name="row1"), 1)
+		self.assertEqual(get_skip_delivery_note(bundle, doc=doc, row_name="row2"), 0)
 
 	def test_item_code_from_barcode_and_serial_no(self):
 		item = frappe.get_doc("Item", ITEM)

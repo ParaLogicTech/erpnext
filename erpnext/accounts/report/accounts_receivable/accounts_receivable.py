@@ -268,7 +268,7 @@ class ReceivablePayableReport:
 				values.append(self.filters.get("designation"))
 
 			if self.filters.get("branch"):
-				conditions.append("gle.party in (select name from tabEmployee where branch=%s)")
+				conditions.append("gle.party in (select name from tabEmployee where branch in %s)")
 				values.append(self.filters.get("branch"))
 
 		if self.filters.get("account"):

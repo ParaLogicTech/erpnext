@@ -19,6 +19,7 @@ from erpnext.accounts.party import (
 	get_party_cost_center,
 	get_party_name,
 	get_payment_terms_template,
+	get_timeline_data,
 	set_party_name_in_list,
 	set_taxes,
 	validate_party_frozen_disabled,
@@ -273,6 +274,17 @@ class TestParty(FrappeTestCase):
 		post_for_customer(CUSTOMER, 50)
 		info = get_dashboard_info("Customer", CUSTOMER)
 		self.assertEqual([(d["company"], d["currency"], d["billing_this_year"], d["total_unpaid"]) for d in info], [(COMPANY, "INR", 300, 350)])
+
+	def test_timeline_data_for_the_last_year(self):
+		before = sum(get_timeline_data("Customer", CUSTOMER).values())
+		for creation in (frappe.utils.now_datetime(), frappe.utils.add_years(frappe.utils.now_datetime(), -2)):
+			log = frappe.get_doc({"doctype": "Activity Log", "subject": "_Test Timeline", "reference_doctype": "Customer",
+				"reference_name": CUSTOMER})
+			log.name = frappe.generate_hash(length=10)
+			log.creation = log.modified = creation
+			log.db_insert()
+
+		self.assertEqual(sum(get_timeline_data("Customer", CUSTOMER).values()), before + 1)
 
 
 def post_for_customer(customer, amount):

@@ -124,6 +124,7 @@ class StockEntry(TransactionController):
 		self.validate_inspection()
 		self.validate_fg_completed_qty()
 		self.validate_difference_account()
+		self.validate_job_card_consumption_entry()
 		self.set_job_card_data()
 		self.set_purpose_for_stock_entry()
 
@@ -334,6 +335,21 @@ class StockEntry(TransactionController):
 
 		self.source_warehouse_type = ste_type_doc.source_warehouse_type
 		self.target_warehouse_type = ste_type_doc.target_warehouse_type
+
+	def validate_job_card_consumption_entry(self):
+		if self.purpose != "Material Consumption for Manufacture" or not self.job_card:
+			return
+
+		existing = frappe.db.get_value("Stock Entry", {
+			"job_card": self.job_card,
+			"purpose": "Material Consumption for Manufacture",
+			"docstatus": ["<", 2],
+			"name": ["!=", self.name],
+		})
+		if existing:
+			frappe.throw(_("Material Consumption Entry {0} already exists for Job Card {1}").format(
+				frappe.get_desk_link("Stock Entry", existing), frappe.get_desk_link("Job Card", self.job_card),
+			))
 
 	def validate_purpose(self):
 		valid_purposes = ["Material Issue", "Material Receipt", "Material Transfer",
@@ -1819,8 +1835,8 @@ class StockEntry(TransactionController):
 				for sr in get_serial_nos(item.serial_no):
 					sales_order = frappe.db.get_value("Serial No", sr, "sales_order")
 					if sales_order:
-						frappe.throw(_("Item {0} (Serial No: {1}) cannot be consumed as is reserverd\
-						 to fullfill Sales Order {2}.").format(item.item_code, sr, sales_order))
+						frappe.throw(_("Item {0} (Serial No: {1}) cannot be consumed as it is reserved "
+							"to fulfill Sales Order {2}.").format(item.item_code, sr, sales_order))
 
 	def update_quality_inspection(self):
 		if self.inspection_required:
@@ -1935,9 +1951,9 @@ def get_used_alternative_items(purchase_order=None, work_order=None):
 	cond = ""
 
 	if purchase_order:
-		cond = "and ste.purpose = 'Send to Subcontractor' and ste.purchase_order = '{0}'".format(purchase_order)
+		cond = "and ste.purpose = 'Send to Subcontractor' and ste.purchase_order = %(purchase_order)s"
 	elif work_order:
-		cond = "and ste.purpose = 'Material Transfer for Manufacture' and ste.work_order = '{0}'".format(work_order)
+		cond = "and ste.purpose = 'Material Transfer for Manufacture' and ste.work_order = %(work_order)s"
 
 	if not cond:
 		return {}
@@ -1951,7 +1967,7 @@ def get_used_alternative_items(purchase_order=None, work_order=None):
 			`tabStock Entry` ste, `tabStock Entry Detail` sted
 		where
 			sted.parent = ste.name and ste.docstatus = 1 and sted.original_item !=  sted.item_code
-			{0} """.format(cond), as_dict=1)
+			{0} """.format(cond), {"purchase_order": purchase_order, "work_order": work_order}, as_dict=1)
 
 	for d in data:
 		used_alternative_items[d.original_item] = d

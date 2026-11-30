@@ -1065,6 +1065,9 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		])
 
 		self.assertEqual(names(get_supplier("Supplier", "", "name", 0, 20, {"parent": so.name})), ["_Test Supplier", "_Test Supplier 1"])
+		# Searches the search field, not only the supplier name
+		supplier_group = frappe.db.get_value("Supplier", "_Test Supplier 1", "supplier_group")
+		self.assertIn("_Test Supplier 1", names(get_supplier("Supplier", supplier_group, "supplier_group", 0, 20, {"parent": so.name})))
 
 		frappe.flags.args = frappe._dict({"default_supplier": "_Test Supplier 1"})
 		self.addCleanup(setattr, frappe.flags, "args", None)
