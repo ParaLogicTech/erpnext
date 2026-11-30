@@ -2253,6 +2253,23 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		si.insert()
 		si.submit()
 
+		# A credit note that reopens the order moves the cost of 1 back: it's held again until invoiced from the Delivery Note
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		credit_note = make_sales_return(si.name)
+		credit_note.set("items", [d for d in credit_note.items if d.delivery_note_item])
+		credit_note.items[0].qty = -1
+		credit_note.reopen_order = 1
+		credit_note.insert()
+		credit_note.submit()
+		gle = {d.account: d.debit for d in frappe.get_all("GL Entry", {"voucher_no": credit_note.name}, ["account", "debit"])}
+		self.assertGreater(gle[account], 0)
+
+		rebill = make_invoice_from_sales_order(so.name)
+		self.assertEqual([(d.delivery_note_item, d.qty) for d in rebill.items], [(None, 1)])
+		rebill.insert()
+		self.assertRaisesRegex(frappe.ValidationError, "Invoice the delivered qty from the Delivery Note", rebill.submit)
+
 	def test_make_delivery_note(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
 

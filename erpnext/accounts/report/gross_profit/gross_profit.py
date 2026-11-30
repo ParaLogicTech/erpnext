@@ -720,23 +720,23 @@ def get_delivered_outgoing_rate(invoice_rows):
 	sales_invoice_items = [sales_invoice_item for sales_invoice_item, _sales_order_item in invoice_rows]
 	sales_order_items = list({sales_order_item for _sales_invoice_item, sales_order_item in invoice_rows if sales_order_item})
 
-	# Delivery Note rows of the Sales Order that another invoice bills (by delivery_note_item) are that invoice's
 	delivery_note_items = frappe.db.sql("""
 		select i.name, i.sales_invoice_item, i.sales_order_item
 		from `tabDelivery Note Item` i
 		inner join `tabDelivery Note` dn on dn.name = i.parent
-		where dn.docstatus = 1 and dn.is_return = 0 and (
-			i.sales_invoice_item in %(sales_invoice_items)s
-			or (
-				i.sales_order_item in %(sales_order_items)s and ifnull(i.sales_invoice_item, '') = ''
+		where dn.docstatus = 1 and dn.is_return = 0 and i.sales_invoice_item in %s
+	""", [sales_invoice_items], as_dict=1)
+
+	# Delivery Note rows of the Sales Order that another invoice bills (by delivery_note_item) are that invoice's
+	if sales_order_items:
+		delivery_note_items += frappe.db.sql("""
+			select i.name, i.sales_invoice_item, i.sales_order_item
+			from `tabDelivery Note Item` i
+			inner join `tabDelivery Note` dn on dn.name = i.parent
+			where dn.docstatus = 1 and dn.is_return = 0 and i.sales_order_item in %s and ifnull(i.sales_invoice_item, '') = ''
 				and not exists(select sii.name from `tabSales Invoice Item` sii
 					where sii.delivery_note_item = i.name and sii.docstatus = 1)
-			)
-		)
-	""", {
-		"sales_invoice_items": sales_invoice_items,
-		"sales_order_items": sales_order_items or [""],
-	}, as_dict=1)
+		""", [sales_order_items], as_dict=1)
 
 	if not delivery_note_items:
 		return out

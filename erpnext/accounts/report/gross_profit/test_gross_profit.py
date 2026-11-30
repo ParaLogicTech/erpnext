@@ -14,6 +14,7 @@ test_dependencies = ["Project"]
 
 ITEM = "_Test Gross Profit Item"
 SERVICE = "_Test Gross Profit Service"
+BUNDLE = "_Test Gross Profit Bundle"
 WAREHOUSE = "_Test Warehouse - _TC"
 DATE = "2026-11-10"
 
@@ -106,6 +107,40 @@ class TestGrossProfit(FrappeTestCase):
 
 		# The invoiced qty at the delivered rate
 		self.assertEqual([get_values(d) for d in run_report(sales_invoice=si.name)[1]], [(si.name, ITEM, 3, 300, 120, 180, 60, 150)])
+
+	def test_several_deliveries_from_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_stock_entry(item_code=ITEM, target="_Test Warehouse 1 - _TC", qty=1, rate=70, posting_date="2026-11-01")
+		si = make_invoice(ITEM, 3, 100)
+		for qty, warehouse in [(1, "_Test Warehouse 1 - _TC"), (2, WAREHOUSE)]:
+			dn = make_delivery_note(si.name)
+			dn.update({"set_posting_time": 1, "posting_date": DATE})
+			dn.items[0].update({"qty": qty, "warehouse": warehouse})
+			dn.insert()
+			dn.submit()
+
+		# The invoiced qty at the average rate of the deliveries: (70 + 2 * 40) / 3
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [150])
+
+	def test_bundle_delivered_from_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		make_item(BUNDLE, {"is_stock_item": 0, "brand": "_Test Gross Profit Brand"})
+		make_product_bundle(BUNDLE, [ITEM], qty=2)
+		si = make_invoice(BUNDLE, 2, 300)
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [0])
+
+		dn = make_delivery_note(si.name)
+		dn.update({"set_posting_time": 1, "posting_date": DATE})
+		dn.insert()
+		dn.submit()
+
+		# Per bundle: 2 of the item at 40
+		self.assertEqual([get_values(d)[2:5] for d in run_report(sales_invoice=si.name)[1]], [(2, 600, 160)])
 
 	def test_sales_order_invoiced_then_delivered(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note, make_sales_invoice

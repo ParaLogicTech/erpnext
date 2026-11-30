@@ -741,6 +741,27 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.update_status("Closed")
 		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
 
+		# Billed from the Sales Order directly while held (as before invoices were stopped from doing it): it counts as
+		# billed, its cost is held either way, so it can be closed
+		from unittest.mock import patch
+
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_invoice_from_sales_order
+
+		so = make_sales_order(qty=1)
+		si = make_invoice_from_sales_order(so.name)
+		si.insert()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+		with patch.object(SalesInvoice, "validate_unbilled_deliveries_against_sales_order"):
+			si.submit()
+		dn.reload()
+		self.assertEqual((dn.items[0].unbilled_stock_account, dn.items[0].billed_qty), (account, 1))
+		dn.update_status("Closed")
+		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()
