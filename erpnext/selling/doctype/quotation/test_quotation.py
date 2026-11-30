@@ -136,11 +136,8 @@ class TestQuotation(FrappeTestCase):
 		set_test_item_price(self, "_Test Item Home Desktop 100", "_Test Price List", 1500)
 		rate_with_margin = flt((1500 * 18.75) / 100 + 1500)
 
-		test_records[0]["items"][0]["price_list_rate"] = 1500
-		test_records[0]["items"][0]["margin_type"] = "Percentage"
-		test_records[0]["items"][0]["margin_rate_or_amount"] = 18.75
-
 		quotation = frappe.copy_doc(test_records[0])
+		quotation.items[0].update({"price_list_rate": 1500, "margin_type": "Percentage", "margin_rate_or_amount": 18.75})
 		quotation.transaction_date = nowdate()
 		quotation.valid_till = add_months(quotation.transaction_date, 1)
 		quotation.insert()
