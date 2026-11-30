@@ -10,6 +10,8 @@ from erpnext.accounts.doctype.pos_profile.test_pos_profile import make_pos_profi
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.stock.doctype.item.test_item import make_item
 
+POS_PROFILE = "_Test POS Closing Profile"
+
 
 class TestPOSClosingEntry(FrappeTestCase):
 	def test_pos_closing_entry(self):
@@ -107,7 +109,7 @@ class TestPOSClosingEntryFlows(FrappeTestCase):
 		frappe.db.savepoint("before_test_pos_closing_flows")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_pos_closing_flows")
 		# POS Profile caches outlive the rollback
-		self.addCleanup(frappe.clear_document_cache, "POS Profile", "_Test POS Profile")
+		self.addCleanup(frappe.clear_document_cache, "POS Profile", POS_PROFILE)
 		self.addCleanup(frappe.clear_document_cache, "POS Settings", "POS Settings")
 
 	def test_totals_and_closing_amounts(self):
@@ -319,7 +321,8 @@ class TestPOSClosingEntryFlows(FrappeTestCase):
 
 
 def make_test_pos_profile(**values):
-	profile = make_pos_profile()
+	# Not the usual test profile, whose POS invoices other tests leave on the site
+	profile = make_pos_profile(name=POS_PROFILE)
 	profile.update({
 		"head_cashier_account": "_Test Cash - _TC",
 		"till_difference_account": "_Test Write Off - _TC",

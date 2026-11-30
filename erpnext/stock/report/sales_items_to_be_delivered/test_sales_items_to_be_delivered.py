@@ -86,6 +86,8 @@ class TestItemsToBeDelivered(FrappeTestCase):
 			("Transaction Qty", ("Box", 10, 4, 6, 100)),
 			("Stock Qty", ("Nos", 20, 8, 12, 50)),
 			("Contents Qty", ("Kg", 40, 16, 24, 25)),
+			# Stock Qty when not set, as in the form
+			(None, ("Nos", 20, 8, 12, 50)),
 		]:
 			row = run_report(qty_field=qty_field)[1][0]
 			self.assertEqual((row.uom, row.qty, row.completed_qty, row.remaining_qty, row.rate), expected, qty_field)

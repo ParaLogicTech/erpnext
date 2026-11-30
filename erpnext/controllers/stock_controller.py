@@ -760,7 +760,7 @@ def update_item_qty_from_availability(items):
 		if d.item_code and d.warehouse:
 			remaining_qty = actual_qty_map[d.item_code, d.warehouse]
 			if flt(d.stock_qty) > remaining_qty:
-				out[d.name].qty = flt(remaining_qty / flt(d.conversion_factor),
+				out[d.name].qty = flt(remaining_qty / (flt(d.conversion_factor) or 1),
 					get_field_precision(frappe.get_meta("Delivery Note Item").get_field("qty")))
 				actual_qty_map[d.item_code, d.warehouse] = 0
 			else:

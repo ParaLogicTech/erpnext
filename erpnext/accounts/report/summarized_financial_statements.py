@@ -28,6 +28,9 @@ class SummarizedFinancialReport:
 		self.account_dimension_totals = {}
 
 		self.filters = frappe._dict(filters or {})
+		# Before setup_fields, which may look up the company's Account Groups
+		if not self.filters.company:
+			self.filters.company = get_default_company()
 
 		self.filters.report_date = getdate(self.filters.report_date)
 		self.filters.month_start_date = get_first_day(self.filters.report_date)
@@ -50,8 +53,6 @@ class SummarizedFinancialReport:
 		pass
 
 	def validate_filters(self):
-		if not self.filters.company:
-			self.filters.company = get_default_company()
 		if not self.filters.company:
 			frappe.throw(_("Company is mandatory"))
 

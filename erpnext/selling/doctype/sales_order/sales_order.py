@@ -1368,7 +1368,7 @@ def make_packing_slip(
 
 		# Postprocess Hooks
 		if wo_doc:
-			frappe.utils.call_hook_method("postprocess_work_order_to_packing_slip_item", wo_doc, target_doc, target)
+			frappe.utils.call_hook_method("postprocess_work_order_to_packing_slip_item", wo_doc, target_parent, target)
 
 		frappe.utils.call_hook_method("postprocess_packing_slip_item", target, target_parent, sales_order_row=source, sales_order=source_parent, work_order=wo_doc)
 
@@ -1831,7 +1831,7 @@ def get_supplier(doctype, txt, searchfield, start, page_len, filters):
 		limit %(start)s, %(page_len)s
 	""".format(**{
 			"field": fields,
-			"key": frappe.db.escape(searchfield),
+			"key": searchfield,
 		}), {
 			"txt": "%%%s%%" % txt,
 			"_txt": txt.replace("%", ""),

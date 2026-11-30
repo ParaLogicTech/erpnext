@@ -13,6 +13,7 @@ def execute(filters=None):
 class OrderItemFulfilmentTracker:
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or dict())
+		self.filters.qty_field = self.filters.qty_field or "Stock Qty"
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.show_party_name = False
 		self.has_branch = False

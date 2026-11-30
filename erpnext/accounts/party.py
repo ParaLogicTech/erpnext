@@ -1144,14 +1144,16 @@ def get_timeline_data(doctype, name):
 	# fetch and append data from Activity Log
 	data += frappe.db.sql("""select {fields}
 		from `tabActivity Log`
-		where (reference_doctype=%(doctype)s and reference_name=%(name)s)
-		or (timeline_doctype in (%(doctype)s) and timeline_name=%(name)s)
-		or (reference_doctype in ("Quotation", "Opportunity") and timeline_name=%(name)s)
-		and status!='Success' and creation > {after}
+		where (
+			(reference_doctype=%(doctype)s and reference_name=%(name)s)
+			or (timeline_doctype in (%(doctype)s) and timeline_name=%(name)s)
+			or (reference_doctype in ("Quotation", "Opportunity") and timeline_name=%(name)s and status!='Success')
+		) and creation > %(after)s
 		{group_by} order by creation desc
-		""".format(fields=fields, group_by=group_by, after=after), {
+		""".format(fields=fields, group_by=group_by), {
 			"doctype": doctype,
 			"name": name,
+			"after": after,
 		}, as_dict=False)
 
 	timeline_items = dict(data)

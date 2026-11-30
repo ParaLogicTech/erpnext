@@ -1341,6 +1341,35 @@ class TestStockEntryForkCode(FrappeTestCase):
 			[("_Test SE Consumption FG", 6), ("_Test SE Consumption RM", 6)])
 		self.assertEqual(se.consumed_materials, [])
 
+	def test_one_consumption_entry_per_job_card(self):
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
+
+		wo = make_consumption_test_work_order("_Test SE Consumption FG", "_Test SE Consumption RM", rm_qty=1)
+		submit_wo_stock_entry(wo, "Material Transfer for Manufacture", 10)
+		job_card = frappe.get_doc({"doctype": "Job Card", "work_order": wo.name, "company": "_Test Company"})
+		job_card.name = frappe.generate_hash(length=10)
+		job_card.db_insert()
+
+		def make_consumption_entry():
+			se = frappe.get_doc(make_wo_stock_entry(wo.name, "Material Consumption for Manufacture", 2))
+			se.job_card = job_card.name
+			return se
+
+		se = make_consumption_entry()
+		se.insert()
+		self.assertRaisesRegex(frappe.ValidationError, "already exists for Job Card", make_consumption_entry().insert)
+
+		# A duplicate isn't for the Job Card, so it's the Work Order's
+		self.assertIsNone(frappe.copy_doc(se, ignore_no_copy=False).job_card)
+
+		# Once cancelled, the entry can be amended
+		se.submit()
+		se.cancel()
+		amended = frappe.copy_doc(se)
+		amended.update({"docstatus": 0, "amended_from": se.name})
+		amended.insert()
+		self.assertEqual(amended.job_card, job_card.name)
+
 	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "BOM"})
 	def test_alternative_item_from_work_order(self):
 		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
@@ -1360,6 +1389,12 @@ class TestStockEntryForkCode(FrappeTestCase):
 		se = frappe.get_doc(make_wo_stock_entry(wo.name, "Manufacture", 5))
 		self.assertEqual(sorted(d.item_code for d in se.items),
 			["Alternate Item For A RW 1", "Test FG A RW 2", "Test Finished Goods - A"])
+
+	def test_used_alternative_items_with_a_quote_in_the_name(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry import get_used_alternative_items
+
+		self.assertEqual(get_used_alternative_items(work_order="WO-O'Brien"), {})
+		self.assertEqual(get_used_alternative_items(purchase_order="PO-O'Brien"), {})
 
 
 def make_consumption_test_work_order(fg_item, rm_item, rm_qty):

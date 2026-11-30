@@ -577,6 +577,7 @@
    "fieldname": "job_card",
    "fieldtype": "Link",
    "label": "Job Card",
+   "no_copy": 1,
    "options": "Job Card",
    "print_hide": 1,
    "read_only": 1
@@ -814,7 +815,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 17:55:10.556676",
+ "modified": "2026-11-30 04:16:30.304231",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry",

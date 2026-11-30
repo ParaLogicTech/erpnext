@@ -1710,7 +1710,7 @@ def get_blanket_order_details(args):
 	return blanket_order_details
 
 
-def get_skip_delivery_note(item, delivered_by_supplier=False, doc=None):
+def get_skip_delivery_note(item, delivered_by_supplier=False, doc=None, row_name=None):
 	if delivered_by_supplier:
 		return 1
 
@@ -1720,32 +1720,27 @@ def get_skip_delivery_note(item, delivered_by_supplier=False, doc=None):
 	if item_is_product_bundle_with_stock_item(item.name):
 		return 0
 
-	# Check alternate bundle match via new_item_code
-	product_bundle = frappe.db.get_value("Product Bundle", {"new_item_code": item.item_code})
-	if not product_bundle:
+	if not doc or not row_name:
 		return 1
 
-	if not doc:
-		return 1
-
-	if has_stock_item_in_bundle(doc):
+	if has_stock_item_in_bundled_items(doc, row_name):
 		return 0
 
 	return 1
 
 
-def has_stock_item_in_bundle(doc):
-	"""Checks if the bundled items in the doc include any stock items."""
-	bundled_items = doc.get("bundled_items") or []
+def has_stock_item_in_bundled_items(doc, row_name):
+	"""Checks if the items picked for the row's Item Group bundle rows include any stock items.
+	Fixed items are checked from the Product Bundle itself (item_is_product_bundle_with_stock_item)."""
+	for d in doc.get("bundled_items") or []:
+		if (
+			d.parent_detail_docname == row_name
+			and d.type == "Item Group"
+			and d.item_code
+			and frappe.get_cached_value("Item", d.item_code, "is_stock_item")
+		):
+			return True
 
-	for bundle_item in bundled_items:
-		if bundle_item.type == "Item":
-			if item_is_product_bundle_with_stock_item(bundle_item.item_code):
-				return True
-		elif bundle_item.type == "Item Group":
-			for bundled_item in bundled_items:
-				if frappe.get_cached_value("Item", bundled_item.item_code, "is_stock_item"):
-					return True
 	return False
 
 
@@ -1773,10 +1768,7 @@ def get_so_reservation_for_item(args):
 		parent=%s and item_code=%s""", (args.get("sales_invoice"), args.get("item_code")))
 		if sales_order and sales_order[0]:
 			if get_reserved_qty_for_so(sales_order[0][0], args.get("item_code")):
-				reserved_so = sales_order[0]
-	elif args.get("sales_order"):
-		if get_reserved_qty_for_so(args.get("sales_order"), args.get("item_code")):
-			reserved_so = args.get("sales_order")
+				reserved_so = sales_order[0][0]
 	return reserved_so
 
 

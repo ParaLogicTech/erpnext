@@ -554,9 +554,6 @@ class SalesInvoice(SellingController):
 		due_date = getdate(self.due_date)
 		today = getdate()
 
-		if self.is_discounted:
-			get_discounting_status(self.name)
-
 		if not status:
 			# Cancelled
 			if self.docstatus == 2:
@@ -663,9 +660,9 @@ class SalesInvoice(SellingController):
 
 			invoice_total = self.rounded_total or self.grand_total
 			if flt(total_amount_in_payments, self.precision("grand_total")) < invoice_total:
-				frappe.throw(_("Total payments amount can't be greater than {0}".format(
+				frappe.throw(_("Total payments amount can't be greater than {0}").format(
 					frappe.format(-invoice_total, df=self.meta.get_field("paid_amount"), doc=self),
-				)))
+				))
 
 		# Remove zero amount rows
 		to_remove = []
@@ -977,7 +974,7 @@ class SalesInvoice(SellingController):
 			))
 
 		if self.debit_to != against_doc.debit_to:
-			frappe.throw(_("Debit To Account must be same as {0} {1} ({2}").format(
+			frappe.throw(_("Debit To Account must be same as {0} {1} ({2})").format(
 				return_against_label, against_doc.name, frappe.bold(against_doc.debit_to),
 			))
 
@@ -1673,11 +1670,11 @@ class SalesInvoice(SellingController):
 			si_serial_nos = set(get_serial_nos(serial_nos))
 
 			if si_serial_nos - dn_serial_nos:
-				frappe.throw(_("Serial Numbers in row {0} does not match with Delivery Note".format(item.idx)))
+				frappe.throw(_("Serial Numbers in row {0} does not match with Delivery Note").format(item.idx))
 
 			if item.serial_no and cint(item.qty) != len(si_serial_nos):
-				frappe.throw(_("Row {0}: {1} Serial numbers required for Item {2}. You have provided {3}.".format(
-					item.idx, item.qty, item.item_code, len(si_serial_nos))))
+				frappe.throw(_("Row {0}: {1} Serial numbers required for Item {2}. You have provided {3}.").format(
+					item.idx, item.qty, item.item_code, len(si_serial_nos)))
 
 	def validate_serial_against_sales_invoice(self):
 		""" check if serial number is already used in other sales invoice """
@@ -1808,27 +1805,6 @@ class SalesInvoice(SellingController):
 			return
 		else:
 			frappe.throw(_("Sales Invoice Grand Total cannot be 0"))
-
-
-def get_discounting_status(sales_invoice):
-	status = None
-
-	invoice_discounting_list = frappe.db.sql("""
-		select status
-		from `tabInvoice Discounting` id, `tabDiscounted Invoice` d
-		where
-			id.name = d.parent
-			and d.sales_invoice=%s
-			and id.docstatus=1
-			and status in ('Disbursed', 'Settled')
-	""", sales_invoice)
-
-	for d in invoice_discounting_list:
-		status = d[0]
-		if status == "Disbursed":
-			break
-
-	return status
 
 
 def validate_inter_company_party(doctype, party, company, inter_company_reference):

@@ -589,6 +589,7 @@ class SellingController(TransactionController):
 				item,
 				delivered_by_supplier=cint(row.get("delivered_by_supplier")),
 				doc=self,
+				row_name=row.name,
 			)
 			if not row.skip_delivery_note:
 				hooked_skip_delivery_note = self.run_method("get_skip_delivery_note", row)

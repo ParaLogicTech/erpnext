@@ -53,7 +53,6 @@ class JournalEntry(AccountsController):
 			self.is_opening = "No"
 
 		self.validate_party()
-		self.validate_order_entries()
 		self.validate_multi_currency()
 		self.set_amounts_in_company_currency()
 		self.validate_total_debit_and_credit()
@@ -400,13 +399,6 @@ class JournalEntry(AccountsController):
 
 			if row.cheque_date and not row.cheque_no:
 				frappe.throw(_("Row #{0}: Reference No is mandatory if you entered Reference Date").format(row.idx))
-
-	def validate_order_entries(self):
-		for d in self.get("accounts"):
-			if d.reference_type == "Sales Order" and flt(d.debit) > 0:
-				frappe.throw(_("Row {0}: Advance against Sales Order must be credit").format(d.idx))
-			if d.reference_type == "Purchase Order" and flt(d.credit) > 0:
-				frappe.throw(_("Row {0}: Advance against Purchase Order must be debit").format(d.idx))
 
 	def validate_against_jv(self, d):
 		if d.reference_name == self.name:

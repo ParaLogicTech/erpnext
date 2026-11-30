@@ -216,6 +216,7 @@ def get_accounts_in_child_account_group(
 				root_group_name,
 				account_map,
 				exploded_map=exploded_map,
+				cache=cache,
 			)
 
 			if exploded_map:
@@ -224,6 +225,7 @@ def get_accounts_in_child_account_group(
 					row.account_group,
 					account_map,
 					exploded_map=exploded_map,
+					cache=cache,
 				)
 
 
