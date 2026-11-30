@@ -73,9 +73,11 @@ def create_charts(
 		# Rebuild NestedSet HSM tree for Account Doctype
 		# after all accounts are already inserted.
 		frappe.local.flags.ignore_update_nsm = True
-		_import_accounts(chart, None, None, root_account=True)
-		rebuild_tree("Account", "parent_account")
-		frappe.local.flags.ignore_update_nsm = False
+		try:
+			_import_accounts(chart, None, None, root_account=True)
+			rebuild_tree("Account", "parent_account")
+		finally:
+			frappe.local.flags.ignore_update_nsm = False
 
 
 def add_suffix_if_duplicate(account_name, account_number, accounts):
@@ -176,11 +178,16 @@ def get_charts_for_country(country, with_standard=False):
 					with open(os.path.join(path, fname)) as f:
 						_get_chart_name(f.read())
 
+	# Charts for only part of a country go after the standard ones, so they aren't the default
+	regional_charts = ["Canada - Plan comptable pour les provinces francophones"]
+	regional = [chart for chart in charts if chart in regional_charts]
+	charts = [chart for chart in charts if chart not in regional_charts]
+
 	# if more than one charts, returned then add the standard
 	if len(charts) != 1 or with_standard:
 		charts += ["Standard", "Standard with Numbers"]
 
-	return charts
+	return charts + regional
 
 
 def get_account_tree_from_existing_company(existing_company):

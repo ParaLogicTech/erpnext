@@ -499,10 +499,10 @@ class ExpenseEntry(Document):
 
 
 @frappe.whitelist()
-def has_duplicate_bill_no(bill_no, supplier, exclude=None):
+def has_duplicate_bill_no(bill_no: str, supplier: str, exclude: str | None = None):
 	exclude_condition = ""
 	if exclude:
-		exclude_condition = "and name != %(exclude)s"
+		exclude_condition = "and expd.parent != %(exclude)s"
 
 	data = frappe.db.sql_list(f"""
 		select distinct expd.parent

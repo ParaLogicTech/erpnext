@@ -51,21 +51,6 @@ erpnext.maintenance.MaintenanceVisit = class MaintenanceVisit extends frappe.ui.
 		var me = this;
 
 		if (this.frm.doc.docstatus === 0) {
-			this.frm.add_custom_button(__("Maintenance Schedule"),
-				function() {
-					erpnext.utils.map_current_doc({
-						method: "erpnext.maintenance.doctype.maintenance_schedule.maintenance_schedule.make_maintenance_visit",
-						source_doctype: "Maintenance Schedule",
-						target: me.frm,
-						setters: {
-							customer: me.frm.doc.customer || undefined,
-						},
-						get_query_filters: {
-							docstatus: 1,
-							company: me.frm.doc.company,
-						},
-					});
-				}, __("Get Items From"));
 			this.frm.add_custom_button(__("Warranty Claim"),
 				function() {
 					erpnext.utils.map_current_doc({

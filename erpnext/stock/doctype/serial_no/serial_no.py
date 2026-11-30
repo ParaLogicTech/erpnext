@@ -726,7 +726,7 @@ def update_warranty_status():
 	serial_nos = frappe.db.sql_list("""
 		select name
 		from `tabSerial No`
-		where warranty_expiry_date < %s and warranty_status != 'Out of Warranty'
+		where warranty_expiry_date < %s and ifnull(warranty_status, '') != 'Out of Warranty'
 	""", nowdate())
 
 	for serial_no in serial_nos:

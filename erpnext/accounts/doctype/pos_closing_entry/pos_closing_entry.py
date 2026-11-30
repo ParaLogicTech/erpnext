@@ -330,22 +330,6 @@ class POSClosingEntry(Document):
 				"amount": tax["amount"],
 			})
 
-	def validate_duplicate(self):
-		user = frappe.get_all("POS Closing Entry",
-			filters={
-				"user": self.user,
-				"docstatus": 1,
-			},
-			or_filters={
-				"period_start_date": ("between", [self.period_start_date, self.period_end_date]),
-				"period_end_date": ("between", [self.period_start_date, self.period_end_date]),
-			},
-		)
-
-		if user:
-			frappe.throw(_("POS Closing Entry alreday exists for {0} between date {1} and {2}"
-				.format(self.user, self.period_start_date, self.period_end_date)))
-
 	def calculate_totals(self):
 		self.total_closing = 0
 		self.total_difference = 0

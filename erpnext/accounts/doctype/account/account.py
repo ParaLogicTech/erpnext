@@ -44,7 +44,7 @@ class Account(NestedSet):
 		self.validate_root_company_and_sync_account_to_children()
 
 	def on_update(self):
-		if frappe.local.flags.ignore_on_update:
+		if frappe.local.flags.ignore_update_nsm:
 			return
 		else:
 			super().on_update()

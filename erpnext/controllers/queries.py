@@ -356,6 +356,16 @@ def service_template_query(doctype, txt, searchfield, start, page_len, filters):
 
 		filters["applies_to_item_group"] = ["in", applicable_item_groups]
 
+	if applies_to_item_group and not applies_to_item:
+		# Without an item, a template for one specific item applies only if that item is in the group
+		from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
+
+		group_subtree = get_item_group_subtree(applies_to_item_group)
+		conditions.append("""(ifnull(`tabService Template`.applies_to_item, '') = ''
+			or `tabService Template`.applies_to_item in (select name from `tabItem` where item_group in ({0})))""".format(
+			", ".join(frappe.db.escape(d) for d in group_subtree),
+		))
+
 	frappe.utils.call_hook_method("extend_service_template_query_filters", filters, applies_to_item)
 
 	return frappe.db.sql("""

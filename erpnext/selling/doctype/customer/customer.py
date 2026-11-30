@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import calendar
 import json
 
 import frappe
@@ -857,6 +858,11 @@ def get_customer_birthday_scheduled_time(notification_date=None):
 def get_customers_for_birthday_notifications(notification_date=None):
 	notification_date = getdate(notification_date)
 
+	# In other years, customers born on 29 February get theirs on 28 February
+	days = [notification_date.day]
+	if (notification_date.month, notification_date.day) == (2, 28) and not calendar.isleap(notification_date.year):
+		days.append(29)
+
 	customer_birthday_data = frappe.db.sql("""
 		SELECT c.name, c.customer_name, c.mobile_no
 		FROM `tabCustomer` c
@@ -864,13 +870,14 @@ def get_customers_for_birthday_notifications(notification_date=None):
 			ON nc.reference_doctype = 'Customer'
 			AND nc.reference_name = c.name
 			AND nc.notification_key = 'Customer Birthday'
-		WHERE day(c.date_of_birth) = %(day)s
+		WHERE day(c.date_of_birth) in %(days)s
 			AND month(c.date_of_birth)= %(month)s
+			AND c.disabled = 0
 			AND (nc.last_scheduled_dt is null OR DATE(nc.last_scheduled_dt) != %(date_today)s)
 			AND (nc.last_sent_dt is null OR DATE(nc.last_sent_dt) != %(date_today)s)
 		GROUP BY c.name
 	""", {
-		"day": notification_date.day,
+		"days": days,
 		"month": notification_date.month,
 		"date_today": notification_date,
 	}, as_dict=1)

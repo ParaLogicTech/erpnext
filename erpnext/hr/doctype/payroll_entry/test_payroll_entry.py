@@ -28,6 +28,9 @@ class TestPayrollEntry(FrappeTestCase):
 		make_earning_salary_component(setup=True)
 		make_deduction_salary_component(setup=True)
 
+		# Employees left by other tests may have no holiday list of their own
+		holiday_list = make_holiday("Payroll Entry Test Holiday List")
+		frappe.db.set_value("Company", erpnext.get_default_company(), "default_holiday_list", holiday_list)
 		frappe.db.set_single_value("HR Settings", "email_salary_slip_to_employee", 0)
 
 	def test_payroll_entry(self):  # pylint: disable=no-self-use

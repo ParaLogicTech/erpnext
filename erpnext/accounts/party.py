@@ -163,7 +163,7 @@ def _get_party_details(
 		bill_date=bill_date,
 		delivery_date=delivery_date,
 		party_type=party_type,
-		party=party_doc,
+		party=billing_party_doc.name,
 		payment_terms_template=payment_terms_template,
 		company=company,
 	)
@@ -752,7 +752,9 @@ def get_party_cost_center(party_type, party, company, transaction_type=None):
 		account_rows = transaction_type_doc.get("accounts", filters={"company": company})
 		party_account_type = erpnext.get_party_account_type(party_type)
 		for account_row in account_rows:
-			if (not account_row.account and account_row.cost_center) or frappe.get_cached_value("Account", account_row.account, "account_type") == party_account_type:
+			if not account_row.cost_center:
+				continue
+			if not account_row.account or frappe.get_cached_value("Account", account_row.account, "account_type") == party_account_type:
 				cost_center = account_row.cost_center
 
 	if not party:

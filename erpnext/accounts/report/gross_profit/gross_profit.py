@@ -259,7 +259,7 @@ class GrossProfitGenerator:
 
 		if self.filters.get("territory"):
 			lft, rgt = frappe.db.get_value("Territory", self.filters.territory, ["lft", "rgt"])
-			conditions.append("""c.territory in (select name from `tabTerritory`
+			conditions.append("""si.territory in (select name from `tabTerritory`
 					where lft>=%s and rgt<=%s)""" % (lft, rgt))
 
 		if self.filters.get("item_code"):
@@ -577,7 +577,7 @@ def update_item_valuation_rates(items, doc=None, get_last_purchase_rate=False):
 		for d in items:
 			cur_arg = doc_dict.copy()
 			cur_arg.update(d.as_dict() if isinstance(d, Document) else d)
-			args.append(d)
+			args.append(cur_arg)
 
 	incoming_rate_data = get_item_incoming_rate_data(args, get_last_purchase_rate=get_last_purchase_rate)
 

@@ -4,7 +4,7 @@ import json
 
 import frappe
 import frappe.permissions
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
 from erpnext.controllers.stock_controller import WarehouseRequired
@@ -677,6 +677,7 @@ class TestSalesOrder(FrappeTestCase):
 
 		self.assertEqual(get_reserved_qty(item_code="_Test Item", warehouse="_Test Warehouse - _TC"), existing_reserved_qty)
 
+	@change_settings("Selling Settings", {"restrict_price_list_rate": 1})
 	def test_create_so_with_margin(self):
 		so = make_sales_order(item_code="_Test Item", qty=1, do_not_submit=True)
 

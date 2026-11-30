@@ -311,11 +311,11 @@ def copy_attributes_to_variant(item, variant):
 	else:
 		if item.variant_based_on == "Item Attribute":
 			if variant.attributes:
-				attributes_description = item.description + " "
+				attributes_description = cstr(item.description) + " "
 				for d in variant.attributes:
 					attributes_description += "<div>" + d.attribute + ": " + cstr(d.attribute_value) + "</div>"
 
-				if attributes_description not in variant.description:
+				if attributes_description not in cstr(variant.description):
 					variant.description = attributes_description
 
 

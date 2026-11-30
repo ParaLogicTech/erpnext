@@ -1024,7 +1024,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 					"bill_date": me.frm.doc.bill_date,
 					"delivery_date": me.frm.doc.delivery_date || me.frm.doc.schedule_date,
 					"party_type": me.frm.doc.doctype == "Sales Invoice" ? "Customer" : "Supplier",
-					"party": me.frm.doc.doctype == "Sales Invoice" ? me.frm.doc.customer : me.frm.doc.supplier,
+					"party": me.frm.doc.doctype == "Sales Invoice" ? (me.frm.doc.bill_to || me.frm.doc.customer) : me.frm.doc.supplier,
 					"payment_terms_template": me.frm.doc.payment_terms_template,
 					"company": me.frm.doc.company,
 				},

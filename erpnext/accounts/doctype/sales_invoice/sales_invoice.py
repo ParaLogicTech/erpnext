@@ -728,9 +728,11 @@ class SalesInvoice(SellingController):
 				d.project = self.project
 
 		if not self.due_date and self.customer:
+			# The payment terms of the party billed, as in the party details
+			billing_party_type, billing_party, _billing_party_name = self.get_billing_party()
 			self.due_date = get_due_date(
 				self.posting_date, delivery_date=self.get("delivery_date"),
-				party_type="Customer", party=self.customer,
+				party_type=billing_party_type, party=billing_party,
 				payment_terms_template=self.payment_terms_template,
 				company=self.company,
 			)
