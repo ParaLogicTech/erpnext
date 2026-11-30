@@ -13,7 +13,5 @@ coverage:
       default:
         informational: true
 
-comment:
-  layout: "diff, files"
-  require_changes: true
-  after_n_builds: 5
+# No PR comments: the statuses and app.codecov.io show the coverage
+comment: false
