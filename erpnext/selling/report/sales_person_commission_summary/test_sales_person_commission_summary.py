@@ -70,7 +70,7 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 
 		# Paid after 20 days: a quarter off
 		make_payment(unpaid, 1000, "2026-11-22")
-		row = run_report(name=unpaid.name)[1][0]
+		row = run_report(name=unpaid.name, to_date="2026-11-30")[1][0]
 		self.assertEqual((row.commission_rate, row.age, row.late_payment_deduction_percent, row.commission_amount), (10, 20, 25, 75))
 
 		# The row with the most days the payment is over, whatever their order
@@ -78,7 +78,74 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		category.set("late_payment_deduction", [{"days": 15, "deduction_percent": 40}, {"days": 10, "deduction_percent": 25}])
 		category.save()
 		frappe.clear_document_cache("Sales Commission Category", CATEGORY)
-		self.assertEqual(run_report(name=unpaid.name)[1][0].late_payment_deduction_percent, 40)
+		self.assertEqual(run_report(name=unpaid.name, to_date="2026-11-30")[1][0].late_payment_deduction_percent, 40)
+
+	def test_figures_on_range_end(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		frappe.db.set_value("Sales Commission Category", CATEGORY, "not_payable_if_outstanding", 1)
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		make_payment(si, 1000, "2026-11-25")
+
+		def report_values(**filters):
+			return [(d.outstanding_amount, d.paid_amount, d.clearing_date and str(d.clearing_date), d.commission_amount)
+				for d in run_report(name=si.name, **filters)[1]]
+
+		# Paid after the range: unpaid in it, and a past range doesn't change when it's run again
+		self.assertEqual(report_values(), [(1000, 0, None, 0)])
+		self.assertEqual(report_values(exclude_unpaid_invoices=1), [])
+		self.assertEqual(report_values(date_type="Clearing Date"), [])
+		self.assertEqual(report_values(to_date="2026-11-30"), [(0, 1000, "2026-11-25", 100)])
+		self.assertEqual(report_values(date_type="Clearing Date", from_date="2026-11-21", to_date="2026-11-30"),
+			[(0, 1000, "2026-11-25", 100)])
+
+		# A credit note after it was paid doesn't move the clearing date
+		create_sales_invoice(customer=CUSTOMER, qty=-1, rate=100, posting_date="2026-12-05", is_return=1, return_against=si.name)
+		self.assertEqual(report_values(date_type="Clearing Date", from_date="2026-11-21", to_date="2026-11-30"),
+			[(0, 1000, "2026-11-25", 100)])
+		self.assertEqual(report_values(date_type="Clearing Date", from_date="2026-12-01", to_date="2026-12-31"), [])
+
+	def test_cleared_reopened_and_cleared_again(self):
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		make_payment(si, 1000, "2026-11-05")
+		# The payment bounces
+		jv = frappe.get_doc({
+			"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2026-11-10",
+			"accounts": [
+				{"account": si.debit_to, "party_type": "Customer", "party": CUSTOMER, "debit_in_account_currency": 1000,
+					"reference_type": "Sales Invoice", "reference_name": si.name},
+				{"account": "_Test Bank - _TC", "credit_in_account_currency": 1000},
+			],
+		}).insert()
+		jv.submit()
+		make_payment(si, 1000, "2026-11-25")
+
+		def clearing_dates(**filters):
+			return [str(d.clearing_date) for d in run_report(name=si.name, date_type="Clearing Date", **filters)[1]]
+
+		# Cleared once it's paid again, not when it was first paid
+		self.assertEqual(clearing_dates(to_date="2026-11-07"), ["2026-11-05"])
+		self.assertEqual(clearing_dates(), [])
+		self.assertEqual(clearing_dates(from_date="2026-11-21", to_date="2026-11-30"), ["2026-11-25"])
+		self.assertEqual([d.age for d in run_report(name=si.name, to_date="2026-11-30")[1]], [23])
+
+	def test_advance_before_invoice(self):
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-05")
+		# An advance received before the invoice and allocated to it
+		jv = frappe.get_doc({
+			"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2026-11-01",
+			"accounts": [
+				{"account": si.debit_to, "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 1000,
+					"reference_type": "Sales Invoice", "reference_name": si.name},
+				{"account": "_Test Bank - _TC", "debit_in_account_currency": 1000},
+			],
+		}).insert()
+		jv.submit()
+
+		# Cleared when the invoice is made, not before it exists
+		self.assertEqual(run_report(name=si.name, date_type="Clearing Date", to_date="2026-11-04")[1], [])
+		row = run_report(name=si.name, date_type="Clearing Date", from_date="2026-11-05")[1][0]
+		self.assertEqual((str(row.clearing_date), row.age, row.commission_amount), ("2026-11-05", 0, 100))
 
 	def test_credit_note_follows_invoice(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
@@ -107,15 +174,65 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		self.assertEqual(credit_note_commission(), [-7.5])
 		self.assertEqual([d.commission_amount for d in run_report(name=si.name, to_date="2026-12-31")[1]], [75])
 
+	def test_fully_returned_unpaid_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		frappe.db.set_value("Sales Commission Category", CATEGORY, "not_payable_if_outstanding", 1)
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		credit_note = make_sales_return(si.name)
+		credit_note.update({"posting_date": "2026-12-05", "set_posting_time": 1})
+		credit_note.insert()
+		credit_note.submit()
+		credit_note.items[0].db_set({"sales_commission_category": CATEGORY, "commission_rate": 10})
+
+		def commission(name, **filters):
+			return [d.commission_amount for d in run_report(name=name, **filters)[1]]
+
+		# Never paid, so no commission and none to take back, in its own range or together
+		self.assertEqual(commission(si.name), [0])
+		self.assertEqual(commission(credit_note.name, from_date="2026-12-01", to_date="2026-12-31"), [0])
+		self.assertEqual(commission(si.name, to_date="2026-12-31"), [0])
+		self.assertEqual(commission(credit_note.name, to_date="2026-12-31"), [0])
+
+	def test_billed_to_another_party(self):
+		frappe.db.set_value("Sales Commission Category", CATEGORY, "not_payable_if_outstanding", 1)
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02", customer="_Test Customer", bill_to=CUSTOMER)
+		# The receivable is the Bill To party's
+		self.assertEqual(frappe.get_all("GL Entry", {"voucher_no": si.name, "account": si.debit_to}, pluck="party"), [CUSTOMER])
+		make_payment(si, 1000, "2026-11-25")
+
+		def report_values(**filters):
+			return [(d.customer, d.outstanding_amount, d.clearing_date and str(d.clearing_date), d.commission_amount)
+				for d in run_report(name=si.name, **filters)[1]]
+
+		self.assertEqual(report_values(), [(CUSTOMER, 1000, None, 0)])
+		self.assertEqual(report_values(to_date="2026-11-30"), [(CUSTOMER, 0, "2026-11-25", 100)])
+		self.assertEqual(report_values(date_type="Clearing Date", from_date="2026-11-21", to_date="2026-11-30"),
+			[(CUSTOMER, 0, "2026-11-25", 100)])
+
+	def test_pos_invoice_is_paid(self):
+		from erpnext.accounts.doctype.pos_profile.test_pos_profile import make_pos_profile
+
+		make_pos_profile()
+		frappe.db.set_value("Sales Commission Category", CATEGORY, "not_payable_if_outstanding", 1)
+		# Paid in the invoice itself: its payments are its own GL Entries
+		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02", is_pos=1, payments=[
+			{"mode_of_payment": "Cash", "account": "Cash - _TC", "amount": 1000},
+		])
+		self.assertEqual(si.outstanding_amount, 0)
+		self.assertEqual([(d.commission_amount, str(d.clearing_date)) for d in run_report(name=si.name)[1]], [(100, "2026-11-02")])
+
 	def test_deductions_and_credit_notes(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
 		frappe.db.set_value("Sales Commission Category", CATEGORY, "consider_deductions", 1)
 		si = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
-		create_sales_invoice(customer=CUSTOMER, qty=-1, rate=100, posting_date="2026-11-03", is_return=1, return_against=si.name)
+		credit_note = create_sales_invoice(customer=CUSTOMER, qty=-1, rate=100, posting_date="2026-11-03", is_return=1, return_against=si.name)
+		credit_note.items[0].db_set({"sales_commission_category": CATEGORY, "commission_rate": 10})
 		make_payment(si, 850, "2026-11-05", deduction=50)
 
-		columns, data = run_report(show_deduction_details=1)[:2]
+		# By clearing date the invoice takes the return
+		columns, data = run_report(show_deduction_details=1, date_type="Clearing Date")[:2]
 		self.assertEqual(len(data), 1)
 		row = data[0]
 		self.assertEqual((row.paid_amount, row.total_deductions, row.return_amount), (850, 50, 100))
@@ -124,10 +241,15 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		self.assertEqual(row[fieldname], 50)
 		self.assertIn(fieldname, [c["fieldname"] for c in columns])
 
+		# By posting date the credit note has a row of its own, with the invoice's sales person, and the same total
+		rows = {d.name: d for d in run_report()[1]}
+		self.assertEqual((rows[si.name].deduction_on_contribution_amount, rows[si.name].commission_amount), (50, 95))
+		self.assertEqual((rows[credit_note.name].sales_person, rows[credit_note.name].commission_amount), ("_Test Sales Person", -10))
+
 		# Payment deductions only lower the commission of categories that consider them, returns always do
 		frappe.db.set_value("Sales Commission Category", CATEGORY, "consider_deductions", 0)
 		frappe.clear_document_cache("Sales Commission Category", CATEGORY)
-		row = run_report()[1][0]
+		row = run_report(date_type="Clearing Date")[1][0]
 		self.assertEqual((row.deduction_on_contribution_amount, row.commission_amount), (100, 90))
 		self.assertNotIn(fieldname, [c["fieldname"] for c in run_report()[0]])
 
@@ -147,12 +269,13 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 
 		rows = {(d.name, d.sales_person): d for d in run_report()[1]}
 		self.assertEqual(rows[credit_note.name, "_Test Sales Person"].commission_amount, -10)
-		# The credit note's own row already lowers the sales person's commission, so the return counts only once
-		row = rows[si.name, "_Test Sales Person"]
-		self.assertEqual((row.return_amount, row.deduction_on_contribution_amount, row.commission_amount), (100, 0, 60))
-		# A sales person not on the credit note gets the return deducted from the invoice
-		row = rows[si.name, "_Test Sales Person 1"]
-		self.assertEqual((row.return_amount, row.deduction_on_contribution_amount, row.commission_amount), (100, 40, 36))
+		# A sales person of the invoice not on the credit note gets a credit note row with their share of the invoice
+		row = rows[credit_note.name, "_Test Sales Person 1"]
+		self.assertEqual((row.allocated_percentage, row.contribution_amount, row.commission_amount), (40, -40, -4))
+		# The credit note's rows lower the commission, so the invoice's rows don't take the return again
+		for sales_person, commission in [("_Test Sales Person", 60), ("_Test Sales Person 1", 40)]:
+			row = rows[si.name, sales_person]
+			self.assertEqual((row.return_amount, row.deduction_on_contribution_amount, row.commission_amount), (100, 0, commission))
 
 		# By clearing date a credit note never shows, having no payments of its own, so the invoice takes the return
 		data = sorted(run_report(date_type="Clearing Date")[1], key=lambda d: d.sales_person)
@@ -169,9 +292,11 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 			self.assertEqual(commission_by_sales_person(), {"_Test Sales Person": 50, "_Test Sales Person 1": 36})
 			before = commission_by_sales_person(to_date="2026-11-02")
 			after = commission_by_sales_person(from_date="2026-11-03")
-			self.assertEqual((before, after), ({"_Test Sales Person": 60, "_Test Sales Person 1": 36}, {"_Test Sales Person": -10}))
+			self.assertEqual((before, after), (
+				{"_Test Sales Person": 60, "_Test Sales Person 1": 40}, {"_Test Sales Person": -10, "_Test Sales Person 1": -4},
+			))
 
-		# By clearing date the invoice shows only in the range with its clearing date, the last payment
+		# By clearing date the invoice shows only in the range it was cleared in
 		with self.subTest("Clearing Date"):
 			self.assertEqual(commission_by_sales_person(date_type="Clearing Date", to_date="2026-11-04"), {})
 			self.assertEqual(commission_by_sales_person(date_type="Clearing Date", from_date="2026-11-05"),
