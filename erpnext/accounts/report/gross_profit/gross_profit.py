@@ -64,7 +64,7 @@ class GrossProfitGenerator:
 				si_item.warehouse, i.item_group, i.brand, i.item_source,
 				si.applies_to_item, si.applies_to_variant_of,
 				si.update_stock, si.is_return, si.reopen_order,
-				si_item.delivery_note_item, si_item.delivery_note,
+				si_item.delivery_note_item, si_item.delivery_note, si_item.sales_order_item,
 				si_item.qty, si_item.stock_qty, si_item.conversion_factor, si_item.alt_uom_size,
 				si_item.base_net_amount,
 				si.depreciation_type, si_item.ignore_depreciation, si_item.depreciation_percentage,
@@ -202,7 +202,7 @@ class GrossProfitGenerator:
 				totals["brand"] = frappe.db.get_value("Item", group_value, "brand", cache=1) if group_value else None
 				totals["disable_item_formatter"] = cint(self.show_item_name)
 
-			if group_field in ("party", "parent"):
+			if group_field in ("customer", "parent"):
 				totals["customer_name"] = data[0].get("customer_name")
 				totals["customer_group"] = data[0].get("customer_group")
 
@@ -605,6 +605,7 @@ def get_item_incoming_rate_data(args, get_last_purchase_rate=False):
 		'batch_no'
 		'update_stock'
 		'delivery_note_item'
+		'sales_order_item'
 	"""
 
 	source_map = {}
@@ -632,6 +633,8 @@ def get_item_incoming_rate_data(args, get_last_purchase_rate=False):
 					if not d.get("is_return") or d.get("reopen_order"):
 						voucher_detail_no = ("Delivery Note", d.get("delivery_note_item"))
 						source_map[i] = ("sle_outgoing_rate", voucher_detail_no)
+				elif docstatus == 1 and not d.get("is_return"):
+					source_map[i] = ("delivered_outgoing_rate", (row_name, d.get("sales_order_item")))
 
 			elif parent_doctype == "Delivery Note":
 				if docstatus == 0:
@@ -649,9 +652,11 @@ def get_item_incoming_rate_data(args, get_last_purchase_rate=False):
 
 	last_purchase_rate_item_dates = list(set([key for obj, key in source_map.values() if obj == "item_last_purchase_rate"]))
 	voucher_detail_nos = [key for obj, key in source_map.values() if obj == "sle_outgoing_rate"]
+	delivered_invoice_rows = [key for obj, key in source_map.values() if obj == "delivered_outgoing_rate"]
 
 	out = frappe._dict()
 	out.sle_outgoing_rate = get_sle_outgoing_rate(voucher_detail_nos)
+	out.delivered_outgoing_rate = get_delivered_outgoing_rate(delivered_invoice_rows)
 	out.item_last_purchase_rate = get_item_last_purchase_rate(last_purchase_rate_item_dates)
 	out.source_map = source_map
 	return out
@@ -701,6 +706,68 @@ def get_sle_outgoing_rate(voucher_detail_nos):
 			outgoing_rate = 0
 
 		out[d.voucher_type, d.voucher_detail_no] = outgoing_rate
+
+	return out
+
+
+def get_delivered_outgoing_rate(invoice_rows):
+	# Invoice rows delivered by a Delivery Note made from the invoice, or from the Sales Order after it was invoiced:
+	# the average outgoing rate of those Delivery Note rows, as the invoice books cost of goods sold
+	out = {}
+	if not invoice_rows:
+		return out
+
+	sales_invoice_items = [sales_invoice_item for sales_invoice_item, _sales_order_item in invoice_rows]
+	sales_order_items = list({sales_order_item for _sales_invoice_item, sales_order_item in invoice_rows if sales_order_item})
+
+	delivery_note_items = frappe.db.sql("""
+		select i.name, i.sales_invoice_item, i.sales_order_item
+		from `tabDelivery Note Item` i
+		inner join `tabDelivery Note` dn on dn.name = i.parent
+		where dn.docstatus = 1 and dn.is_return = 0 and i.sales_invoice_item in %s
+	""", [sales_invoice_items], as_dict=1)
+
+	# Delivery Note rows of the Sales Order that another invoice bills (by delivery_note_item) are that invoice's
+	if sales_order_items:
+		delivery_note_items += frappe.db.sql("""
+			select i.name, i.sales_invoice_item, i.sales_order_item
+			from `tabDelivery Note Item` i
+			inner join `tabDelivery Note` dn on dn.name = i.parent
+			where dn.docstatus = 1 and dn.is_return = 0 and i.sales_order_item in %s and ifnull(i.sales_invoice_item, '') = ''
+				and not exists(select sii.name from `tabSales Invoice Item` sii
+					where sii.delivery_note_item = i.name and sii.docstatus = 1)
+		""", [sales_order_items], as_dict=1)
+
+	if not delivery_note_items:
+		return out
+
+	stock_ledger_entries = frappe.db.sql("""
+		select voucher_detail_no, sum(stock_value_difference) as stock_value_difference,
+			sum(actual_qty) as actual_qty, bundle_qty
+		from `tabStock Ledger Entry`
+		where voucher_type = 'Delivery Note' and voucher_detail_no in %s
+		group by voucher_detail_no
+	""", [[d.name for d in delivery_note_items]], as_dict=1)
+	stock_ledger_entry_map = {d.voucher_detail_no: d for d in stock_ledger_entries}
+
+	delivered_by_invoice_item = {}
+	delivered_by_order_item = {}
+	for d in delivery_note_items:
+		sle = stock_ledger_entry_map.get(d.name)
+		if not sle:
+			continue
+
+		if d.sales_invoice_item:
+			delivered = delivered_by_invoice_item.setdefault(d.sales_invoice_item, [0, 0])
+		else:
+			delivered = delivered_by_order_item.setdefault(d.sales_order_item, [0, 0])
+
+		delivered[0] += flt(sle.stock_value_difference)
+		delivered[1] += flt(sle.bundle_qty) or flt(sle.actual_qty)
+
+	for sales_invoice_item, sales_order_item in invoice_rows:
+		value, qty = delivered_by_invoice_item.get(sales_invoice_item) or delivered_by_order_item.get(sales_order_item) or (0, 0)
+		out[sales_invoice_item, sales_order_item] = value / qty if qty else 0
 
 	return out
 

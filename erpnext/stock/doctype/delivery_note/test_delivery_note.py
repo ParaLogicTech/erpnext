@@ -713,6 +713,55 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.reload()
 		self.assertEqual(dn.billing_status, "To Bill")
 
+	def test_close_with_unbilled_stock(self):
+		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
+		if not account:
+			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
+				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		# Its cost is held until it's invoiced, so it can't be closed before
+		dn = create_delivery_note(qty=2)
+		self.assertEqual(dn.items[0].unbilled_stock_account, account)
+		self.assertRaisesRegex(frappe.ValidationError, "Invoice or return it before closing", dn.update_status, "Closed")
+
+		# Invoiced in part and the rest returned: nothing is held
+		si = make_sales_invoice(dn.name)
+		si.items[0].qty = 1
+		si.insert()
+		si.submit()
+		dn.reload()
+		self.assertRaises(frappe.ValidationError, dn.update_status, "Closed")
+		return_dn = make_sales_return(dn.name)
+		return_dn.items[0].qty = -1
+		return_dn.submit()
+		dn.reload()
+		dn.update_status("Closed")
+		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
+
+		# Billed from the Sales Order directly while held (as before invoices were stopped from doing it): it counts as
+		# billed, its cost is held either way, so it can be closed
+		from unittest.mock import patch
+
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_invoice_from_sales_order
+
+		so = make_sales_order(qty=1)
+		si = make_invoice_from_sales_order(so.name)
+		si.insert()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+		with patch.object(SalesInvoice, "validate_unbilled_deliveries_against_sales_order"):
+			si.submit()
+		dn.reload()
+		self.assertEqual((dn.items[0].unbilled_stock_account, dn.items[0].billed_qty), (account, 1))
+		dn.update_status("Closed")
+		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()

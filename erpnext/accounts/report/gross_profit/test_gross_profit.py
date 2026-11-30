@@ -14,6 +14,7 @@ test_dependencies = ["Project"]
 
 ITEM = "_Test Gross Profit Item"
 SERVICE = "_Test Gross Profit Service"
+BUNDLE = "_Test Gross Profit Bundle"
 WAREHOUSE = "_Test Warehouse - _TC"
 DATE = "2026-11-10"
 
@@ -81,6 +82,106 @@ class TestGrossProfit(FrappeTestCase):
 		data = run_report(sales_invoice=credit_note.name)[1]
 		self.assertEqual([get_values(d)[2:5] for d in data], [(-1, -100, 0)])
 
+	def test_delivery_note_from_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", "_Test Bank - _TC")
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		si = make_invoice(ITEM, 3, 100)
+		# Not delivered yet: no cost
+		self.assertEqual([get_values(d)[2:5] for d in run_report()[1]], [(3, 300, 0)])
+
+		dn = make_delivery_note(si.name)
+		dn.update({"set_posting_time": 1, "posting_date": DATE})
+		dn.items[0].qty = 2
+		dn.insert()
+		dn.submit()
+
+		# Delivered after it was invoiced: the cost isn't held as unbilled, nothing would bill it
+		self.assertIsNone(dn.items[0].unbilled_stock_account)
+		self.assertEqual(create_delivery_note(item_code=ITEM, warehouse=WAREHOUSE, qty=1, posting_date=DATE).items[0].unbilled_stock_account,
+			"_Test Bank - _TC")
+
+		# The invoiced qty at the delivered rate
+		self.assertEqual([get_values(d) for d in run_report(sales_invoice=si.name)[1]], [(si.name, ITEM, 3, 300, 120, 180, 60, 150)])
+
+	def test_several_deliveries_from_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_stock_entry(item_code=ITEM, target="_Test Warehouse 1 - _TC", qty=1, rate=70, posting_date="2026-11-01")
+		si = make_invoice(ITEM, 3, 100)
+		for qty, warehouse in [(1, "_Test Warehouse 1 - _TC"), (2, WAREHOUSE)]:
+			dn = make_delivery_note(si.name)
+			dn.update({"set_posting_time": 1, "posting_date": DATE})
+			dn.items[0].update({"qty": qty, "warehouse": warehouse})
+			dn.insert()
+			dn.submit()
+
+		# The invoiced qty at the average rate of the deliveries: (70 + 2 * 40) / 3
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [150])
+
+	def test_bundle_delivered_from_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		make_item(BUNDLE, {"is_stock_item": 0, "brand": "_Test Gross Profit Brand"})
+		make_product_bundle(BUNDLE, [ITEM], qty=2)
+		si = make_invoice(BUNDLE, 2, 300)
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [0])
+
+		dn = make_delivery_note(si.name)
+		dn.update({"set_posting_time": 1, "posting_date": DATE})
+		dn.insert()
+		dn.submit()
+
+		# Per bundle: 2 of the item at 40
+		self.assertEqual([get_values(d)[2:5] for d in run_report(sales_invoice=si.name)[1]], [(2, 600, 160)])
+
+	def test_sales_order_invoiced_then_delivered(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note, make_sales_invoice
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+		from erpnext.stock.doctype.delivery_note.delivery_note import (
+			make_sales_invoice as make_invoice_from_delivery_note,
+		)
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", "_Test Bank - _TC")
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		make_stock_entry(item_code=ITEM, target="_Test Warehouse 1 - _TC", qty=1, rate=70, posting_date="2026-11-01")
+		so = make_sales_order(item_code=ITEM, qty=4, rate=100, warehouse=WAREHOUSE, transaction_date=DATE)
+
+		def submit(doc, qty, warehouse=None):
+			doc.update({"set_posting_time": 1, "posting_date": DATE})
+			doc.items[0].qty = qty
+			if warehouse:
+				doc.items[0].warehouse = warehouse
+			doc.insert()
+			doc.submit()
+			return doc
+
+		# One delivered (at 70) and invoiced from the Delivery Note
+		first_delivery = submit(make_delivery_note(so.name), 1, warehouse="_Test Warehouse 1 - _TC")
+		self.assertEqual(first_delivery.items[0].unbilled_stock_account, "_Test Bank - _TC")
+		billed_by_delivery = submit(make_invoice_from_delivery_note(first_delivery.name), 1)
+
+		# The rest invoiced from the Sales Order, then delivered from it: rows share only the Sales Order row
+		si = submit(make_sales_invoice(so.name), 3)
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [0])
+		later_delivery = submit(make_delivery_note(so.name), 2)
+		# Already invoiced: the cost goes to cost of goods sold, nothing would bill it
+		self.assertIsNone(later_delivery.items[0].unbilled_stock_account)
+
+		# The invoiced qty at the rate of the deliveries no invoice bills by row
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=si.name)[1]], [120])
+		self.assertEqual([get_values(d)[4] for d in run_report(sales_invoice=billed_by_delivery.name)[1]], [70])
+
 	def test_split_billing(self):
 		si = make_invoice(ITEM, 2, 100, update_stock=1)
 		# Depreciation billing splits the cost between the customer and the insurer
@@ -110,6 +211,9 @@ class TestGrossProfit(FrappeTestCase):
 		])
 		customer_group = data[0].rows[0]
 		self.assertEqual(customer_group.totals.doc_type, "Customer")
+		self.assertEqual((customer_group.totals.customer_name, customer_group.totals.customer_group), (
+			frappe.db.get_value("Customer", "_Test Customer", "customer_name"), "_Test Customer Group",
+		))
 		invoice_group = customer_group.rows[0]
 		self.assertEqual((invoice_group.totals.doc_type, invoice_group.totals.reference, invoice_group.totals.posting_date), ("Sales Invoice", si.name, frappe.utils.getdate(DATE)))
 		fieldnames = [c["fieldname"] for c in columns]

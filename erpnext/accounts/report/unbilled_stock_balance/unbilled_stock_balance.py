@@ -63,6 +63,7 @@ class UnbilledStockBalance:
 		self.sales_invoice_data = frappe.db.sql(f"""
 			select
 				si.name as sales_invoice,
+				si.posting_date,
 				si.company,
 				i.unbilled_stock_account,
 				sum(i.unbilled_stock_value) as billed_stock_value,
