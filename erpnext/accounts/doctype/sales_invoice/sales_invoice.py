@@ -30,6 +30,7 @@ from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_
 from erpnext.projects.doctype.timesheet.timesheet import get_projectwise_timesheet_data
 from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list, validate_bundled_item_list
 from erpnext.stock.doctype.delivery_note.delivery_note import (
+	calculate_billed_qty_and_amount,
 	update_directly_billed_qty_for_dn,
 	update_indirectly_billed_qty_for_dn_against_so,
 )
@@ -157,12 +158,7 @@ class SalesInvoice(SellingController):
 			visited_sales_order_items.add(d.sales_order_item)
 
 			held_deliveries = frappe.db.sql("""
-				select dn_item.name, dn_item.parent, dn_item.qty - dn_item.returned_qty as qty,
-					(
-						select ifnull(sum(inv_item.qty), 0)
-						from `tabSales Invoice Item` inv_item
-						where inv_item.delivery_note_item = dn_item.name and inv_item.docstatus = 1
-					) as billed_qty
+				select dn_item.name, dn_item.parent, dn_item.qty - dn_item.returned_qty as qty
 				from `tabDelivery Note Item` dn_item
 				inner join `tabDelivery Note` dn on dn.name = dn_item.parent
 				where dn.docstatus = 1 and dn.is_return = 0 and dn_item.sales_order_item = %s
@@ -171,7 +167,17 @@ class SalesInvoice(SellingController):
 
 			delivery_notes = set()
 			for dn_row in held_deliveries:
-				pending_qty = flt(dn_row.qty) - flt(dn_row.billed_qty) - qty_billed_by_delivery_note_item.get(dn_row.name, 0)
+				# Billed from the Delivery Note, as its billed qty counts it (a credit note only if it reopens the order)
+				billed_against_delivery = frappe.db.sql("""
+					select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order,
+						inv.depreciation_type, item.ignore_depreciation, inv.bill_to
+					from `tabSales Invoice Item` item
+					inner join `tabSales Invoice` inv on inv.name = item.parent
+					where item.delivery_note_item = %s and item.docstatus = 1
+				""", dn_row.name, as_dict=1)
+				billed_qty = calculate_billed_qty_and_amount(billed_against_delivery, delivery_note_item=dn_row.name)[0]
+
+				pending_qty = flt(dn_row.qty) - billed_qty - qty_billed_by_delivery_note_item.get(dn_row.name, 0)
 				if flt(pending_qty, d.precision("qty")) > 0:
 					delivery_notes.add(dn_row.parent)
 

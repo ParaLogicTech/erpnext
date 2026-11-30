@@ -2228,6 +2228,14 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		gle = {d.account: d.credit for d in frappe.get_all("GL Entry", {"voucher_no": from_delivery_note.name}, ["account", "credit"])}
 		self.assertEqual(gle[account], -frappe.db.get_value("Stock Ledger Entry", {"voucher_no": dn.name}, "stock_value_difference"))
 
+		# A credit note that doesn't reopen the order leaves the delivery billed: its cost has moved
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		credit_note = make_sales_return(from_delivery_note.name)
+		credit_note.items[0].qty = -1
+		credit_note.insert()
+		credit_note.submit()
+
 		si.reload()
 		si.items[0].qty = 2
 		si.save()
