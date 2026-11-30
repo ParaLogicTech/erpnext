@@ -234,7 +234,7 @@ class StockBalanceReport:
 					stock_balance.transferred_val += value_diff
 
 				elif sle.voucher_type in ["Purchase Receipt", "Purchase Invoice"]:
-					if qty_diff < 0 and self.filters.get("separate_returns_qty"):
+					if qty_diff < 0 and self.filters.get("show_returns_separately"):
 						stock_balance.purchase_return_qty -= qty_diff
 						stock_balance.purchase_return_val -= value_diff
 					else:
@@ -242,7 +242,7 @@ class StockBalanceReport:
 						stock_balance.purchase_val += value_diff
 
 				elif sle.voucher_type in ["Delivery Note", "Sales Invoice"]:
-					if qty_diff > 0 and self.filters.get("separate_returns_qty"):
+					if qty_diff > 0 and self.filters.get("show_returns_separately"):
 						stock_balance.sales_return_qty += qty_diff
 						stock_balance.sales_return_val += value_diff
 					else:

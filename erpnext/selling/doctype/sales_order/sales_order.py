@@ -100,10 +100,6 @@ class SalesOrder(SellingController):
 		self.unlink_payments_on_order_cancel()
 		self.update_status_on_cancel()
 
-		# Cannot cancel closed SO
-		if self.status == "Closed":
-			frappe.throw(_("Closed order cannot be cancelled. Unclose to cancel."))
-
 		self.check_nextdoc_docstatus()
 		self.update_reserved_qty()
 		self.update_previous_doc_status()
@@ -805,8 +801,7 @@ class SalesOrder(SellingController):
 
 		for item in self.items:
 			if item.supplier:
-				supplier = frappe.db.get_value("Sales Order Item", {"parent": self.name, "item_code": item.item_code},
-					"supplier")
+				supplier = frappe.db.get_value("Sales Order Item", item.name, "supplier")
 				if item.ordered_qty > 0.0 and item.supplier != supplier:
 					exc_list.append(_("Row #{0}: Not allowed to change Supplier as Purchase Order already exists").format(item.idx))
 
@@ -1771,6 +1766,7 @@ def make_purchase_order(source_name, target_doc=None):
 				"contact_mobile",
 				"contact_email",
 				"contact_person",
+				"shipping_address",
 				"taxes_and_charges",
 				"currency",
 				"transaction_type",

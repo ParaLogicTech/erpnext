@@ -325,6 +325,7 @@ class ExpenseEntry(Document):
 				tax_amount = flt(remaining_tax_amount, row.precision("tax_amount"))
 			else:
 				tax_amount = flt(flt(row.total_amount) - flt(row.total_amount) / (1 + flt(tax_rate) / 100), row.precision("tax_amount"))
+				remaining_tax_amount -= tax_amount
 
 			tax_account_currency = frappe.get_cached_value("Account", tax_account, "account_currency")
 			if tax_amount:

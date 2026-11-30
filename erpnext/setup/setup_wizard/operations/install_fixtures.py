@@ -349,7 +349,9 @@ def install_company(args):
 def install_post_company_fixtures(args=None):
 	records = [
 		# Department
-		{"doctype": "Department", "department_name": _("All Departments"), "is_group": 1, "parent_department": ""},
+		# Inserting the root again would move it out of the tree: a duplicate insert still runs the nested set update
+		{"doctype": "Department", "department_name": _("All Departments"), "is_group": 1, "parent_department": "",
+			"__condition": lambda: not frappe.db.exists("Department", _("All Departments"))},
 		{"doctype": "Department", "department_name": _("Accounts"), "parent_department": _("All Departments"), "company": args.company_name},
 		{"doctype": "Department", "department_name": _("Marketing"), "parent_department": _("All Departments"), "company": args.company_name},
 		{"doctype": "Department", "department_name": _("Sales"), "parent_department": _("All Departments"), "company": args.company_name},

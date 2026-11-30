@@ -75,7 +75,7 @@ class Item(Document):
 			if self.variant_of:
 				if not self.item_code:
 					template_item_name = frappe.db.get_value("Item", self.variant_of, "item_name")
-					self.item_code = make_variant_item_code(self.variant_of, template_item_name, self)
+					make_variant_item_code(self.variant_of, template_item_name, self)
 			else:
 				from frappe.model.naming import set_name_by_naming_series
 				set_name_by_naming_series(self)
@@ -407,7 +407,7 @@ class Item(Document):
 				(self.item_name, self.item_group, self.brand, self.name))
 
 			if self.image:
-				frappe.db.sql("update `tabVehicle` set image=%s where item_code=%s and image = '' or image is null",
+				frappe.db.sql("update `tabVehicle` set image=%s where item_code=%s and (image = '' or image is null)",
 					(self.image, self.name))
 
 	def on_trash(self):
@@ -468,15 +468,15 @@ class Item(Document):
 			return
 		document = _("Stock Reconciliation") if len(records) == 1 else _("Stock Reconciliations")
 
-		msg = _("The items {0} and {1} are present in the following {2} : <br>"
-			.format(frappe.bold(old_name), frappe.bold(new_name), document))
+		msg = _("The items {0} and {1} are present in the following {2} : <br>").format(
+			frappe.bold(old_name), frappe.bold(new_name), document)
 
 		msg += ", ".join([get_link_to_form("Stock Reconciliation", d.parent) for d in records]) + "<br><br>"
 
-		msg += _("Note: To merge the items, create a separate Stock Reconciliation for the old item {0}"
-			.format(frappe.bold(old_name)))
+		msg += _("Note: To merge the items, create a separate Stock Reconciliation for the old item {0}").format(
+			frappe.bold(old_name))
 
-		frappe.throw(_(msg), title=_("Merge not allowed"))
+		frappe.throw(msg, title=_("Merge not allowed"))
 
 	def recalculate_bin_qty(self, new_name):
 		from erpnext.stock.stock_balance import repost_stock
@@ -637,7 +637,7 @@ class Item(Document):
 			for d in self.attributes:
 				if d.attribute in attributes:
 					frappe.throw(
-						_("Attribute {0} selected multiple times in Attributes Table".format(d.attribute)))
+						_("Attribute {0} selected multiple times in Attributes Table").format(d.attribute))
 				else:
 					attributes.append(d.attribute)
 
@@ -1059,7 +1059,7 @@ def change_uom(item_code, stock_uom=None, alt_uom=None, alt_uom_size=None):
 	alt_uom = cstr(alt_uom)
 
 	change_stock_uom = stock_uom and stock_uom != item.stock_uom
-	change_alt_uom = alt_uom != item.alt_uom
+	change_alt_uom = alt_uom != cstr(item.alt_uom)
 	change_alt_uom_size = (alt_uom or item.alt_uom) and alt_uom_size and alt_uom_size != flt(item.alt_uom_size, item.precision("alt_uom_size"))
 
 	if not change_stock_uom and not change_alt_uom and not change_alt_uom_size:

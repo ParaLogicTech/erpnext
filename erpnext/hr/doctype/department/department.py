@@ -20,7 +20,8 @@ class Department(NestedSet):
 	def validate(self):
 		if not self.parent_department:
 			root = get_root_of("Department")
-			if root:
+			# The root itself has no parent
+			if root and root != self.name:
 				self.parent_department = root
 
 	def before_rename(self, old, new, merge=False):

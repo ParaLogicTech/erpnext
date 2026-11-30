@@ -350,6 +350,7 @@ def get_item_mapper_for_invoice(allow_duplicate=False):
 		return to_bill_qty > 0
 
 	def update_item(source, target, source_parent, target_parent):
+		target.qty = flt(source.qty) - flt(source.billed_qty)
 		target.project = source_parent.get("project")
 
 		if target.meta.has_field("branch") and source_parent.get("branch"):

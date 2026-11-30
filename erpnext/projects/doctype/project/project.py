@@ -58,6 +58,8 @@ class Project(StatusUpdaterERP):
 		project_naming_by = frappe.defaults.get_global_default("project_naming_by")
 		if project_naming_by == "Project Name":
 			self.name = self.project_name
+			# Saved as 0 when empty, so set it here or saving this object again sees a changed set-only-once field
+			self.project_number = 0
 		else:
 			set_name_by_naming_series(self, "project_number")
 
@@ -904,7 +906,7 @@ class Project(StatusUpdaterERP):
 			if pending_so_txt:
 				pending_so_txt = "<br><br>" + pending_so_txt
 
-			frappe.throw(_("{0} has Sales Orders with undelivered stock items. ").format(
+			frappe.throw(_("{0} has Sales Orders with undelivered stock items.{1}").format(
 				frappe.get_desk_link("Project", self.name), pending_so_txt,
 			), title=_("Undelivered Sales Orders"))
 
@@ -1071,8 +1073,12 @@ class Project(StatusUpdaterERP):
 		has_sales_transaction = self.has_sales_transaction()
 		has_billable_transaction = self.has_billable_transaction()
 
+		# advance_received_amount is recomputed for the current customer in validate, so after a change of customer
+		# it no longer counts advances from the previous one. The saved amount does.
+		has_advance = flt(self.advance_received_amount) or (not self.is_new() and flt(self.db_get("advance_received_amount")))
+
 		out = frappe._dict({
-			"customer": has_sales_transaction or self.advance_received_amount,
+			"customer": has_sales_transaction or has_advance,
 			"bill_to": self.is_warranty_claim and has_billable_transaction,
 			"is_warranty_claim": self.is_warranty_claim and has_billable_transaction,
 		})
@@ -1409,6 +1415,8 @@ class Project(StatusUpdaterERP):
 			if d.depreciation_item_code in item_codes_visited:
 				frappe.throw(_("Row #{0}: Duplicate Non Standard Depreciation row for Item {1}")
 					.format(d.idx, frappe.bold(d.depreciation_item_code)))
+
+			item_codes_visited.add(d.depreciation_item_code)
 
 		item_codes_visited = set()
 		for d in self.non_standard_underinsurance:

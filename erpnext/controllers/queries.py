@@ -631,16 +631,9 @@ def _get_proforma_invoices_to_be_billed(doctype="Proforma Invoice", txt="", sear
 	if not filters:
 		filters = {}
 
-	claim_customer_cond = ""
+	# Proforma Invoices don't support claim billing, so none can be billed to a claim customer
 	if cint(filters.get("claim_billing")):
-		if filters.get("customer"):
-			claim_customer_op = "pfi.claim_customer = {0}".format(frappe.db.escape(filters.get("customer")))
-			filters.pop("customer")
-		else:
-			claim_customer_op = "ifnull(pfi.claim_customer, '') != ''"
-
-		claim_customer_cond = """ and exists(select pfi.name from `tabProforma Invoice Item` pfi
-			where soi.parent = `tabProforma Invoice`.name and {0})""".format(claim_customer_op)
+		return []
 
 	if "claim_billing" in filters:
 		filters.pop("claim_billing")
@@ -652,7 +645,7 @@ def _get_proforma_invoices_to_be_billed(doctype="Proforma Invoice", txt="", sear
 			and `tabProforma Invoice`.`{key}` like {txt}
 			and `tabProforma Invoice`.`billing_status` = 'To Bill'
 			and `tabProforma Invoice`.`status` != 'Closed'
-			{claim_customer_cond} {fcond} {mcond}
+			{fcond} {mcond}
 		order by `tabProforma Invoice`.transaction_date, `tabProforma Invoice`.creation
 		{limit}
 	""".format(
@@ -660,7 +653,6 @@ def _get_proforma_invoices_to_be_billed(doctype="Proforma Invoice", txt="", sear
 		key=searchfield,
 		fcond=get_filters_cond(doctype, filters, [], ignore_permissions=ignore_permissions),
 		mcond="" if ignore_permissions else get_match_cond(doctype),
-		claim_customer_cond=claim_customer_cond,
 		limit=limit,
 		txt="%(txt)s",
 	), {"txt": ("%%%s%%" % txt)}, as_dict=as_dict)
@@ -677,7 +669,7 @@ def get_projects_to_be_billed(doctype="Project", txt="", searchfield="name", sta
 		"transaction_date", "posting_date", "project_date", "customer"]
 
 	sales_order_meta = frappe.get_meta("Sales Order")
-	delivery_note_meta = frappe.get_meta("Sales Order")
+	delivery_note_meta = frappe.get_meta("Delivery Note")
 	project_meta = frappe.get_meta("Project")
 
 	filters = frappe._dict(filters)

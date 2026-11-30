@@ -108,7 +108,7 @@ def execute(filters=None):
 					row["total_deduction"] += 0.5
 			elif attendance_status == "On Leave":
 				leave_details = leave_type_map.get(attendance_details.leave_type, frappe._dict())
-				if not is_holiday or leave_details.include_holidays:
+				if not is_holiday or leave_details.include_holiday:
 					row["total_leave"] += 1
 
 			if attendance_status in ("On Leave", "Half Day") and attendance_details.leave_type:
@@ -118,7 +118,7 @@ def execute(filters=None):
 				leave_fieldname = "leave_{0}".format(scrub(leave_details.name))
 				leave_count = 0.5 if attendance_status == "Half Day" else 1
 
-				if not is_holiday or leave_details.include_holidays:
+				if not is_holiday or leave_details.include_holiday:
 					row.setdefault(leave_fieldname, 0)
 					row[leave_fieldname] += leave_count
 

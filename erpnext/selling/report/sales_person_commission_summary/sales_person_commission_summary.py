@@ -101,11 +101,15 @@ class SalesPersonCommissionSummary:
 			# Payments and Allocations
 			d.paid_amount = 0
 			d.return_amount = 0
+			return_deduction = 0
 
 			payments = self.invoice_payment_map.get(d.name, [])
 			for p in payments:
 				if p.is_return:
 					d.return_amount += p.credit - p.debit
+					# A credit note with the sales person in its Sales Team lowers the commission in its own row
+					if (p.voucher_no, d.sales_person) not in self.credit_note_sales_persons:
+						return_deduction += p.credit - p.debit
 				else:
 					d.paid_amount += p.credit - p.debit
 
@@ -130,7 +134,7 @@ class SalesPersonCommissionSummary:
 			# Deduct Payment Deductions
 			d.deduction_on_contribution_amount = 0
 			if commission_category_details.consider_deductions:
-				d.deduction_on_contribution_amount = d.total_deductions + d.return_amount
+				d.deduction_on_contribution_amount = d.total_deductions + return_deduction
 				d.deduction_on_contribution_amount *= (d.invoice_portion / 100) * (d.allocated_percentage / 100)
 
 			# Commission Calculation
@@ -144,6 +148,7 @@ class SalesPersonCommissionSummary:
 	def get_payment_data(self):
 		self.invoice_payment_map = {}
 		self.payment_data = []
+		self.credit_note_sales_persons = set()
 
 		if not self.data:
 			return
@@ -159,6 +164,14 @@ class SalesPersonCommissionSummary:
 
 		for d in self.payment_data:
 			self.invoice_payment_map.setdefault(d.against_voucher, []).append(d)
+
+		# By clearing date credit notes never show, having no payments of their own
+		credit_notes = list(set(d.voucher_no for d in self.payment_data if d.is_return))
+		if credit_notes and self.filters.date_type != "Clearing Date":
+			sales_team = frappe.get_all("Sales Team", filters={
+				"parenttype": "Sales Invoice", "parent": ["in", credit_notes],
+			}, fields=["parent", "sales_person"])
+			self.credit_note_sales_persons = set((d.parent, d.sales_person) for d in sales_team)
 
 	def get_adjustment_data(self):
 		gl_entries = []

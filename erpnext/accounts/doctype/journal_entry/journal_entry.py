@@ -718,10 +718,11 @@ class JournalEntry(AccountsController):
 
 	def set_print_format_fields(self):
 		bank_amount = party_amount = total_amount = 0.0
-		currency = bank_account_currency = party_account_currency = pay_to_recd_from = None
+		currency = bank_account_currency = party_account_currency = pay_to_recd_from = first_party = None
 		for d in self.get("accounts"):
 			if d.party_type in ["Customer", "Supplier", "Letter of Credit", "Employee"] and d.party:
-				if not pay_to_recd_from:
+				if not first_party:
+					first_party = (d.party_type, d.party)
 					if d.party_type == "Letter of Credit":
 						name_field = "name"
 					elif d.party_type == "Employee":
@@ -730,7 +731,7 @@ class JournalEntry(AccountsController):
 						name_field = "customer_name" if d.party_type == "Customer" else "supplier_name"
 					pay_to_recd_from = frappe.db.get_value(d.party_type, d.party, name_field)
 
-				if pay_to_recd_from and pay_to_recd_from == d.party:
+				if (d.party_type, d.party) == first_party:
 					party_amount += (d.debit_in_account_currency or d.credit_in_account_currency)
 					party_account_currency = d.account_currency
 

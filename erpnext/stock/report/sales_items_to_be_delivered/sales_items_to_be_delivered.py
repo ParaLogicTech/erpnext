@@ -53,10 +53,15 @@ class OrderItemFulfilmentTracker:
 		if self.filters.party_type == "Customer":
 			territory_field = ", o.territory"
 
+		if frappe.get_meta(self.filters.doctype + " Item").has_field("project"):
+			project_field = "IF(i.project IS NULL or i.project = '', o.project, i.project) as project"
+		else:
+			project_field = "o.project"
+
 		self.data = frappe.db.sql(f"""
 			SELECT
 				o.name, o.company, o.status, o.transaction_date, i.{fieldnames.schedule_date} as schedule_date,
-				o.{fieldnames.party} as party, o.{fieldnames.party_name} as party_name, o.project, o.currency,
+				o.{fieldnames.party} as party, o.{fieldnames.party_name} as party_name, {project_field}, o.currency,
 				i.item_code, i.item_name, i.warehouse, o.branch,
 				i.{fieldnames.qty} as qty, i.{fieldnames.completed_qty} as completed_qty,
 				i.rate, i.amount, i.uom, i.stock_uom, i.alt_uom,

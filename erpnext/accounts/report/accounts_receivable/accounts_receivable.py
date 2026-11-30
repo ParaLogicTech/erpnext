@@ -63,6 +63,10 @@ class ReceivablePayableReport:
 			if isinstance(self.filters.get("project"), str):
 				self.filters.project = [self.filters.project]
 
+		if self.filters.get("branch"):
+			if isinstance(self.filters.get("branch"), str):
+				self.filters.branch = [self.filters.branch]
+
 		if self.filters.get("sales_person"):
 			sales_person = self.filters.sales_person
 			self.filters.sales_person = frappe.get_all("Sales Person", filters={
@@ -95,6 +99,11 @@ class ReceivablePayableReport:
 		vouchers_visited = set()
 		gles_to_add = []
 		for gle in self.gl_entries_till_date:
+			# Checked first: the voucher check below is true for every entry
+			if self.filters.party_type == "Employee" and gle.against_voucher_type == "Employee Advance":
+				self.add_employee_advance_entry(gle, vouchers_visited, gles_to_add)
+				continue
+
 			if (
 				self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
 				and self.is_in_cost_center(gle)
@@ -113,30 +122,6 @@ class ReceivablePayableReport:
 					gles_to_add.append(gle)
 
 				vouchers_visited.add(key)
-
-			elif self.filters.party_type == "Employee" and gle.against_voucher_type == "Employee Advance":
-				ea_details = self.employee_advance_map.get(gle.against_voucher, frappe._dict())
-				if (
-					("Employee Advance", gle.against_voucher) not in vouchers_visited
-					and self.is_in_cost_center(ea_details)
-					and self.is_in_project(ea_details)
-				):
-					vouchers_visited.add(("Employee Advance", gle.against_voucher))
-					gle.outstanding_amount, gle.return_amount, gle.payment_amount = self.get_employee_advance_outstanding(
-						gle, self.filters.report_date,
-					)
-
-					if abs(gle.outstanding_amount) >= 0.1 / 10 ** self.currency_precision:
-						ea = gle.copy()
-						ea.credit = 0
-						ea.debit = gle.payment_amount
-						ea.voucher_type = gle.against_voucher_type
-						ea.voucher_no = gle.against_voucher
-						ea.remarks = ea_details.purpose
-						ea.cost_center = ea_details.cost_center
-						ea.project = ea_details.project
-
-						gles_to_add.append(ea)
 
 		parties = {gle.party for gle in gles_to_add}
 		self.get_party_map(parties)
@@ -525,6 +510,13 @@ class ReceivablePayableReport:
 
 			self.party_map = {d.name: d for d in party_data}
 
+			if self.filters.party_type == "Customer":
+				credit_limits = frappe.get_all("Customer Credit Limit", filters={
+					"parenttype": "Customer", "parent": ["in", list(parties)], "company": self.filters.company,
+				}, fields=["parent", "credit_limit"])
+				for d in credit_limits:
+					self.party_map[d.parent].credit_limit = d.credit_limit
+
 		return self.party_map
 
 	def is_receivable_or_payable(self, gle):
@@ -634,6 +626,38 @@ class ReceivablePayableReport:
 		gle.invoiced_amount = flt(gle.invoiced_amount, self.currency_precision)
 		gle.paid_amount = flt(gle.paid_amount, self.currency_precision)
 		gle.return_amount = flt(gle.return_amount, self.currency_precision)
+
+	def add_employee_advance_entry(self, gle, vouchers_visited, gles_to_add):
+		# One row per Employee Advance, for all entries against it
+		key = ("Employee Advance", gle.against_voucher)
+		if key in vouchers_visited:
+			return
+
+		ea_details = self.employee_advance_map.get(gle.against_voucher, frappe._dict())
+		if not self.is_in_cost_center(ea_details) or not self.is_in_project(ea_details):
+			return
+
+		vouchers_visited.add(key)
+		gle.outstanding_amount, gle.return_amount, gle.payment_amount = self.get_employee_advance_outstanding(
+			gle, self.filters.report_date,
+		)
+
+		if abs(gle.outstanding_amount) < 0.1 / 10 ** self.currency_precision:
+			return
+
+		ea = gle.copy()
+		ea.credit = 0
+		ea.debit = gle.payment_amount
+		# Paid out to the employee, and claimed against it
+		ea.invoiced_amount = flt(gle.payment_amount, self.currency_precision)
+		ea.paid_amount = flt(ea.invoiced_amount - gle.outstanding_amount - gle.return_amount, self.currency_precision)
+		ea.voucher_type = gle.against_voucher_type
+		ea.voucher_no = gle.against_voucher
+		ea.remarks = ea_details.purpose
+		ea.cost_center = ea_details.cost_center
+		ea.project = ea_details.project
+
+		gles_to_add.append(ea)
 
 	def get_employee_advance_outstanding(self, gle, report_date):
 		claimed_amount, payment_amount, return_amount = 0.0, 0.0, 0.0
@@ -788,6 +812,11 @@ class ReceivablePayableReport:
 		total_fields = [c["fieldname"] for c in columns
 			if c["fieldtype"] in ["Float", "Currency", "Int"] and c["fieldname"] not in ("age", "cumulative_outstanding")]
 
+		# A party's details for its total row. With a second grouping level, the party group's rows are groups.
+		party_rows = {}
+		for d in data:
+			party_rows.setdefault(d.get("party"), d)
+
 		def postprocess_group(group_object, grouped_by):
 			# Copy grouped by into total row
 			for f, g in grouped_by.items():
@@ -797,12 +826,12 @@ class ReceivablePayableReport:
 				group_object.totals["party"] = "'Total'"
 			elif group_object.group_field == "party":
 				group_object.totals["party"] = group_object.group_value
-				group_object.totals["party_name"] = group_object.rows[0].get("party_name")
+				group_object.totals["party_name"] = party_rows[group_object.group_value].get("party_name")
 			else:
 				group_object.totals["party"] = "'{0}: {1}'".format(_(group_object.group_label), group_object.group_value or "None")
 
 			if group_object.group_field == "party":
-				group_object.totals["currency"] = group_object.rows[0].get("currency")
+				group_object.totals["currency"] = party_rows[group_object.group_value].get("currency")
 				group_object.totals["account_manager"] = self.get_account_manager(group_object.group_value)
 				group_object.totals["customer_group"] = self.get_customer_group(group_object.group_value)
 				group_object.totals["territory"] = self.get_territory(group_object.group_value)
@@ -840,11 +869,12 @@ class ReceivablePayableReport:
 			date_field = "posting_date"
 
 		for d in data:
+			entry_date = d.get(date_field) or d.posting_date
 			if d._isGroupTotal or d._isGroup:
 				within_limit.append(d)
-			elif self.filters.from_date and d[date_field] < getdate(self.filters.from_date):
+			elif self.filters.from_date and entry_date < getdate(self.filters.from_date):
 				below_limit.append(d)
-			elif self.filters.to_date and d[date_field] > getdate(self.filters.to_date):
+			elif self.filters.to_date and entry_date > getdate(self.filters.to_date):
 				above_limit.append(d)
 			else:
 				within_limit.append(d)

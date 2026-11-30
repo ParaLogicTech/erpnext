@@ -425,9 +425,9 @@ class BankReconciliation(Document):
 			"comment_email": frappe.session.user,
 			"reference_doctype": row.voucher_type,
 			"reference_name": row.voucher_no,
-			"content": _("Set Clearance Date to {0}".format(
+			"content": _("Set Clearance Date to {0}").format(
 				frappe.utils.formatdate(row.clearance_date) if row.clearance_date else "None",
-			)),
+			),
 		}).insert(ignore_permissions=True)
 
 		return True
@@ -580,7 +580,7 @@ def get_bank_statement_aggregate(value_type, account, date=None):
 		jv_select = "sum(jvd.debit_in_account_currency - jvd.credit_in_account_currency)"
 		pe_select = "sum(if(paid_from = %(account)s, -paid_amount_after_tax, received_amount_after_tax))"
 		si_select = "sum(sip.amount)"
-		pi_select = "sum(paid_amount)"
+		pi_select = "-sum(paid_amount)"
 	elif value_type == "last_clearance_date":
 		jv_select = "max(jvd.clearance_date)"
 		pe_select = "max(clearance_date)"

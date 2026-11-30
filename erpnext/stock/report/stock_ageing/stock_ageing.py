@@ -204,10 +204,11 @@ class StockAgeingReport:
 		value_range = [0.0] * (len(self.ageing_range) + 1)
 
 		for batch in fifo_queue:
+			qty = get_batch_qty(batch)
 			if self.filters.ageing_based_on == "Incoming Rate":
-				value = flt(batch[0]) * flt(batch[2])
+				value = qty * flt(batch[2])
 			else:
-				value = flt(batch[0]) * flt(fifo_dict.get("average_rate"))
+				value = qty * flt(fifo_dict.get("average_rate"))
 
 			age = (self.filters.to_date - getdate(batch[1])).days or 0
 			index = None
@@ -444,12 +445,14 @@ def get_average_age(fifo_queue, to_date):
 
 	for batch in fifo_queue:
 		batch_age = date_diff(to_date, batch[1])
+		qty = get_batch_qty(batch)
 
-		if type(batch[0]) in ["int", "float"]:
-			age_qty += batch_age * batch[0]
-			total_qty += batch[0]
-		else:
-			age_qty += batch_age * 1
-			total_qty += 1
+		age_qty += batch_age * qty
+		total_qty += qty
 
 	return (age_qty / total_qty) if total_qty else 0.0
+
+
+def get_batch_qty(batch):
+	# A serialized batch holds its serial no instead of a qty
+	return flt(batch[0]) if isinstance(batch[0], (int, float)) else 1

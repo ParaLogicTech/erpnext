@@ -402,7 +402,7 @@ def get_pricing_rule_map(filters):
 		for _entity, price_list_dict in entity_dict.items():
 			for _price_list, pricing_rules in price_list_dict.items():
 				pricing_rules.sort(key=lambda d: (
-					d.priority,
+					cint(d.priority),
 					3 if d.applicable_for == "Customer" else (2 if d.applicable_for == "Customer Group" else (1 if d.applicable_for == "Territory" else 0)),
 					d.valid_from,
 				), reverse=True)
@@ -659,7 +659,7 @@ def get_columns(filters, price_lists):
 		if price_list != filters.standard_price_list:
 			if filters.show_valid_from:
 				columns.append({
-					"fieldname": "valid_from_" + scrub(price_list), "label": _("Valid From {0}".format(price_list)), "fieldtype": "Date", "width": 80,
+					"fieldname": "valid_from_" + scrub(price_list), "label": _("Valid From {0}").format(price_list), "fieldtype": "Date", "width": 80,
 				})
 
 			columns.append({
