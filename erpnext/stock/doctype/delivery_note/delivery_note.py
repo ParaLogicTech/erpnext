@@ -660,6 +660,9 @@ class DeliveryNote(SellingController):
 				is_stock_item = frappe.get_cached_value("Item", d.item_code, "is_stock_item")
 				if d.skip_sales_invoice or (not is_stock_item and not is_product_bundle(d.item_code)):
 					d.unbilled_stock_account = None
+				elif d.sales_invoice_item:
+					# Delivered after it was invoiced: the cost goes to cost of goods sold, apart from the invoice's revenue
+					d.unbilled_stock_account = None
 				else:
 					sales_order_item_to_check.append(d.sales_order_item)
 					d.unbilled_stock_account = stock_delivered_but_not_billed

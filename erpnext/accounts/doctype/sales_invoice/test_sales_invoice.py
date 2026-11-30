@@ -2190,6 +2190,61 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		self.assertEqual(gle[account.name], (0, stock_value / 4))
 		self.assertEqual(gle[si.items[0].expense_account], (stock_value / 4, 0))
 
+	def test_unbilled_delivery_billed_from_sales_order(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_invoice_from_sales_order
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		frappe.db.savepoint("before_test_unbilled_delivery")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_unbilled_delivery")
+		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
+		if not account:
+			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
+				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+		so = make_sales_order(item_code="_Test Item", qty=4)
+
+		# Invoiced from the Sales Order but still a draft when 2 are delivered: their cost is held as unbilled
+		si = make_invoice_from_sales_order(so.name)
+		si.items[0].qty = 3
+		si.insert()
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 2
+		dn.insert()
+		dn.submit()
+		self.assertEqual(dn.items[0].unbilled_stock_account, account)
+
+		# Billing the Sales Order directly would count as billing the delivery, and leave its cost unbilled
+		assert_raises_and_rollback(self, frappe.ValidationError, si.submit)
+
+		# Once the delivery is invoiced from its Delivery Note, the cost moves and the rest can be billed directly
+		from_delivery_note = make_sales_invoice(dn.name)
+		from_delivery_note.insert()
+		from_delivery_note.submit()
+		gle = {d.account: d.credit for d in frappe.get_all("GL Entry", {"voucher_no": from_delivery_note.name}, ["account", "credit"])}
+		self.assertEqual(gle[account], -frappe.db.get_value("Stock Ledger Entry", {"voucher_no": dn.name}, "stock_value_difference"))
+
+		si.reload()
+		si.items[0].qty = 2
+		si.save()
+		si.submit()
+
+		# Both in one invoice: the delivery from its Delivery Note, the rest from the Sales Order
+		so = make_sales_order(item_code="_Test Item", qty=4)
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 2
+		dn.insert()
+		dn.submit()
+		si = make_sales_invoice(dn.name)
+		make_invoice_from_sales_order(so.name, target_doc=si)
+		self.assertEqual(sorted((bool(d.delivery_note_item), d.qty) for d in si.items), [(False, 2), (True, 2)])
+		si.insert()
+		si.submit()
+
 	def test_make_delivery_note(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
 

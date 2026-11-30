@@ -133,8 +133,54 @@ class SalesInvoice(SellingController):
 	def before_submit(self):
 		super().before_submit()
 		self.validate_pos_payments_on_submit()
+		self.validate_unbilled_deliveries_against_sales_order()
 		if self.update_stock:
 			self.remove_partial_packing_slip_for_return()
+
+	def validate_unbilled_deliveries_against_sales_order(self):
+		# A delivery held in the unbilled stock account moves to cost of goods sold only when it's invoiced from its
+		# Delivery Note. Billing its Sales Order row directly would count as billing the delivery (billed qty against a
+		# Sales Order is spread over its Delivery Notes), so the cost would stay there.
+		if self.is_return or self.update_stock:
+			return
+
+		qty_billed_by_delivery_note_item = {}
+		for d in self.items:
+			if d.delivery_note_item:
+				qty_billed_by_delivery_note_item[d.delivery_note_item] = qty_billed_by_delivery_note_item.get(d.delivery_note_item, 0) + flt(d.qty)
+
+		visited_sales_order_items = set()
+		for d in self.items:
+			if not d.sales_order_item or d.delivery_note_item or d.sales_order_item in visited_sales_order_items:
+				continue
+
+			visited_sales_order_items.add(d.sales_order_item)
+
+			held_deliveries = frappe.db.sql("""
+				select dn_item.name, dn_item.parent, dn_item.qty - dn_item.returned_qty as qty,
+					(
+						select ifnull(sum(inv_item.qty), 0)
+						from `tabSales Invoice Item` inv_item
+						where inv_item.delivery_note_item = dn_item.name and inv_item.docstatus = 1
+					) as billed_qty
+				from `tabDelivery Note Item` dn_item
+				inner join `tabDelivery Note` dn on dn.name = dn_item.parent
+				where dn.docstatus = 1 and dn.is_return = 0 and dn_item.sales_order_item = %s
+					and ifnull(dn_item.unbilled_stock_account, '') != ''
+			""", d.sales_order_item, as_dict=1)
+
+			delivery_notes = set()
+			for dn_row in held_deliveries:
+				pending_qty = flt(dn_row.qty) - flt(dn_row.billed_qty) - qty_billed_by_delivery_note_item.get(dn_row.name, 0)
+				if flt(pending_qty, d.precision("qty")) > 0:
+					delivery_notes.add(dn_row.parent)
+
+			if delivery_notes:
+				frappe.throw(_("Row #{0}: Item {1} has been delivered by {2}. Invoice the delivered qty from the Delivery Note before billing the Sales Order directly").format(
+					d.idx,
+					frappe.bold(d.item_code),
+					", ".join(frappe.utils.get_link_to_form("Delivery Note", name) for name in sorted(delivery_notes)),
+				))
 
 	def on_submit(self):
 		super().on_submit()
