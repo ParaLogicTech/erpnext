@@ -99,6 +99,14 @@ class TestAccountingDimension(FrappeTestCase):
 		si.save()
 		self.assertRaises(frappe.ValidationError, si.submit)
 
+	def test_fieldname(self):
+		dimension = frappe.get_doc({"doctype": "Accounting Dimension", "document_type": "Branch", "label": "R&D Branch"})
+		dimension.set_fieldname_and_label()
+		self.assertEqual(dimension.fieldname, "rd_branch")
+
+		dimension.fieldname = "rd`branch"
+		self.assertRaises(frappe.ValidationError, dimension.insert)
+
 	def tearDown(self):
 		disable_dimension()
 
