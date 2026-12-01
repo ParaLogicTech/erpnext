@@ -102,6 +102,20 @@ class TestLeaveApplication(FrappeTestCase):
 		for d in ("2018-01-01", "2018-01-02", "2018-01-03"):
 			self.assertTrue(getdate(d) in dates)
 
+	def test_department_leaves_in_calendar(self):
+		from erpnext.hr.doctype.leave_application.leave_application import add_department_leaves
+
+		# _T-Employee-00002 and 00003 are in _Test Department 1, 00001 in another department
+		for i, record in enumerate(_test_records[:2]):
+			application = frappe.copy_doc(record)
+			application.name = f"_Test Department Leave {i}"
+			application.status = "Open"
+			application.db_insert()
+
+		events = []
+		add_department_leaves(events, "2013-05-01", "2013-05-31", "_T-Employee-00003", "_Test Company")
+		self.assertEqual([d["name"] for d in events], ["_Test Department Leave 1"])
+
 	def test_block_list(self):
 		self._clear_roles()
 

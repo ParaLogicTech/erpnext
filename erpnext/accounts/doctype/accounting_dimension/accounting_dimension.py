@@ -2,6 +2,7 @@
 # For license information, please see license.txt
 
 import json
+import re
 
 import frappe
 from frappe import _, scrub
@@ -27,6 +28,17 @@ class AccountingDimension(Document):
 		if exists and self.is_new():
 			frappe.throw("Document Type already used as a dimension")
 
+		self.validate_fieldname()
+
+	def validate_fieldname(self):
+		# The fieldname becomes a column in the accounting DocTypes and is used in their queries
+		if not self.is_new() and not self.has_value_changed("fieldname"):
+			return
+
+		if not re.fullmatch(r"[a-z][a-z0-9_]*", self.fieldname or ""):
+			frappe.throw(_("Fieldname {0} can only have lowercase letters, numbers and underscores, and must start with a letter").format(
+				self.fieldname))
+
 	def after_insert(self):
 		if frappe.flags.in_test:
 			make_dimension_in_accounting_doctypes(dimension_doc=self)
@@ -51,7 +63,7 @@ class AccountingDimension(Document):
 			self.label = cstr(self.document_type)
 
 		if not self.fieldname:
-			self.fieldname = scrub(self.label)
+			self.fieldname = re.sub(r"[^a-z0-9_]", "", scrub(self.label))
 
 
 def clear_dimension_local_cache():
