@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import add_days, flt, nowdate
 
@@ -94,7 +95,7 @@ class SupplierQuotation(BuyingController):
 
 
 @frappe.whitelist()
-def make_purchase_order(source_name, target_doc=None):
+def make_purchase_order(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.ignore_pricing_rule = 1
 		target.run_method("get_schedule_dates")
@@ -133,7 +134,7 @@ def make_purchase_order(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_quotation(source_name, target_doc=None):
+def make_quotation(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Supplier Quotation", source_name, {
 		"Supplier Quotation": {
 			"doctype": "Quotation",
