@@ -119,8 +119,11 @@ def get_columns(filters):
 
 
 def get_entries(filters):
-	date_field = ("transaction_date" if filters.get("doctype") == "Sales Order"
-		else "posting_date")
+	doctype = filters.get("doctype")
+	if doctype not in ["Sales Order", "Delivery Note", "Sales Invoice"]:
+		frappe.throw(_("Invalid Document Type {0}").format(doctype))
+
+	date_field = "transaction_date" if doctype == "Sales Order" else "posting_date"
 
 	conditions = get_conditions(filters, date_field)
 	entries = frappe.db.sql("""
@@ -135,7 +138,7 @@ def get_entries(filters):
 			{cond} and dt.name = dt_item.parent and dt.docstatus = 1
 			and dt.sales_partner is not null and dt.sales_partner != ''
 			order by dt.name desc, dt.sales_partner
-		""".format(date_field=date_field, doctype=filters.get("doctype"),
+		""".format(date_field=date_field, doctype=doctype,
 			cond=conditions), filters, as_dict=1)
 
 	return entries

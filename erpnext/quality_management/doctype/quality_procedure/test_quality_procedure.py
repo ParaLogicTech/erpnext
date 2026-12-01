@@ -15,6 +15,15 @@ class TestQualityProcedure(FrappeTestCase):
 		self.assertEqual(test_create_procedure, test_get_procedure.get("name"))
 		self.assertEqual(test_create_nested_procedure, test_get_nested_procedure.get("name"))
 
+	def test_get_children(self):
+		from erpnext.quality_management.doctype.quality_procedure.quality_procedure import get_children
+
+		create_procedure()
+		nested_procedure = create_nested_procedure()
+
+		children = get_children("Quality Procedure", nested_procedure)
+		self.assertEqual([d.value for d in children], ["PRC-_Test Quality Procedure"])
+
 
 def create_procedure():
 	procedure = frappe.get_doc({

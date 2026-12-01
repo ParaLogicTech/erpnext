@@ -25,6 +25,7 @@ class Budget(Document):
 			+ "/" + self.fiscal_year + "/.###")
 
 	def validate(self):
+		validate_budget_against(self.budget_against)
 		if not self.get(frappe.scrub(self.budget_against)):
 			frappe.throw(_("{0} is mandatory").format(self.budget_against))
 		self.validate_duplicate()
@@ -346,3 +347,13 @@ def get_item_details(args):
 		cost_center = get_default_cost_center(args.item_code, args, selling_or_buying="buying")
 
 	return cost_center, expense_account
+
+
+def validate_budget_against(budget_against):
+	if budget_against not in get_budget_against_doctypes():
+		frappe.throw(_("Invalid Budget Against {0}").format(budget_against))
+
+
+def get_budget_against_doctypes():
+	"""Cost Center, Project and the Accounting Dimensions' DocTypes: the options of Budget's Budget Against"""
+	return [d for d in frappe.get_meta("Budget").get_options("budget_against").split("\n") if d]

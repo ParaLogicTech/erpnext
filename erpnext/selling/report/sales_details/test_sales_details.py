@@ -94,7 +94,7 @@ class TestSalesDetails(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, run_report, from_date=nowdate(), to_date="2000-01-01")
 		self.assertRaises(frappe.ValidationError, execute, {"doctype": "Sales Order", "cost_center": "_Test Cost Center - _TC"})
 		self.assertRaises(frappe.ValidationError, execute, {})
-		self.assertRaises(frappe.ValidationError, SalesPurchaseDetailsReport({}, doctype="Quotation").run)
+		self.assertRaises(frappe.ValidationError, SalesPurchaseDetailsReport, {}, doctype="Quotation")
 
 	def test_qty_fields(self):
 		frappe.db.set_value("Item", ITEM, {"alt_uom": "_Test UOM 1", "alt_uom_size": 5})

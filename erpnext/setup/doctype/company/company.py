@@ -620,7 +620,7 @@ def cache_companies_monthly_sales_history():
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, company=None, is_root=False):
+def get_children(doctype: str, parent: str | None = None, company: str | None = None, is_root: bool | str | None = False):
 	if parent is None or parent == "All Companies":
 		parent = ""
 
@@ -629,11 +629,10 @@ def get_children(doctype, parent=None, company=None, is_root=False):
 			name as value,
 			is_group as expandable
 		from
-			`tab{doctype}` comp
+			`tabCompany` comp
 		where
 			ifnull(parent_company, "")={parent}
 		""".format(
-			doctype=doctype,
 			parent=frappe.db.escape(parent),
 		), as_dict=1)
 

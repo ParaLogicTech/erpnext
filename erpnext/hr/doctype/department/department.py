@@ -55,7 +55,7 @@ def get_abbreviated_name(name, company):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, company=None, is_root=False):
+def get_children(doctype: str, parent: str | None = None, company: str | None = None, is_root: bool | str | None = False):
 	condition = ""
 	var_dict = {
 		"name": get_root_of("Department"),
@@ -73,10 +73,10 @@ def get_children(doctype, parent=None, company=None, is_root=False):
 		select
 			name as value,
 			is_group as expandable
-		from `tab{doctype}`
+		from `tabDepartment`
 		where
 			{condition}
-		order by name""".format(doctype=doctype, condition=condition), var_dict, as_dict=1)
+		order by name""".format(condition=condition), var_dict, as_dict=1)
 
 
 @frappe.whitelist()

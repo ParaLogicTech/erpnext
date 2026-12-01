@@ -171,17 +171,21 @@ def get_actual_data(filters, item_groups, sales_users_or_territory_data, date_fi
 	fiscal_year = get_fiscal_year(fiscal_year=filters.get("fiscal_year"), as_dict=1)
 	dates = [fiscal_year.year_start_date, fiscal_year.year_end_date]
 
-	select_field = "`tab{0}`.{1}".format(filters.get("doctype"), sales_field)
-	child_table = "`tab{0}`".format(filters.get("doctype") + " Item")
+	doctype = filters.get("doctype")
+	if doctype not in ["Sales Order", "Delivery Note", "Sales Invoice"]:
+		frappe.throw(_("Invalid Document Type {0}").format(doctype))
+
+	select_field = "`tab{0}`.{1}".format(doctype, sales_field)
+	child_table = "`tab{0}`".format(doctype + " Item")
 
 	if sales_field == "sales_person":
 		select_field = "`tabSales Team`.sales_person"
-		child_table = "`tab{0}`, `tabSales Team`".format(filters.get("doctype") + " Item")
+		child_table = "`tab{0}`, `tabSales Team`".format(doctype + " Item")
 		cond = """`tabSales Team`.parent = `tab{0}`.name and
-			`tabSales Team`.sales_person in ({1}) """.format(filters.get("doctype"),
+			`tabSales Team`.sales_person in ({1}) """.format(doctype,
 			",".join(["%s"] * len(sales_users_or_territory_data)))
 	else:
-		cond = "`tab{0}`.{1} in ({2})".format(filters.get("doctype"), sales_field,
+		cond = "`tab{0}`.{1} in ({2})".format(doctype, sales_field,
 			",".join(["%s"] * len(sales_users_or_territory_data)))
 
 	return frappe.db.sql(""" SELECT `tab{child_doc}`.item_group,
@@ -198,8 +202,8 @@ def get_actual_data(filters, item_groups, sales_users_or_territory_data, date_fi
 				date_field=date_field,
 				select_field=select_field,
 				child_table=child_table,
-				parent_doc=filters.get("doctype"),
-				child_doc=filters.get("doctype") + " Item",
+				parent_doc=doctype,
+				child_doc=doctype + " Item",
 				item_groups=",".join(["%s"] * len(item_groups)),
 			), tuple(sales_users_or_territory_data + item_groups + dates), as_dict=1)
 

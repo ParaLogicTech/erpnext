@@ -16,6 +16,12 @@ test_records = frappe.get_test_records("Company")
 
 
 class TestCompany(FrappeTestCase):
+	def test_get_children(self):
+		from erpnext.setup.doctype.company.company import get_children
+
+		companies = [d.value for d in get_children("Company", "All Companies")]
+		self.assertIn("_Test Company", companies)
+
 	def test_coa_based_on_existing_company(self):
 		company = frappe.new_doc("Company")
 		company.company_name = "COA from Existing Company"

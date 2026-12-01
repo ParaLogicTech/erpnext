@@ -33,3 +33,11 @@ class TestLocation(FrappeTestCase):
 
 		self.assertEqual(ordered_formatted_locations, ordered_test_location_features)
 		self.assertEqual(area, test_location.get("area"))
+
+
+class TestLocationTree(FrappeTestCase):
+	def test_get_children(self):
+		from erpnext.assets.doctype.location.location import get_children
+
+		children = get_children("Location", "Field 1")
+		self.assertEqual([(d.value, d.expandable) for d in children], [("Block 1", 0)])

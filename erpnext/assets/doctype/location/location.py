@@ -190,7 +190,7 @@ def _ring_area(coords):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, location=None, is_root=False):
+def get_children(doctype: str, parent: str | None = None, location: str | None = None, is_root: bool | str | None = False):
 	if parent is None or parent == "All Locations":
 		parent = ""
 
@@ -199,11 +199,10 @@ def get_children(doctype, parent=None, location=None, is_root=False):
 			name as value,
 			is_group as expandable
 		from
-			`tab{doctype}` comp
+			`tabLocation` comp
 		where
 			ifnull(parent_location, "")={parent}
 		""".format(
-			doctype=doctype,
 			parent=frappe.db.escape(parent),
 		), as_dict=1)
 

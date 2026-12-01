@@ -362,14 +362,15 @@ def get_conditions(filters):
 
 
 def get_group_by_conditions(filters, doctype):
-	if filters.get("group_by") == "Invoice":
+	group_by = filters.get("group_by")
+	if group_by == "Invoice":
 		return "ORDER BY `tab{0} Item`.parent desc".format(doctype)
-	elif filters.get("group_by") == "Item":
+	elif group_by == "Item":
 		return "ORDER BY `tab{0} Item`.`item_code`".format(doctype)
-	elif filters.get("group_by") == "Item Group":
-		return "ORDER BY `tab{0} Item`.{1}".format(doctype, frappe.scrub(filters.get("group_by")))
-	elif filters.get("group_by") in ("Customer", "Customer Group", "Territory", "Supplier"):
-		return "ORDER BY `tab{0}`.{1}".format(doctype, frappe.scrub(filters.get("group_by")))
+	elif group_by == "Item Group":
+		return "ORDER BY `tab{0} Item`.item_group".format(doctype)
+	elif group_by in ("Customer", "Customer Group", "Territory", "Supplier"):
+		return "ORDER BY `tab{0}`.{1}".format(doctype, frappe.scrub(group_by))
 
 
 def get_items(filters, additional_query_columns):
