@@ -35,6 +35,19 @@ class TestDepartment(FrappeTestCase):
         self.assertEqual(accounts.parent_department, root)
         self.assertTrue(lft < accounts.lft < accounts.rgt < rgt)
 
+    def test_get_children(self):
+        from frappe.utils.nestedset import get_root_of
+
+        from erpnext.hr.doctype.department.department import get_children
+
+        frappe.db.savepoint("before_test_department_children")
+        self.addCleanup(frappe.db.rollback, save_point="before_test_department_children")
+        root = get_root_of("Department")
+        department = create_department("_Test Tree Department", parent_department=root)
+
+        children = get_children("Department", root, department.company)
+        self.assertIn(department.name, [d.value for d in children])
+
 
 def create_department(department_name, parent_department=None):
     doc = frappe.get_doc({
