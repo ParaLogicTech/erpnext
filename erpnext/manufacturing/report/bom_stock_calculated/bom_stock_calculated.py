@@ -93,10 +93,10 @@ def get_bom_stock(filters):
 
 
 def get_manufacturer_records():
-	details = frappe.get_list("Item Manufacturer", fields=["manufacturer", "manufacturer_part_no, parent"])
+	details = frappe.get_list("Item Manufacturer", fields=["manufacturer", "manufacturer_part_no", "item_code"])
 	manufacture_details = frappe._dict()
 	for detail in details:
-		dic = manufacture_details.setdefault(detail.get("parent"), {})
+		dic = manufacture_details.setdefault(detail.get("item_code"), {})
 		dic.setdefault("manufacturer", []).append(detail.get("manufacturer"))
 		dic.setdefault("manufacturer_part", []).append(detail.get("manufacturer_part_no"))
 
