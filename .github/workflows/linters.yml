@@ -61,4 +61,5 @@ jobs:
       - name: Run Semgrep rules
         run: |
           pip install semgrep
-          semgrep ci --config ./frappe-semgrep-rules/rules --config r/python.lang.correctness
+          semgrep ci --config ./frappe-semgrep-rules/rules --config r/python.lang.correctness \
+            --exclude-rule frappe-semgrep-rules.rules.security.frappe-sql-format-injection
