@@ -230,7 +230,7 @@ def get_merged_data(columns, data):
 
 
 @frappe.whitelist()
-def get_json(filters, report_name, data):
+def get_json(filters: str, report_name: str, data: str):
 	filters = json.loads(filters)
 	report_data = json.loads(data)
 	gstin = filters.get("company_gstin") or get_company_gstin_number(filters["company"])

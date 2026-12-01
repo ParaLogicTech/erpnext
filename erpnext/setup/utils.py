@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime_str, getdate
@@ -82,11 +84,11 @@ def make_global_test_records():
 
 @frappe.whitelist()
 def get_exchange_rate(
-	from_currency,
-	to_currency,
-	transaction_date=None,
-	args=None,
-	provider=None,
+	from_currency: str | None,
+	to_currency: str | None,
+	transaction_date: str | datetime.date | None = None,
+	args: str | None = None,
+	provider: str | None = None,
 ):
 	if not from_currency or not to_currency:
 		return None

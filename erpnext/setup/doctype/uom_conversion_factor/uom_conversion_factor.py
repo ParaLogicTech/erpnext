@@ -188,7 +188,7 @@ def make_conversion_graph():
 
 
 @frappe.whitelist()
-def get_uom_conv_factor(from_uom, to_uom):
+def get_uom_conv_factor(from_uom: str | None, to_uom: str | None):
 	if from_uom == to_uom:
 		return 1
 

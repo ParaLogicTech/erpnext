@@ -1,6 +1,7 @@
 import frappe
 from crm.crm.doctype.opportunity.opportunity import Opportunity
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint
 
@@ -142,7 +143,7 @@ def get_active_quotations(opportunity):
 
 
 @frappe.whitelist()
-def get_item_details(item_code):
+def get_item_details(item_code: str | None):
 	item_details = frappe.get_cached_doc("Item", item_code) if item_code else frappe._dict()
 
 	return {
@@ -157,11 +158,11 @@ def get_item_details(item_code):
 
 @frappe.whitelist()
 def create_quotation(
-	opportunity,
-	data=None,
-	map_items=True,
-	map_service_templates=True,
-	service_templates=None,
+	opportunity: str,
+	data: str | dict | None = None,
+	map_items: bool = True,
+	map_service_templates: bool = True,
+	service_templates: str | list | None = None,
 ):
 	data = frappe.parse_json(data) if data else frappe._dict()
 
@@ -184,11 +185,11 @@ def create_quotation(
 
 @frappe.whitelist()
 def make_quotation(
-	source_name,
-	target_doc=None,
-	map_items=True,
-	map_service_templates=True,
-	service_templates=None,
+	source_name: str,
+	target_doc: str | Document | None = None,
+	map_items: bool = True,
+	map_service_templates: bool = True,
+	service_templates: str | list | None = None,
 ):
 	from erpnext.overrides.lead.lead_hooks import add_sales_person_from_source
 
@@ -255,7 +256,7 @@ def make_quotation(
 
 
 @frappe.whitelist()
-def make_request_for_quotation(source_name, target_doc=None):
+def make_request_for_quotation(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Opportunity", source_name, {
 		"Opportunity": {
 			"doctype": "Request for Quotation",
@@ -284,7 +285,7 @@ def get_customer_from_opportunity(source):
 
 
 @frappe.whitelist()
-def make_supplier_quotation(source_name, target_doc=None):
+def make_supplier_quotation(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Opportunity", source_name, {
 		"Opportunity": {
 			"doctype": "Supplier Quotation",
