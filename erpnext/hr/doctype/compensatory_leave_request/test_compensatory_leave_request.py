@@ -59,6 +59,21 @@ class TestCompensatoryLeaveRequest(FrappeTestCase):
 			}, ["total_leaves_allocated"])
 		self.assertEqual(leaves_allocated, 2)
 
+	def test_leave_balance_on_cancel(self):
+		employee = get_employee()
+		mark_attendance(employee)
+		compensatory_leave_request = get_compensatory_leave_request(employee.name)
+		compensatory_leave_request.submit()
+
+		balance_date = add_days(today(), 1)
+		before = get_leave_balance_on(employee.name, compensatory_leave_request.leave_type, balance_date)
+
+		compensatory_leave_request = frappe.get_doc("Compensatory Leave Request", compensatory_leave_request.name)
+		self.assertTrue(compensatory_leave_request.leave_allocation)
+		compensatory_leave_request.cancel()
+
+		self.assertEqual(get_leave_balance_on(employee.name, compensatory_leave_request.leave_type, balance_date), before - 1)
+
 	def test_creation_of_leave_ledger_entry_on_submit(self):
 		""" check creation of leave ledger entry on submission of leave request """
 		employee = get_employee()

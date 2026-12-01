@@ -28,8 +28,10 @@ class Timesheet(Document):
 		self.validate_mandatory_fields()
 		self.update_task_and_project()
 
-	def on_cancel(self):
+	def before_cancel(self):
 		self.set_status()
+
+	def on_cancel(self):
 		self.update_task_and_project()
 
 	def on_update(self):

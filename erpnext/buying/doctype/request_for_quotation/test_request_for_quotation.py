@@ -60,12 +60,6 @@ class TestRequestforQuotation(FrappeTestCase):
 		sq = make_supplier_quotation(rfq.name, supplier_wt_appos[0].get("supplier"))
 		sq.submit()
 
-		frappe.form_dict = frappe.local("form_dict")
-		frappe.form_dict.name = rfq.name
-
-		# reset form_dict
-		frappe.form_dict.name = None
-
 
 def make_request_for_quotation(**args):
 	"""

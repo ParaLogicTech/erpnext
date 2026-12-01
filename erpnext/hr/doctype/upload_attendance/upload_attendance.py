@@ -164,7 +164,7 @@ def import_attendances(rows):
 			frappe.publish_realtime("import_attendance", dict(
 				progress=i,
 				total=len(rows),
-			))
+			), user=frappe.session.user)
 		except AttributeError:
 			pass
 		except Exception as e:
@@ -181,4 +181,4 @@ def import_attendances(rows):
 	frappe.publish_realtime("import_attendance", dict(
 		messages=ret,
 		error=error,
-	))
+	), user=frappe.session.user)

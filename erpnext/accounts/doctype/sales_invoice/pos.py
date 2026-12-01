@@ -110,7 +110,7 @@ def update_pos_profile_data(doc, pos_profile, company_data):
 		doc.conversion_rate = get_exchange_rate(doc.currency, company_data.default_currency, doc.posting_date, args="for_selling")
 
 	doc.selling_price_list = pos_profile.get("selling_price_list") or \
-		frappe.db.get_value("Selling Settings", None, "selling_price_list")
+		frappe.db.get_single_value("Selling Settings", "selling_price_list")
 	doc.naming_series = pos_profile.get("naming_series") or "SINV-"
 	doc.letter_head = pos_profile.get("letter_head") or company_data.default_letter_head
 	doc.ignore_pricing_rule = pos_profile.get("ignore_pricing_rule") or 0

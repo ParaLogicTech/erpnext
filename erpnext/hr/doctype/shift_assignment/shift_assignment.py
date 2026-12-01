@@ -101,7 +101,6 @@ def get_events(start, end, filters=None):
 		employee, _company = employee.name, employee.company
 	else:
 		employee = ""
-		frappe.db.get_value("Global Defaults", None, "default_company")
 
 	conditions = get_event_conditions("Shift Assignment", filters)
 	events = add_assignments(start, end, conditions=conditions)

@@ -18,7 +18,7 @@ class BankTransaction(StatusUpdaterERP):
 			["Reconciled", "eval:self.docstatus == 1 and self.unallocated_amount<=0"],
 		]
 
-	def after_insert(self):
+	def before_save(self):
 		self.unallocated_amount = abs(flt(self.credit) - flt(self.debit))
 
 	def on_submit(self):

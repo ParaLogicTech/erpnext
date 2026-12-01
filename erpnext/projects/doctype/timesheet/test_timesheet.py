@@ -34,6 +34,11 @@ class TestTimesheet(FrappeTestCase):
 		self.assertEqual(timesheet.time_logs[0].billing_amount, 100)
 		self.assertEqual(timesheet.total_billable_amount, 100)
 
+	def test_cancel_sets_status(self):
+		timesheet = make_timesheet("_T-Employee-00001", simulate=True)
+		timesheet.cancel()
+		self.assertEqual(frappe.db.get_value("Timesheet", timesheet.name, "status"), "Cancelled")
+
 	def test_timesheet_billing_amount_not_billable(self):
 		make_salary_structure_for_timesheet("_T-Employee-00001")
 		timesheet = make_timesheet("_T-Employee-00001", simulate=True, billable=0)
