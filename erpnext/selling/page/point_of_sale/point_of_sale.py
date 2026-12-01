@@ -4,11 +4,19 @@
 import json
 
 import frappe
+from frappe.utils import cint
 from frappe.utils.nestedset import get_root_of
 
 
 @frappe.whitelist()
-def get_items(start, page_length, price_list, item_group, search_value="", pos_profile=None):
+def get_items(
+	start: int,
+	page_length: int,
+	price_list: str,
+	item_group: str,
+	search_value: str = "",
+	pos_profile: str | None = None,
+):
 	data = dict()
 	warehouse = ""
 	display_items_in_stock = 0
@@ -58,8 +66,8 @@ def get_items(start, page_length, price_list, item_group, search_value="", pos_p
 		LIMIT
 			{start}, {page_length}"""
 		.format(
-			start=start,
-			page_length=page_length,
+			start=cint(start),
+			page_length=cint(page_length),
 			lft=lft,
 			rgt=rgt,
 			condition=condition,
@@ -161,12 +169,11 @@ def get_conditions(item_code, serial_no, batch_no, barcode):
 
 
 def get_item_group_condition(pos_profile):
-	cond = "and 1=1"
 	item_groups = get_item_groups(pos_profile)
-	if item_groups:
-		cond = "and item_group in (%s)" % (", ".join(["%s"] * len(item_groups)))
+	if not item_groups:
+		return ""
 
-	return cond % tuple(item_groups)
+	return "and item_group in ({0})".format(", ".join(frappe.db.escape(d) for d in item_groups))
 
 
 def get_item_groups(pos_profile):

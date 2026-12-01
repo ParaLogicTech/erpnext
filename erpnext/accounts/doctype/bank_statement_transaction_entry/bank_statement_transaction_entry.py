@@ -105,9 +105,9 @@ class BankStatementTransactionEntry(Document):
 			vouchers = frappe.db.sql("""select jv.name, jv.posting_date
 										from `tabJournal Entry` jv, `tabJournal Entry` jvd
 										where jvd.parent = jv.name and jv.docstatus != 2
-										and jv.posting_date='{0}' and jv.total_credit={1} and jvd.cheque_no='{2}'
+										and jv.posting_date = %s and jv.total_credit = %s and jvd.cheque_no = %s
 										group by jv.name, jv.posting_date
-									""".format(entry.transaction_date, abs(entry.amount), frappe.safe_decode(entry.description)), as_dict=True)
+									""", (entry.transaction_date, abs(entry.amount), frappe.safe_decode(entry.description)), as_dict=True)
 			if (len(vouchers) == 1):
 				entry.reference_name = vouchers[0].name
 
@@ -196,9 +196,9 @@ class BankStatementTransactionEntry(Document):
 
 	def get_matching_payments(self, party, amount, pay_date):
 		query = """select 'Payment Entry' as reference_type, name as reference_name, paid_amount as amount
-					from `tabPayment Entry` where party='{0}' and paid_amount={1} and posting_date='{2}' and docstatus != 2
-					""".format(party, amount, pay_date)
-		matching_payments = frappe.db.sql(query, as_dict=True)
+					from `tabPayment Entry` where party = %s and paid_amount = %s and posting_date = %s and docstatus != 2
+					"""
+		matching_payments = frappe.db.sql(query, (party, amount, pay_date), as_dict=True)
 		return matching_payments
 
 	def map_unknown_transactions(self):
@@ -209,9 +209,9 @@ class BankStatementTransactionEntry(Document):
 			party_type = "customer" if (entry.amount > 0) else "supplier"
 
 			query = """select posting_date, name, {0}, outstanding_amount
-							from `tab{1}` where ROUND(outstanding_amount)={2} and posting_date < '{3}'
-							""".format(party_type, inv_type, round(abs(entry.amount)), entry.transaction_date)
-			invoices = frappe.db.sql(query, as_dict=True)
+							from `tab{1}` where ROUND(outstanding_amount) = %s and posting_date < %s
+							""".format(party_type, inv_type)
+			invoices = frappe.db.sql(query, (round(abs(entry.amount)), entry.transaction_date), as_dict=True)
 			if (len(invoices) > 0):
 				entry.party = invoices[0].get(party_type)
 
@@ -398,9 +398,9 @@ class BankStatementTransactionEntry(Document):
 def get_matching_journal_entries(from_date, to_date, account, against, amount):
 	query = """select voucher_no, posting_date, account, against, debit_in_account_currency as debit, credit_in_account_currency as credit
 							      from `tabGL Entry`
-								  where posting_date between '{0}' and '{1}' and account = '{2}' and against = '{3}' and debit = '{4}'
-								  """.format(from_date, to_date, account, against, amount)
-	jv_entries = frappe.db.sql(query, as_dict=True)
+								  where posting_date between %s and %s and account = %s and against = %s and debit = %s
+								  """
+	jv_entries = frappe.db.sql(query, (from_date, to_date, account, against, amount), as_dict=True)
 	# print("voucher query:{0}\n Returned {1} entries".format(query, len(jv_entries)))
 	return jv_entries
 
@@ -408,9 +408,10 @@ def get_matching_journal_entries(from_date, to_date, account, against, amount):
 def get_payments_matching_invoice(invoice, amount, pay_date):
 	query = """select pe.name as reference_name, per.reference_doctype as reference_type, per.outstanding_amount, per.allocated_amount
 				from `tabPayment Entry Reference` as per JOIN `tabPayment Entry` as pe on pe.name = per.parent
-				where per.reference_name='{0}' and (posting_date='{1}' or reference_date='{1}') and pe.docstatus != 2
-				""".format(invoice, pay_date)
-	payments = frappe.db.sql(query, as_dict=True)
+				where per.reference_name = %(invoice)s and (posting_date = %(pay_date)s or reference_date = %(pay_date)s)
+					and pe.docstatus != 2
+				"""
+	payments = frappe.db.sql(query, {"invoice": invoice, "pay_date": pay_date}, as_dict=True)
 	if (len(payments) == 0):
 		return
 	payment = next((payment for payment in payments if payment.allocated_amount == amount), payments[0])

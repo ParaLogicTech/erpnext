@@ -118,7 +118,13 @@ def batches_use_naming_series():
 
 
 @frappe.whitelist()
-def get_batch_qty(batch_no=None, warehouse=None, item_code=None, posting_date=None, posting_time=None):
+def get_batch_qty(
+	batch_no: str | None = None,
+	warehouse: str | None = None,
+	item_code: str | None = None,
+	posting_date: str | None = None,
+	posting_time: str | None = None,
+):
 	"""Returns batch actual qty if warehouse is passed,
 		or returns dict of qty by warehouse if warehouse is None
 
@@ -130,32 +136,40 @@ def get_batch_qty(batch_no=None, warehouse=None, item_code=None, posting_date=No
 
 	out = 0
 
+	values = {
+		"batch_no": batch_no,
+		"warehouse": warehouse,
+		"item_code": item_code,
+		"posting_date": posting_date,
+		"posting_time": posting_time,
+	}
+
 	date_cond = ""
 	if posting_date and posting_time:
-		date_cond = " and (posting_date, posting_time) <= ('{0}', '{1}')".format(posting_date, posting_time)
+		date_cond = " and (posting_date, posting_time) <= (%(posting_date)s, %(posting_time)s)"
 
 	if batch_no and warehouse:
 		out = flt(frappe.db.sql("""
 			select sum(actual_qty)
 			from `tabStock Ledger Entry`
-			where warehouse=%s and batch_no=%s {0}
-		""".format(date_cond), (warehouse, batch_no))[0][0] or 0)
+			where warehouse = %(warehouse)s and batch_no = %(batch_no)s {0}
+		""".format(date_cond), values)[0][0] or 0)
 
 	if batch_no and not warehouse:
 		out = frappe.db.sql("""
 			select warehouse, sum(actual_qty) as qty
 			from `tabStock Ledger Entry`
-			where batch_no = %s {0}
+			where batch_no = %(batch_no)s {0}
 			group by warehouse
-		""".format(date_cond), batch_no, as_dict=1)
+		""".format(date_cond), values, as_dict=1)
 
 	if not batch_no and item_code and warehouse:
 		out = frappe.db.sql("""
 			select batch_no, sum(actual_qty) as qty
 			from `tabStock Ledger Entry`
-			where item_code = %s and warehouse=%s {0}
+			where item_code = %(item_code)s and warehouse = %(warehouse)s {0}
 			group by batch_no
-		""".format(date_cond), (item_code, warehouse), as_dict=1)
+		""".format(date_cond), values, as_dict=1)
 
 	return out
 

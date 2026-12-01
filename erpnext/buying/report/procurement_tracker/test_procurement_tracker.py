@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import getdate
+from frappe.utils import add_days, getdate
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from erpnext.buying.report.procurement_tracker.procurement_tracker import execute
@@ -23,6 +23,15 @@ class TestProcurementTracker(FrappeTestCase):
 
 		row = next(d for d in report[1] if d.get("purchase_order") == expected_data["purchase_order"])
 		self.assertEqual(expected_data, row)
+
+		def get_purchase_orders(from_date, to_date):
+			report = execute({**filters, "from_date": from_date, "to_date": to_date})
+			return [d.get("purchase_order") for d in report[1]]
+
+		today = getdate()
+		self.assertIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, -1), today))
+		self.assertNotIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, 1), add_days(today, 2)))
+		self.assertNotIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, -2), add_days(today, -1)))
 
 	def generate_expected_data(self):
 		if not frappe.db.exists("Company", "_Test Procurement Company"):

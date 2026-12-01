@@ -17,16 +17,20 @@ def get_loyalty_details(customer, loyalty_program, expiry_date=None, company=Non
 
 	condition = ""
 	if company:
-		condition = " and company=%s " % frappe.db.escape(company)
+		condition = " and company = %(company)s"
 	if not include_expired_entry:
-		condition += " and expiry_date>='%s' " % expiry_date
+		condition += " and expiry_date >= %(expiry_date)s"
 
 	loyalty_point_details = frappe.db.sql("""select sum(loyalty_points) as loyalty_points,
 		sum(purchase_amount) as total_spent from `tabLoyalty Point Entry`
-		where customer=%s and loyalty_program=%s and posting_date <= %s
+		where customer = %(customer)s and loyalty_program = %(loyalty_program)s and posting_date <= %(expiry_date)s
 		{condition}
-		group by customer""".format(condition=condition),
-		(customer, loyalty_program, expiry_date), as_dict=1)
+		group by customer""".format(condition=condition), {
+			"customer": customer,
+			"loyalty_program": loyalty_program,
+			"expiry_date": expiry_date,
+			"company": company,
+		}, as_dict=1)
 
 	if loyalty_point_details:
 		return loyalty_point_details[0]

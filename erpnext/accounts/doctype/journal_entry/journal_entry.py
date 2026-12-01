@@ -850,7 +850,7 @@ class JournalEntry(AccountsController):
 		self.validate_total_debit_and_credit()
 
 	def get_values(self):
-		cond = " and outstanding_amount <= {0}".format(self.write_off_amount) \
+		cond = " and outstanding_amount <= {0}".format(flt(self.write_off_amount)) \
 			if flt(self.write_off_amount) > 0 else ""
 
 		if self.write_off_based_on == "Accounts Receivable":

@@ -45,7 +45,7 @@ def get_conditions(filters):
 		frappe.throw(_("'From Date' is required"))
 
 	if filters.get("to_date"):
-		conditions += " and posting_date <= '%s'" % filters["to_date"]
+		conditions += " and posting_date <= %(to_date)s"
 	else:
 		frappe.throw(_("'To Date' is required"))
 
@@ -57,8 +57,8 @@ def get_stock_ledger_entries(filters):
 	return frappe.db.sql("""select item_code, batch_no, warehouse,
 		posting_date, actual_qty
 		from `tabStock Ledger Entry`
-		where docstatus < 2 and ifnull(batch_no, '') != '' %s order by item_code, warehouse""" %
-		conditions, as_dict=1)
+		where docstatus < 2 and ifnull(batch_no, '') != '' {0} order by item_code, warehouse""".format(conditions),
+		filters, as_dict=1)
 
 
 def get_item_warehouse_batch_map(filters, float_precision):

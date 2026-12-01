@@ -60,6 +60,21 @@ class TestTaxRule(FrappeTestCase):
 
 		self.assertRaises(ConflictingTaxRule, tax_rule2.save)
 
+	def test_conflict_with_open_ended_dates(self):
+		tax_rule1 = make_tax_rule(customer="_Test Customer",
+			sales_tax_template="_Test Sales Taxes and Charges Template - _TC", priority=1, from_date="2015-01-01", to_date="2015-01-05")
+		tax_rule1.save()
+
+		# From date only: overlaps a rule ending after it
+		tax_rule2 = make_tax_rule(customer="_Test Customer",
+			sales_tax_template="_Test Sales Taxes and Charges Template - _TC", priority=1, from_date="2015-01-03")
+		self.assertRaises(ConflictingTaxRule, tax_rule2.save)
+
+		# To date only: overlaps a rule starting before it
+		tax_rule3 = make_tax_rule(customer="_Test Customer",
+			sales_tax_template="_Test Sales Taxes and Charges Template - _TC", priority=1, to_date="2015-01-03")
+		self.assertRaises(ConflictingTaxRule, tax_rule3.save)
+
 	def test_tax_template(self):
 		tax_rule = make_tax_rule()
 		self.assertEqual(tax_rule.purchase_tax_template, None)

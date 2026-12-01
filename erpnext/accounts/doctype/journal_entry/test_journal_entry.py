@@ -612,6 +612,29 @@ class TestJournalEntry(FrappeTestCase):
 			"Supplier", "_Test Supplier", "_Test Payable - _TC")
 		self.assertEqual(payment_balance, -150)
 
+	def test_write_off_entry_gets_outstanding_invoices(self):
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = create_sales_invoice(rate=1234.5)
+		pi = make_purchase_invoice(rate=1234.5)
+
+		for based_on, invoice in [("Accounts Receivable", si), ("Accounts Payable", pi)]:
+			jv = frappe.new_doc("Journal Entry")
+			jv.update({"company": "_Test Company", "voucher_type": "Write Off Entry", "write_off_based_on": based_on})
+
+			# Invoices with an outstanding amount up to the write off amount
+			jv.write_off_amount = invoice.outstanding_amount
+			jv.get_outstanding_invoices()
+			self.assertIn(invoice.name, [d.reference_name for d in jv.accounts])
+			row = next(d for d in jv.accounts if d.reference_name == invoice.name)
+			self.assertEqual(row.party, invoice.get("customer") or invoice.get("supplier"))
+			self.assertEqual(row.credit_in_account_currency or row.debit_in_account_currency, invoice.outstanding_amount)
+
+			jv.write_off_amount = invoice.outstanding_amount - 0.5
+			jv.get_outstanding_invoices()
+			self.assertNotIn(invoice.name, [d.reference_name for d in jv.accounts])
+
 
 class TestJournalEntryForkCode(FrappeTestCase):
 	def setUp(self):

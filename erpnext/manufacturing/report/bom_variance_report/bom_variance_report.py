@@ -80,14 +80,17 @@ def get_data(filters):
 	cond = "1=1"
 
 	if filters.get("bom_no") and not filters.get("work_order"):
-		cond += " and bom_no = '%s'" % filters.get("bom_no")
+		cond += " and bom_no = %(bom_no)s"
 
 	if filters.get("work_order"):
-		cond += " and name = '%s'" % filters.get("work_order")
+		cond += " and name = %(work_order)s"
 
 	results = []
 	for d in frappe.db.sql(""" select name as work_order, qty, completed_qty, production_item, bom_no
-		from `tabWork Order` where completed_qty > qty and docstatus = 1 and {0}""".format(cond), as_dict=1):
+		from `tabWork Order` where completed_qty > qty and docstatus = 1 and {0}""".format(cond), {
+			"bom_no": filters.get("bom_no"),
+			"work_order": filters.get("work_order"),
+		}, as_dict=1):
 		results.append(d)
 
 		for data in frappe.get_all("Work Order Item", fields=["item_code as raw_material_code",

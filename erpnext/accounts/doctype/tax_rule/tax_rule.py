@@ -100,22 +100,22 @@ class TaxRule(Document):
 			conds += """ifnull({0}, '') = {1}""".format(d, frappe.db.escape(cstr(filters[d])))
 
 		if self.from_date and self.to_date:
-			conds += """ and ((from_date > '{from_date}' and from_date < '{to_date}') or
-					(to_date > '{from_date}' and to_date < '{to_date}') or
-					('{from_date}' > from_date and '{from_date}' < to_date) or
-					('{from_date}' = from_date and '{to_date}' = to_date))""".format(from_date=self.from_date, to_date=self.to_date)
+			conds += """ and ((from_date > %(from_date)s and from_date < %(to_date)s) or
+					(to_date > %(from_date)s and to_date < %(to_date)s) or
+					(%(from_date)s > from_date and %(from_date)s < to_date) or
+					(%(from_date)s = from_date and %(to_date)s = to_date))"""
 
 		elif self.from_date and not self.to_date:
-			conds += """ and to_date > '{from_date}'""".format(from_date=self.from_date)
+			conds += " and to_date > %(from_date)s"
 
 		elif self.to_date and not self.from_date:
-			conds += """ and from_date < '{to_date}'""".format(to_date=self.to_date)
+			conds += " and from_date < %(to_date)s"
 
 		tax_rule = frappe.db.sql("""
 			select name, priority
 			from `tabTax Rule`
-			where {0} and name != {1}
-		""".format(conds, frappe.db.escape(self.name)), as_dict=1)
+			where {0} and name != %(name)s
+		""".format(conds), {"from_date": self.from_date, "to_date": self.to_date, "name": self.name}, as_dict=1)
 
 		if tax_rule:
 			if tax_rule[0].priority == self.priority:
