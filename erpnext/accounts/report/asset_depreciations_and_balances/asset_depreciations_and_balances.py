@@ -795,7 +795,8 @@ def get_conditions(filters):
 		condition_values_dict["status"] = filters.get("status")
 
 	if filters.get("cost_center"):
-		condition += " and a.cost_center = '{cost_center}'".format(cost_center=filters.get("cost_center"))
+		condition += " and a.cost_center = %(cost_center)s"
+		condition_values_dict["cost_center"] = filters.get("cost_center")
 	return condition_values_dict, condition, finance_book_filter
 
 

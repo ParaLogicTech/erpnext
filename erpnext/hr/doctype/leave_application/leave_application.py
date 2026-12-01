@@ -604,7 +604,7 @@ def get_leave_balance_on(employee, leave_type, date, to_date=None, consider_all_
 def get_leave_allocation_records(employee, date, leave_type=None):
 	""" returns the total allocated leaves and carry forwarded leaves based on ledger entries """
 
-	conditions = ("and leave_type='%s'" % leave_type) if leave_type else ""
+	conditions = "and leave_type = %(leave_type)s" if leave_type else ""
 	allocation_details = frappe.db.sql("""
 		SELECT
 			SUM(CASE WHEN is_carry_forward = 1 THEN leaves ELSE 0 END) as cf_leaves,
@@ -623,7 +623,7 @@ def get_leave_allocation_records(employee, date, leave_type=None):
 			AND is_lwp=0
 			{0}
 		GROUP BY employee, leave_type
-	""".format(conditions), dict(date=date, employee=employee), as_dict=1)  # nosec
+	""".format(conditions), dict(date=date, employee=employee, leave_type=leave_type), as_dict=1)
 
 	allocated_leaves = frappe._dict()
 	for d in allocation_details:

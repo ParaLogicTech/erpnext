@@ -20,8 +20,8 @@ def execute(filters=None):
 
 	columns = get_columns()
 	items = get_item_info(filters)
-	consumed_item_map = get_consumed_items(condition)
-	delivered_item_map = get_delivered_items(condition)
+	consumed_item_map = get_consumed_items(condition, filters)
+	delivered_item_map = get_delivered_items(condition, filters)
 
 	data = []
 	for item in items:
@@ -57,15 +57,15 @@ def get_item_info(filters):
 		.format(" and ".join(conditions)), filters, as_dict=1)
 
 
-def get_consumed_items(condition):
+def get_consumed_items(condition, filters):
 	consumed_items = frappe.db.sql("""
 		select item_code, abs(sum(actual_qty)) as consumed_qty
 		from `tabStock Ledger Entry`
 		where actual_qty < 0
 			and voucher_type not in ('Delivery Note', 'Sales Invoice')
-			%s
+			{0}
 		group by item_code
-	""" % condition, as_dict=1)
+	""".format(condition), filters, as_dict=1)
 
 	consumed_items_map = {}
 	for item in consumed_items:
@@ -74,17 +74,17 @@ def get_consumed_items(condition):
 	return consumed_items_map
 
 
-def get_delivered_items(condition):
+def get_delivered_items(condition, filters):
 	dn_items = frappe.db.sql("""select dn_item.item_code, sum(dn_item.stock_qty) as dn_qty
 		from `tabDelivery Note` dn, `tabDelivery Note Item` dn_item
-		where dn.name = dn_item.parent and dn.docstatus = 1 %s
-		group by dn_item.item_code""" % (condition), as_dict=1)
+		where dn.name = dn_item.parent and dn.docstatus = 1 {0}
+		group by dn_item.item_code""".format(condition), filters, as_dict=1)
 
 	si_items = frappe.db.sql("""select si_item.item_code, sum(si_item.stock_qty) as si_qty
 		from `tabSales Invoice` si, `tabSales Invoice Item` si_item
 		where si.name = si_item.parent and si.docstatus = 1 and
-		si.update_stock = 1 %s
-		group by si_item.item_code""" % (condition), as_dict=1)
+		si.update_stock = 1 {0}
+		group by si_item.item_code""".format(condition), filters, as_dict=1)
 
 	dn_item_map = {}
 	for item in dn_items:
@@ -99,7 +99,7 @@ def get_delivered_items(condition):
 def get_condition(filters):
 	conditions = ""
 	if filters.get("from_date") and filters.get("to_date"):
-		conditions += " and posting_date between '%s' and '%s'" % (filters["from_date"], filters["to_date"])
+		conditions += " and posting_date between %(from_date)s and %(to_date)s"
 	else:
 		frappe.throw(_("From and To dates required"))
 	return conditions

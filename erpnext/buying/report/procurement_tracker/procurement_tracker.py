@@ -156,10 +156,10 @@ def get_conditions(filters, doctype):
 			conditions += " AND {0}={1}".format(field, frappe.db.escape(filters.get(fieldname)))
 
 	if filters.get("from_date"):
-		conditions += " AND par.transaction_date>='%s'" % filters.get("from_date")
+		conditions += " AND par.transaction_date>=%s" % frappe.db.escape(filters.get("from_date"))
 
 	if filters.get("to_date"):
-		conditions += " AND par.transaction_date<='%s'" % filters.get("to_date")
+		conditions += " AND par.transaction_date<=%s" % frappe.db.escape(filters.get("to_date"))
 	return conditions
 
 

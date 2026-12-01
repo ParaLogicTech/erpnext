@@ -34,12 +34,10 @@ def get_columns():
 def get_conditions(filters):
 	conditions = ""
 	if filters.get("department"):
-		conditions += " and department = '%s'" % \
-		filters["department"].replace("'", "\\'")
+		conditions += " and department = %(department)s"
 
 	if filters.get("company"):
-		conditions += " and company = '%s'" % \
-		filters["company"].replace("'", "\\'")
+		conditions += " and company = %(company)s"
 	return conditions
 
 
@@ -47,7 +45,10 @@ def get_employees(filters):
 	conditions = get_conditions(filters)
 	return frappe.db.sql("""select name, employee_name, date_of_birth,
 	branch, department, designation,
-	gender, company from `tabEmployee` where status = 'Active' %s""" % conditions, as_list=1)
+	gender, company from `tabEmployee` where status = 'Active' {0}""".format(conditions), {
+		"department": filters.get("department"),
+		"company": filters.get("company"),
+	}, as_list=1)
 
 
 def get_department(filters):

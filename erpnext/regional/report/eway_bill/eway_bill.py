@@ -29,7 +29,7 @@ def get_data(filters):
 			`tabDelivery Note` AS dn join `tabDelivery Note Item` AS dni on (dni.parent = dn.name)
 		WHERE
 			dn.docstatus < 2
-			%s """ % conditions, as_dict=1)
+			{0} """.format(conditions), get_condition_values(filters), as_dict=1)
 
 	unit = {
 		"Bag": "BAGS",
@@ -73,12 +73,27 @@ def get_conditions(filters):
 
 	conditions = ""
 
-	conditions += (filters.get("company") and " AND dn.company = '%s' " % filters.get("company")) or ""
-	conditions += (filters.get("posting_date") and " AND dn.posting_date >= '%s' AND dn.posting_date <= '%s' " % (filters.get("posting_date")[0], filters.get("posting_date")[1])) or ""
-	conditions += (filters.get("delivery_note") and " AND dn.name = '%s' " % filters.get("delivery_note")) or ""
-	conditions += (filters.get("customer") and " AND dn.customer = '%s' " % filters.get("customer").replace("'", "'")) or ""
+	if filters.get("company"):
+		conditions += " AND dn.company = %(company)s"
+	if filters.get("posting_date"):
+		conditions += " AND dn.posting_date >= %(from_date)s AND dn.posting_date <= %(to_date)s"
+	if filters.get("delivery_note"):
+		conditions += " AND dn.name = %(delivery_note)s"
+	if filters.get("customer"):
+		conditions += " AND dn.customer = %(customer)s"
 
 	return conditions
+
+
+def get_condition_values(filters):
+	posting_date = filters.get("posting_date") or [None, None]
+	return {
+		"company": filters.get("company"),
+		"from_date": posting_date[0],
+		"to_date": posting_date[1],
+		"delivery_note": filters.get("delivery_note"),
+		"customer": filters.get("customer"),
+	}
 
 
 def set_defaults(row):
