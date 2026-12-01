@@ -134,7 +134,7 @@ class Issue(Document):
 		communication.save()
 
 	@frappe.whitelist()
-	def split_issue(self, subject, communication_id):
+	def split_issue(self, subject: str, communication_id: str):
 		# Bug: Pressing enter doesn't send subject
 		from copy import deepcopy
 
@@ -230,7 +230,7 @@ class Issue(Document):
 				frappe.msgprint(_("Service Level Agreement has been changed to {0}.").format(self.service_level_agreement))
 
 	@frappe.whitelist()
-	def reset_service_level_agreement(self, reason, user):
+	def reset_service_level_agreement(self, reason: str, user: str):
 		if not frappe.db.get_single_value("Support Settings", "allow_resetting_service_level_agreement"):
 			frappe.throw(_("Allow Resetting Service Level Agreement from Support Settings."))
 
@@ -343,14 +343,14 @@ def set_service_level_agreement_variance(issue=None):
 
 
 @frappe.whitelist()
-def set_multiple_status(names, status):
+def set_multiple_status(names: str, status: str):
 	names = json.loads(names)
 	for name in names:
 		set_status(name, status)
 
 
 @frappe.whitelist()
-def set_status(name, status):
+def set_status(name: str, status: str):
 	st = frappe.get_doc("Issue", name)
 	st.status = status
 	st.save()
@@ -388,7 +388,7 @@ def is_holiday(date, holidays):
 
 
 @frappe.whitelist()
-def make_task(source_name, target_doc=None):
+def make_task(source_name: str, target_doc: str | Document | None = None):
 	return get_mapped_doc("Issue", source_name, {
 		"Issue": {
 			"doctype": "Task",
@@ -397,7 +397,7 @@ def make_task(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_issue_from_communication(communication, ignore_communication_links=False):
+def make_issue_from_communication(communication: str, ignore_communication_links: bool = False):
 	""" raise a issue from email """
 
 	doc = frappe.get_doc("Communication", communication)
