@@ -47,9 +47,9 @@ class TransactionBase(StatusUpdaterERP):
 				total_participants = frappe.get_all("Event Participants", filters={"parenttype": "Event", "parent": participation.parent})
 
 				if len(total_participants) <= 1:
-					frappe.db.sql("delete from `tabEvent` where name='%s'" % participation.parent)
+					frappe.db.sql("delete from `tabEvent` where name=%s", participation.parent)
 
-				frappe.db.sql("delete from `tabEvent Participants` where name='%s'" % participation.name)
+				frappe.db.sql("delete from `tabEvent Participants` where name=%s", participation.name)
 
 	def _add_calendar_event(self, opts):
 		opts = frappe._dict(opts)

@@ -96,9 +96,8 @@ def get_invoice_and_tds_amount(supplier, account, company, from_date, to_date):
 			select sum(credit)
 			from `tabGL Entry`
 			where account=%s and posting_date between %s and %s
-				and company=%s and credit > 0 and voucher_no in ({0})
-		""".format(", ".join(["'%s'" % d for d in vouchers])),
-			(account, from_date, to_date, company))[0][0])
+				and company=%s and credit > 0 and voucher_no in %s
+		""", (account, from_date, to_date, company, tuple(vouchers)))[0][0])
 
 	debit_note_amount = get_debit_note_amount([supplier], from_date, to_date, company=company)
 

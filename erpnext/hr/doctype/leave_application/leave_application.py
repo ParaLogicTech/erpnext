@@ -791,11 +791,13 @@ def add_department_leaves(events, start, end, employee, company):
 	department_employees = frappe.db.sql_list("""select name from tabEmployee where department=%s
 		and company=%s""", (department, company))
 
-	filter_conditions = ' and employee in ("%s")' % '", "'.join(department_employees)
-	add_leaves(events, start, end, filter_conditions=filter_conditions)
+	if not department_employees:
+		return
+
+	add_leaves(events, start, end, employees=department_employees)
 
 
-def add_leaves(events, start, end, filter_conditions=None):
+def add_leaves(events, start, end, filter_conditions=None, employees=None):
 	conditions = []
 
 	if not cint(frappe.db.get_value("HR Settings", None, "show_leaves_of_all_department_members_in_calendar")):
@@ -818,7 +820,12 @@ def add_leaves(events, start, end, filter_conditions=None):
 	if filter_conditions:
 		query += filter_conditions
 
-	for d in frappe.db.sql(query, {"start": start, "end": end}, as_dict=True):
+	values = {"start": start, "end": end}
+	if employees:
+		query += " and employee in %(employees)s"
+		values["employees"] = tuple(employees)
+
+	for d in frappe.db.sql(query, values, as_dict=True):
 		e = {
 			"name": d.name,
 			"doctype": "Leave Application",
