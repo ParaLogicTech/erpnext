@@ -1,4 +1,4 @@
-# Coverage is reported, not enforced: Codecov's checks never fail a PR
+# Coverage is collected on version-15's runs only, not on PRs (see server-tests.yml), and reported, not enforced
 # Each of the 5 test builds uploads a part of the coverage: wait for all of them before reporting
 codecov:
   notify:

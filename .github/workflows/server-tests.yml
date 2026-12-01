@@ -166,6 +166,10 @@ jobs:
       matrix:
         build: [1, 2, 3, 4, 5]
 
+    # Coverage about doubles the tests' time, so only version-15's runs (pushes, the weekly run) collect it
+    env:
+      WITH_COVERAGE: ${{ github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' }}
+
     services:
       mariadb:
         image: mariadb:10.6.24
@@ -224,7 +228,7 @@ jobs:
             --total-builds 5 \
             --timings "${GITHUB_WORKSPACE}/test-timings.json" \
             --timings-out test-timings-${{ matrix.build }}.json \
-            --with-coverage
+            ${{ env.WITH_COVERAGE == 'true' && '--with-coverage' || '' }}
 
       - name: Upload Test Timings
         if: ${{ always() }}
@@ -238,6 +242,7 @@ jobs:
       # Bench runs commands from sites/, so that's where coverage.xml is written. Codecov merges the builds' uploads.
       # Not failing the job on upload errors: a Codecov outage shouldn't turn the tests red.
       - name: Upload Coverage
+        if: ${{ env.WITH_COVERAGE == 'true' }}
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -256,7 +261,8 @@ jobs:
           done
 
   # Only version-15's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
-  # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one
+  # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one.
+  # These runs collect coverage, so their times are about twice a PR's: the split only uses their proportions
   save-timings:
     name: Save Test Timings
     needs: [timings, test]
