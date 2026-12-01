@@ -118,7 +118,13 @@ def batches_use_naming_series():
 
 
 @frappe.whitelist()
-def get_batch_qty(batch_no=None, warehouse=None, item_code=None, posting_date=None, posting_time=None):
+def get_batch_qty(
+	batch_no: str | None = None,
+	warehouse: str | None = None,
+	item_code: str | None = None,
+	posting_date: str | None = None,
+	posting_time: str | None = None,
+):
 	"""Returns batch actual qty if warehouse is passed,
 		or returns dict of qty by warehouse if warehouse is None
 

@@ -9,7 +9,14 @@ from frappe.utils.nestedset import get_root_of
 
 
 @frappe.whitelist()
-def get_items(start, page_length, price_list, item_group, search_value="", pos_profile=None):
+def get_items(
+	start: int,
+	page_length: int,
+	price_list: str,
+	item_group: str,
+	search_value: str = "",
+	pos_profile: str | None = None,
+):
 	data = dict()
 	warehouse = ""
 	display_items_in_stock = 0
