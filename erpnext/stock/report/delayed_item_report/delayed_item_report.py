@@ -23,6 +23,9 @@ class DelayedItemReport:
 		conditions = ""
 
 		doctype = self.filters.get("based_on")
+		if doctype not in ["Delivery Note", "Sales Invoice"]:
+			frappe.throw(_("Invalid Based On {0}").format(doctype))
+
 		child_doc = "%s Item" % doctype
 
 		if doctype == "Sales Invoice":

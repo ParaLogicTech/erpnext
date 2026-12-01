@@ -1,11 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import json
-
 import frappe
 from frappe import _
-from frappe.desk.search import sanitize_searchfield
 from frappe.model.document import Document
 
 
@@ -24,9 +21,9 @@ class BankGuarantee(Document):
 
 
 @frappe.whitelist()
-def get_vouchar_detials(column_list, doctype, docname):
-	column_list = json.loads(column_list)
-	for col in column_list:
-		sanitize_searchfield(col)
-	return frappe.db.sql(""" select {columns} from `tab{doctype}` where name=%s"""
-		.format(columns=", ".join(column_list), doctype=doctype), docname, as_dict=1)[0]
+def get_vouchar_detials(column_list: str | list, doctype: str, docname: str):
+	if doctype not in ["Sales Order", "Purchase Order"]:
+		frappe.throw(_("Reference Document Type must be Sales Order or Purchase Order"))
+
+	frappe.has_permission(doctype, "read", docname, throw=True)
+	return frappe.db.get_value(doctype, docname, frappe.parse_json(column_list), as_dict=1)

@@ -61,7 +61,12 @@ class QualityProcedure(NestedSet):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, parent_quality_procedure=None, is_root=False):
+def get_children(
+	doctype: str,
+	parent: str | None = None,
+	parent_quality_procedure: str | None = None,
+	is_root: bool | str | None = False,
+):
 	if parent is None or parent == "All Quality Procedures":
 		parent = ""
 
@@ -70,11 +75,10 @@ def get_children(doctype, parent=None, parent_quality_procedure=None, is_root=Fa
 			name as value,
 			is_group as expandable
 		from
-			`tab{doctype}`
+			`tabQuality Procedure`
 		where
 			ifnull(parent_quality_procedure, "")={parent}
 		""".format(
-			doctype=doctype,
 			parent=frappe.db.escape(parent),
 		), as_dict=1)
 

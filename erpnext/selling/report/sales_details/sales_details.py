@@ -23,6 +23,8 @@ class SalesPurchaseDetailsReport:
 			self.filters.doctype = doctype
 		if not self.filters.doctype:
 			frappe.throw(_("DocType not provided"))
+		if self.filters.doctype not in ["Sales Order", "Delivery Note", "Sales Invoice", "Purchase Order", "Purchase Receipt", "Purchase Invoice"]:
+			frappe.throw(_("Invalid DocType {0}").format(self.filters.doctype))
 
 		self.doc_meta = frappe.get_meta(self.filters.doctype)
 		self.item_meta = frappe.get_meta(self.filters.doctype + " Item")

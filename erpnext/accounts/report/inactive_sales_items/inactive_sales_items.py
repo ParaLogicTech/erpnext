@@ -108,7 +108,11 @@ def get_data(filters):
 def get_sales_details(filters):
 	item_details_map = {}
 
-	date_field = "s.transaction_date" if filters["based_on"] == "Sales Order" else "s.posting_date"
+	doctype = filters["based_on"]
+	if doctype not in ["Sales Order", "Sales Invoice"]:
+		frappe.throw(_("Invalid Based On {0}").format(doctype))
+
+	date_field = "s.transaction_date" if doctype == "Sales Order" else "s.posting_date"
 
 	sales_data = frappe.db.sql("""
 		select s.territory, s.customer, si.item_group, si.item_code, si.qty, {date_field} as last_order_date,
@@ -116,7 +120,7 @@ def get_sales_details(filters):
 		from `tab{doctype}` s, `tab{doctype} Item` si
 		where s.name = si.parent and s.docstatus = 1
 		order by days_since_last_order """  # nosec
-		.format(date_field=date_field, doctype=filters["based_on"]), as_dict=1)
+		.format(date_field=date_field, doctype=doctype), as_dict=1)
 
 	for d in sales_data:
 		item_details_map.setdefault((d.territory, d.item_code), d)

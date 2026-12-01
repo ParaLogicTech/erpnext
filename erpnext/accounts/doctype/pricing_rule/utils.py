@@ -54,6 +54,10 @@ def _get_pricing_rules(apply_on, args, values):
 	if not args.get(apply_on_field):
 		return []
 
+	selling_or_buying = args.selling_or_buying
+	if selling_or_buying not in ["selling", "buying"]:
+		frappe.throw(_("Invalid Selling or Buying value {0}").format(selling_or_buying))
+
 	child_table = f"`tabPricing Rule {apply_on}`"
 
 	item_conditions = []
@@ -110,7 +114,7 @@ def _get_pricing_rules(apply_on, args, values):
 				or (({other_item_conditions}) and ifnull(`tabPricing Rule`.apply_rule_on_other, '') != '')
 			)
 			and `tabPricing Rule`.disable = 0
-			and `tabPricing Rule`.{args.selling_or_buying} = 1
+			and `tabPricing Rule`.{selling_or_buying} = 1
 			{parent_doc_conditions}
 			{warehouse_conditions}
 		order by `tabPricing Rule`.priority desc, `tabPricing Rule`.name desc

@@ -17,6 +17,9 @@ def execute(filters=None):
 class Analytics:
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or {})
+		if self.filters.doctype not in ["Sales Order", "Delivery Note", "Sales Invoice", "Purchase Order", "Purchase Receipt", "Purchase Invoice"]:
+			frappe.throw(_("Invalid Document Type {0}").format(self.filters.doctype))
+
 		self.date_field = "transaction_date" \
 			if self.filters.doctype in ["Sales Order", "Purchase Order"] else "posting_date"
 		self.months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

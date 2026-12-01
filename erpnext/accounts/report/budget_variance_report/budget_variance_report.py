@@ -7,10 +7,14 @@ import frappe
 from frappe import _
 from frappe.utils import flt, formatdate, getdate
 
+from erpnext.accounts.doctype.budget.budget import validate_budget_against
+
 
 def execute(filters=None):
 	if not filters:
 		filters = {}
+
+	validate_budget_against(filters.get("budget_against"))
 
 	columns = get_columns(filters)
 	if filters.get("budget_against_filter"):

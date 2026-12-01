@@ -19,12 +19,23 @@ class DuplicateBudgetError(frappe.ValidationError):
 	pass
 
 
+def get_budget_against_doctypes():
+	"""Cost Center, Project and the Accounting Dimensions' DocTypes: the options of Budget's Budget Against"""
+	return [d for d in frappe.get_meta("Budget").get_options("budget_against").split("\n") if d]
+
+
+def validate_budget_against(budget_against):
+	if budget_against not in get_budget_against_doctypes():
+		frappe.throw(_("Invalid Budget Against {0}").format(budget_against))
+
+
 class Budget(Document):
 	def autoname(self):
 		self.name = make_autoname(self.get(frappe.scrub(self.budget_against))
 			+ "/" + self.fiscal_year + "/.###")
 
 	def validate(self):
+		validate_budget_against(self.budget_against)
 		if not self.get(frappe.scrub(self.budget_against)):
 			frappe.throw(_("{0} is mandatory").format(self.budget_against))
 		self.validate_duplicate()

@@ -5,6 +5,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, formatdate, getdate
 
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.report.financial_statements import filter_accounts, filter_out_zero_value_rows
 from erpnext.accounts.report.trial_balance.trial_balance import validate_filters
 
@@ -14,6 +15,10 @@ value_fields = ("income", "expense", "gross_profit_loss")
 def execute(filters=None):
 	if not filters.get("based_on"):
 		filters["based_on"] = "Cost Center"
+
+	based_on_doctypes = ["Cost Center", "Project"] + [d.document_type for d in get_accounting_dimensions(as_list=False)]
+	if filters.based_on not in based_on_doctypes:
+		frappe.throw(_("Invalid Based On {0}").format(filters.based_on))
 
 	based_on = filters.based_on.replace(" ", "_").lower()
 	validate_filters(filters)

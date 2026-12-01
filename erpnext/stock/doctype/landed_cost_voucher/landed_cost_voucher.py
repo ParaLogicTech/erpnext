@@ -191,6 +191,10 @@ class LandedCostVoucher(AccountsController):
 
 		for pr in self.get("purchase_receipts"):
 			if pr.receipt_document_type and pr.receipt_document:
+				receipt_document_type = pr.receipt_document_type
+				if receipt_document_type not in ["Purchase Receipt", "Purchase Invoice"]:
+					frappe.throw(_("Row #{0}: Invalid Receipt Document Type {1}").format(pr.idx, receipt_document_type))
+
 				filter_values["receipt_document"] = pr.receipt_document
 
 				pr_items = frappe.db.sql("""
@@ -204,7 +208,7 @@ class LandedCostVoucher(AccountsController):
 					inner join tabItem i on i.name = pr_item.item_code and i.is_stock_item = 1
 					where pr_item.parent = %(receipt_document)s {conditions}
 					order by pr_item.idx
-				""".format(doctype=pr.receipt_document_type, conditions=conditions), filter_values, as_dict=True)
+				""".format(doctype=receipt_document_type, conditions=conditions), filter_values, as_dict=True)
 
 				for d in pr_items:
 					item = self.append("items")
