@@ -116,7 +116,7 @@ class SalesPersonERP(SalesPerson):
 
 
 @frappe.whitelist()
-def get_sales_person_commission_details(sales_person=None):
+def get_sales_person_commission_details(sales_person: str | None = None):
 	out = frappe._dict()
 
 	if sales_person:
@@ -130,7 +130,7 @@ def get_sales_person_commission_details(sales_person=None):
 
 
 @frappe.whitelist()
-def get_employee_details(employee):
+def get_employee_details(employee: str | None):
 	employee_details = frappe.db.get_value("Employee", employee, [
 		"employee_name", "branch", "department", "designation", "user_id",
 		"cell_number", "prefered_email", "company_email", "personal_email",

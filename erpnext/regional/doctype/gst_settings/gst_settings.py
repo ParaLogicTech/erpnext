@@ -61,7 +61,7 @@ def send_gstin_reminder_to_all_parties():
 
 
 @frappe.whitelist()
-def send_gstin_reminder(party_type, party):
+def send_gstin_reminder(party_type: str, party: str):
 	"""Send GSTIN reminder to one party (called from Customer, Supplier form)"""
 	frappe.has_permission(party_type, throw=True)
 	email = _send_gstin_reminder(party_type, party)

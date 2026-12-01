@@ -1,6 +1,7 @@
 import frappe
 from crm.crm.doctype.lead.lead import Lead
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 
 
@@ -77,7 +78,7 @@ def get_customer_from_lead(lead, throw=False):
 
 
 @frappe.whitelist()
-def make_customer(source_name, target_doc=None):
+def make_customer(source_name: str, target_doc: str | Document | None = None):
 	return _make_customer(source_name, target_doc)
 
 
@@ -106,7 +107,7 @@ def _make_customer(source_name, target_doc=None, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def set_customer_for_lead(lead, customer):
+def set_customer_for_lead(lead: str, customer: str | None):
 	lead_doc = frappe.get_doc("Lead", lead)
 
 	lead_doc.update_customer_reference(customer)
@@ -121,7 +122,7 @@ def set_customer_for_lead(lead, customer):
 
 
 @frappe.whitelist()
-def make_quotation(source_name, target_doc=None):
+def make_quotation(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		add_sales_person_from_source(source, target)
 		target.run_method("set_missing_values")

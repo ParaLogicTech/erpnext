@@ -176,7 +176,8 @@ def get_place_of_supply(party_details, doctype):
 
 
 @frappe.whitelist()
-def get_regional_address_details(party_details, doctype, company, return_taxes=None):
+def get_regional_address_details(party_details: str | frappe._dict | dict, doctype: str | None, company: str | None,
+		return_taxes: bool | None = None):
 
 	if isinstance(party_details, str):
 		party_details = json.loads(party_details)
@@ -477,7 +478,7 @@ def get_ewb_data(dt, dn):
 
 
 @frappe.whitelist()
-def generate_ewb_json(dt, dn):
+def generate_ewb_json(dt: str, dn: str):
 	dn = json.loads(dn)
 	return get_ewb_data(dt, dn)
 
@@ -504,7 +505,7 @@ def download_ewb_json():
 
 
 @frappe.whitelist()
-def get_gstins_for_company(company):
+def get_gstins_for_company(company: str | None):
 	company_gstins = []
 	if company:
 		company_gstins = frappe.db.sql("""select
@@ -682,7 +683,7 @@ def validate_state_code(state_code, address):
 
 
 @frappe.whitelist()
-def get_gst_accounts(company, account_wise=False):
+def get_gst_accounts(company: str | None, account_wise: bool = False):
 	gst_accounts = frappe._dict()
 	gst_settings_accounts = frappe.get_all("GST Account",
 		filters={"parent": "GST Settings", "company": company},
