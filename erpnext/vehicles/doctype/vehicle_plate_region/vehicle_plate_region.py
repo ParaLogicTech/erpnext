@@ -61,7 +61,7 @@ class VehiclePlateRegion(Document):
 
 
 @frappe.whitelist()
-def get_license_plate_with_prefix(vehicle_plate_region, license_plate):
+def get_license_plate_with_prefix(vehicle_plate_region: str | None, license_plate: str | None):
 	license_plate = format_vehicle_id(license_plate)
 
 	prefixes = get_region_prefixes()

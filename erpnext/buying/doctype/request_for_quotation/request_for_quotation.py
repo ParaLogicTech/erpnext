@@ -6,6 +6,7 @@ import frappe
 from frappe import _
 from frappe.core.doctype.communication.email import make
 from frappe.desk.form.load import get_attachments
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, get_url
 from frappe.utils.print_format import download_pdf
@@ -161,7 +162,7 @@ class RequestforQuotation(BuyingController):
 		return attachments
 
 	@frappe.whitelist()
-	def update_rfq_supplier_status(self, sup_name=None):
+	def update_rfq_supplier_status(self, sup_name: str | None = None):
 		for supplier in self.suppliers:
 			if sup_name is None or supplier.supplier == sup_name:
 				if supplier.quote_status != _("No Quote"):
@@ -184,7 +185,7 @@ class RequestforQuotation(BuyingController):
 
 
 @frappe.whitelist()
-def send_supplier_emails(rfq_name):
+def send_supplier_emails(rfq_name: str):
 	check_portal_enabled("Request for Quotation")
 	rfq = frappe.get_doc("Request for Quotation", rfq_name)
 	if rfq.docstatus == 1:
@@ -199,7 +200,7 @@ def check_portal_enabled(reference_doctype):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_supplier_contacts(doctype, txt, searchfield, start, page_len, filters):
+def get_supplier_contacts(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	return frappe.db.sql("""select `tabContact`.name from `tabContact`, `tabDynamic Link`
 		where `tabDynamic Link`.link_doctype = 'Supplier' and (`tabDynamic Link`.link_name=%(name)s
 		and `tabDynamic Link`.link_name like %(txt)s) and `tabContact`.name = `tabDynamic Link`.parent
@@ -208,7 +209,7 @@ def get_supplier_contacts(doctype, txt, searchfield, start, page_len, filters):
 
 # This method is used to make supplier quotation from material request form.
 @frappe.whitelist()
-def make_supplier_quotation(source_name, for_supplier, target_doc=None):
+def make_supplier_quotation(source_name: str, for_supplier: str, target_doc: str | Document | None = None):
 	def postprocess(source, target_doc):
 		target_doc.supplier = for_supplier
 		args = get_party_details(party_type="Supplier", party=for_supplier, company=source.company, ignore_permissions=True)
@@ -236,7 +237,7 @@ def make_supplier_quotation(source_name, for_supplier, target_doc=None):
 
 
 @frappe.whitelist()
-def get_pdf(doctype, name, supplier_idx):
+def get_pdf(doctype: str, name: str, supplier_idx: str | int):
 	doc = get_rfq_doc(doctype, name, supplier_idx)
 	if doc:
 		download_pdf(doctype, name, doc=doc)
@@ -251,7 +252,7 @@ def get_rfq_doc(doctype, name, supplier_idx):
 
 
 @frappe.whitelist()
-def get_item_from_material_requests_based_on_supplier(source_name, target_doc=None):
+def get_item_from_material_requests_based_on_supplier(source_name: str, target_doc: str | Document | None = None):
 	mr_items_list = frappe.db.sql("""
 		SELECT
 			mr.name, mr_item.item_code

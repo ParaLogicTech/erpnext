@@ -235,7 +235,7 @@ def split_vehicle_items_by_qty(doc):
 
 
 @frappe.whitelist()
-def validate_duplicate_vehicle(fieldname, value, exclude=None, throw=False):
+def validate_duplicate_vehicle(fieldname: str, value: str | None, exclude: str | None = None, throw: bool = False):
 	if not value:
 		return
 
@@ -258,7 +258,7 @@ def validate_duplicate_vehicle(fieldname, value, exclude=None, throw=False):
 
 
 @frappe.whitelist()
-def warn_vehicle_reserved(vehicle, customer=None, throw=False):
+def warn_vehicle_reserved(vehicle: str | None, customer: str | None = None, throw: bool = False):
 	vehicle_details = frappe.db.get_value("Vehicle", vehicle,
 		["is_reserved", "reserved_customer", "reserved_customer_name"], as_dict=1)
 
@@ -278,7 +278,7 @@ def warn_vehicle_reserved(vehicle, customer=None, throw=False):
 
 
 @frappe.whitelist()
-def warn_vehicle_reserved_by_sales_person(vehicle, sales_person=None, throw=False):
+def warn_vehicle_reserved_by_sales_person(vehicle: str | None, sales_person: str | None = None, throw: bool = False):
 	vehicle_details = frappe.db.get_value("Vehicle", vehicle,
 		["is_reserved", "reserved_sales_person"], as_dict=1)
 
@@ -293,7 +293,7 @@ def warn_vehicle_reserved_by_sales_person(vehicle, sales_person=None, throw=Fals
 
 
 @frappe.whitelist()
-def get_vehicle_make_model(item_code):
+def get_vehicle_make_model(item_code: str | None):
 	out = frappe._dict({
 		"item_name": None,
 		"variant_of": None,
@@ -315,7 +315,7 @@ def get_vehicle_make_model(item_code):
 
 
 @frappe.whitelist()
-def get_vehicle_image(vehicle=None, item_code=None):
+def get_vehicle_image(vehicle: str | None = None, item_code: str | None = None):
 	image = None
 
 	if vehicle:
