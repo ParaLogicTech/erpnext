@@ -362,7 +362,7 @@ def get_maintenance_schedule_opportunity(maintenance_schedule, row):
 
 
 @frappe.whitelist()
-def make_maintenance_opportunity(maintenance_schedule, row):
+def make_maintenance_opportunity(maintenance_schedule: str | Document, row: str):
 	if isinstance(maintenance_schedule, Document):
 		schedule_doc = maintenance_schedule
 	else:

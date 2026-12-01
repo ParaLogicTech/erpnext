@@ -1,5 +1,4 @@
 import inspect
-import json
 
 import frappe
 from frappe.utils import cint
@@ -50,11 +49,10 @@ def get_company_address_doc(args=None):
 
 
 @frappe.whitelist()
-def get_company_address(args):
+def get_company_address(address_args: str | dict):
 	from crm.crm.utils import get_primary_address
 
-	if isinstance(args, str):
-		args = json.loads(args)
+	args = frappe.parse_json(address_args)
 
 	shipping_address = cint(args.get("is_shipping_address"))
 

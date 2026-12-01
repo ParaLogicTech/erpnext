@@ -7,11 +7,11 @@ from frappe.utils import cstr
 
 @frappe.whitelist()
 def find_customer_or_lead(
-	customer_id=None,
-	email_id=None,
-	mobile_no=None,
-	national_id=None,
-	customer_type=None,
+	customer_id: str | None = None,
+	email_id: str | None = None,
+	mobile_no: str | None = None,
+	national_id: str | None = None,
+	customer_type: str | None = None,
 ):
 	return get_customer_or_lead(
 		customer_id=customer_id,
