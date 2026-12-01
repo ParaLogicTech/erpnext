@@ -162,6 +162,32 @@ class TestBatch(FrappeTestCase):
 
 		self.assertEqual(get_batch_qty("batch a", "_Test Warehouse - _TC"), 90)
 
+	def test_get_batch_qty_on_posting_date_and_time(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		item_code, batch_no, warehouse = "ITEM-BATCH-ON-DATE", "batch on date", "_Test Warehouse - _TC"
+		self.make_batch_item(item_code)
+		frappe.get_doc({"doctype": "Batch", "item": item_code, "batch_id": batch_no}).insert()
+		make_stock_entry(item_code=item_code, target=warehouse, qty=90, basic_rate=10, batch_no=batch_no,
+			posting_date="2026-11-10", posting_time="10:00:00")
+		make_stock_entry(item_code=item_code, source=warehouse, qty=30, batch_no=batch_no,
+			posting_date="2026-11-12", posting_time="10:00:00")
+
+		def get_qty(posting_date, posting_time, **kwargs):
+			return get_batch_qty(posting_date=posting_date, posting_time=posting_time, **kwargs)
+
+		# batch and warehouse
+		self.assertEqual(get_qty("2026-11-10", "09:59:59", batch_no=batch_no, warehouse=warehouse), 0)
+		self.assertEqual(get_qty("2026-11-10", "10:00:00", batch_no=batch_no, warehouse=warehouse), 90)
+		self.assertEqual(get_qty("2026-11-12", "10:00:00", batch_no=batch_no, warehouse=warehouse), 60)
+
+		# batch only, by warehouse
+		self.assertEqual(get_qty("2026-11-11", "00:00:00", batch_no=batch_no), [{"warehouse": warehouse, "qty": 90}])
+
+		# item and warehouse, by batch
+		self.assertEqual(get_qty("2026-11-11", "00:00:00", item_code=item_code, warehouse=warehouse),
+			[{"batch_no": batch_no, "qty": 90}])
+
 	@classmethod
 	def make_new_batch_and_entry(cls, item_name, batch_name, warehouse):
 		"""Make a new stock entry for given target warehouse and batch name of item"""
