@@ -4,7 +4,6 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.report.department_analytics.department_analytics import execute
 
 
@@ -15,9 +14,8 @@ class TestDepartmentAnalytics(FrappeTestCase):
 
 		self.department = frappe.get_doc({"doctype": "Department", "department_name": "_Test Analytics Department",
 			"company": "_Test Company"}).insert().name
-		self.employee = make_employee("test_department_analytics@example.com", company="_Test Company")
-		frappe.db.set_value("Employee", self.employee, "department", self.department)
-		self.other_employee = make_employee("test_department_analytics_other@example.com", company="_Test Company")
+		self.employee = make_employee("_Test Analytics Employee", department=self.department)
+		self.other_employee = make_employee("_Test Analytics Other Employee")
 
 	def test_employees_of_department(self):
 		_columns, data, _message, chart = execute({"company": "_Test Company", "department": self.department})
@@ -33,3 +31,18 @@ class TestDepartmentAnalytics(FrappeTestCase):
 
 		employees = [row[0] for row in execute({"company": "_Test Company 1"})[1]]
 		self.assertNotIn(self.employee, employees)
+
+
+def make_employee(first_name, **kwargs):
+	# Without a user: creating one can send a welcome email, which commits
+	return frappe.get_doc({
+		"doctype": "Employee",
+		"naming_series": "EMP-",
+		"first_name": first_name,
+		"company": "_Test Company",
+		"date_of_birth": "1990-05-08",
+		"date_of_joining": "2013-01-01",
+		"gender": "Female",
+		"status": "Active",
+		**kwargs,
+	}).insert().name
