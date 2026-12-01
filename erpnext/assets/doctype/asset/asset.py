@@ -743,7 +743,7 @@ def create_asset_adjustment(asset, asset_category, company):
 	return asset_maintenance
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def transfer_asset(args):
 	args = json.loads(args)
 

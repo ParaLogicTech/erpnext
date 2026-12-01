@@ -9,7 +9,7 @@ class GSTHSNCode(Document):
 	pass
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def update_taxes_in_item_master(taxes, hsn_code):
 	items = frappe.get_list("Item", filters={
 		"gst_hsn_code": hsn_code,

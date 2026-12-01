@@ -93,7 +93,7 @@ class EmployeeCheckin(Document):
 			self.update(employee)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def add_log_based_on_employee_field(employee_field_value, timestamp, device_id=None, log_type=None,
 		skip_auto_attendance=0, employee_fieldname="attendance_device_id"):
 	"""Finds the relevant Employee using the employee field value and creates a Employee Checkin.

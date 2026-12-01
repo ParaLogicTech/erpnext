@@ -23,7 +23,7 @@ class GSTSettings(Document):
 		self.set_onload("data", data)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def send_reminder():
 	frappe.has_permission("GST Settings", throw=True)
 

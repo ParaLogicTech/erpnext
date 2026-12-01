@@ -85,7 +85,7 @@ class SalaryStructure(Document):
 
 		return employees
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def assign_salary_structure(self, company=None, grade=None, department=None, designation=None, employee=None,
 			from_date=None, base=None, variable=None, income_tax_slab=None):
 		employees = self.get_employees(company=company, grade=grade, department=department, designation=designation, name=employee)

@@ -1,44 +1,45 @@
 from frappe import _
 
-doctype_rule_map = {
-	"Item": {
-		"points": 5,
-		"for_doc_event": "New",
-	},
-	"Customer": {
-		"points": 5,
-		"for_doc_event": "New",
-	},
-	"Supplier": {
-		"points": 5,
-		"for_doc_event": "New",
-	},
-	"Lead": {
-		"points": 2,
-		"for_doc_event": "New",
-	},
-	"Sales Order": {
-		"points": 10,
-		"for_doc_event": "Submit",
-		"rule_name": _("On Sales Order Submission"),
-		"user_field": "modified_by",
-	},
-	"Purchase Order": {
-		"points": 10,
-		"for_doc_event": "Submit",
-		"rule_name": _("On Purchase Order Submission"),
-		"user_field": "modified_by",
-	},
-	"Task": {
-		"points": 5,
-		"condition": 'doc.status == "Completed"',
-		"rule_name": _("On Task Completion"),
-		"user_field": "completed_by",
-	},
-}
-
 
 def get_default_energy_point_rules():
+	# built per call, so rule names are translated in the language of the site being set up
+	doctype_rule_map = {
+		"Item": {
+			"points": 5,
+			"for_doc_event": "New",
+		},
+		"Customer": {
+			"points": 5,
+			"for_doc_event": "New",
+		},
+		"Supplier": {
+			"points": 5,
+			"for_doc_event": "New",
+		},
+		"Lead": {
+			"points": 2,
+			"for_doc_event": "New",
+		},
+		"Sales Order": {
+			"points": 10,
+			"for_doc_event": "Submit",
+			"rule_name": _("On Sales Order Submission"),
+			"user_field": "modified_by",
+		},
+		"Purchase Order": {
+			"points": 10,
+			"for_doc_event": "Submit",
+			"rule_name": _("On Purchase Order Submission"),
+			"user_field": "modified_by",
+		},
+		"Task": {
+			"points": 5,
+			"condition": 'doc.status == "Completed"',
+			"rule_name": _("On Task Completion"),
+			"user_field": "completed_by",
+		},
+	}
+
 	return [{
 		"doctype": "Energy Point Rule",
 		"reference_doctype": doctype,

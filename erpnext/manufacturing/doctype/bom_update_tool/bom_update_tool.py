@@ -85,8 +85,10 @@ class BOMUpdateTool(Document):
 		return list(set(bom_list))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def enqueue_replace_bom(args):
+	frappe.has_permission("BOM Update Tool", "write", throw=True)
+
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -95,8 +97,10 @@ def enqueue_replace_bom(args):
 	frappe.msgprint(_("Queued for replacing the BOM. It may take a few minutes."))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def enqueue_update_cost():
+	frappe.has_permission("BOM Update Tool", "write", throw=True)
+
 	frappe.enqueue("erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.update_cost",
 		timeout=40000, queue="long")
 	frappe.msgprint(_("Queued for updating latest price in all Bill of Materials. It may take a few minutes."))

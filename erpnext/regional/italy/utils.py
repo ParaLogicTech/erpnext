@@ -1,6 +1,7 @@
 
 import json
-import os
+from io import BytesIO
+from zipfile import ZipFile
 
 import frappe
 from frappe import _
@@ -32,21 +33,19 @@ def update_itemised_tax_data(doc):
 
 
 @frappe.whitelist()
-def export_invoices(filters=None):
-	saved_xmls = []
+def export_invoices(filters: str | None = None):
+	attachments = []
 
-	invoices = frappe.get_all("Sales Invoice", filters=get_conditions(filters), fields=["*"])
+	invoices = frappe.get_list("Sales Invoice", filters=get_conditions(filters), fields=["*"])
 
 	for invoice in invoices:
-		attachments = get_e_invoice_attachments(invoice)
-		saved_xmls += [attachment.file_name for attachment in attachments]
+		attachments += get_e_invoice_attachments(invoice)
 
 	zip_filename = "{0}-einvoices.zip".format(frappe.utils.get_datetime().strftime("%Y%m%d_%H%M%S"))
 
-	download_zip(saved_xmls, zip_filename)
+	download_zip(attachments, zip_filename)
 
 
-@frappe.whitelist()
 def prepare_invoice(invoice, progressive_number):
 	# set company information
 	company = frappe.get_doc("Company", invoice.company)
@@ -122,22 +121,15 @@ def get_conditions(filters):
 	return conditions
 
 
-# TODO: Use function from frappe once PR #6853 is merged.
-def download_zip(files, output_filename):
-	from zipfile import ZipFile
-
-	input_files = [frappe.get_site_path("private", "files", filename) for filename in files]
-	output_path = frappe.get_site_path("private", "files", output_filename)
-
-	with ZipFile(output_path, "w") as output_zip:
-		for input_file in input_files:
-			output_zip.write(input_file, arcname=os.path.basename(input_file))
-
-	with open(output_path, "rb") as fileobj:
-		filedata = fileobj.read()
+def download_zip(attachments, output_filename):
+	zip_buffer = BytesIO()
+	with ZipFile(zip_buffer, "w") as output_zip:
+		for attachment in attachments:
+			file = frappe.get_doc("File", attachment.name)
+			output_zip.writestr(file.file_name, file.get_content())
 
 	frappe.local.response.filename = output_filename
-	frappe.local.response.filecontent = filedata
+	frappe.local.response.filecontent = zip_buffer.getvalue()
 	frappe.local.response.type = "download"
 
 
@@ -334,9 +326,10 @@ def prepare_and_attach_invoice(doc, replace=False):
 	return file
 
 
-@frappe.whitelist()
-def generate_single_invoice(docname):
+@frappe.whitelist(methods=["POST"])
+def generate_single_invoice(docname: str):
 	doc = frappe.get_doc("Sales Invoice", docname)
+	doc.check_permission("submit")
 
 	e_invoice = prepare_and_attach_invoice(doc, True)
 
@@ -344,13 +337,12 @@ def generate_single_invoice(docname):
 
 
 @frappe.whitelist()
-def download_e_invoice_file(file_name):
-	content = None
-	with open(frappe.get_site_path("private", "files", file_name)) as f:
-		content = f.read()
+def download_e_invoice_file(file_name: str):
+	file = frappe.get_last_doc("File", filters={"file_name": file_name, "attached_to_doctype": "Sales Invoice"})
+	frappe.has_permission("Sales Invoice", "read", file.attached_to_name, throw=True)
 
-	frappe.local.response.filename = file_name
-	frappe.local.response.filecontent = content
+	frappe.local.response.filename = file.file_name
+	frappe.local.response.filecontent = file.get_content()
 	frappe.local.response.type = "download"
 
 

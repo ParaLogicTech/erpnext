@@ -5,7 +5,10 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import delete_accounting_dimension
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
+	delete_accounting_dimension,
+	disable_dimension,
+)
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
@@ -107,11 +110,17 @@ class TestAccountingDimension(FrappeTestCase):
 		dimension.fieldname = "rd`branch"
 		self.assertRaises(frappe.ValidationError, dimension.insert)
 
+	def test_disable_dimension_permission(self):
+		doc = frappe.get_doc("Accounting Dimension", "Department")
+		frappe.set_user("Guest")
+		self.assertRaises(frappe.PermissionError, disable_dimension, doc.as_json())
+
 	def tearDown(self):
-		disable_dimension()
+		frappe.set_user("Administrator")
+		disable_test_dimensions()
 
 
-def disable_dimension():
+def disable_test_dimensions():
 	dimension1 = frappe.get_doc("Accounting Dimension", "Department")
 	dimension1.disabled = 1
 	dimension1.save()
