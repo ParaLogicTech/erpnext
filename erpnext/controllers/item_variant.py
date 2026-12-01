@@ -190,7 +190,7 @@ def create_variant(item, args):
 
 
 @frappe.whitelist(methods=["POST"])
-def enqueue_multiple_variant_creation(item, args):
+def enqueue_multiple_variant_creation(item: str, args: str):
 	# There can be innumerable attribute combinations, enqueue
 	if isinstance(args, str):
 		variants = json.loads(args)

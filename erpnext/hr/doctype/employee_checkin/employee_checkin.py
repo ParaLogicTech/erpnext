@@ -94,8 +94,8 @@ class EmployeeCheckin(Document):
 
 
 @frappe.whitelist(methods=["POST"])
-def add_log_based_on_employee_field(employee_field_value, timestamp, device_id=None, log_type=None,
-		skip_auto_attendance=0, employee_fieldname="attendance_device_id"):
+def add_log_based_on_employee_field(employee_field_value: str | int, timestamp: str, device_id: str | None = None,
+		log_type: str | None = None, skip_auto_attendance: str | int = 0, employee_fieldname: str = "attendance_device_id"):
 	"""Finds the relevant Employee using the employee field value and creates a Employee Checkin.
 
 	:param employee_field_value: The value to look for in employee field.

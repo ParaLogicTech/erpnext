@@ -744,8 +744,8 @@ def create_asset_adjustment(asset, asset_category, company):
 
 
 @frappe.whitelist(methods=["POST"])
-def transfer_asset(args):
-	args = json.loads(args)
+def transfer_asset(movement_details: str):
+	args = json.loads(movement_details)
 
 	if args.get("serial_no"):
 		args["quantity"] = len(args.get("serial_no").split("\n"))

@@ -503,7 +503,7 @@ class Company(NestedSet):
 
 
 @frappe.whitelist(methods=["POST"])
-def enqueue_replace_abbr(company, old, new):
+def enqueue_replace_abbr(company: str, old: str, new: str):
 	frappe.only_for("System Manager")
 
 	kwargs = dict(company=company, old=old, new=new, queue="long")

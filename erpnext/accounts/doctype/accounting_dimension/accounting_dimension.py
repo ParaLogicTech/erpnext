@@ -168,7 +168,7 @@ def delete_accounting_dimension(doc):
 
 
 @frappe.whitelist(methods=["POST"])
-def disable_dimension(doc):
+def disable_dimension(doc: str):
 	frappe.has_permission("Accounting Dimension", "write", throw=True)
 
 	if frappe.flags.in_test:

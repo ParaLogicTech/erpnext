@@ -337,7 +337,7 @@ def sanitize_address(address):
 
 
 @frappe.whitelist(methods=["POST"])
-def notify_customers(delivery_trip):
+def notify_customers(delivery_trip: str):
 	delivery_trip = frappe.get_doc("Delivery Trip", delivery_trip)
 	delivery_trip.check_permission("write")
 

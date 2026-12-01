@@ -1,7 +1,6 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import json
 
 import click
 import frappe
@@ -86,11 +85,10 @@ class BOMUpdateTool(Document):
 
 
 @frappe.whitelist(methods=["POST"])
-def enqueue_replace_bom(args):
+def enqueue_replace_bom(boms: str | dict):
 	frappe.has_permission("BOM Update Tool", "write", throw=True)
 
-	if isinstance(args, str):
-		args = json.loads(args)
+	args = frappe.parse_json(boms)
 
 	frappe.enqueue("erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.replace_bom",
 		args=args, timeout=40000, queue="long")

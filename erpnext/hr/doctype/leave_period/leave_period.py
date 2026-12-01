@@ -37,7 +37,8 @@ class LeavePeriod(Document):
 			frappe.throw(_("To Date can not be equal or less than From Date"))
 
 	@frappe.whitelist(methods=["POST"])
-	def grant_leave_allocation(self, grade=None, department=None, designation=None, employee=None, carry_forward=0):
+	def grant_leave_allocation(self, grade: str | None = None, department: str | None = None, designation: str | None = None,
+			employee: str | None = None, carry_forward: bool = False):
 		employee_records = self.get_employees({
 			"grade": grade,
 			"department": department,

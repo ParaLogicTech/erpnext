@@ -807,7 +807,7 @@ def make_purchase_invoice(source_name, target_doc=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def make_purchase_invoice_from_portal(purchase_order_name):
+def make_purchase_invoice_from_portal(purchase_order_name: str):
 	doc = get_mapped_purchase_invoice(purchase_order_name, ignore_permissions=True)
 	if doc.contact_email != frappe.session.user:
 		frappe.throw(_("Not Permitted"), frappe.PermissionError)
