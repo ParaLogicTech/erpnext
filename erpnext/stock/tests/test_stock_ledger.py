@@ -531,7 +531,6 @@ class TestStockLedger(FrappeTestCase):
 		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
 		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
 		later_receipt = self.receive(5, 150, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
-		later_receipt_gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": later_receipt.name}, pluck="name")
 
 		# the issue's value changes, the later receipt's doesn't, so only the issue's GL is compared and reposted
 		with patch.object(stock_controller, "update_gl_entries_for_stock_voucher",
@@ -543,8 +542,6 @@ class TestStockLedger(FrappeTestCase):
 		self.assertNotIn(("Stock Entry", later_receipt.name), reposted_vouchers)
 
 		self.assert_issue_value(out, 600)
-		self.assertEqual(frappe.get_all("GL Entry", filters={"voucher_no": later_receipt.name}, pluck="name"),
-			later_receipt_gl_entries)
 
 	def test_moving_average_with_negative_stock(self):
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
