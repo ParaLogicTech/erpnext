@@ -254,7 +254,7 @@ class Timesheet(Document):
 
 
 @frappe.whitelist()
-def make_sales_invoice(source_name, item_code=None, customer=None):
+def make_sales_invoice(source_name: str, item_code: str | None = None, customer: str | None = None):
 	ts_doc = frappe.get_doc("Timesheet", source_name)
 
 	if not ts_doc.total_billable_hours:
@@ -292,7 +292,7 @@ def make_sales_invoice(source_name, item_code=None, customer=None):
 
 
 @frappe.whitelist()
-def make_salary_slip(source_name, target_doc=None):
+def make_salary_slip(source_name: str, target_doc: str | Document | None = None):
 	doc = frappe.get_doc("Timesheet", source_name)
 
 	if not target_doc:
@@ -315,7 +315,7 @@ def make_salary_slip(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_activity_cost(employee=None, activity_type=None, fallback_to_default_cost=True):
+def get_activity_cost(employee: str | None = None, activity_type: str | None = None, fallback_to_default_cost: bool = True):
 	activity_cost = None
 
 	if employee and activity_type:
@@ -367,7 +367,7 @@ def _get_activity_cost(employee=None, activity_type=None, cache=True):
 
 
 @frappe.whitelist()
-def get_projectwise_timesheet_data(project=None, timesheet=None):
+def get_projectwise_timesheet_data(project: str | None = None, timesheet: str | None = None):
 	condition = ""
 	if project:
 		condition += "AND tsd.project = %(project)s "
@@ -386,7 +386,7 @@ def get_projectwise_timesheet_data(project=None, timesheet=None):
 
 
 @frappe.whitelist()
-def get_timesheet_data(name, project):
+def get_timesheet_data(name: str, project: str | None):
 	data = None
 	if project and project != "":
 		data = get_projectwise_timesheet_data(project, name)
@@ -401,7 +401,7 @@ def get_timesheet_data(name, project):
 
 
 @frappe.whitelist()
-def get_events(start, end, filters=None):
+def get_events(start: str, end: str, filters: str | list | None = None):
 	from frappe.desk.calendar import get_event_conditions
 
 	from erpnext.controllers.queries import get_match_cond

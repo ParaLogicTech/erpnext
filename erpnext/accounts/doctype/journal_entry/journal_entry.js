@@ -465,7 +465,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 					reference_name: cstr(row.reference_name),
 					debit: flt(row.debit_in_account_currency),
 					credit: flt(row.credit_in_account_currency),
-					exchange_rate: row.exchange_rate,
+					exchange_rate: flt(row.exchange_rate),
 				},
 				callback: (r) => {
 					if (r.message) {
@@ -497,7 +497,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 					company: this.frm.doc.company,
 					debit: flt(row.debit_in_account_currency),
 					credit: flt(row.credit_in_account_currency),
-					exchange_rate: row.exchange_rate,
+					exchange_rate: flt(row.exchange_rate),
 					cost_center: row.cost_center,
 				},
 				callback: (r) => {

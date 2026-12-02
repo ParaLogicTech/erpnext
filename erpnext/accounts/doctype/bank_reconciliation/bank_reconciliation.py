@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -534,7 +536,7 @@ class BankReconciliation(Document):
 
 
 @frappe.whitelist()
-def get_opening_balance(bank_account, from_date):
+def get_opening_balance(bank_account: str | None, from_date: str | datetime.date | None):
 	if not bank_account or not from_date:
 		return 0
 
@@ -555,7 +557,7 @@ def get_opening_balance(bank_account, from_date):
 
 
 @frappe.whitelist()
-def get_last_clearance_date(bank_account):
+def get_last_clearance_date(bank_account: str | None):
 	if not bank_account:
 		return None
 

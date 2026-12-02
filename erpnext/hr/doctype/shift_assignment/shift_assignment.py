@@ -93,7 +93,7 @@ class ShiftAssignment(Document):
 
 
 @frappe.whitelist()
-def get_events(start, end, filters=None):
+def get_events(start: str, end: str, filters: str | list | None = None):
 	from frappe.desk.calendar import get_event_conditions
 
 	conditions = get_event_conditions("Shift Assignment", filters)

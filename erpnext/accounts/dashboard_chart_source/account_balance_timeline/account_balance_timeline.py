@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, cstr, formatdate, get_link_to_form, getdate
@@ -280,14 +282,14 @@ def get_dates_from_timegrain(from_date, to_date, timegrain):
 @frappe.whitelist()
 @cache_source
 def get(
-	chart_name=None,
-	chart=None,
-	no_cache=None,
-	filters=None,
-	from_date=None,
-	to_date=None,
-	timespan=None,
-	time_interval=None,
-	heatmap_year=None,
+	chart_name: str | None = None,
+	chart: str | dict | None = None,
+	no_cache: bool | None = None,
+	filters: str | dict | None = None,
+	from_date: str | datetime.date | None = None,
+	to_date: str | datetime.date | None = None,
+	timespan: str | None = None,
+	time_interval: str | None = None,
+	heatmap_year: str | int | None = None,
 ):
 	return AccountBalanceTimeline(chart_name, chart, from_date, to_date, filters, timespan, time_interval).run()

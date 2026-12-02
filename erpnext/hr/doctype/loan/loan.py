@@ -253,15 +253,23 @@ def get_monthly_repayment_amount(repayment_method, loan_amount, rate_of_interest
 
 
 @frappe.whitelist()
-def get_loan_application(loan_application):
+def get_loan_application(loan_application: str):
 	loan = frappe.get_doc("Loan Application", loan_application)
 	if loan:
 		return loan.as_dict()
 
 
 @frappe.whitelist()
-def make_repayment_entry(payment_rows, loan, company, loan_account, applicant_type, applicant,
-	payment_account=None, interest_income_account=None):
+def make_repayment_entry(
+	payment_rows: str,
+	loan: str,
+	company: str,
+	loan_account: str,
+	applicant_type: str,
+	applicant: str,
+	payment_account: str | None = None,
+	interest_income_account: str | None = None,
+):
 
 	if isinstance(payment_rows, str):
 		payment_rows_list = json.loads(payment_rows)
@@ -317,7 +325,15 @@ def make_repayment_entry(payment_rows, loan, company, loan_account, applicant_ty
 
 
 @frappe.whitelist()
-def make_jv_entry(loan, company, loan_account, applicant_type, applicant, loan_amount, payment_account=None):
+def make_jv_entry(
+	loan: str,
+	company: str,
+	loan_account: str,
+	applicant_type: str,
+	applicant: str,
+	loan_amount: float,
+	payment_account: str | None = None,
+):
 	journal_entry = frappe.new_doc("Journal Entry")
 	journal_entry.voucher_type = "Bank Entry"
 	journal_entry.user_remark = _("Against Loan: {0}").format(loan)

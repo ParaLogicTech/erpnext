@@ -2,6 +2,7 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
+from collections.abc import Callable
 
 import frappe
 import frappe.utils
@@ -808,7 +809,7 @@ class SalesOrder(SellingController):
 			frappe.throw("\n".join(exc_list))
 
 	@frappe.whitelist()
-	def get_work_order_items(self, for_raw_material_request=False, item_condition=None):
+	def get_work_order_items(self, for_raw_material_request: bool = False, item_condition: Callable | None = None):
 		"""Returns items with BOM that already do not have a linked work order"""
 		work_order_items = []
 		item_codes = [i.item_code for i in self.items]
@@ -926,7 +927,7 @@ class SalesOrder(SellingController):
 
 
 @frappe.whitelist()
-def update_status(status, name):
+def update_status(status: str, name: str):
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("submit")
 	so.run_method("update_status", status)
@@ -935,7 +936,7 @@ def update_status(status, name):
 
 
 @frappe.whitelist()
-def close_or_unclose_sales_orders(names, status):
+def close_or_unclose_sales_orders(names: str, status: str):
 	if not frappe.has_permission("Sales Order", "submit"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
@@ -966,7 +967,7 @@ def get_requested_item_qty(sales_order):
 
 
 @frappe.whitelist()
-def make_material_request(source_name, target_doc=None):
+def make_material_request(source_name: str, target_doc: str | Document | None = None):
 	requested_item_qty_map = get_requested_item_qty(source_name)
 
 	def get_pending_qty(source):
@@ -1024,7 +1025,7 @@ def make_material_request(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_purchase_invoice(supplier, source_name, target_doc=None):
+def make_purchase_invoice(supplier: str, source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.supplier = supplier
 		target.apply_discount_on = ""
@@ -1079,7 +1080,7 @@ def make_purchase_invoice(supplier, source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_project(source_name, target_doc=None):
+def make_project(source_name: str, target_doc: str | Document | None = None):
 	doc = get_mapped_doc("Sales Order", source_name, {
 		"Sales Order": {
 			"doctype": "Project",
@@ -1100,7 +1101,7 @@ def make_project(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_appointment(source_name, target_doc=None):
+def make_appointment(source_name: str, target_doc: str | Document | None = None):
 	existing_appointment = frappe.db.get_value("Appointment", {
 		"sales_order": source_name,
 		"docstatus": ["<", 2],
@@ -1153,12 +1154,12 @@ def postprocess_project_appointment(source, target):
 
 @frappe.whitelist()
 def make_delivery_note(
-	source_name,
-	target_doc=None,
-	warehouse=None,
-	skip_item_mapping=False,
-	allow_duplicate=False,
-	skip_postprocess=False,
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	warehouse: str | None = None,
+	skip_item_mapping: bool = False,
+	allow_duplicate: bool = False,
+	skip_postprocess: bool = False,
 ):
 	if not warehouse and frappe.flags.args:
 		warehouse = frappe.flags.args.warehouse
@@ -1218,7 +1219,12 @@ def make_delivery_note(
 
 
 @frappe.whitelist()
-def make_delivery_note_from_packing_slips(source_name, target_doc=None, packing_filter=None, warehouse=None):
+def make_delivery_note_from_packing_slips(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	packing_filter: str | None = None,
+	warehouse: str | None = None,
+):
 	from erpnext.stock.doctype.packing_slip.packing_slip import _get_packing_slips_to_be_delivered
 	from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note as map_dn_from_packing_slip
 
@@ -1299,12 +1305,12 @@ def postprocess_delivery_note(source, target, set_warehouse=None, skip_item_mapp
 
 @frappe.whitelist()
 def make_packing_slip(
-	source_name,
-	target_doc=None,
-	warehouse=None,
-	for_work_order=None,
-	skip_postprocess=False,
-	qty_to_pack=None,
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	warehouse: str | None = None,
+	for_work_order: Document | None = None,
+	skip_postprocess: bool = False,
+	qty_to_pack: float | None = None,
 ):
 	if not warehouse and frappe.flags.args:
 		warehouse = frappe.flags.args.warehouse
@@ -1444,14 +1450,14 @@ def postprocess_packing_slip_from_sales_order(source, target):
 
 @frappe.whitelist()
 def make_sales_invoice(
-	source_name,
-	target_doc=None,
-	ignore_permissions=False,
-	only_items=None,
-	skip_item_mapping=False,
-	skip_postprocess=False,
-	item_condition=None,
-	update_item=None,
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	ignore_permissions: bool = False,
+	only_items: bool | None = None,
+	skip_item_mapping: bool = False,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -1522,14 +1528,14 @@ def make_sales_invoice(
 
 @frappe.whitelist()
 def make_proforma_invoice(
-	source_name,
-	target_doc=None,
-	ignore_permissions=False,
-	only_items=None,
-	skip_item_mapping=False,
-	skip_postprocess=False,
-	item_condition=None,
-	update_item=None,
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	ignore_permissions: bool = False,
+	only_items: bool | None = None,
+	skip_item_mapping: bool = False,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -1684,7 +1690,7 @@ def get_unbilled_dn_qty_map(sales_order):
 
 
 @frappe.whitelist()
-def get_events(start, end, filters=None):
+def get_events(start: str, end: str, filters: str | list | None = None):
 	"""Returns events for Gantt / Calendar view rendering.
 
 	:param start: Start date-time.
@@ -1716,7 +1722,7 @@ def get_events(start, end, filters=None):
 
 
 @frappe.whitelist()
-def make_purchase_order(source_name, target_doc=None):
+def make_purchase_order(source_name: str, target_doc: str | Document | None = None):
 	def item_condition(source, source_parent, target_parent):
 		if source.name in [d.sales_order_item for d in target_parent.get("items") if d.sales_order_item]:
 			return False
@@ -1807,7 +1813,7 @@ def make_purchase_order(source_name, target_doc=None):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_supplier(doctype, txt, searchfield, start, page_len, filters):
+def get_supplier(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	supp_master_name = frappe.defaults.get_user_default("supp_master_name")
 	if supp_master_name == "Supplier Name":
 		fields = ["name", "supplier_group"]
@@ -1841,7 +1847,7 @@ def get_supplier(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
-def make_raw_material_request(items, company, sales_order, project=None):
+def make_raw_material_request(items: str | dict, company: str, sales_order: str, project: str | None = None):
 	if not frappe.has_permission("Sales Order", "read"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
@@ -1889,13 +1895,13 @@ def make_raw_material_request(items, company, sales_order, project=None):
 
 
 @frappe.whitelist()
-def make_inter_company_purchase_order(source_name, target_doc=None):
+def make_inter_company_purchase_order(source_name: str, target_doc: str | Document | None = None):
 	from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_inter_company_transaction
 	return make_inter_company_transaction("Sales Order", source_name, target_doc)
 
 
 @frappe.whitelist()
-def create_pick_list(source_name, target_doc=None):
+def create_pick_list(source_name: str, target_doc: str | Document | None = None):
 	def update_item_quantity(source, target, source_parent, target_parent):
 		target.qty = flt(source.qty) - flt(source.delivered_qty)
 		target.stock_qty = (flt(source.qty) - flt(source.delivered_qty)) * flt(source.conversion_factor)

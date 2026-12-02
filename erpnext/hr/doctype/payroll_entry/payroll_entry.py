@@ -1,6 +1,8 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from dateutil.relativedelta import relativedelta
 from frappe import _, scrub
@@ -581,7 +583,13 @@ class PayrollEntry(Document):
 		return bank_employee_map
 
 	@frappe.whitelist()
-	def make_payment_entry(self, payment_account, salary_mode=None, bank_name=None, employee=None):
+	def make_payment_entry(
+		self,
+		payment_account: str,
+		salary_mode: str | None = None,
+		bank_name: str | None = None,
+		employee: str | None = None,
+	):
 		from erpnext.accounts.utils import get_currency_precision
 
 		self.check_permission("write")
@@ -710,7 +718,7 @@ class PayrollEntry(Document):
 
 
 @frappe.whitelist()
-def get_start_end_dates(payroll_frequency, start_date=None, company=None):
+def get_start_end_dates(payroll_frequency: str | None, start_date: str | datetime.date | None = None, company: str | None = None):
 	"""Returns dict of start and end dates for given payroll frequency based on start_date"""
 
 	if payroll_frequency == "Monthly" or payroll_frequency == "Bimonthly" or payroll_frequency == "":
@@ -753,7 +761,7 @@ def get_frequency_kwargs(frequency_name):
 
 
 @frappe.whitelist()
-def get_end_date(start_date, frequency):
+def get_end_date(start_date: str | datetime.date, frequency: str | None):
 	start_date = getdate(start_date)
 	frequency = frequency.lower() if frequency else "monthly"
 	kwargs = get_frequency_kwargs(frequency) if frequency != "bimonthly" else get_frequency_kwargs("monthly")
@@ -794,7 +802,7 @@ def get_month_details(year, month):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_payroll_entries_for_jv(doctype, txt, searchfield, start, page_len, filters):
+def get_payroll_entries_for_jv(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	return frappe.db.sql("""
 		select name
 		from `tabPayroll Entry`

@@ -124,7 +124,7 @@ class POSOpeningEntry(StatusUpdaterERP):
 
 
 @frappe.whitelist()
-def get_pos_profile_details(pos_profile):
+def get_pos_profile_details(pos_profile: str | None):
 	out = frappe._dict()
 	if not pos_profile:
 		return out

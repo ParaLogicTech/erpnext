@@ -1,6 +1,8 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -29,7 +31,7 @@ class ExchangeRateRevaluation(Document):
 			frappe.throw(_("Please select Company and Posting Date to getting entries"))
 
 	@frappe.whitelist()
-	def get_accounts_data(self, account=None):
+	def get_accounts_data(self, account: str | None = None):
 		accounts = []
 		self.validate_mandatory()
 		company_currency = erpnext.get_company_currency(self.company)
@@ -162,7 +164,13 @@ class ExchangeRateRevaluation(Document):
 
 
 @frappe.whitelist()
-def get_account_details(account, company, posting_date, party_type=None, party=None):
+def get_account_details(
+	account: str,
+	company: str,
+	posting_date: str | datetime.date | None,
+	party_type: str | None = None,
+	party: str | None = None,
+):
 	account_currency, account_type = frappe.db.get_value("Account", account,
 		["account_currency", "account_type"])
 	if account_type in ["Receivable", "Payable"] and not (party_type and party):

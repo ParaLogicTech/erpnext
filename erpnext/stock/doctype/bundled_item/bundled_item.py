@@ -237,7 +237,7 @@ def get_parent_row_from_child_row(doc, child_row):
 
 
 @frappe.whitelist()
-def get_items_from_product_bundle(args):
+def get_items_from_product_bundle(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 

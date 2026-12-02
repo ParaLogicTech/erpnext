@@ -8,6 +8,7 @@ import frappe
 import frappe.defaults
 from crm.crm.utils import get_primary_address
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, comma_or, cstr, flt, nowdate
 
@@ -1856,7 +1857,7 @@ class StockEntry(TransactionController):
 
 
 @frappe.whitelist()
-def move_sample_to_retention_warehouse(company, items):
+def move_sample_to_retention_warehouse(company: str, items: str | list):
 	if isinstance(items, str):
 		items = json.loads(items)
 	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")
@@ -1893,7 +1894,7 @@ def move_sample_to_retention_warehouse(company, items):
 
 
 @frappe.whitelist()
-def make_stock_in_entry(source_name, target_doc=None):
+def make_stock_in_entry(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.purpose = "Receive at Warehouse"
 		target.from_warehouse = source.from_warehouse
@@ -1936,7 +1937,7 @@ def make_stock_in_entry(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_work_order_details(work_order, purpose=None):
+def get_work_order_details(work_order: str, purpose: str | None = None):
 	work_order = frappe.get_doc("Work Order", work_order)
 
 	return {
@@ -1978,7 +1979,7 @@ def get_used_alternative_items(purchase_order=None, work_order=None):
 
 
 @frappe.whitelist()
-def get_uom_details(item_code, uom, qty):
+def get_uom_details(item_code: str, uom: str, qty: float | None):
 	"""Returns dict `{"conversion_factor": [value], "stock_qty": qty * [value]}`
 
 	:param args: dict with `item_code`, `uom` and `qty`"""
@@ -2010,7 +2011,7 @@ def get_expired_batch_items():
 
 
 @frappe.whitelist()
-def get_warehouse_details(args):
+def get_warehouse_details(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -2030,7 +2031,12 @@ def get_warehouse_details(args):
 
 
 @frappe.whitelist()
-def validate_sample_quantity(item_code, sample_quantity, qty, batch_no=None):
+def validate_sample_quantity(
+	item_code: str,
+	sample_quantity: float | None,
+	qty: float | None,
+	batch_no: str | None = None,
+):
 	if cint(qty) < cint(sample_quantity):
 		frappe.throw(_("Sample quantity {0} cannot be more than received quantity {1}").format(sample_quantity, qty))
 	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")
@@ -2051,7 +2057,12 @@ def validate_sample_quantity(item_code, sample_quantity, qty, batch_no=None):
 
 
 @frappe.whitelist()
-def get_expense_account(company, stock_entry_type=None, is_opening="No", expense_account=None):
+def get_expense_account(
+	company: str | None,
+	stock_entry_type: str | None = None,
+	is_opening: str | None = "No",
+	expense_account: str | None = None,
+):
 	if company and is_opening == "Yes":
 		return frappe.get_cached_value("Company", company, "temporary_opening_account")
 
@@ -2067,7 +2078,7 @@ def get_expense_account(company, stock_entry_type=None, is_opening="No", expense
 
 
 @frappe.whitelist()
-def get_item_expense_accounts(args):
+def get_item_expense_accounts(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 

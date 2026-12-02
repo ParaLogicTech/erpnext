@@ -14,7 +14,7 @@ class NamingSeriesNotSetError(frappe.ValidationError):
 
 class NamingSeries(Document):
 	@frappe.whitelist()
-	def get_transactions(self, arg=None):
+	def get_transactions(self, arg: str | None = None):
 		doctypes = list(set(frappe.db.sql_list("""select parent
 				from `tabDocField` df where fieldname='naming_series'""")
 			+ frappe.db.sql_list("""select dt from `tabCustom Field`
@@ -32,7 +32,7 @@ class NamingSeries(Document):
 		return options
 
 	@frappe.whitelist()
-	def update_series(self, arg=None):
+	def update_series(self, arg: str | None = None):
 		"""update series list"""
 		self.validate_series_set()
 		self.check_duplicate()
@@ -120,7 +120,7 @@ class NamingSeries(Document):
 			throw(_('Special Characters except "-", "#", ".", "/", "{" and "}" not allowed in naming series'))
 
 	@frappe.whitelist()
-	def get_options(self, arg=None):
+	def get_options(self, arg: str | None = None):
 		dt = arg or self.select_doc_for_series
 		if dt:
 			if frappe.get_meta(dt).get_field("naming_series"):
@@ -130,7 +130,7 @@ class NamingSeries(Document):
 		return self.prefix or self.new_prefix
 
 	@frappe.whitelist()
-	def get_current(self, arg=None):
+	def get_current(self, arg: str | None = None):
 		"""get series current"""
 		prefix = self.get_prefix()
 		if prefix:

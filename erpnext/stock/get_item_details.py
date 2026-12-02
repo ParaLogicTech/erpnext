@@ -18,7 +18,12 @@ from erpnext.stock.doctype.item_manufacturer.item_manufacturer import get_item_m
 
 
 @frappe.whitelist()
-def get_item_details(args, doc=None, for_validate=False, overwrite_warehouse=True):
+def get_item_details(
+	args: str | dict,
+	doc: str | dict | Document | None = None,
+	for_validate: bool = False,
+	overwrite_warehouse: bool = True,
+):
 	"""
 		args = {
 			"item_code": "",
@@ -171,7 +176,7 @@ def determine_selling_or_buying(args):
 
 
 @frappe.whitelist()
-def get_item_code(barcode=None, serial_no=None, vehicle=None):
+def get_item_code(barcode: str | None = None, serial_no: str | None = None, vehicle: str | None = None):
 	item_code = None
 	if barcode:
 		item_code = frappe.db.get_value("Item Barcode", {"barcode": barcode}, fieldname=["parent"])
@@ -495,7 +500,7 @@ def _get_item_tax_template(args, taxes):
 
 
 @frappe.whitelist()
-def get_multiple_item_tax_maps(args, with_item_tax_template=False, as_json=True):
+def get_multiple_item_tax_maps(args: str | dict, with_item_tax_template: bool = False, as_json: bool = True):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -531,7 +536,7 @@ def get_multiple_item_tax_maps(args, with_item_tax_template=False, as_json=True)
 
 
 @frappe.whitelist()
-def get_item_tax_template_details(item_tax_template, args, as_json=True):
+def get_item_tax_template_details(item_tax_template: str | None, args: str | dict, as_json: bool = True):
 	out = frappe._dict({
 		"item_tax_rate": {},
 	})
@@ -563,7 +568,7 @@ def get_item_tax_template_details(item_tax_template, args, as_json=True):
 
 
 @frappe.whitelist()
-def calculate_service_end_date(args, item=None):
+def calculate_service_end_date(args: str | dict, item: Document | None = None):
 	args = process_args(args)
 	if not item:
 		item = frappe.get_cached_doc("Item", args.item_code)
@@ -814,7 +819,7 @@ def get_ignore_depreciation(item):
 
 
 @frappe.whitelist()
-def get_item_defaults_info(args, items, set_warehouse=True):
+def get_item_defaults_info(args: str | dict, items: str | list, set_warehouse: bool = True):
 	"""
 	:param args: {
 		"doctype": "",
@@ -1197,7 +1202,7 @@ def get_serial_no_batchwise(args, sales_order=None):
 
 
 @frappe.whitelist()
-def get_multiple_weights_per_unit(item_code, weight_fields, weight_uom=None):
+def get_multiple_weights_per_unit(item_code: str, weight_fields: str | list, weight_uom: str | None = None):
 	if isinstance(weight_fields, str):
 		weight_fields = json.loads(weight_fields)
 
@@ -1209,7 +1214,7 @@ def get_multiple_weights_per_unit(item_code, weight_fields, weight_uom=None):
 
 
 @frappe.whitelist()
-def get_weight_per_unit(item_code, weight_uom=None, weight_field="net_weight_per_unit"):
+def get_weight_per_unit(item_code: str, weight_uom: str | None = None, weight_field: str = "net_weight_per_unit"):
 	allowed_weight_fields = ["net_weight_per_unit", "tare_weight_per_unit", "gross_weight_per_unit"]
 	if weight_field not in allowed_weight_fields:
 		frappe.throw(_("Invalid weight field '{0}'").format(weight_field))
@@ -1234,7 +1239,12 @@ def get_weight_per_unit(item_code, weight_uom=None, weight_field="net_weight_per
 
 
 @frappe.whitelist()
-def get_item_packaging_details(item_code, carton_type=None, weight_uom=None, get_default=True):
+def get_item_packaging_details(
+	item_code: str | None,
+	carton_type: str | None = None,
+	weight_uom: str | None = None,
+	get_default: bool = True,
+):
 	from erpnext.stock.doctype.package_type.package_type import get_package_type_tare_weight
 
 	out = frappe._dict()
@@ -1269,7 +1279,7 @@ def get_item_packaging_details(item_code, carton_type=None, weight_uom=None, get
 
 
 @frappe.whitelist()
-def get_conversion_factor(item_code, uom):
+def get_conversion_factor(item_code: str | Document, uom: str | None):
 	if isinstance(item_code, Document):
 		item = item_code
 		item_code = item.name
@@ -1330,7 +1340,13 @@ def set_serial_batch_details(args, out):
 
 
 @frappe.whitelist()
-def get_bin_details_and_serial_nos(item_code, warehouse, stock_qty=None, batch_no=None, serial_no=None):
+def get_bin_details_and_serial_nos(
+	item_code: str,
+	warehouse: str | None,
+	stock_qty: float | None = None,
+	batch_no: str | None = None,
+	serial_no: str | None = None,
+):
 	bin_details_and_serial_nos = frappe._dict({"actual_batch_qty": 0})
 	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse))
 
@@ -1354,7 +1370,7 @@ def get_bin_details_and_serial_nos(item_code, warehouse, stock_qty=None, batch_n
 
 
 @frappe.whitelist()
-def get_multilple_bin_details(item_codes, warehouse):
+def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 
@@ -1368,7 +1384,7 @@ def get_multilple_bin_details(item_codes, warehouse):
 
 
 @frappe.whitelist()
-def get_bin_details(item_code, warehouse):
+def get_bin_details(item_code: str, warehouse: str | None):
 	empty = frappe._dict({"projected_qty": 0, "actual_qty": 0, "reserved_qty": 0})
 
 	def generator():
@@ -1386,7 +1402,7 @@ def get_bin_details(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_batch_qty_and_serial_no(batch_no, warehouse, item_code, stock_qty):
+def get_batch_qty_and_serial_no(batch_no: str, warehouse: str | None, item_code: str, stock_qty: float | None):
 	batch_qty_and_serial_no = frappe._dict({
 		"actual_batch_qty": get_batch_qty(batch_no, warehouse, item_code),
 	})
@@ -1411,7 +1427,7 @@ def get_batch_qty(batch_no, warehouse, item_code):
 
 
 @frappe.whitelist()
-def apply_price_list(args, as_doc=False, doc=None):
+def apply_price_list(args: str | dict, as_doc: bool = False, doc: str | dict | Document | None = None):
 	"""Apply pricelist on a document-like dict object and return as
 	{'parent': dict, 'children': list}
 
@@ -1532,7 +1548,7 @@ def get_price_list_currency_and_exchange_rate(args):
 
 
 @frappe.whitelist()
-def get_default_bom(item_code, project=None):
+def get_default_bom(item_code: str | None, project: str | None = None):
 	if not item_code:
 		return None
 
@@ -1645,7 +1661,7 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_serial_no(args, serial_nos=None, sales_order=None):
+def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: str | None = None):
 	serial_no = None
 	if isinstance(args, str):
 		args = json.loads(args)
@@ -1675,7 +1691,7 @@ def update_party_blanket_order(args, out):
 
 
 @frappe.whitelist()
-def get_blanket_order_details(args):
+def get_blanket_order_details(args: str | dict):
 	if isinstance(args, str):
 		args = frappe._dict(json.loads(args))
 
@@ -1782,7 +1798,7 @@ def get_reserved_qty_for_so(sales_order, item_code):
 
 
 @frappe.whitelist()
-def get_applies_to_details(args, for_validate=False):
+def get_applies_to_details(args: str | dict, for_validate: bool = False):
 	if isinstance(args, str):
 		args = json.loads(args)
 

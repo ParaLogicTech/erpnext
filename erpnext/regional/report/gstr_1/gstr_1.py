@@ -553,7 +553,7 @@ class Gstr1Report:
 
 
 @frappe.whitelist()
-def get_json(filters, report_name, data):
+def get_json(filters: str, report_name: str, data: str):
 	filters = json.loads(filters)
 	report_data = json.loads(data)
 	gstin = get_company_gstin_number(filters["company"])

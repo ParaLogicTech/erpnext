@@ -105,7 +105,7 @@ class ExpenseClaim(AccountsController):
 		}
 
 	@frappe.whitelist()
-	def set_advances(self, include_unallocated=True):
+	def set_advances(self, include_unallocated: bool = True):
 		include_unallocated = cint(include_unallocated)
 
 		self.set("advances", [])
@@ -387,7 +387,7 @@ def update_reimbursed_amount(doc):
 
 
 @frappe.whitelist()
-def make_bank_entry(dt, dn):
+def make_bank_entry(dt: str, dn: str):
 	from erpnext.accounts.doctype.journal_entry.journal_entry import get_default_bank_cash_account
 
 	expense_claim = frappe.get_doc(dt, dn)
@@ -422,7 +422,7 @@ def make_bank_entry(dt, dn):
 
 
 @frappe.whitelist()
-def get_expense_claim_account(expense_claim_type, company):
+def get_expense_claim_account(expense_claim_type: str, company: str):
 	account = frappe.db.get_value("Expense Claim Account",
 		{"parent": expense_claim_type, "company": company}, "default_account")
 
@@ -430,7 +430,7 @@ def get_expense_claim_account(expense_claim_type, company):
 
 
 @frappe.whitelist()
-def get_purchase_invoice_details(purchase_invoice):
+def get_purchase_invoice_details(purchase_invoice: str):
 	details = frappe.db.get_value("Purchase Invoice", purchase_invoice,
 		["supplier", "credit_to", "letter_of_credit", "project"], as_dict=1)
 	if not details:
@@ -445,7 +445,7 @@ def get_purchase_invoice_details(purchase_invoice):
 
 
 @frappe.whitelist()
-def get_expense_claim(dt, dn):
+def get_expense_claim(dt: str, dn: str):
 	doc = frappe.get_doc(dt, dn)
 	default_payable_account = frappe.get_cached_value("Company", doc.company, "default_expense_claim_payable_account")
 

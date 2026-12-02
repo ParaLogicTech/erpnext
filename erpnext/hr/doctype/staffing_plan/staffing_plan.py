@@ -132,7 +132,7 @@ class StaffingPlan(Document):
 
 
 @frappe.whitelist()
-def get_designation_counts(designation, company):
+def get_designation_counts(designation: str | None, company: str):
 	if not designation:
 		return False
 

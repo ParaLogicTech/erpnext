@@ -373,7 +373,7 @@ class StockReconciliation(StockController):
 
 
 @frappe.whitelist()
-def get_items(args):
+def get_items(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 	args = frappe._dict(args)
@@ -471,7 +471,7 @@ def get_items(args):
 
 
 @frappe.whitelist()
-def get_item_details(args):
+def get_item_details(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -594,7 +594,7 @@ def get_stock_balance_for(item_code, warehouse, posting_date, posting_time, batc
 
 
 @frappe.whitelist()
-def get_difference_account(purpose, company):
+def get_difference_account(purpose: str, company: str):
 	if purpose == "Opening Stock":
 		account = get_company_default(company, "temporary_opening_account")
 	else:

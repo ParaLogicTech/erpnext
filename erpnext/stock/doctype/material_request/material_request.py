@@ -7,6 +7,7 @@
 import frappe
 from crm.crm.utils import get_primary_address
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import ceil, cint, cstr, flt, getdate, new_line_sep, nowdate
 
@@ -449,7 +450,14 @@ class MaterialRequest(BuyingController):
 			self.round_floats_in(self, ["total_pallet_qty"])
 
 	@frappe.whitelist()
-	def get_bom_items(self, bom, company, qty=1, fetch_exploded=1, warehouse=None):
+	def get_bom_items(
+		self,
+		bom: str,
+		company: str,
+		qty: float = 1,
+		fetch_exploded: bool = True,
+		warehouse: str | None = None,
+	):
 		from erpnext.manufacturing.doctype.bom.bom import get_bom_items
 
 		items = get_bom_items(bom, company, qty=qty, fetch_exploded=fetch_exploded)
@@ -485,14 +493,14 @@ def update_item(obj, target, source_parent, target_parent):
 
 
 @frappe.whitelist()
-def update_status(name, status):
+def update_status(name: str, status: str):
 	material_request = frappe.get_doc("Material Request", name)
 	material_request.check_permission("write")
 	material_request.run_method("update_status", status)
 
 
 @frappe.whitelist()
-def make_purchase_order(source_name, target_doc=None):
+def make_purchase_order(source_name: str, target_doc: str | Document | None = None):
 	def postprocess(source, target_doc):
 		if frappe.flags.args and frappe.flags.args.default_supplier:
 			target_doc.supplier = frappe.flags.args.default_supplier
@@ -544,7 +552,7 @@ def make_purchase_order(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_request_for_quotation(source_name, target_doc=None):
+def make_request_for_quotation(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Material Request", source_name, {
 		"Material Request": {
 			"doctype": "Request for Quotation",
@@ -567,7 +575,7 @@ def make_request_for_quotation(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_purchase_order_based_on_supplier(source_name, target_doc=None):
+def make_purchase_order_based_on_supplier(source_name: str, target_doc: str | Document | None = None):
 	if target_doc:
 		if isinstance(target_doc, str):
 			import json
@@ -633,7 +641,14 @@ def get_material_requests_based_on_supplier(supplier):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_default_supplier_query(doctype, txt, searchfield, start, page_len, filters):
+def get_default_supplier_query(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+):
 	doc = frappe.get_doc("Material Request", filters.get("doc"))
 
 	suppliers = []
@@ -646,7 +661,7 @@ def get_default_supplier_query(doctype, txt, searchfield, start, page_len, filte
 
 
 @frappe.whitelist()
-def make_supplier_quotation(source_name, target_doc=None):
+def make_supplier_quotation(source_name: str, target_doc: str | Document | None = None):
 	def postprocess(source, target_doc):
 		set_missing_values(source, target_doc)
 
@@ -672,7 +687,7 @@ def make_supplier_quotation(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_stock_entry(source_name, target_doc=None):
+def make_stock_entry(source_name: str, target_doc: str | Document | None = None):
 	def item_condition(source, source_parent, target_parent):
 		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
 			return False
@@ -742,7 +757,7 @@ def make_stock_entry(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def raise_work_orders(material_request):
+def raise_work_orders(material_request: str):
 	mreq = frappe.get_doc("Material Request", material_request)
 	errors = []
 	work_orders = []
@@ -795,17 +810,21 @@ def raise_work_orders(material_request):
 
 
 @frappe.whitelist()
-def make_purchase_request(source_name, target_doc=None):
+def make_purchase_request(source_name: str, target_doc: str | Document | None = None):
 	return make_procurement_request(source_name, target_doc, material_request_type="Purchase")
 
 
 @frappe.whitelist()
-def make_transfer_request(source_name, target_doc=None):
+def make_transfer_request(source_name: str, target_doc: str | Document | None = None):
 	return make_procurement_request(source_name, target_doc, material_request_type="Material Transfer")
 
 
 @frappe.whitelist()
-def make_procurement_request(source_name, target_doc=None, material_request_type=None):
+def make_procurement_request(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	material_request_type: str | None = None,
+):
 	def item_condition(source, source_parent, target_parent):
 		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
 			return False
@@ -841,7 +860,7 @@ def make_procurement_request(source_name, target_doc=None, material_request_type
 
 
 @frappe.whitelist()
-def create_pick_list(source_name, target_doc=None):
+def create_pick_list(source_name: str, target_doc: str | Document | None = None):
 	doc = get_mapped_doc("Material Request", source_name, {
 		"Material Request": {
 			"doctype": "Pick List",

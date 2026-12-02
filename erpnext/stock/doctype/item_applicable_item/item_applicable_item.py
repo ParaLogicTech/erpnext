@@ -14,8 +14,15 @@ class ItemApplicableItem(Document):
 
 
 @frappe.whitelist()
-def add_applicable_items(target_doc, applies_to_item, item_groups=None, items_type=None, check_duplicate=True,
-		service_template_detail=None, postprocess=True):
+def add_applicable_items(
+	target_doc: str | Document,
+	applies_to_item: str | None,
+	item_groups: str | list | None = None,
+	items_type: str | None = None,
+	check_duplicate: bool = True,
+	service_template_detail: Document | dict | None = None,
+	postprocess: bool = True,
+):
 	if isinstance(target_doc, str):
 		target_doc = frappe.get_doc(json.loads(target_doc))
 	if isinstance(item_groups, str):

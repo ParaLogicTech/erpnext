@@ -242,7 +242,7 @@ def get_account_group_doc(group_name, cache="local"):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def account_group_query(doctype, txt, searchfield, start, page_len, filters):
+def account_group_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from frappe.desk.reportview import get_filters_cond
 
 	from erpnext.controllers.queries import get_fields

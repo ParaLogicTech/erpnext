@@ -2,9 +2,12 @@
 # License: GNU General Public License v3. See license.txt
 
 
+from collections.abc import Callable
+
 import frappe
 from frappe import _
 from frappe.desk.notifications import clear_doctype_notifications
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, flt
 
@@ -825,12 +828,12 @@ def calculate_billed_qty_and_amount(billed_data, for_delivery_return=False, deli
 
 @frappe.whitelist()
 def make_sales_invoice(
-	source_name,
-	target_doc=None,
-	only_items=None,
-	skip_postprocess=False,
-	item_condition=None,
-	update_item=None,
+	source_name: str,
+	target_doc: str | Document | None = None,
+	only_items: bool | None = None,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -887,12 +890,12 @@ def make_sales_invoice(
 
 @frappe.whitelist()
 def make_proforma_invoice(
-	source_name,
-	target_doc=None,
-	only_items=None,
-	skip_postprocess=False,
-	item_condition=None,
-	update_item=None,
+	source_name: str,
+	target_doc: str | Document | None = None,
+	only_items: bool | None = None,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -1030,13 +1033,13 @@ def get_item_mapper_for_invoice(
 
 
 @frappe.whitelist()
-def make_inter_company_purchase_receipt(source_name, target_doc=None):
+def make_inter_company_purchase_receipt(source_name: str, target_doc: str | Document | None = None):
 	from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_inter_company_transaction
 	return make_inter_company_transaction("Delivery Note", source_name, target_doc)
 
 
 @frappe.whitelist()
-def make_delivery_trip(source_name, target_doc=None):
+def make_delivery_trip(source_name: str, target_doc: str | Document | None = None):
 	def update_stop_details(source_doc, target_doc, source_parent, target_parent):
 		target_doc.customer = source_parent.customer
 		target_doc.address = source_parent.shipping_address_name
@@ -1071,7 +1074,7 @@ def make_delivery_trip(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_installation_note(source_name, target_doc=None):
+def make_installation_note(source_name: str, target_doc: str | Document | None = None):
 	def update_item(obj, target, source_parent, target_parent):
 		target.qty = flt(obj.qty) - flt(obj.installed_qty)
 		target.serial_no = obj.serial_no
@@ -1099,12 +1102,12 @@ def make_installation_note(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_sales_return(source_name, target_doc=None):
+def make_sales_return(source_name: str, target_doc: str | Document | None = None):
 	from erpnext.controllers.sales_and_purchase_return import make_return_doc
 	return make_return_doc("Delivery Note", source_name, target_doc)
 
 
 @frappe.whitelist()
-def update_delivery_note_status(docname, status):
+def update_delivery_note_status(docname: str, status: str):
 	dn = frappe.get_doc("Delivery Note", docname)
 	dn.run_method("update_status", status)

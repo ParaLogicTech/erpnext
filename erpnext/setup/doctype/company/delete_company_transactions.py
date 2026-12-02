@@ -29,7 +29,7 @@ def get_excluded_doctypes():
 
 
 @frappe.whitelist()
-def delete_company_transactions(company_name):
+def delete_company_transactions(company_name: str):
 	frappe.only_for("System Manager")
 	doc = frappe.get_doc("Company", company_name)
 

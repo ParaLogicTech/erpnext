@@ -171,7 +171,7 @@ class BOM(Document):
 				item.set(key, material_details[key])
 
 	@frappe.whitelist()
-	def get_bom_material_detail(self, args=None):
+	def get_bom_material_detail(self, args: str | dict | None = None):
 		""" Get raw material details like uom, desc and rate"""
 		if not args:
 			args = frappe.form_dict.get("args")
@@ -223,7 +223,7 @@ class BOM(Document):
 		return ret_item
 
 	@frappe.whitelist()
-	def update_package_type_items(self, package_type):
+	def update_package_type_items(self, package_type: str | None):
 		from erpnext.stock.doctype.packing_slip.packing_slip import get_package_type_details
 
 		packaging_items = []
@@ -323,7 +323,7 @@ class BOM(Document):
 		return flt(rate) * flt(self.plc_conversion_rate or 1) / (self.conversion_rate or 1)
 
 	@frappe.whitelist()
-	def update_cost(self, update_parent=True, from_child_bom=False, save=True):
+	def update_cost(self, update_parent: bool = True, from_child_bom: bool = False, save: bool = True):
 		if self.docstatus == 2:
 			return
 		if self.docstatus != 1:
@@ -930,7 +930,7 @@ def get_bom_items_as_dict(
 
 
 @frappe.whitelist()
-def get_bom_items(bom, company, qty=1, fetch_exploded=1):
+def get_bom_items(bom: str, company: str, qty: float = 1, fetch_exploded: bool = True):
 	items = get_bom_items_as_dict(bom, company, qty, fetch_exploded, include_non_stock_items=True).values()
 	items = list(items)
 	items.sort(key=functools.cmp_to_key(lambda a, b: (a.item_code > b.item_code and 1) or -1))
@@ -966,7 +966,7 @@ def validate_bom_no(item, bom_no):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, is_root=False, **filters):
+def get_children(doctype: str, parent: str | None = None, is_root: bool | None = False, **filters):
 	is_root = sbool(is_root)
 
 	if not parent or parent == "BOM":
@@ -1098,7 +1098,7 @@ def get_bom_additional_costs(bom_no, use_multi_level_bom=0):
 
 
 @frappe.whitelist()
-def get_bom_diff(bom1, bom2):
+def get_bom_diff(bom1: str, bom2: str):
 	from frappe.model import table_fields
 
 	if bom1 == bom2:

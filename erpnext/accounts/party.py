@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from crm.crm.utils import get_primary_address, get_primary_contact, get_shipping_address
 from frappe import _, scrub
@@ -21,11 +23,7 @@ class DuplicatePartyAccountError(frappe.ValidationError):
 
 
 @frappe.whitelist()
-def get_party_details(
-	party_type="Customer",
-	party=None,
-	**kwargs,
-):
+def get_party_details(party_type: str | None = "Customer", party: str | None = None, **kwargs):
 	if not party_type or not party:
 		return {}
 
@@ -377,13 +375,13 @@ def get_primary_address_hook(doctype, name):
 
 @frappe.whitelist()
 def get_contact_details(
-	contact=None,
-	project=None,
-	lead=None,
-	get_contact_no_list=False,
-	link_doctype=None,
-	link_name=None,
-	prefix=None,
+	contact: str | None = None,
+	project: str | None = None,
+	lead: str | None = None,
+	get_contact_no_list: bool = False,
+	link_doctype: str | None = None,
+	link_name: str | None = None,
+	prefix: str | None = None,
 ):
 	return _get_contact_details(
 		contact,
@@ -438,7 +436,7 @@ def _get_contact_details(
 
 
 @frappe.whitelist()
-def get_address_display(address=None, lead=None):
+def get_address_display(address: str | None = None, lead: str | None = None):
 	return render_address(address, lead=lead, check_permissions=True)
 
 
@@ -574,7 +572,7 @@ def set_goodwill_invoicing_details(party_details, billing_party_doc, company):
 
 
 @frappe.whitelist()
-def get_goodwill_account_details(customer, company):
+def get_goodwill_account_details(customer: str | None, company: str | None):
 	if not customer or not company:
 		return None
 
@@ -598,12 +596,12 @@ def get_goodwill_account_details(customer, company):
 
 @frappe.whitelist()
 def get_party_account_details(
-	party_type,
-	party,
-	company,
-	transaction_type=None,
-	currency=None,
-	get_price_list=False,
+	party_type: str,
+	party: str | None,
+	company: str | None,
+	transaction_type: str | None = None,
+	currency: str | None = None,
+	get_price_list: bool = False,
 ):
 	if not currency:
 		currency = get_party_default_currency(party_type, party, company)
@@ -629,7 +627,13 @@ def get_party_account_details(
 
 
 @frappe.whitelist()
-def get_party_account(party_type, party, company, transaction_type=None, currency=None):
+def get_party_account(
+	party_type: str,
+	party: str | None,
+	company: str | None,
+	transaction_type: str | None = None,
+	currency: str | None = None,
+):
 	"""Returns the account for the given `party`.
 		Will first search in party (Customer / Supplier) record, if not found,
 		will search in group (Customer Group / Supplier Group),
@@ -770,7 +774,7 @@ def get_party_cost_center(party_type, party, company, transaction_type=None):
 
 
 @frappe.whitelist()
-def get_party_bank_account(party_type, party):
+def get_party_bank_account(party_type: str, party: str | None):
 	return frappe.db.get_value("Bank Account", {
 		"party_type": party_type,
 		"party": party,
@@ -899,7 +903,15 @@ def validate_party_accounts(doc, is_party_doc, account_type=None, allow_multiple
 
 
 @frappe.whitelist()
-def get_due_date(posting_date, bill_date=None, delivery_date=None, payment_terms_template=None, party_type=None, party=None, company=None):
+def get_due_date(
+	posting_date: str | datetime.date | None,
+	bill_date: str | datetime.date | None = None,
+	delivery_date: str | datetime.date | None = None,
+	payment_terms_template: str | None = None,
+	party_type: str | None = None,
+	party: str | None = None,
+	company: str | None = None,
+):
 	posting_date = getdate(posting_date)
 	due_date = getdate(bill_date or posting_date)
 
@@ -920,7 +932,11 @@ def get_due_date(posting_date, bill_date=None, delivery_date=None, payment_terms
 
 
 @frappe.whitelist()
-def get_address_tax_category(tax_category=None, billing_address=None, shipping_address=None):
+def get_address_tax_category(
+	tax_category: str | None = None,
+	billing_address: str | None = None,
+	shipping_address: str | None = None,
+):
 	addr_tax_category_from = frappe.get_cached_value("Accounts Settings", None, "determine_address_tax_category_from")
 	if addr_tax_category_from == "Shipping Address":
 		if shipping_address:
@@ -934,22 +950,22 @@ def get_address_tax_category(tax_category=None, billing_address=None, shipping_a
 
 @frappe.whitelist()
 def set_taxes(
-	company,
-	party=None,
-	party_type=None,
-	posting_date=None,
-	customer_group=None,
-	supplier_group=None,
-	tax_category=None,
-	transaction_type=None,
-	cost_center=None,
-	tax_id=None,
-	tax_cnic=None,
-	tax_strn=None,
-	has_stin=None,
-	billing_address=None,
-	shipping_address=None,
-	doctype=None,
+	company: str | None,
+	party: str | None = None,
+	party_type: str | None = None,
+	posting_date: str | datetime.date | None = None,
+	customer_group: str | None = None,
+	supplier_group: str | None = None,
+	tax_category: str | None = None,
+	transaction_type: str | None = None,
+	cost_center: str | None = None,
+	tax_id: str | None = None,
+	tax_cnic: str | None = None,
+	tax_strn: str | None = None,
+	has_stin: bool | None = None,
+	billing_address: str | None = None,
+	shipping_address: str | None = None,
+	doctype: str | None = None,
 ):
 	from erpnext.accounts.doctype.tax_rule.tax_rule import get_party_details, get_tax_template
 
@@ -1033,7 +1049,7 @@ def set_taxes(
 
 
 @frappe.whitelist()
-def get_payment_terms_template(party_type, party, company=None):
+def get_payment_terms_template(party_type: str, party: str | None, company: str | None = None):
 	if party_type not in ("Customer", "Supplier"):
 		return
 
@@ -1075,7 +1091,7 @@ def validate_party_frozen_disabled(party_type, party):
 
 
 @frappe.whitelist()
-def get_party_name(party_type, party):
+def get_party_name(party_type: str | None, party: str | None):
 	if not party_type or not party:
 		return None
 

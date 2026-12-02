@@ -2,6 +2,7 @@ import json
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.utils import get_fetch_values
 from frappe.utils import cint, flt, getdate
 
@@ -19,11 +20,11 @@ from erpnext.projects.doctype.project.project import (
 
 @frappe.whitelist()
 def make_sales_invoice(
-	project_name,
-	target_doc=None,
-	bill_to=None,
-	bill_to_filter=None,
-	bill_multiple_projects=None,
+	project_name: str,
+	target_doc: str | Document | None = None,
+	bill_to: str | None = None,
+	bill_to_filter: str | None = None,
+	bill_multiple_projects: bool | None = None,
 ):
 	from erpnext.controllers.queries import _get_proforma_invoices_to_be_billed
 
@@ -168,10 +169,10 @@ def make_sales_invoice_from_orders(
 
 @frappe.whitelist()
 def make_proforma_invoice(
-	project_name,
-	target_doc=None,
-	bill_to=None,
-	bill_to_filter=None,
+	project_name: str,
+	target_doc: str | dict | None = None,
+	bill_to: str | None = None,
+	bill_to_filter: str | None = None,
 ):
 	project = frappe.get_doc("Project", project_name)
 	project_details = get_project_details(project, "Proforma Invoice")
@@ -421,7 +422,7 @@ def update_ignore_depreciation(project, source, target, source_parent):
 
 
 @frappe.whitelist()
-def get_billable_customers(project_name):
+def get_billable_customers(project_name: str):
 	project = frappe.get_doc("Project", project_name)
 
 	sales_order_bill_to = dict(frappe.db.sql("""
@@ -500,7 +501,7 @@ def postprocess_bill_multiple_projects(target_doc):
 
 
 @frappe.whitelist()
-def make_delivery_note(project_name):
+def make_delivery_note(project_name: str):
 	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
 	project = frappe.get_doc("Project", project_name)
@@ -543,11 +544,11 @@ def make_delivery_note(project_name):
 
 @frappe.whitelist()
 def make_sales_order(
-	project_name,
-	bill_to=None,
-	items_type=None,
-	without_items=False,
-	skip_postprocess=False,
+	project_name: str,
+	bill_to: str | None = None,
+	items_type: str | None = None,
+	without_items: bool = False,
+	skip_postprocess: bool = False,
 ):
 	project = frappe.get_doc("Project", project_name)
 	project_details = get_project_details(project, "Sales Order")
@@ -598,10 +599,10 @@ def make_sales_order(
 
 @frappe.whitelist()
 def make_quotation(
-	project_name,
-	bill_to=None,
-	items_type=None,
-	skip_item_mapping=False,
+	project_name: str,
+	bill_to: str | None = None,
+	items_type: str | None = None,
+	skip_item_mapping: bool = False,
 ):
 	project = frappe.get_doc("Project", project_name)
 	project_details = get_project_details(project, "Quotation")
@@ -657,7 +658,7 @@ def make_quotation(
 
 
 @frappe.whitelist()
-def make_material_request(project_name):
+def make_material_request(project_name: str):
 	from erpnext.projects.doctype.service_template.service_template import add_service_template_items
 
 	project = frappe.get_doc("Project", project_name)
@@ -703,7 +704,7 @@ def make_material_request(project_name):
 
 
 @frappe.whitelist()
-def make_stock_entry(project_name, purpose):
+def make_stock_entry(project_name: str, purpose: str | None):
 	from erpnext.stock.doctype.material_request.material_request import make_stock_entry
 
 	if not purpose:
@@ -761,14 +762,14 @@ def make_stock_entry(project_name, purpose):
 
 @frappe.whitelist()
 def make_payment_entry(
-	project_name,
-	customer=None,
-	bank_account=None,
-	bank_amount=None,
-	mode_of_payment=None,
-	is_pos=False,
-	pos_profile=None,
-	is_refund=False,
+	project_name: str,
+	customer: str | None = None,
+	bank_account: str | None = None,
+	bank_amount: float | None = None,
+	mode_of_payment: str | None = None,
+	is_pos: bool = False,
+	pos_profile: str | None = None,
+	is_refund: bool = False,
 ):
 	project = frappe.get_doc("Project", project_name)
 
@@ -846,7 +847,7 @@ def make_payment_entry(
 
 
 @frappe.whitelist()
-def create_service_warranties(project_name):
+def create_service_warranties(project_name: str):
 	project = frappe.get_doc("Project", project_name)
 
 	warranty_templates = [d for d in project.service_templates if d.includes_service_warranty]

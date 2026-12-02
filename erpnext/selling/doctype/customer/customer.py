@@ -15,6 +15,7 @@ from frappe.core.doctype.notification_count.notification_count import (
 	get_notification_last_scheduled,
 	set_notification_last_scheduled,
 )
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.model.naming import set_name_by_naming_series
 from frappe.utils import cint, clean_whitespace, combine_datetime, cstr, flt, get_time, getdate, now_datetime, today
@@ -458,7 +459,7 @@ class Customer(TransactionBase):
 
 
 @frappe.whitelist()
-def make_quotation(source_name, target_doc=None):
+def make_quotation(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.run_method("postprocess_after_mapping")
 
@@ -479,7 +480,7 @@ def make_quotation(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_opportunity(source_name, target_doc=None):
+def make_opportunity(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.run_method("set_missing_values")
 
@@ -498,7 +499,7 @@ def make_opportunity(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_loyalty_programs(doc):
+def get_loyalty_programs(doc: Document):
 	""" returns applicable loyalty programs for a customer """
 	lp_details = []
 	loyalty_programs = frappe.get_all("Loyalty Program",
@@ -685,7 +686,7 @@ def make_address(args, is_primary_address=1):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_customer_primary_contact(doctype, txt, searchfield, start, page_len, filters):
+def get_customer_primary_contact(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from frappe.contacts.doctype.contact.contact import contact_query
 
 	if not filters:
@@ -698,7 +699,7 @@ def get_customer_primary_contact(doctype, txt, searchfield, start, page_len, fil
 
 
 @frappe.whitelist()
-def get_primary_address_details(address_name):
+def get_primary_address_details(address_name: str):
 	doc = frappe.get_doc("Address", address_name)
 	doc.check_permission()
 	out = {"primary_address": render_address(doc.as_dict())}
@@ -709,7 +710,7 @@ def get_primary_address_details(address_name):
 
 
 @frappe.whitelist()
-def get_primary_contact_details(contact_name):
+def get_primary_contact_details(contact_name: str):
 	doc = frappe.get_doc("Contact", contact_name)
 	doc.check_permission()
 	out = {}
@@ -720,7 +721,7 @@ def get_primary_contact_details(contact_name):
 
 
 @frappe.whitelist()
-def get_customer_override_values(args, validate=False):
+def get_customer_override_values(args: str | dict, validate: bool = False):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -776,7 +777,7 @@ def get_customer_override_values(args, validate=False):
 
 
 @frappe.whitelist()
-def is_internal_company_customer(customer, company):
+def is_internal_company_customer(customer: str | None, company: str | None):
 	if not customer or not company:
 		return 0
 

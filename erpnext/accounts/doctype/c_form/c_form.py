@@ -58,7 +58,7 @@ class CForm(Document):
 		self.db_set("total_invoiced_amount", total)
 
 	@frappe.whitelist()
-	def get_invoice_details(self, invoice_no):
+	def get_invoice_details(self, invoice_no: str | None):
 		"""	Pull details from invoices for referrence """
 		if invoice_no:
 			inv = frappe.db.get_value("Sales Invoice", invoice_no,

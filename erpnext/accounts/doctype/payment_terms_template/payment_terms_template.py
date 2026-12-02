@@ -2,6 +2,8 @@
 # For license information, please see license.txt
 
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -50,7 +52,13 @@ class PaymentTermsTemplate(Document):
 
 
 @frappe.whitelist()
-def get_payment_terms(terms_template, posting_date=None, grand_total=None, bill_date=None, delivery_date=None):
+def get_payment_terms(
+	terms_template: str | None,
+	posting_date: str | datetime.date | None = None,
+	grand_total: float | None = None,
+	bill_date: str | datetime.date | None = None,
+	delivery_date: str | datetime.date | None = None,
+):
 	if not terms_template:
 		return
 
@@ -70,8 +78,14 @@ def get_payment_terms(terms_template, posting_date=None, grand_total=None, bill_
 
 
 @frappe.whitelist()
-def get_payment_term_details(term, posting_date=None, grand_total=None, bill_date=None, delivery_date=None,
-		remaining_amount=0.0):
+def get_payment_term_details(
+	term: str | Document,
+	posting_date: str | datetime.date | None = None,
+	grand_total: float | None = None,
+	bill_date: str | datetime.date | None = None,
+	delivery_date: str | datetime.date | None = None,
+	remaining_amount: float = 0.0,
+):
 	term_details = frappe._dict()
 
 	if isinstance(term, str):

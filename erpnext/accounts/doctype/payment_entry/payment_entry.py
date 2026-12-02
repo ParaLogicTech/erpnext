@@ -1,11 +1,13 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
 import json
 
 import frappe
 from crm.crm.utils import get_primary_address, get_primary_contact, render_address
 from frappe import _, scrub
+from frappe.model.document import Document
 from frappe.model.naming import make_autoname
 from frappe.utils import cint, comma_or, cstr, flt, getdate, nowdate
 
@@ -1356,7 +1358,7 @@ def validate_inclusive_tax(tax, doc):
 
 
 @frappe.whitelist()
-def get_outstanding_reference_documents(args):
+def get_outstanding_reference_documents(args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -1582,7 +1584,13 @@ def get_outstanding_employee_advances(employee, account, is_return, filters=None
 
 
 @frappe.whitelist()
-def get_party_details(company, party_type, party, date, cost_center=None):
+def get_party_details(
+	company: str,
+	party_type: str,
+	party: str,
+	date: str | datetime.date | None,
+	cost_center: str | None = None,
+):
 	bank_account = ""
 	if not frappe.db.exists(party_type, party):
 		frappe.throw(_("Invalid {0}: {1}").format(party_type, party))
@@ -1612,7 +1620,7 @@ def get_party_details(company, party_type, party, date, cost_center=None):
 
 
 @frappe.whitelist()
-def get_account_details(account, date, cost_center=None):
+def get_account_details(account: str, date: str | datetime.date | None, cost_center: str | None = None):
 	frappe.has_permission("Payment Entry", throw=True)
 
 	# to check if the passed account is accessible under reference doctype Payment Entry
@@ -1636,7 +1644,7 @@ def get_account_details(account, date, cost_center=None):
 
 
 @frappe.whitelist()
-def get_company_defaults(company):
+def get_company_defaults(company: str):
 	fields = ["write_off_account", "exchange_gain_loss_account", "cost_center"]
 	ret = frappe.get_cached_value("Company", company, fields, as_dict=1)
 
@@ -1649,7 +1657,15 @@ def get_company_defaults(company):
 
 
 @frappe.whitelist()
-def get_reference_details(reference_doctype, reference_name, party_account_currency, party_type, party, account, payment_type):
+def get_reference_details(
+	reference_doctype: str,
+	reference_name: str,
+	party_account_currency: str | None,
+	party_type: str | None,
+	party: str | None,
+	account: str | None,
+	payment_type: str | None,
+):
 	ref_doc = frappe.get_doc(reference_doctype, reference_name)
 	return _get_reference_details(ref_doc, party_account_currency, party_type, party, account, payment_type)
 
@@ -1672,16 +1688,16 @@ def _get_reference_details(ref_doc, party_account_currency, party_type, party, a
 
 @frappe.whitelist()
 def get_payment_entry(
-	dt,
-	dn,
-	bank_account=None,
-	bank_amount=None,
-	is_advance=False,
-	is_advance_return=False,
-	party_type=None,
-	mode_of_payment=None,
-	is_pos=False,
-	pos_profile=None,
+	dt: str,
+	dn: str,
+	bank_account: str | None = None,
+	bank_amount: float | None = None,
+	is_advance: bool = False,
+	is_advance_return: bool = False,
+	party_type: str | None = None,
+	mode_of_payment: str | None = None,
+	is_pos: bool = False,
+	pos_profile: str | None = None,
 ):
 	doc = frappe.get_doc(dt, dn)
 	if dt in ("Sales Order", "Purchase Order", "Proforma Invoice") and flt(doc.per_billed, 2) > 0:
@@ -1881,7 +1897,15 @@ def get_paid_amount(dt, dn, party_type, party, account, due_date):
 
 
 @frappe.whitelist()
-def get_party_and_account_balance(company, date, paid_from=None, paid_to=None, ptype=None, pty=None, cost_center=None):
+def get_party_and_account_balance(
+	company: str,
+	date: str | datetime.date | None,
+	paid_from: str | None = None,
+	paid_to: str | None = None,
+	ptype: str | None = None,
+	pty: str | None = None,
+	cost_center: str | None = None,
+):
 	return frappe._dict({
 		"party_balance": get_balance_on(party_type=ptype, party=pty, date=date, cost_center=cost_center, company=company),
 		"paid_from_account_balance": get_balance_on(paid_from, date=date, cost_center=cost_center),
@@ -1921,7 +1945,7 @@ def get_valid_payment_reference_doctypes(party_type):
 
 
 @frappe.whitelist()
-def make_payment_order(source_name, target_doc=None):
+def make_payment_order(source_name: str, target_doc: str | Document | None = None):
 	from frappe.model.mapper import get_mapped_doc
 
 	def set_missing_values(source, target):
@@ -1956,7 +1980,7 @@ def make_payment_order(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_reference_no_series(payment_type, mode_of_payment):
+def get_reference_no_series(payment_type: str | None, mode_of_payment: str | None):
 	if not payment_type or not mode_of_payment:
 		return None
 

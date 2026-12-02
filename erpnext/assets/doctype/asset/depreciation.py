@@ -1,8 +1,11 @@
 # Copyright (c) 2016, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, today
 
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
@@ -46,7 +49,7 @@ def get_depreciable_assets(date):
 
 
 @frappe.whitelist()
-def make_depreciation_entry(asset_name, date=None):
+def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = None):
 	frappe.has_permission("Journal Entry", throw=True)
 
 	if not date:
@@ -153,7 +156,7 @@ def get_depreciation_accounts(asset):
 
 
 @frappe.whitelist()
-def scrap_asset(asset_name):
+def scrap_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
 
 	if asset.docstatus != 1:
@@ -195,7 +198,7 @@ def scrap_asset(asset_name):
 
 
 @frappe.whitelist()
-def restore_asset(asset_name):
+def restore_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
 
 	je = asset.journal_entry_for_scrap
@@ -209,7 +212,7 @@ def restore_asset(asset_name):
 
 
 @frappe.whitelist()
-def get_gl_entries_on_asset_disposal(asset, selling_amount=0, finance_book=None):
+def get_gl_entries_on_asset_disposal(asset: Document, selling_amount: float = 0, finance_book: str | None = None):
 	fixed_asset_account, accumulated_depr_account, _depr_expense_account = get_depreciation_accounts(asset)
 	disposal_account, depreciation_cost_center = get_disposal_account_and_cost_center(asset.company)
 	depreciation_cost_center = asset.cost_center or depreciation_cost_center
@@ -254,7 +257,7 @@ def get_gl_entries_on_asset_disposal(asset, selling_amount=0, finance_book=None)
 
 
 @frappe.whitelist()
-def get_disposal_account_and_cost_center(company):
+def get_disposal_account_and_cost_center(company: str):
 	disposal_account, depreciation_cost_center = frappe.get_cached_value("Company", company,
 		["disposal_account", "depreciation_cost_center"])
 

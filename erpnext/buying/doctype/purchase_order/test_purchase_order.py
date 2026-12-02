@@ -5,6 +5,7 @@ import json
 
 import frappe
 import frappe.defaults
+from frappe.exceptions import FrappeTypeError
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
@@ -302,7 +303,8 @@ class TestPurchaseOrder(FrappeTestCase):
 	def test_make_purchase_invoice_with_terms(self):
 		po = create_purchase_order(do_not_save=True)
 
-		self.assertRaises(frappe.ValidationError, make_pi_from_po, po.name)
+		# an unsaved Purchase Order has no name to map from
+		self.assertRaises(FrappeTypeError, make_pi_from_po, po.name)
 
 		po.update(
 			{"payment_terms_template": "_Test Payment Term Template"},

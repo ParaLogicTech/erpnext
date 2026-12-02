@@ -264,7 +264,7 @@ class JobCard(Document):
 
 
 @frappe.whitelist()
-def get_operation_details(work_order, operation):
+def get_operation_details(work_order: str | None, operation: str | None):
 	if work_order and operation:
 		return frappe.get_all("Work Order Operation",
 			fields=["name", "idx"],
@@ -277,7 +277,7 @@ def get_operation_details(work_order, operation):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_operations(doctype, txt, searchfield, start, page_len, filters):
+def get_operations(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	if filters and filters.get("work_order"):
 		args = {"parent": filters.get("work_order")}
 		if txt:
@@ -296,7 +296,7 @@ def get_operations(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
-def make_material_request(source_name, target_doc=None):
+def make_material_request(source_name: str, target_doc: str | Document | None = None):
 	def update_item(obj, target, source_parent, target_parent):
 		target.warehouse = source_parent.wip_warehouse
 
@@ -324,7 +324,7 @@ def make_material_request(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_material_transfer(source_name, target_doc=None):
+def make_material_transfer(source_name: str, target_doc: str | Document | None = None):
 	def update_item(obj, target, source_parent, target_parent):
 		target.t_warehouse = source_parent.wip_warehouse
 
@@ -358,7 +358,7 @@ def make_material_transfer(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_work_order_details(work_order):
+def get_work_order_details(work_order: str | None):
 	details = frappe.db.get_value("Work Order", work_order, [
 		"production_item", "item_name", "bom_no", "stock_uom",
 		"skip_transfer", "transfer_material_against", "allow_material_consumption",
@@ -383,7 +383,7 @@ def get_work_order_details(work_order):
 
 
 @frappe.whitelist()
-def get_job_details(start, end, filters=None):
+def get_job_details(start: str, end: str, filters: str | list | None = None):
 	events = []
 
 	event_color = {

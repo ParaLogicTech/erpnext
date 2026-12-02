@@ -14,7 +14,7 @@ class StockEntryType(Document):
 
 
 @frappe.whitelist()
-def get_stock_entry_type_details(args):
+def get_stock_entry_type_details(args: str | dict):
 	from erpnext.stock.doctype.stock_entry.stock_entry import get_item_expense_accounts
 
 	if isinstance(args, str):

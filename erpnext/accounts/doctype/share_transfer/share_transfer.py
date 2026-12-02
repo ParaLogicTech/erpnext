@@ -276,8 +276,16 @@ class ShareTransfer(Document):
 
 
 @frappe.whitelist()
-def make_jv_entry(company, account, amount, payment_account,
-	credit_applicant_type, credit_applicant, debit_applicant_type, debit_applicant):
+def make_jv_entry(
+	company: str,
+	account: str,
+	amount: float,
+	payment_account: str,
+	credit_applicant_type: str | None,
+	credit_applicant: str | None,
+	debit_applicant_type: str | None,
+	debit_applicant: str | None,
+):
 	journal_entry = frappe.new_doc("Journal Entry")
 	journal_entry.voucher_type = "Journal Entry"
 	journal_entry.company = company

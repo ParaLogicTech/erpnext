@@ -205,7 +205,7 @@ class AccountGroupMappingReport:
 
 
 @frappe.whitelist()
-def update_account_group_mapping(account, old_group, new_group):
+def update_account_group_mapping(account: str | None, old_group: str | None, new_group: str | None):
 	if not account:
 		frappe.throw(_("Account is required."))
 

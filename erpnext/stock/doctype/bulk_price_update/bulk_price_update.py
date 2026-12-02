@@ -56,7 +56,7 @@ class BulkPriceUpdate(Document):
 				visited.add(key)
 
 	@frappe.whitelist()
-	def get_current_rates(self, row=None, unset_missing_items=True):
+	def get_current_rates(self, row: str | None = None, unset_missing_items: bool = True):
 		missing_item_codes = []
 
 		for d in self.get("items"):

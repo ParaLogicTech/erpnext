@@ -1,6 +1,8 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -102,7 +104,7 @@ class EmployeeBenefitApplication(Document):
 
 
 @frappe.whitelist()
-def get_max_benefits(employee, on_date):
+def get_max_benefits(employee: str, on_date: str | datetime.date):
 	sal_struct = get_assigned_salary_structure(employee, on_date)
 	if sal_struct:
 		max_benefits = frappe.db.get_value("Salary Structure", sal_struct, "max_benefits")
@@ -112,7 +114,7 @@ def get_max_benefits(employee, on_date):
 
 
 @frappe.whitelist()
-def get_max_benefits_remaining(employee, on_date, payroll_period):
+def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payroll_period: str):
 	max_benefits = get_max_benefits(employee, on_date)
 	if max_benefits and max_benefits > 0:
 		have_depends_on_payment_days = False
@@ -230,7 +232,7 @@ def get_benefit_amount_based_on_pro_rata(sal_struct, component_max_benefit):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_earning_components(doctype, txt, searchfield, start, page_len, filters):
+def get_earning_components(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	if len(filters) < 2:
 		return {}
 

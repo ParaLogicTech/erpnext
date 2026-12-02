@@ -13,7 +13,7 @@ class EmployeeAttendanceTool(Document):
 
 
 @frappe.whitelist()
-def get_employees(date, department=None, branch=None, company=None):
+def get_employees(date: str, department: str | None = None, branch: str | None = None, company: str | None = None):
 	attendance_not_marked = []
 	attendance_marked = []
 	filters = {"status": "Active", "date_of_joining": ["<=", date]}
@@ -42,7 +42,14 @@ def get_employees(date, department=None, branch=None, company=None):
 
 
 @frappe.whitelist()
-def mark_employee_attendance(employee_list, status, date, leave_type=None, late_entry=0, company=None):
+def mark_employee_attendance(
+	employee_list: str,
+	status: str,
+	date: str,
+	leave_type: str | None = None,
+	late_entry: bool = False,
+	company: str | None = None,
+):
 
 	employee_list = json.loads(employee_list)
 	for employee in employee_list:

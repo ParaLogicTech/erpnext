@@ -1,6 +1,8 @@
 # Copyright (c) 2024, ParaLogic and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -80,7 +82,8 @@ class VehicleLog(Document):
 
 
 @frappe.whitelist()
-def make_odometer_log(vehicle, odometer, date=None, project=None, reference_type=None, reference_name=None):
+def make_odometer_log(vehicle: str, odometer: int, date: str | None = None, project: str | None = None,
+		reference_type: str | None = None, reference_name: str | None = None):
 	make_vehicle_log(vehicle, odometer=odometer, date=date, project=project,
 		reference_type=reference_type, reference_name=reference_name,
 		ignore_permissions=False)
@@ -89,7 +92,8 @@ def make_odometer_log(vehicle, odometer, date=None, project=None, reference_type
 
 
 @frappe.whitelist()
-def make_customer_log(vehicle, customer, date=None, project=None, reference_type=None, reference_name=None):
+def make_customer_log(vehicle: str, customer: str, date: str | None = None, project: str | None = None,
+		reference_type: str | None = None, reference_name: str | None = None):
 	make_vehicle_log(vehicle, customer=customer, date=date, project=project,
 		reference_type=reference_type, reference_name=reference_name,
 		ignore_permissions=False)
@@ -138,13 +142,14 @@ def make_vehicle_log(
 
 
 @frappe.whitelist()
-def get_vehicle_odometer(vehicle, date=None, project=None, ascending=False):
+def get_vehicle_odometer(vehicle: str | None, date: str | datetime.date | None = None, project: str | None = None,
+		ascending: bool = False):
 	odometer_log = get_last_odometer_log(vehicle, date, project, ascending)
 	return cint(odometer_log.odometer) if odometer_log else 0
 
 
 @frappe.whitelist()
-def get_project_odometer(project, vehicle):
+def get_project_odometer(project: str | None, vehicle: str | None):
 	if project:
 		first_odometer = get_vehicle_odometer(vehicle, project=project, ascending=True)
 		last_odometer = get_vehicle_odometer(vehicle, project=project, ascending=False)

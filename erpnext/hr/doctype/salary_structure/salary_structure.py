@@ -148,7 +148,15 @@ def get_existing_assignments(employees, salary_structure, from_date):
 
 
 @frappe.whitelist()
-def make_salary_slip(source_name, target_doc=None, employee=None, as_print=False, print_format=None, for_preview=0, ignore_permissions=False):
+def make_salary_slip(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	employee: str | None = None,
+	as_print: bool = False,
+	print_format: str | None = None,
+	for_preview: bool = False,
+	ignore_permissions: bool = False,
+):
 	def postprocess(source, target):
 		if employee:
 			employee_details = frappe.db.get_value("Employee", employee,
@@ -178,7 +186,7 @@ def make_salary_slip(source_name, target_doc=None, employee=None, as_print=False
 
 
 @frappe.whitelist()
-def get_employees(salary_structure):
+def get_employees(salary_structure: str):
 	employees = frappe.get_list("Salary Structure Assignment",
 		filters={"salary_structure": salary_structure, "docstatus": 1}, fields=["employee"])
 

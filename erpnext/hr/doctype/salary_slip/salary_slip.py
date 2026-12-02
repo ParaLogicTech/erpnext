@@ -1202,7 +1202,7 @@ class SalarySlip(TransactionBase):
 				self.cost_center = department_cost_center
 
 	@frappe.whitelist()
-	def process_salary_based_on_leave(self, lwp=0, late_days=0):
+	def process_salary_based_on_leave(self, lwp: float | None = 0, late_days: float | None = 0):
 		self.get_leave_details(lwp=lwp, late_days=late_days)
 		self.calculate_net_pay()
 

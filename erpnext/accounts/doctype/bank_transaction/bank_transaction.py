@@ -113,7 +113,7 @@ def get_paid_amount(payment_entry, currency):
 
 
 @frappe.whitelist()
-def unclear_reference_payment(doctype, docname):
+def unclear_reference_payment(doctype: str, docname: str):
 	if frappe.db.exists(doctype, docname):
 		doc = frappe.get_doc(doctype, docname)
 		if doctype == "Sales Invoice":

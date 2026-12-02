@@ -71,7 +71,7 @@ class PaymentReconciliation(Document):
 			inv.exchange_rate = d.get("exchange_rate")
 
 	@frappe.whitelist()
-	def allocate_entries(self, args):
+	def allocate_entries(self, args: str | dict):
 		self.validate_entries_for_allocation()
 
 		entries = self.get_allocated_entries(args)
@@ -330,7 +330,7 @@ class PaymentReconciliation(Document):
 
 
 @frappe.whitelist()
-def calculate_difference_amount(args, account=None, party_type=None):
+def calculate_difference_amount(args: str | dict, account: str | None = None, party_type: str | None = None):
 	args = frappe.parse_json(args)
 
 	precision = frappe.get_precision("GL Entry", "debit") or 2

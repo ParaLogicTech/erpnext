@@ -721,7 +721,7 @@ def get_timeline_data(doctype, name):
 
 
 @frappe.whitelist()
-def get_default_company_address(name, sort_key="is_primary_address", existing_address=None):
+def get_default_company_address(name: str, sort_key: str = "is_primary_address", existing_address: str | None = None):
 	if sort_key not in ["is_shipping_address", "is_primary_address"]:
 		return None
 

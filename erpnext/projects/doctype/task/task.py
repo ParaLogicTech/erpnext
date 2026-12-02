@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
 import json
 
 import frappe
@@ -8,6 +9,7 @@ import frappe.share
 from frappe import _
 from frappe.desk.form.assign_to import clear, close_all_assignments
 from frappe.model import numeric_fieldtypes
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import (
 	add_days,
@@ -557,7 +559,7 @@ class Task(NestedSet):
 
 
 @frappe.whitelist()
-def check_if_child_exists(name):
+def check_if_child_exists(name: str):
 	child_tasks = frappe.get_all("Task", filters={"parent_task": name})
 	child_tasks = [get_link_to_form("Task", task.name) for task in child_tasks]
 	return child_tasks
@@ -565,7 +567,7 @@ def check_if_child_exists(name):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_project(doctype, txt, searchfield, start, page_len, filters):
+def get_project(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from erpnext.controllers.queries import get_match_cond
 	return frappe.db.sql(""" select name from `tabProject`
 			where %(key)s like %(txt)s
@@ -592,7 +594,7 @@ def set_tasks_as_overdue():
 
 
 @frappe.whitelist()
-def make_timesheet(source_name, target_doc=None, ignore_permissions=False):
+def make_timesheet(source_name: str, target_doc: str | Document | None = None, ignore_permissions: bool = False):
 	def set_missing_values(source, target):
 		target.append("time_logs", {
 			"hours": source.actual_time,
@@ -611,7 +613,14 @@ def make_timesheet(source_name, target_doc=None, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent, task=None, project=None, status=None, is_root=False):
+def get_children(
+	doctype: str,
+	parent: str | None,
+	task: str | None = None,
+	project: str | None = None,
+	status: str | None = None,
+	is_root: bool | None = False,
+):
 
 	filters = [["docstatus", "<", "2"]]
 
@@ -660,7 +669,7 @@ def add_node():
 
 
 @frappe.whitelist()
-def add_multiple_tasks(data, parent):
+def add_multiple_tasks(data: str, parent: str):
 	data = json.loads(data)
 	new_doc = {"doctype": "Task", "parent_task": parent if parent != "All Tasks" else ""}
 	new_doc["project"] = frappe.db.get_value("Task", {"name": parent}, "project") or ""
@@ -674,7 +683,7 @@ def add_multiple_tasks(data, parent):
 
 
 @frappe.whitelist()
-def create_service_template_tasks(project, exp_start_date=None):
+def create_service_template_tasks(project: str, exp_start_date: str | datetime.date | None = None):
 	from erpnext.projects.doctype.service_template.service_template import get_service_template_tasks
 
 	frappe.has_permission("Task", "create", throw=True)
@@ -820,14 +829,14 @@ def determine_time_from_service_item(project_doc, template_doc, service_template
 
 @frappe.whitelist()
 def create_project_task(
-	subject,
-	project=None,
-	task_type=None,
-	description=None,
-	expected_time=None,
-	exp_start_date=None,
-	expected_days=None,
-	additional_values=None,
+	subject: str,
+	project: str | None = None,
+	task_type: str | None = None,
+	description: str | None = None,
+	expected_time: float | None = None,
+	exp_start_date: str | datetime.date | None = None,
+	expected_days: int | None = None,
+	additional_values: str | dict | None = None,
 ):
 	frappe.has_permission("Task", "create", throw=True)
 
@@ -855,14 +864,14 @@ def create_project_task(
 
 @frappe.whitelist()
 def edit_task(
-	task,
-	subject,
-	task_type=None,
-	description=None,
-	expected_time=None,
-	exp_start_date=None,
-	exp_end_date=None,
-	additional_values=None,
+	task: str,
+	subject: str,
+	task_type: str | None = None,
+	description: str | None = None,
+	expected_time: float | None = None,
+	exp_start_date: str | datetime.date | None = None,
+	exp_end_date: str | datetime.date | None = None,
+	additional_values: str | dict | None = None,
 ):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_permission("write")
@@ -941,7 +950,7 @@ def set_additional_task_values(task_doc, additional_values):
 
 
 @frappe.whitelist()
-def start_task(task):
+def start_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	check_task_assigned(task_doc, throw=True)
 	task_doc.check_clocking_permission()
@@ -966,7 +975,7 @@ def start_task(task):
 
 
 @frappe.whitelist()
-def pause_task(task):
+def pause_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_clocking_permission()
 
@@ -990,7 +999,7 @@ def _pause_task(task_doc, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def resume_task(task):
+def resume_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	check_task_assigned(task_doc, throw=True)
 	task_doc.check_clocking_permission()
@@ -1015,7 +1024,7 @@ def resume_task(task):
 
 
 @frappe.whitelist()
-def complete_task(task):
+def complete_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_clocking_permission()
 
@@ -1036,7 +1045,7 @@ def complete_task(task):
 
 
 @frappe.whitelist()
-def cancel_task(task):
+def cancel_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_permission("write")
 
@@ -1056,7 +1065,7 @@ def cancel_task(task):
 
 
 @frappe.whitelist()
-def reopen_task(task):
+def reopen_task(task: str):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_clocking_permission()
 
@@ -1081,7 +1090,7 @@ def reopen_task(task):
 
 
 @frappe.whitelist()
-def split_task(task, expected_time=None):
+def split_task(task: str, expected_time: float | None = None):
 	frappe.has_permission("Task", "create", throw=True)
 
 	ref_task = frappe.get_doc("Task", task, for_update=True)
@@ -1125,7 +1134,7 @@ def split_task(task, expected_time=None):
 
 
 @frappe.whitelist()
-def update_task_remarks(task, remarks=None):
+def update_task_remarks(task: str, remarks: str | None = None):
 	task_doc = frappe.get_doc("Task", task, for_update=True)
 	task_doc.check_clocking_permission()
 
@@ -1138,7 +1147,7 @@ def update_task_remarks(task, remarks=None):
 
 
 @frappe.whitelist()
-def update_task_checklist(task, task_checklist=None):
+def update_task_checklist(task: str, task_checklist: str | list | None = None):
 	if isinstance(task_checklist, str):
 		task_checklist = json.loads(task_checklist)
 
@@ -1341,7 +1350,7 @@ def get_link_from_name(doctype, name, doc=None):
 
 
 @frappe.whitelist()
-def get_task_action_conditions(task):
+def get_task_action_conditions(task: str | Document):
 	if isinstance(task, str):
 		task = frappe.get_doc("Task", task)
 

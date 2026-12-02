@@ -52,7 +52,7 @@ class POSProfile(Document):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def pos_profile_query(doctype, txt, searchfield, start, page_len, filters):
+def pos_profile_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	filters = filters or {}
 
 	user = filters.get("user") or frappe.session["user"]
@@ -126,7 +126,7 @@ def set_account_for_mode_of_payment(doc, force=False):
 
 
 @frappe.whitelist()
-def get_pos_profile(company, branch=None, user=None):
+def get_pos_profile(company: str | None, branch: str | None = None, user: str | None = None):
 	if not user:
 		user = frappe.session.user
 
@@ -178,7 +178,7 @@ def get_pos_profile(company, branch=None, user=None):
 
 
 @frappe.whitelist()
-def cashiers_query(doctype, txt, searchfield, start, page_len, filters):
+def cashiers_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from frappe.core.doctype.user.user import user_query
 
 	filters = filters or {}

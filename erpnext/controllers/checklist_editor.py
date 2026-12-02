@@ -4,7 +4,7 @@ from frappe.utils import cint
 
 
 @frappe.whitelist()
-def get_default_checklist_items(parentfield, default_checklist_dt, default_checklist_dn=None):
+def get_default_checklist_items(parentfield: str, default_checklist_dt: str, default_checklist_dn: str | None = None):
 	meta = frappe.get_meta(default_checklist_dt)
 	if not meta:
 		frappe.throw(_("Invalid Default Checklist DocType"))

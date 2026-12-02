@@ -1,6 +1,7 @@
 import frappe
 from crm.crm.doctype.appointment.appointment import Appointment
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import strip_html
 
@@ -134,7 +135,7 @@ class AppointmentERP(Appointment):
 
 
 @frappe.whitelist()
-def get_project(source_name, target_doc=None):
+def get_project(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		customer = source.get_customer(throw=True)
 		if customer:

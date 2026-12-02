@@ -18,6 +18,19 @@ class TestUtils(FrappeTestCase):
 		address = get_shipping_address("Customer", "_Test Customer 2")
 		self.assertEqual(address, get_address_name("_Test Shipping Address 2 Title"))
 
+	def test_get_children_tree_args(self):
+		from erpnext.accounts.utils import get_children
+
+		# the tree view sends is_root as "true" for the root node and as "" for child nodes
+		roots = [d.value for d in get_children("Account", "_Test Company", "_Test Company", is_root="true")]
+		self.assertIn("Application of Funds (Assets) - _TC", roots)
+
+		children = [d.value for d in get_children(
+			"Account", "Application of Funds (Assets) - _TC", "_Test Company", is_root="",
+		)]
+		self.assertIn("Current Assets - _TC", children)
+		self.assertNotIn("Application of Funds (Assets) - _TC", children)
+
 
 def get_address_name(address_title):
 	# Addresses are named by a naming series

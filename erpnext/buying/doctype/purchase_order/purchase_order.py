@@ -6,6 +6,7 @@ import json
 import frappe
 from frappe import _
 from frappe.desk.notifications import clear_doctype_notifications
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, cstr, flt
 
@@ -708,7 +709,7 @@ class PurchaseOrder(BuyingController):
 
 
 @frappe.whitelist()
-def close_or_unclose_purchase_orders(names, status):
+def close_or_unclose_purchase_orders(names: str, status: str):
 	if not frappe.has_permission("Purchase Order", "submit"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
@@ -734,7 +735,7 @@ def set_missing_values(source, target):
 
 
 @frappe.whitelist()
-def make_purchase_receipt(source_name, target_doc=None, warehouse=None):
+def make_purchase_receipt(source_name: str, target_doc: str | Document | None = None, warehouse: str | None = None):
 	if not warehouse and frappe.flags.args:
 		warehouse = frappe.flags.args.warehouse
 
@@ -802,7 +803,7 @@ def make_purchase_receipt(source_name, target_doc=None, warehouse=None):
 
 
 @frappe.whitelist()
-def make_purchase_invoice(source_name, target_doc=None):
+def make_purchase_invoice(source_name: str, target_doc: str | Document | None = None):
 	return get_mapped_purchase_invoice(source_name, target_doc)
 
 
@@ -896,7 +897,7 @@ def get_unbilled_pr_qty_map(purchase_order):
 
 
 @frappe.whitelist()
-def make_rm_stock_entry(purchase_order, packing_slips=None):
+def make_rm_stock_entry(purchase_order: str, packing_slips: str | list | None = None):
 	purchase_order = frappe.get_doc("Purchase Order", purchase_order)
 	supplied_items = get_pending_raw_materials_to_transfer(purchase_order)
 
@@ -947,7 +948,7 @@ def make_rm_stock_entry(purchase_order, packing_slips=None):
 
 
 @frappe.whitelist()
-def make_packing_slip(purchase_order):
+def make_packing_slip(purchase_order: str):
 	purchase_order = frappe.get_doc("Purchase Order", purchase_order)
 	supplied_items = get_pending_raw_materials_to_transfer(purchase_order)
 
@@ -1000,7 +1001,7 @@ def get_pending_raw_materials_to_transfer(purchase_order):
 
 
 @frappe.whitelist()
-def update_status(status, name):
+def update_status(status: str, name: str):
 	po = frappe.get_doc("Purchase Order", name)
 	po.check_permission("submit")
 	po.update_status(status)
@@ -1008,7 +1009,7 @@ def update_status(status, name):
 
 
 @frappe.whitelist()
-def make_inter_company_sales_order(source_name, target_doc=None):
+def make_inter_company_sales_order(source_name: str, target_doc: str | Document | None = None):
 	from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_inter_company_transaction
 	return make_inter_company_transaction("Purchase Order", source_name, target_doc)
 

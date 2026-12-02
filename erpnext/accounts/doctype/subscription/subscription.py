@@ -501,7 +501,7 @@ def process(data):
 
 
 @frappe.whitelist()
-def cancel_subscription(name):
+def cancel_subscription(name: str):
 	"""
 	Cancels a `Subscription`. This will stop the `Subscription` from further invoicing the
 	`Subscriber` but all already outstanding invoices will not be affected.
@@ -511,7 +511,7 @@ def cancel_subscription(name):
 
 
 @frappe.whitelist()
-def restart_subscription(name):
+def restart_subscription(name: str):
 	"""
 	Restarts a cancelled `Subscription`. The `Subscription` will 'forget' the history of
 	all invoices it has generated
@@ -521,7 +521,7 @@ def restart_subscription(name):
 
 
 @frappe.whitelist()
-def get_subscription_updates(name):
+def get_subscription_updates(name: str):
 	"""
 	Use this to get the latest state of the given `Subscription`
 	"""
