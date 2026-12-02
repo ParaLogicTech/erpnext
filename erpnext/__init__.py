@@ -43,14 +43,14 @@ def get_default_branch(user=None):
 	return default_branch
 
 
-def get_company_address_doc(args=None):
-	args = args or {}
+def get_company_address_doc(doc=None):
+	doc = doc or {}
 	address_name = get_company_address(
-		company_address=args.get("company_address"),
-		company=args.get("company"),
-		branch=args.get("branch"),
-		warehouse=args.get("warehouse"),
-		is_shipping_address=cint(args.get("is_shipping_address")),
+		company_address=doc.get("company_address"),
+		company=doc.get("company"),
+		branch=doc.get("branch"),
+		warehouse=doc.get("warehouse"),
+		is_shipping_address=cint(doc.get("is_shipping_address")),
 	)
 	return frappe.get_cached_doc("Address", address_name) if address_name else None
 
