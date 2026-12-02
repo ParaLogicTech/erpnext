@@ -2075,13 +2075,16 @@ def get_expense_account(
 
 
 @frappe.whitelist()
-def get_item_expense_accounts(entry_args: str | dict):
-	args = frappe.parse_json(entry_args)
-
+def get_item_expense_accounts(
+	company: str | None,
+	items: str | list,
+	stock_entry_type: str | None = None,
+	is_opening: str | None = None,
+):
 	expense_account_item = {}
-	for d in args.get("items"):
-		account = get_expense_account(company=args.company, stock_entry_type=args.stock_entry_type,
-			is_opening=args.is_opening, expense_account=d.get("expense_account"))
+	for d in frappe.parse_json(items):
+		account = get_expense_account(company=company, stock_entry_type=stock_entry_type,
+			is_opening=is_opening, expense_account=d.get("expense_account"))
 		expense_account_item[d.get("name")] = account
 
 	return expense_account_item

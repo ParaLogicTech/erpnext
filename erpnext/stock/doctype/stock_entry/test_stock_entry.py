@@ -1147,9 +1147,8 @@ class TestStockEntryForkCode(FrappeTestCase):
 		# the type's expense account comes before the company's stock adjustment account
 		self.assertEqual(get_expense_account("_Test Company", stock_entry_type=receipt_type.name),
 			"_Test Account Cost for Goods Sold - _TC")
-		self.assertEqual(get_item_expense_accounts(json.dumps({
-			"company": "_Test Company", "items": [{"name": "row1"}], "is_opening": "No",
-		})), {"row1": frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account")})
+		self.assertEqual(get_item_expense_accounts("_Test Company", json.dumps([{"name": "row1"}]), is_opening="No"),
+			{"row1": frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account")})
 
 		issue_type = self.make_stock_entry_type("_Test SE Issue", purpose="Material Issue", is_opening="No",
 			source_warehouse_type="_Test SE Store")

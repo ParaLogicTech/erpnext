@@ -1225,14 +1225,21 @@ class Project(StatusUpdaterERP):
 				self.set(k, v)
 
 	def set_customer_details(self):
-		args = self.as_dict()
-
-		customer_details = get_customer_details(args)
+		customer_details = get_customer_details(
+			customer=self.customer,
+			customer_address=self.customer_address,
+			contact_person=self.contact_person,
+			secondary_contact_person=self.secondary_contact_person,
+		)
 		for k, v in customer_details.items():
 			if (self.meta.has_field(k) and not self.get(k)) or k in self.force_customer_fields:
 				self.set(k, v)
 
-		bill_to_details = get_bill_to_details(args)
+		bill_to_details = get_bill_to_details(
+			bill_to=self.bill_to,
+			billing_address=self.billing_address,
+			billing_contact_person=self.billing_contact_person,
+		)
 		for k, v in bill_to_details.items():
 			if (self.meta.has_field(k) and not self.get(k)) or k in self.force_customer_fields:
 				self.set(k, v)
@@ -2783,13 +2790,15 @@ def set_project_status(project: str, project_status: str):
 
 
 @frappe.whitelist()
-def get_customer_details(customer_args: str | dict):
-	args = frappe.parse_json(customer_args)
+def get_customer_details(
+	customer: str | None = None,
+	customer_address: str | None = None,
+	contact_person: str | None = None,
+	secondary_contact_person: str | None = None,
+):
 	out = frappe._dict()
 
-	customer = frappe._dict()
-	if args.customer:
-		customer = frappe.get_cached_doc("Customer", args.customer)
+	customer = frappe.get_cached_doc("Customer", customer) if customer else frappe._dict()
 
 	out.customer_name = customer.customer_name
 	out.customer_group = customer.customer_group
@@ -2801,20 +2810,20 @@ def get_customer_details(customer_args: str | dict):
 	out.tax_status = customer.tax_status
 
 	# Customer Address
-	out.customer_address = args.customer_address
+	out.customer_address = customer_address
 	if not out.customer_address and customer.name:
 		out.customer_address = get_primary_address("Customer", customer.name)
 
 	out.address_display = render_address(out.customer_address)
 
 	# Contact
-	out.contact_person = args.contact_person
+	out.contact_person = contact_person
 	if not out.contact_person and customer.name:
 		out.contact_person = get_primary_contact("Customer", customer.name)
 
 	out.update(_get_contact_details(out.contact_person))
 
-	out.secondary_contact_person = args.secondary_contact_person
+	out.secondary_contact_person = secondary_contact_person
 	secondary_contact_details = _get_contact_details(out.secondary_contact_person, prefix="secondary_")
 	out.update(secondary_contact_details)
 
@@ -2824,26 +2833,27 @@ def get_customer_details(customer_args: str | dict):
 
 
 @frappe.whitelist()
-def get_bill_to_details(bill_to_args: str | dict):
-	args = frappe.parse_json(bill_to_args)
+def get_bill_to_details(
+	bill_to: str | None = None,
+	billing_address: str | None = None,
+	billing_contact_person: str | None = None,
+):
 	out = frappe._dict()
 
-	bill_to = frappe._dict()
-	if args.bill_to:
-		bill_to = frappe.get_cached_doc("Customer", args.bill_to)
+	bill_to = frappe.get_cached_doc("Customer", bill_to) if bill_to else frappe._dict()
 
 	out.bill_to_name = bill_to.customer_name
 	out.bill_to_customer_group = bill_to.customer_group
 
 	# Contact
-	out.billing_contact_person = args.billing_contact_person
+	out.billing_contact_person = billing_contact_person
 	if not out.billing_contact_person and bill_to.name:
 		out.billing_contact_person = get_primary_contact("Customer", bill_to.name)
 
 	out.update(_get_contact_details(out.billing_contact_person, prefix="billing_"))
 
 	# Billing Address
-	out.billing_address = args.billing_address
+	out.billing_address = billing_address
 	if not out.billing_address and bill_to.name:
 		out.billing_address = get_primary_address("Customer", bill_to.name)
 

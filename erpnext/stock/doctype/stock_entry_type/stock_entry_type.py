@@ -12,14 +12,18 @@ class StockEntryType(Document):
 
 
 @frappe.whitelist()
-def get_stock_entry_type_details(entry_args: str | dict):
+def get_stock_entry_type_details(
+	stock_entry_type: str | None,
+	company: str | None = None,
+	is_opening: str | None = None,
+	items: str | list | None = None,
+):
 	from erpnext.stock.doctype.stock_entry.stock_entry import get_item_expense_accounts
 
-	args = frappe.parse_json(entry_args)
-	if not args.stock_entry_type:
+	if not stock_entry_type:
 		frappe.throw(_("Stock Entry Type is mandatory"))
 
-	doc = frappe.get_cached_doc("Stock Entry Type", args.stock_entry_type)
+	doc = frappe.get_cached_doc("Stock Entry Type", stock_entry_type)
 	out = frappe._dict({
 		"parent": frappe._dict({
 			"source_warehouse_type": doc.source_warehouse_type,
@@ -30,13 +34,14 @@ def get_stock_entry_type_details(entry_args: str | dict):
 
 	if doc.is_opening:
 		out.parent.is_opening = doc.is_opening
-		args.is_opening = out.parent.is_opening
+		is_opening = out.parent.is_opening
 		if doc.posting_date:
 			out.parent.posting_date = doc.posting_date
 
 	out.parent.customer_provided = cint(doc.customer_provided == "Yes")
 
-	if args.get("items"):
-		out["items"] = get_item_expense_accounts(args)
+	items = frappe.parse_json(items)
+	if items:
+		out["items"] = get_item_expense_accounts(company, items, stock_entry_type=stock_entry_type, is_opening=is_opening)
 
 	return out

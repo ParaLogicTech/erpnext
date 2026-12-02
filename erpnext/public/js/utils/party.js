@@ -295,9 +295,7 @@ erpnext.utils.validate_mandatory = function(frm, label, value, trigger_on) {
 erpnext.utils.get_company_address = function(args, callback) {
 	return frappe.call({
 		method: "erpnext.get_company_address",
-		args: {
-			address_args: args,
-		},
+		args: args,
 		callback: function(r) {
 			if (callback) {
 				return callback(r);
