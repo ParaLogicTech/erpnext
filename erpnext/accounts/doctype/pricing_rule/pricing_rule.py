@@ -167,7 +167,7 @@ class PricingRule(Document):
 
 
 @frappe.whitelist()
-def apply_pricing_rule(args, doc=None):
+def apply_pricing_rule(args: str | dict, doc: str | dict | Document | None = None):
 	"""
 		args = {
 			"items": [{"doctype": "", "name": "", "item_code": "", "brand": "", "item_group": ""}, ...],
@@ -609,7 +609,7 @@ def set_discount_amount(rate, item_details):
 
 
 @frappe.whitelist()
-def remove_pricing_rules(item_list):
+def remove_pricing_rules(item_list: str | list):
 	if isinstance(item_list, str):
 		item_list = json.loads(item_list)
 
@@ -718,7 +718,7 @@ def remove_one_pricing_rule_for_item(
 
 
 @frappe.whitelist()
-def make_pricing_rule(doctype, docname):
+def make_pricing_rule(doctype: str, docname: str):
 	doc = frappe.new_doc("Pricing Rule")
 	doc.applicable_for = doctype
 	doc.set(frappe.scrub(doctype), docname)
@@ -730,7 +730,7 @@ def make_pricing_rule(doctype, docname):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_item_uoms(doctype, txt, searchfield, start, page_len, filters):
+def get_item_uoms(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	items = [filters.get("value")]
 	if filters.get("apply_on") != "Item Code":
 		field = frappe.scrub(filters.get("apply_on"))

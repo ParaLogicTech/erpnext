@@ -4,6 +4,7 @@
 import frappe
 import frappe.defaults
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.model.naming import set_name_by_naming_series
 from frappe.utils import add_days, cint, cstr, flt, getdate
@@ -1914,7 +1915,7 @@ def get_intercompany_ref_doctype(doctype):
 
 
 @frappe.whitelist()
-def make_delivery_note(source_name, target_doc=None):
+def make_delivery_note(source_name: str, target_doc: str | Document | None = None):
 	def get_pending_qty(source):
 		return flt(source.qty) - flt(source.delivered_qty)
 
@@ -1992,7 +1993,7 @@ def make_delivery_note(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_sales_return(source_name, target_doc=None):
+def make_sales_return(source_name: str, target_doc: str | Document | None = None):
 	from erpnext.controllers.sales_and_purchase_return import make_return_doc
 	return make_return_doc("Sales Invoice", source_name, target_doc)
 
@@ -2050,7 +2051,7 @@ def validate_inter_company_transaction(doc, doctype):
 
 
 @frappe.whitelist()
-def make_inter_company_purchase_invoice(source_name, target_doc=None):
+def make_inter_company_purchase_invoice(source_name: str, target_doc: str | Document | None = None):
 	return make_inter_company_transaction("Sales Invoice", source_name, target_doc)
 
 
@@ -2196,7 +2197,7 @@ def make_inter_company_transaction(doctype, source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def get_loyalty_programs(customer):
+def get_loyalty_programs(customer: str):
 	""" sets applicable loyalty program to the customer or returns a list of applicable programs """
 	from erpnext.selling.doctype.customer.customer import get_loyalty_programs
 
@@ -2218,7 +2219,7 @@ def on_doctype_update():
 
 
 @frappe.whitelist()
-def create_invoice_discounting(source_name, target_doc=None):
+def create_invoice_discounting(source_name: str, target_doc: str | Document | None = None):
 	invoice = frappe.get_doc("Sales Invoice", source_name)
 	invoice_discounting = frappe.new_doc("Invoice Discounting")
 	invoice_discounting.company = invoice.company

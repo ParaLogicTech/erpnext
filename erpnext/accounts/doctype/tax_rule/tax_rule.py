@@ -123,7 +123,7 @@ class TaxRule(Document):
 
 
 @frappe.whitelist()
-def get_party_details(party, party_type, args=None):
+def get_party_details(party: str | None, party_type: str | None, args: dict | None = None):
 	from crm.crm.utils import get_primary_address
 
 	out = frappe._dict()

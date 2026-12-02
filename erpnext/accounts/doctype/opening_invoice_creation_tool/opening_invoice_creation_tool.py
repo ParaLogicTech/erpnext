@@ -218,7 +218,7 @@ class OpeningInvoiceCreationTool(Document):
 
 
 @frappe.whitelist()
-def get_temporary_opening_account(company=None):
+def get_temporary_opening_account(company: str | None = None):
 	if not company:
 		return
 

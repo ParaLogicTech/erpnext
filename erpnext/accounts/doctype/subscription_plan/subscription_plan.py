@@ -19,7 +19,7 @@ class SubscriptionPlan(Document):
 
 
 @frappe.whitelist()
-def get_plan_rate(plan, quantity=1, customer=None):
+def get_plan_rate(plan: str, quantity: float = 1, customer: str | None = None):
 	plan = frappe.get_doc("Subscription Plan", plan)
 	if plan.price_determination == "Fixed rate":
 		return plan.cost

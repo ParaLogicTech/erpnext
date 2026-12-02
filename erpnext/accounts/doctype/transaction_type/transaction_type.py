@@ -28,7 +28,7 @@ class TransactionType(Document):
 
 
 @frappe.whitelist()
-def get_transaction_type_details(args, items):
+def get_transaction_type_details(args: str | dict, items: str | list):
 	from erpnext.accounts.party import get_party_account_details
 	from erpnext.stock.get_item_details import get_item_defaults_info
 

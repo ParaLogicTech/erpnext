@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, flt
 
@@ -266,13 +267,13 @@ class ProformaInvoice(SellingController):
 
 @frappe.whitelist()
 def make_sales_invoice(
-	source_name,
-	target_doc=None,
-	ignore_permissions=False,
-	only_items=None,
-	skip_postprocess=False,
-	do_not_map_bill_to=False,
-	set_advances=True,
+	source_name: str,
+	target_doc: str | Document | None = None,
+	ignore_permissions: bool = False,
+	only_items: bool | None = None,
+	skip_postprocess: bool = False,
+	do_not_map_bill_to: bool = False,
+	set_advances: bool = True,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -379,7 +380,7 @@ def get_item_mapper_for_invoice(allow_duplicate=False):
 
 
 @frappe.whitelist()
-def update_status(status, name):
+def update_status(status: str, name: str):
 	so = frappe.get_doc("Proforma Invoice", name)
 	so.check_permission("submit")
 	so.run_method("update_status", status)

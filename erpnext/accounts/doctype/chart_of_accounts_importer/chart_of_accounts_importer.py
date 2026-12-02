@@ -46,7 +46,7 @@ def validate_columns(data):
 
 
 @frappe.whitelist()
-def validate_company(company):
+def validate_company(company: str):
 	frappe.has_permission("Chart of Accounts Importer", throw=True)
 
 	parent_company, allow_account_creation_against_child_company = frappe.get_cached_value(
@@ -71,7 +71,7 @@ def validate_company(company):
 
 
 @frappe.whitelist()
-def import_coa(file_name, company):
+def import_coa(file_name: str, company: str):
 	frappe.has_permission("Chart of Accounts Importer", "write", throw=True)
 
 	# delete existing data for accounts
@@ -169,7 +169,13 @@ def generate_data_from_excel(file_doc, extension, as_dict=False):
 
 
 @frappe.whitelist()
-def get_coa(doctype, parent, is_root=False, file_name=None, for_validate=0):
+def get_coa(
+	doctype: str,
+	parent: str | None,
+	is_root: bool = False,
+	file_name: str | None = None,
+	for_validate: bool = 0,
+):
 	"""called by tree view (to fetch node's children)"""
 	frappe.has_permission("Chart of Accounts Importer", throw=True)
 
@@ -319,7 +325,7 @@ def build_response_as_excel(writer):
 
 
 @frappe.whitelist()
-def download_template(file_type, template_type, company):
+def download_template(file_type: str, template_type: str, company: str):
 	frappe.has_permission("Chart of Accounts Importer", throw=True)
 
 	writer = get_template(template_type, company)
