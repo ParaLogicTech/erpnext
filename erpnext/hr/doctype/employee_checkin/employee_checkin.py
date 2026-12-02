@@ -95,7 +95,8 @@ class EmployeeCheckin(Document):
 
 @frappe.whitelist(methods=["POST"])
 def add_log_based_on_employee_field(employee_field_value: str | int, timestamp: str, device_id: str | None = None,
-		log_type: str | None = None, skip_auto_attendance: str | int = 0, employee_fieldname: str = "attendance_device_id"):
+		log_type: str | None = None, skip_auto_attendance: str | int = 0, employee_fieldname: str = "attendance_device_id",
+		latitude: float | None = None, longitude: float | None = None):
 	"""Finds the relevant Employee using the employee field value and creates a Employee Checkin.
 
 	:param employee_field_value: The value to look for in employee field.
@@ -104,6 +105,8 @@ def add_log_based_on_employee_field(employee_field_value: str | int, timestamp: 
 	:param log_type: (optional)Direction of the Punch if available (IN/OUT).
 	:param skip_auto_attendance: (optional)Skip auto attendance field will be set for this log(0/1).
 	:param employee_fieldname: (Default: attendance_device_id)Name of the field in Employee DocType based on which employee lookup will happen.
+	:param latitude: (optional)Latitude of the device location.
+	:param longitude: (optional)Longitude of the device location.
 	"""
 
 	if not employee_field_value or not timestamp:
@@ -123,6 +126,8 @@ def add_log_based_on_employee_field(employee_field_value: str | int, timestamp: 
 	doc.time = timestamp
 	doc.device_id = device_id
 	doc.log_type = log_type
+	doc.latitude = latitude
+	doc.longitude = longitude
 
 	if employee:
 		doc.employee = employee.name
