@@ -159,8 +159,7 @@ def get_remaining_leaves(allocation):
 		}, fieldname=["SUM(leaves)"])
 
 
-@frappe.whitelist()
-def expire_allocation(allocation: str | frappe._dict | Document, expiry_date: str | datetime.date | None = None):
+def expire_allocation(allocation: frappe._dict | Document, expiry_date: str | datetime.date | None = None):
 	""" expires non-carry forwarded allocation """
 	leaves = get_remaining_leaves(allocation)
 	expiry_date = expiry_date if expiry_date else allocation.to_date

@@ -114,9 +114,14 @@ def get_paid_amount(payment_entry, currency):
 
 @frappe.whitelist()
 def unclear_reference_payment(doctype: str, docname: str):
+	if doctype != "Bank Transaction Payments":
+		frappe.throw(_("Only Bank Transaction payment rows can be uncleared"))
+
 	if frappe.db.exists(doctype, docname):
 		doc = frappe.get_doc(doctype, docname)
-		if doctype == "Sales Invoice":
+		frappe.get_doc("Bank Transaction", doc.parent).check_permission("write")
+
+		if doc.payment_document == "Sales Invoice":
 			frappe.db.set_value("Sales Invoice Payment", dict(parenttype=doc.payment_document,
 				parent=doc.payment_entry), "clearance_date", None)
 		else:

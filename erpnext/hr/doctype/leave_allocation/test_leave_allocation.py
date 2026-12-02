@@ -3,6 +3,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, getdate, nowdate
 
+from erpnext.hr.doctype.leave_allocation.leave_allocation import expire_leave_allocation
 from erpnext.hr.doctype.leave_ledger_entry.leave_ledger_entry import expire_allocation, process_expired_allocation
 from erpnext.hr.doctype.leave_type.test_leave_type import create_leave_type
 
@@ -163,6 +164,24 @@ class TestLeaveAllocation(FrappeTestCase):
 		# check if leave ledger entry is deleted on cancellation
 		leave_allocation.cancel()
 		self.assertFalse(frappe.db.exists("Leave Ledger Entry", {"transaction_name": leave_allocation.name}))
+
+	def test_expire_leave_allocation(self):
+		frappe.db.sql("delete from `tabLeave Allocation`")
+
+		leave_allocation = create_leave_allocation()
+		leave_allocation.submit()
+
+		expire_leave_allocation(leave_allocation.name)
+
+		self.assertEqual(frappe.db.get_value("Leave Allocation", leave_allocation.name, "expired"), 1)
+		self.assertTrue(frappe.db.exists("Leave Ledger Entry", {
+			"transaction_name": leave_allocation.name,
+			"is_expired": 1,
+			"leaves": -leave_allocation.new_leaves_allocated,
+		}))
+
+		# already expired
+		self.assertRaises(frappe.ValidationError, expire_leave_allocation, leave_allocation.name)
 
 
 def create_leave_allocation(**args):

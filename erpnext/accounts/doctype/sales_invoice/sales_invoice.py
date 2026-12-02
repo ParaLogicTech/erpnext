@@ -2202,6 +2202,7 @@ def get_loyalty_programs(customer: str):
 	from erpnext.selling.doctype.customer.customer import get_loyalty_programs
 
 	customer = frappe.get_doc("Customer", customer)
+	customer.check_permission("read")
 	if customer.loyalty_program:
 		return
 
@@ -2221,6 +2222,7 @@ def on_doctype_update():
 @frappe.whitelist()
 def create_invoice_discounting(source_name: str, target_doc: str | Document | None = None):
 	invoice = frappe.get_doc("Sales Invoice", source_name)
+	invoice.check_permission("read")
 	invoice_discounting = frappe.new_doc("Invoice Discounting")
 	invoice_discounting.company = invoice.company
 	invoice_discounting.append("invoices", {

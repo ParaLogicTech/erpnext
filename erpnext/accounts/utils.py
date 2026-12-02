@@ -98,7 +98,6 @@ def validate_fiscal_year(date, fiscal_year, company, label="Date", doc=None):
 			frappe.throw(_("{0} '{1}' not in Fiscal Year {2}").format(label, formatdate(date), fiscal_year))
 
 
-@frappe.whitelist()
 def get_balance_on(
 	account: str | None = None,
 	date: str | datetime.date | datetime.datetime | None = None,
@@ -336,9 +335,7 @@ def add_ac(account_args: dict | None = None):
 
 	ac = frappe.new_doc("Account")
 
-	if args.get("ignore_permissions"):
-		ac.flags.ignore_permissions = True
-		args.pop("ignore_permissions")
+	args.pop("ignore_permissions", None)
 
 	ac.update(args)
 

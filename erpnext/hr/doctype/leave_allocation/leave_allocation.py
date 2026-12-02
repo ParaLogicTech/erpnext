@@ -247,3 +247,14 @@ def get_unused_leaves(employee, leave_type, from_date, to_date):
 def validate_carry_forward(leave_type):
 	if not frappe.db.get_value("Leave Type", leave_type, "is_carry_forward"):
 		frappe.throw(_("Leave Type {0} cannot be carry-forwarded").format(leave_type))
+
+
+@frappe.whitelist()
+def expire_leave_allocation(name: str):
+	allocation = frappe.get_doc("Leave Allocation", name)
+	allocation.check_permission("write")
+
+	if allocation.docstatus != 1 or allocation.expired:
+		frappe.throw(_("Only a submitted Leave Allocation that has not expired can be expired"))
+
+	expire_allocation(allocation, expiry_date=today())

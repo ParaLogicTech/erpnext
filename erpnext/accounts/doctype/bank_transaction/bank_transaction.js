@@ -24,7 +24,7 @@ const update_clearance_date = (frm, cdt, cdn) => {
 		frappe.xcall("erpnext.accounts.doctype.bank_transaction.bank_transaction.unclear_reference_payment",
 			{doctype: cdt, docname: cdn})
 			.then(e => {
-				if (e == "success") {
+				if (e) {
 					frappe.show_alert({message: __("Document {0} successfully uncleared", [e]), indicator: "green"});
 				}
 			});
