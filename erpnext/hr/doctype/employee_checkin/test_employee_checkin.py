@@ -28,6 +28,20 @@ class TestEmployeeCheckin(FrappeTestCase):
 		self.assertEqual(employee_checkin.time, time_now)
 		self.assertEqual(employee_checkin.device_id, "mumbai_first_floor")
 		self.assertEqual(employee_checkin.log_type, "IN")
+		self.assertFalse(employee_checkin.latitude)
+		self.assertFalse(employee_checkin.longitude)
+
+	def test_add_log_with_geolocation(self):
+		employee = make_employee("test_add_log_with_geolocation@example.com")
+		frappe.db.set_value("Employee", employee, "attendance_device_id", "3345")
+
+		time_now = now_datetime().__str__()[:-7]
+		employee_checkin = add_log_based_on_employee_field("3345", time_now, "karachi_office", "IN",
+			latitude=24.860735, longitude=67.001137)
+		employee_checkin.reload()
+		self.assertEqual(employee_checkin.employee, employee)
+		self.assertEqual(employee_checkin.latitude, 24.860735)
+		self.assertEqual(employee_checkin.longitude, 67.001137)
 
 	def test_mark_attendance_and_link_log(self):
 		employee = make_employee("test_mark_attendance_and_link_log@example.com")
