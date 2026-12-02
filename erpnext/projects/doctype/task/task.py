@@ -619,7 +619,7 @@ def get_children(
 	task: str | None = None,
 	project: str | None = None,
 	status: str | None = None,
-	is_root: bool = False,
+	is_root: str | bool | None = False,
 ):
 
 	filters = [["docstatus", "<", "2"]]

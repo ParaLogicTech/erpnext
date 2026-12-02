@@ -751,7 +751,7 @@ $.extend(erpnext.item, {
 					"item_code": frm.doc.name,
 					"stock_uom": cstr(values.stock_uom),
 					"alt_uom": cstr(values.alt_uom),
-					"alt_uom_size": cstr(values.alt_uom_size),
+					"alt_uom_size": flt(values.alt_uom_size),
 				},
 				callback: function(r) {
 					if (!r.exc) {

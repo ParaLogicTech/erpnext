@@ -714,7 +714,7 @@ def set_item_pl_rate(
 	effective_date: str | datetime.date,
 	item_code: str,
 	price_list: str,
-	price_list_rate: float,
+	price_list_rate: float | str | None,
 	uom: str | None = None,
 	conversion_factor: float | None = None,
 	filters: str | dict | None = None,
