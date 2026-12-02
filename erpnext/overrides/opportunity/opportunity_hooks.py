@@ -160,8 +160,8 @@ def get_item_details(item_code: str | None):
 def create_quotation(
 	opportunity: str,
 	data: str | dict | None = None,
-	map_items: bool = True,
-	map_service_templates: bool = True,
+	map_items: bool | None = True,
+	map_service_templates: bool | None = True,
 	service_templates: str | list | None = None,
 ):
 	data = frappe.parse_json(data) if data else frappe._dict()
@@ -187,8 +187,8 @@ def create_quotation(
 def make_quotation(
 	source_name: str,
 	target_doc: str | Document | None = None,
-	map_items: bool = True,
-	map_service_templates: bool = True,
+	map_items: bool | None = True,
+	map_service_templates: bool | None = True,
 	service_templates: str | list | None = None,
 ):
 	from erpnext.overrides.lead.lead_hooks import add_sales_person_from_source
