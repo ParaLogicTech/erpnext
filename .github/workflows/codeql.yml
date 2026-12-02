@@ -6,9 +6,14 @@ on:
       - version-15
     paths-ignore:
       - "**.md"
+  # Push keeps running on every change: code scanning compares a PR with the analysis of its base commit.
   pull_request:
-    paths-ignore:
-      - "**.md"
+    paths:
+      - "**.py"
+      # Link/Select fields feed the broad tier
+      - "**/doctype/*/*.json"
+      - ".github/codeql/**"
+      - ".github/workflows/codeql.yml"
   schedule:
     # Weekly, Sunday 00:00 UTC, also to pick up changes to the queries
     - cron: "0 0 * * 0"
