@@ -7,7 +7,6 @@ frappe.provide("erpnext.buying");
 
 frappe.ui.form.on("Purchase Order", {
 	setup: function(frm) {
-
 		frm.set_query("reserve_warehouse", "supplied_items", function() {
 			return {
 				filters: {
@@ -72,6 +71,26 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 			"Auto Repeat": "Subscription",
 		};
 
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
+		this.frm.set_query("bom", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["BOM", "item", "=", d.item_code],
+					["BOM", "is_active", "=", "1"],
+					["BOM", "docstatus", "=", "1"],
+					["BOM", "company", "=", doc.company],
+				],
+			};
+		});
+
 		super.setup();
 	}
 
@@ -81,8 +100,8 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 		var allow_receipt = false;
 		var is_drop_ship = false;
 
-		for (var i in cur_frm.doc.items) {
-			var item = cur_frm.doc.items[i];
+		for (var i in this.frm.doc.items) {
+			var item = this.frm.doc.items[i];
 			if (item.delivered_by_supplier !== 1) {
 				allow_receipt = true;
 			} else {
@@ -142,7 +161,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 				}
 
 				if (is_drop_ship && doc.status != "Delivered") {
-					this.frm.add_custom_button(__("Delivered"), this.delivered_by_supplier,
+					this.frm.add_custom_button(__("Delivered"), () => this.delivered_by_supplier(),
 						__("Status"));
 
 					this.frm.page.set_inner_btn_group_as_primary(__("Status"));
@@ -175,7 +194,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 					}
 
 					if (flt(doc.per_completed, 6) < 100 && frappe.model.can_create("Purchase Invoice")) {
-						this.frm.add_custom_button(__("Purchase Invoice"), this.make_purchase_invoice,
+						this.frm.add_custom_button(__("Purchase Invoice"), () => this.make_purchase_invoice(),
 							__("Create"));
 					}
 
@@ -237,6 +256,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 		erpnext.utils.map_current_doc({
 			method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order_based_on_supplier",
 			source_name: this.frm.doc.supplier,
+			frm: this.frm,
 			get_query_filters: {
 				docstatus: ["!=", 2],
 			},
@@ -369,7 +389,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 	make_purchase_receipt(warehouse) {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
-			frm: cur_frm,
+			frm: this.frm,
 			args: {
 				warehouse: warehouse,
 			},
@@ -379,7 +399,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 	make_purchase_invoice() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 
@@ -498,7 +518,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 	}
 
 	unhold_purchase_order() {
-		cur_frm.cscript.update_status("Resume", "Draft");
+		this.update_status("Resume", "Draft");
 	}
 
 	hold_purchase_order() {
@@ -535,51 +555,30 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 	}
 
 	unclose_purchase_order() {
-		cur_frm.cscript.update_status("Re-Open", "Submitted");
+		this.update_status("Re-Open", "Submitted");
 	}
 
 	close_purchase_order() {
-		cur_frm.cscript.update_status("Close", "Closed");
+		this.update_status("Close", "Closed");
 	}
 
 	delivered_by_supplier() {
-		cur_frm.cscript.update_status("Deliver", "Delivered");
+		this.update_status("Deliver", "Delivered");
+	}
+	update_status(label, status) {
+		frappe.call({
+			method: "erpnext.buying.doctype.purchase_order.purchase_order.update_status",
+			args: {status: status, name: this.frm.doc.name},
+			callback: (r) => {
+				this.frm.set_value("status", status);
+				this.frm.reload_doc();
+			},
+		});
 	}
 };
 
 // for backward compatibility: combine new and previous states
 extend_cscript(cur_frm.cscript, new erpnext.buying.PurchaseOrderController({frm: cur_frm}));
-
-cur_frm.cscript.update_status = function(label, status) {
-	frappe.call({
-		method: "erpnext.buying.doctype.purchase_order.purchase_order.update_status",
-		args: {status: status, name: cur_frm.doc.name},
-		callback: function(r) {
-			cur_frm.set_value("status", status);
-			cur_frm.reload_doc();
-		},
-	});
-};
-
-cur_frm.fields_dict["items"].grid.get_field("project").get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Project", "status", "not in", "Completed, Cancelled"],
-		],
-	};
-};
-
-cur_frm.fields_dict["items"].grid.get_field("bom").get_query = function(doc, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	return {
-		filters: [
-			["BOM", "item", "=", d.item_code],
-			["BOM", "is_active", "=", "1"],
-			["BOM", "docstatus", "=", "1"],
-			["BOM", "company", "=", doc.company],
-		],
-	};
-};
 
 function set_schedule_date(frm) {
 	if (frm.doc.schedule_date) {

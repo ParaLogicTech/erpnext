@@ -69,7 +69,7 @@ frappe.ui.form.on("Expense Entry", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 	},
 
 	onload: function(frm) {

@@ -9,7 +9,7 @@ erpnext.VehicleController = class VehicleController extends frappe.ui.form.Contr
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		this.setup_buttons();
 		this.set_cant_change_read_only();
 		this.render_maintenance_schedules();

@@ -23,7 +23,7 @@ frappe.ui.form.on("Payroll Entry", {
 
 	refresh: function(frm) {
 
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 		if (frm.doc.docstatus == 0) {
 			if (!frm.is_new()) {
 				frm.page.clear_primary_action();

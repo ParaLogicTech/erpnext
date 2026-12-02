@@ -7,6 +7,44 @@ frappe.provide("erpnext.accounts");
 erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.BuyingController {
 	setup(doc) {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("cash_bank_account", function(doc) {
+			return {
+				filters: [
+					["Account", "account_type", "in", ["Cash", "Bank"]],
+					["Account", "is_group", "=", 0],
+					["Account", "company", "=", doc.company],
+					["Account", "report_type", "=", "Balance Sheet"],
+				],
+			};
+		});
+
+		this.frm.set_query("credit_to", function(doc) {
+			return {
+				filters: {
+					"account_type": "Payable",
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("select_print_heading", function() {
+			return {
+				filters: [
+					["Print Heading", "docstatus", "!=", 2],
+				],
+			};
+		});
+
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
 		super.setup(doc);
 	}
 	onload() {
@@ -24,7 +62,7 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 		const me = this;
 		super.refresh();
 
-		hide_fields(this.frm.doc);
+		this.hide_fields(this.frm.doc);
 
 		this.add_general_ledger_report_button();
 		if (doc.update_stock) {
@@ -77,12 +115,12 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 				(doc.outstanding_amount >= 0 || Math.abs(flt(doc.outstanding_amount)) < flt(doc.grand_total))
 				&& frappe.model.can_create("Purchase Invoice")
 			) {
-				this.frm.add_custom_button(__("Return / Debit Note"), this.make_debit_note,
+				this.frm.add_custom_button(__("Return / Debit Note"), () => this.make_debit_note(),
 					__("Create"));
 			}
 
 			if (doc.update_stock && frappe.model.can_create("Landed Cost Voucher")) {
-				this.frm.add_custom_button(__("Landed Cost Voucher"), this.make_landed_cost_voucher,
+				this.frm.add_custom_button(__("Landed Cost Voucher"), () => this.make_landed_cost_voucher(),
 					__("Create"));
 			}
 
@@ -432,100 +470,35 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 	make_debit_note() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.accounts.doctype.purchase_invoice.purchase_invoice.make_debit_note",
-			frm: cur_frm,
+			frm: this.frm,
 		});
+	}
+
+	hide_fields(doc) {
+		var item_fields_stock = ["warehouse_section", "received_qty", "rejected_qty"];
+
+		this.frm.fields_dict["items"].grid.set_column_disp(item_fields_stock,
+			(cint(doc.update_stock) == 1 || cint(doc.is_return) == 1 ? true : false));
+	}
+
+	update_stock(doc, dt, dn) {
+		this.hide_fields(doc);
+		this.frm.fields_dict.items.grid.toggle_reqd("item_code", doc.update_stock ? true : false);
+	}
+
+	expense_account(doc, cdt, cdn) {
+		var d = locals[cdt][cdn];
+		if (d.idx == 1 && d.expense_account) {
+			var cl = doc.items || [];
+			for (var i = 0; i < cl.length; i++) {
+				if (!cl[i].expense_account) cl[i].expense_account = d.expense_account;
+			}
+		}
+		refresh_field("items");
 	}
 };
 
 cur_frm.script_manager.make(erpnext.accounts.PurchaseInvoice);
-
-// Hide Fields
-// ------------
-function hide_fields(doc) {
-	var item_fields_stock = ["warehouse_section", "received_qty", "rejected_qty"];
-
-	cur_frm.fields_dict["items"].grid.set_column_disp(item_fields_stock,
-		(cint(doc.update_stock) == 1 || cint(doc.is_return) == 1 ? true : false));
-}
-
-cur_frm.cscript.update_stock = function(doc, dt, dn) {
-	hide_fields(doc, dt, dn);
-	this.frm.fields_dict.items.grid.toggle_reqd("item_code", doc.update_stock ? true : false);
-};
-
-cur_frm.fields_dict.cash_bank_account.get_query = function(doc) {
-	return {
-		filters: [
-			["Account", "account_type", "in", ["Cash", "Bank"]],
-			["Account", "is_group", "=", 0],
-			["Account", "company", "=", doc.company],
-			["Account", "report_type", "=", "Balance Sheet"],
-		],
-	};
-};
-
-cur_frm.fields_dict["items"].grid.get_field("item_code").get_query = function(doc, cdt, cdn) {
-	return {
-		query: "erpnext.controllers.queries.item_query",
-		filters: {"is_purchase_item": 1},
-	};
-};
-
-cur_frm.fields_dict["credit_to"].get_query = function(doc) {
-	// filter on Account
-	return {
-		filters: {
-			"account_type": "Payable",
-			"is_group": 0,
-			"company": doc.company,
-		},
-	};
-};
-
-// Get Print Heading
-cur_frm.fields_dict["select_print_heading"].get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Print Heading", "docstatus", "!=", 2],
-		],
-	};
-};
-
-cur_frm.set_query("expense_account", "items", function(doc) {
-	return {
-		query: "erpnext.controllers.queries.get_expense_account",
-		filters: {"company": doc.company},
-	};
-});
-
-cur_frm.cscript.expense_account = function(doc, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	if (d.idx == 1 && d.expense_account) {
-		var cl = doc.items || [];
-		for (var i = 0; i < cl.length; i++) {
-			if (!cl[i].expense_account) cl[i].expense_account = d.expense_account;
-		}
-	}
-	refresh_field("items");
-};
-
-cur_frm.fields_dict["items"].grid.get_field("cost_center").get_query = function(doc) {
-	return {
-		filters: {
-			"company": doc.company,
-			"is_group": 0,
-		},
-
-	};
-};
-
-cur_frm.fields_dict["items"].grid.get_field("project").get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Project", "status", "not in", "Completed, Cancelled"],
-		],
-	};
-};
 
 frappe.ui.form.on("Purchase Invoice", {
 	setup: function(frm) {

@@ -651,7 +651,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 	}
 
 	refresh() {
-		erpnext.toggle_naming_series();
+		erpnext.toggle_naming_series(this.frm);
 		this.toggle_related_fields(this.frm.doc);
 		this.toggle_enable_bom();
 		this.add_stock_ledger_report_button();
@@ -666,7 +666,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		if (this.frm.doc.docstatus === 1 && erpnext.is_perpetual_inventory_enabled(this.frm.doc.company)) {
 			this.add_general_ledger_report_button();
 		}
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 
 		if (this.frm.doc.docstatus === 0) {
 			this.create_select_batch_button();
@@ -1059,7 +1059,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 
 	items_on_form_rendered(doc, cdt, cdn) {
 		let row = frappe.get_doc(cdt, cdn);
-		erpnext.setup_serial_no(() => {
+		erpnext.setup_serial_no(this.frm, () => {
 			erpnext.stock.select_batch_and_serial_no(this.frm, row);
 		});
 	}

@@ -73,6 +73,13 @@ $.extend(erpnext.manufacturing, {
 		});
 	},
 
+	reload_work_order_form: function(work_order) {
+		let frm = frappe.views.formview["Work Order"]?.frm;
+		if (frm && frm.doc && frm.doc.name == work_order) {
+			frm.reload_doc();
+		}
+	},
+
 	make_job_card_from_work_order: function(doc) {
 		return erpnext.manufacturing.show_qty_prompt_for_job_card(doc).then(args => {
 			return frappe.call({
@@ -89,9 +96,7 @@ $.extend(erpnext.manufacturing, {
 					if (r.message) {
 						frappe.model.sync(r.message);
 
-						if (cur_frm && cur_frm.doc.doctype == "Work Order" && cur_frm.doc.name == doc.name) {
-							cur_frm.reload_doc();
-						}
+						erpnext.manufacturing.reload_work_order_form(doc.name);
 
 						if (r.message.docstatus != 1) {
 							frappe.set_route("Form", r.message.doctype, r.message.name);
@@ -338,9 +343,7 @@ $.extend(erpnext.manufacturing, {
 					if (r.message) {
 						frappe.model.sync(r.message);
 
-						if (cur_frm && cur_frm.doc.doctype == "Work Order" && cur_frm.doc.name == doc.name) {
-							cur_frm.reload_doc();
-						}
+						erpnext.manufacturing.reload_work_order_form(doc.name);
 
 						if (r.message.docstatus != 1) {
 							frappe.set_route("Form", r.message.doctype, r.message.name);

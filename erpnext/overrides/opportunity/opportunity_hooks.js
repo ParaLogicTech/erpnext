@@ -13,7 +13,7 @@ erpnext.OpportunityERP = class OpportunityERP extends crm.Opportunity {
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		super.refresh();
 	}
 

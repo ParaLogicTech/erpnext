@@ -7,7 +7,7 @@ frappe.ui.form.on("Attendance Request", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 	},
 
 	half_day: function(frm) {

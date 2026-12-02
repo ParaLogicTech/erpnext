@@ -8,6 +8,45 @@ frappe.provide("erpnext.accounts");
 erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends erpnext.selling.SellingController {
 	setup() {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("write_off_account", function(doc) {
+			return {
+				filters: {
+					"report_type": "Profit and Loss",
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("write_off_cost_center", function(doc) {
+			return {
+				filters: {
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("income_account", "items", function(doc) {
+			return {
+				query: "erpnext.controllers.queries.get_income_account",
+				filters: {"company": doc.company},
+			};
+		});
+
+		this.frm.set_query("asset", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["Asset", "item_code", "=", d.item_code],
+					["Asset", "docstatus", "=", 1],
+					["Asset", "status", "in", ["Submitted", "Partially Depreciated", "Fully Depreciated"]],
+					["Asset", "company", "=", doc.company],
+				],
+			};
+		});
+
 		super.setup();
 	}
 
@@ -225,18 +264,18 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 
 	set_default_print_format() {
 		// set default print format to POS type or Credit Note
-		if (cur_frm.doc.is_pos) {
-			if (cur_frm.pos_print_format) {
-				cur_frm.meta._default_print_format = cur_frm.meta.default_print_format;
-				cur_frm.meta.default_print_format = cur_frm.pos_print_format;
+		if (this.frm.doc.is_pos) {
+			if (this.frm.pos_print_format) {
+				this.frm.meta._default_print_format = this.frm.meta.default_print_format;
+				this.frm.meta.default_print_format = this.frm.pos_print_format;
 			}
 		} else {
-			if (cur_frm.meta._default_print_format) {
-				cur_frm.meta.default_print_format = cur_frm.meta._default_print_format;
-				cur_frm.meta._default_print_format = null;
-			} else if (in_list([cur_frm.pos_print_format], cur_frm.meta.default_print_format)) {
-				cur_frm.meta.default_print_format = null;
-				cur_frm.meta._default_print_format = null;
+			if (this.frm.meta._default_print_format) {
+				this.frm.meta.default_print_format = this.frm.meta._default_print_format;
+				this.frm.meta._default_print_format = null;
+			} else if ([this.frm.pos_print_format].includes(this.frm.meta.default_print_format)) {
+				this.frm.meta.default_print_format = null;
+				this.frm.meta._default_print_format = null;
 			}
 		}
 	}
@@ -621,11 +660,11 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 	}
 
 	items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	bundled_items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	make_delivery_note() {
@@ -816,91 +855,35 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		this.frm.refresh_field("paid_amount");
 		this.frm.refresh_field("base_paid_amount");
 	}
+
+	hide_fields(doc, refresh) {
+		// India related fields
+		var hidden = cint(frappe.boot.sysdefaults.country != "India");
+		this.frm.set_df_property("c_form_applicable", "hidden", hidden);
+		this.frm.set_df_property("c_form_no", "hidden", hidden);
+
+		if (refresh) {
+			this.frm.refresh_fields();
+		}
+	}
+
+	update_stock(doc, dt, dn) {
+		this.hide_fields(doc, true);
+		this.frm.fields_dict.items.grid.toggle_reqd("item_code", doc.update_stock ? true : false);
+		this.show_hide_select_batch_button();
+	}
+
+	income_account(doc, cdt, cdn) {
+		erpnext.utils.copy_value_in_all_rows(doc, cdt, cdn, "items", "income_account");
+	}
+
+	expense_account(doc, cdt, cdn) {
+		erpnext.utils.copy_value_in_all_rows(doc, cdt, cdn, "items", "expense_account");
+	}
 };
 
 // for backward compatibility: combine new and previous states
 extend_cscript(cur_frm.cscript, new erpnext.accounts.SalesInvoiceController({frm: cur_frm}));
-
-// Hide Fields
-// ------------
-cur_frm.cscript.hide_fields = function(doc, refresh) {
-	// India related fields
-	var hidden = cint(frappe.boot.sysdefaults.country != "India");
-	this.frm.set_df_property("c_form_applicable", "hidden", hidden);
-	this.frm.set_df_property("c_form_no", "hidden", hidden);
-
-	if (refresh) {
-		cur_frm.refresh_fields();
-	}
-};
-
-cur_frm.cscript.update_stock = function(doc, dt, dn) {
-	cur_frm.cscript.hide_fields(doc, true);
-	this.frm.fields_dict.items.grid.toggle_reqd("item_code", doc.update_stock ? true : false);
-	this.show_hide_select_batch_button();
-};
-
-cur_frm.fields_dict.write_off_account.get_query = function(doc) {
-	return {
-		filters: {
-			"report_type": "Profit and Loss",
-			"is_group": 0,
-			"company": doc.company,
-		},
-	};
-};
-
-// Write off cost center
-//-----------------------
-cur_frm.fields_dict.write_off_cost_center.get_query = function(doc) {
-	return {
-		filters: {
-			"is_group": 0,
-			"company": doc.company,
-		},
-	};
-};
-
-// Income Account in Details Table
-// --------------------------------
-cur_frm.set_query("income_account", "items", function(doc) {
-	return {
-		query: "erpnext.controllers.queries.get_income_account",
-		filters: {"company": doc.company},
-	};
-});
-
-
-// Cost Center in Details Table
-// -----------------------------
-cur_frm.fields_dict["items"].grid.get_field("cost_center").get_query = function(doc) {
-	return {
-		filters: {
-			"company": doc.company,
-			"is_group": 0,
-		},
-	};
-};
-
-cur_frm.cscript.income_account = function(doc, cdt, cdn) {
-	erpnext.utils.copy_value_in_all_rows(doc, cdt, cdn, "items", "income_account");
-};
-
-cur_frm.cscript.expense_account = function(doc, cdt, cdn) {
-	erpnext.utils.copy_value_in_all_rows(doc, cdt, cdn, "items", "expense_account");
-};
-
-cur_frm.set_query("asset", "items", function(doc, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	return {
-		filters: [
-			["Asset", "item_code", "=", d.item_code],
-			["Asset", "docstatus", "=", 1],
-			["Asset", "status", "in", ["Submitted", "Partially Depreciated", "Fully Depreciated"]],
-			["Asset", "company", "=", doc.company],
-		],
-	};
-});
 
 frappe.ui.form.on("Sales Invoice", {
 	setup: function(frm) {

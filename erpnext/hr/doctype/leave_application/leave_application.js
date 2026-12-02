@@ -74,7 +74,7 @@ frappe.ui.form.on("Leave Application", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 		if (frm.is_new()) {
 			frm.trigger("calculate_total_days");
 		}

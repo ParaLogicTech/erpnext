@@ -22,7 +22,7 @@ erpnext.projects.TaskController = class TaskController extends frappe.ui.form.Co
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		this.setup_buttons();
 		this.setup_timelogs_table();
 		this.make_task_checklist();

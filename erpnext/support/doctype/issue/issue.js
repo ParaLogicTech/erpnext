@@ -5,7 +5,7 @@ frappe.ui.form.on("Issue", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 		frm.events.set_dynamic_fields(frm);
 		frm.events.setup_buttons(frm);
 		frm.events.setup_dashboard(frm);

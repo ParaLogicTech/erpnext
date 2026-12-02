@@ -17,8 +17,8 @@ erpnext.projects.Timesheet = class Timesheet extends frappe.ui.form.Controller {
 	}
 
 	refresh() {
-		erpnext.hide_company();
-		erpnext.toggle_naming_series();
+		erpnext.hide_company(this.frm);
+		erpnext.toggle_naming_series(this.frm);
 		this.setup_buttons();
 		this.update_dynamic_fields();
 	}

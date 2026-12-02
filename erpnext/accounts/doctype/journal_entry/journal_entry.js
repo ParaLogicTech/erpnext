@@ -11,8 +11,8 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 	}
 
 	refresh() {
-		erpnext.toggle_naming_series();
-		erpnext.hide_company();
+		erpnext.toggle_naming_series(this.frm);
+		erpnext.hide_company(this.frm);
 		this.setup_buttons();
 		this.voucher_type();
 		this.toggle_fields_based_on_currency();

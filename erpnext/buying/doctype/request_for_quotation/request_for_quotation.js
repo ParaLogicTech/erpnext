@@ -4,8 +4,6 @@
 
 {% include 'erpnext/public/js/controllers/buying.js' %};
 
-cur_frm.add_fetch("contact", "email_id", "email_id");
-
 frappe.ui.form.on("Request for Quotation", {
 	setup: function(frm) {
 		frm.custom_make_buttons = {
@@ -255,6 +253,11 @@ frappe.ui.form.on("Request for Quotation Supplier", {
 });
 
 erpnext.buying.RequestforQuotationController = class RequestforQuotationController extends erpnext.buying.BuyingController {
+	setup() {
+		this.frm.add_fetch("contact", "email_id", "email_id");
+		super.setup();
+	}
+
 	refresh() {
 		var me = this;
 		super.refresh();

@@ -277,14 +277,14 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 	make_sales_order() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.selling.doctype.quotation.quotation.make_sales_order",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 
 	make_sales_invoice() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.selling.doctype.quotation.quotation.make_sales_invoice",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 

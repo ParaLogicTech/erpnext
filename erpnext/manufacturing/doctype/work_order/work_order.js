@@ -26,8 +26,8 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 	refresh() {
 		this.frm.doc.disable_item_formatter = true;
 
-		erpnext.toggle_naming_series();
-		erpnext.hide_company();
+		erpnext.toggle_naming_series(this.frm);
+		erpnext.hide_company(this.frm);
 		this.setup_buttons();
 		this.setup_progressbars();
 

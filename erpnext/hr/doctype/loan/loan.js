@@ -48,7 +48,7 @@ frappe.ui.form.on("Loan", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 		if (frm.doc.docstatus == 1) {
 			if (frm.doc.status == "Sanctioned") {
 				frm.add_custom_button(__("Create Disbursement Entry"), function() {

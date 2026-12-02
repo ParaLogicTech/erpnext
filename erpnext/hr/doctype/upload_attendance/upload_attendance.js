@@ -29,7 +29,7 @@ erpnext.hr.AttendanceControlPanel = class AttendanceControlPanel extends frappe.
 	}
 
 	show_upload() {
-		var $wrapper = $(cur_frm.fields_dict.upload_html.wrapper).empty();
+		var $wrapper = $(this.frm.fields_dict.upload_html.wrapper).empty();
 		new frappe.ui.FileUploader({
 			wrapper: $wrapper,
 			method: "erpnext.hr.doctype.upload_attendance.upload_attendance.upload",

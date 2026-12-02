@@ -13,14 +13,6 @@ frappe.ui.form.on("Purchase Receipt", {
 			"Landed Cost Voucher": "Landed Cost Voucher",
 			"Auto Repeat": "Subscription",
 		};
-
-		frm.set_query("expense_account", "items", function() {
-			return {
-				query: "erpnext.controllers.queries.get_expense_account",
-				filters: {"company": frm.doc.company},
-			};
-		});
-
 	},
 	onload: function(frm) {
 		erpnext.queries.setup_queries(frm, "Warehouse", function() {
@@ -42,7 +34,7 @@ frappe.ui.form.on("Purchase Receipt", {
 			frm.add_custom_button(__("Debit Note"), function() {
 				frappe.model.open_mapped_doc({
 					method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_invoice",
-					frm: cur_frm,
+					frm: frm,
 				});
 			}, __("Create"));
 			frm.page.set_inner_btn_group_as_primary(__("Create"));
@@ -83,6 +75,34 @@ frappe.ui.form.on("Purchase Receipt", {
 erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extends erpnext.buying.BuyingController {
 	setup(doc) {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
+		this.frm.set_query("select_print_heading", function() {
+			return {
+				filters: [
+					["Print Heading", "docstatus", "!=", "2"],
+				],
+			};
+		});
+
+		this.frm.set_query("bom", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["BOM", "item", "=", d.item_code],
+					["BOM", "is_active", "=", "1"],
+					["BOM", "docstatus", "=", "1"],
+				],
+			};
+		});
+
 		super.setup(doc);
 	}
 
@@ -153,30 +173,30 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 
 			if (this.frm.doc.docstatus == 1 && this.frm.doc.status != "Closed") {
 				if (this.frm.has_perm("submit")) {
-					me.frm.add_custom_button(__("Close"), this.close_purchase_receipt,
+					me.frm.add_custom_button(__("Close"), () => this.close_purchase_receipt(),
 						__("Status"));
 				}
 
 				if (flt(this.frm.doc.per_completed) < 100 && frappe.model.can_create("Purchase Invoice")) {
-					me.frm.add_custom_button(__("Purchase Invoice"), this.make_purchase_invoice,
+					me.frm.add_custom_button(__("Purchase Invoice"), () => this.make_purchase_invoice(),
 						__("Create"));
 				}
 
 				if (frappe.model.can_create("Purchase Receipt")) {
-					me.frm.add_custom_button(__("Purchase Return"), this.make_purchase_return,
+					me.frm.add_custom_button(__("Purchase Return"), () => this.make_purchase_return(),
 						__("Create"));
 				}
 
 				if (frappe.model.can_create("Landed Cost Voucher")) {
-					me.frm.add_custom_button(__("Landed Cost Voucher"), this.make_landed_cost_voucher,
+					me.frm.add_custom_button(__("Landed Cost Voucher"), () => this.make_landed_cost_voucher(),
 						__("Create"));
 				}
 
 				if (frappe.model.can_create("Stock Entry")) {
-					me.frm.add_custom_button(__("Make Material Transfer"), cur_frm.cscript["Make Stock Entry"],
+					me.frm.add_custom_button(__("Make Material Transfer"), () => this.make_stock_entry(),
 						__("Create"));
 
-					me.frm.add_custom_button(__("Retention Stock Entry"), this.make_retention_stock_entry,
+					me.frm.add_custom_button(__("Retention Stock Entry"), () => this.make_retention_stock_entry(),
 						__("Create"));
 				}
 
@@ -199,7 +219,7 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 		}
 
 		if (this.frm.doc.docstatus == 1 && this.frm.doc.status === "Closed" && this.frm.has_perm("submit")) {
-			me.frm.add_custom_button(__("Re-Open"), this.reopen_purchase_receipt,
+			me.frm.add_custom_button(__("Re-Open"), () => this.reopen_purchase_receipt(),
 				__("Status"));
 		}
 	}
@@ -207,14 +227,14 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 	make_purchase_invoice() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_invoice",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 
 	make_purchase_return() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_return",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 
@@ -226,19 +246,19 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 	}
 
 	close_purchase_receipt() {
-		cur_frm.cscript.update_status("Closed");
+		this.update_status("Closed");
 	}
 
 	reopen_purchase_receipt() {
-		cur_frm.cscript.update_status("Submitted");
+		this.update_status("Submitted");
 	}
 
 	make_retention_stock_entry() {
 		frappe.call({
 			method: "erpnext.stock.doctype.stock_entry.stock_entry.move_sample_to_retention_warehouse",
 			args: {
-				"company": cur_frm.doc.company,
-				"items": cur_frm.doc.items,
+				"company": this.frm.doc.company,
+				"items": this.frm.doc.items,
 			},
 			callback: function(r) {
 				if (r.message) {
@@ -252,52 +272,31 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 		});
 	}
 
+	make_stock_entry() {
+		frappe.model.open_mapped_doc({
+			method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_stock_entry",
+			frm: this.frm,
+		});
+	}
+
+	update_status(status) {
+		frappe.ui.form.is_saving = true;
+		frappe.call({
+			method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.update_purchase_receipt_status",
+			args: {docname: this.frm.doc.name, status: status},
+			callback: (r) => {
+				if (!r.exc)
+					this.frm.reload_doc();
+			},
+			always: function() {
+				frappe.ui.form.is_saving = false;
+			},
+		});
+	}
 };
 
 // for backward compatibility: combine new and previous states
 extend_cscript(cur_frm.cscript, new erpnext.stock.PurchaseReceiptController({frm: cur_frm}));
-
-cur_frm.cscript.update_status = function(status) {
-	frappe.ui.form.is_saving = true;
-	frappe.call({
-		method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.update_purchase_receipt_status",
-		args: {docname: cur_frm.doc.name, status: status},
-		callback: function(r) {
-			if (!r.exc)
-				cur_frm.reload_doc();
-		},
-		always: function() {
-			frappe.ui.form.is_saving = false;
-		},
-	});
-};
-
-cur_frm.fields_dict["items"].grid.get_field("project").get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Project", "status", "not in", "Completed, Cancelled"],
-		],
-	};
-};
-
-cur_frm.fields_dict["select_print_heading"].get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Print Heading", "docstatus", "!=", "2"],
-		],
-	};
-};
-
-cur_frm.fields_dict["items"].grid.get_field("bom").get_query = function(doc, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	return {
-		filters: [
-			["BOM", "item", "=", d.item_code],
-			["BOM", "is_active", "=", "1"],
-			["BOM", "docstatus", "=", "1"],
-		],
-	};
-};
 
 frappe.provide("erpnext.buying");
 
@@ -325,13 +324,6 @@ frappe.ui.form.on("Purchase Receipt Item", {
 		validate_sample_quantity(frm, cdt, cdn);
 	},
 });
-
-cur_frm.cscript["Make Stock Entry"] = function() {
-	frappe.model.open_mapped_doc({
-		method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_stock_entry",
-		frm: cur_frm,
-	});
-};
 
 var validate_sample_quantity = function(frm, cdt, cdn) {
 	var d = locals[cdt][cdn];

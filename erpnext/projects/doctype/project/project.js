@@ -15,7 +15,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		this.set_dynamic_link();
 		this.setup_route_options();
 		this.setup_naming_series();
@@ -137,7 +137,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		if (frappe.defaults.get_default("project_naming_by") != "Naming Series") {
 			this.frm.toggle_display("naming_series", false);
 		} else {
-			erpnext.toggle_naming_series();
+			erpnext.toggle_naming_series(this.frm);
 		}
 	}
 
@@ -774,14 +774,16 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			item_code: me.frm.doc.item_code,
 			serial_no: me.frm.doc.serial_no,
 			item_serial_no: me.frm.doc.serial_no,
-		}).then(r => {
-			if (items_fieldname) {
-				cur_frm.doc[items_fieldname] = [];
-				let child = cur_frm.add_child(items_fieldname, {
-					project: me.frm.doc.name,
-				});
-				cur_frm.refresh_field(items_fieldname);
+		}, (doc) => {
+			// called with the new document before its form opens (a quick entry passes its dialog instead)
+			if (!items_fieldname || doc.doctype !== doctype) {
+				return;
 			}
+
+			let child_doctype = frappe.meta.get_docfield(doctype, items_fieldname).options;
+			doc[items_fieldname] = [];
+			let child = frappe.model.add_child(doc, child_doctype, items_fieldname);
+			child.project = me.frm.doc.name;
 		});
 	}
 

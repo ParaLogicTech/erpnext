@@ -27,7 +27,7 @@ frappe.ui.form.on("Delivery Note", {
 			frm.add_custom_button(__("Credit Note"), function() {
 				frappe.model.open_mapped_doc({
 					method: "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice",
-					frm: cur_frm,
+					frm: frm,
 				});
 			}, __("Create"));
 		}
@@ -361,11 +361,11 @@ erpnext.stock.DeliveryNoteController = class DeliveryNoteController extends erpn
 	}
 
 	items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	bundled_items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	close_delivery_note(doc) {
