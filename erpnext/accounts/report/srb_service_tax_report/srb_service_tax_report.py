@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, getdate, nowdate
 
-from erpnext import get_company_currency
+from erpnext import get_company_currency, get_default_company
 
 
 class FBRInvoiceWiseTaxes:
@@ -18,7 +18,7 @@ class FBRInvoiceWiseTaxes:
 		self.filters.to_date = getdate(self.filters.to_date or nowdate())
 
 		if not self.filters.get("company"):
-			self.filters["company"] = frappe.db.get_single_value("Global Defaults", "default_company")
+			self.filters["company"] = get_default_company()
 
 		self.filters.service_tax_account = frappe.get_cached_value("Company", self.filters.company, "service_tax_account")
 
