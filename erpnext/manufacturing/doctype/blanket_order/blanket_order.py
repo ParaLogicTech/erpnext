@@ -35,7 +35,7 @@ class BlanketOrder(Document):
 
 
 @frappe.whitelist()
-def make_sales_order(source_name):
+def make_sales_order(source_name: str):
 	def update_item(source, target, source_parent, target_parent):
 		target_qty = source.get("qty") - source.get("ordered_qty")
 		target.qty = target_qty if not flt(target_qty) < 0 else 0
@@ -62,7 +62,7 @@ def make_sales_order(source_name):
 
 
 @frappe.whitelist()
-def make_purchase_order(source_name):
+def make_purchase_order(source_name: str):
 	def update_item(source, target, source_parent, target_parent):
 		target_qty = source.get("qty") - source.get("ordered_qty")
 		target.qty = target_qty if not flt(target_qty) < 0 else 0
