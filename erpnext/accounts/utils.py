@@ -495,7 +495,7 @@ def get_companies():
 
 
 @frappe.whitelist()
-def get_children(doctype: str, parent: str | None, company: str | None, is_root: str | bool | None = False):
+def get_children(doctype: str, parent: str | None, company: str | None, is_root: bool | None = False):
 	from erpnext.accounts.report.financial_statements import sort_accounts
 
 	parent_fieldname = "parent_" + doctype.lower().replace(" ", "_")
@@ -579,7 +579,7 @@ def get_autoname_with_number(number_value, doc_title, name, company):
 
 
 @frappe.whitelist()
-def get_coa(doctype: str, parent: str | None, is_root: str | bool | None, chart: str | None = None):
+def get_coa(doctype: str, parent: str | None, is_root: bool | None, chart: str | None = None):
 	from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import build_tree_from_json
 
 	# add chart to flags to retrieve when called from expand all function

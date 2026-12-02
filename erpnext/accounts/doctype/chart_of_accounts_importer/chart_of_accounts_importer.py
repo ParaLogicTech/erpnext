@@ -172,7 +172,7 @@ def generate_data_from_excel(file_doc, extension, as_dict=False):
 def get_coa(
 	doctype: str,
 	parent: str | None,
-	is_root: str | bool | None = False,
+	is_root: bool | None = False,
 	file_name: str | None = None,
 	for_validate: bool = 0,
 ):

@@ -2031,7 +2031,7 @@ def get_warehouse_details(warehouse_args: str | dict):
 def validate_sample_quantity(
 	item_code: str,
 	sample_quantity: float | None,
-	qty: float | str | None,
+	qty: float | None,
 	batch_no: str | None = None,
 ):
 	if cint(qty) < cint(sample_quantity):

@@ -619,7 +619,7 @@ def get_children(
 	task: str | None = None,
 	project: str | None = None,
 	status: str | None = None,
-	is_root: str | bool | None = False,
+	is_root: bool | None = False,
 ):
 
 	filters = [["docstatus", "<", "2"]]
@@ -1090,7 +1090,7 @@ def reopen_task(task: str):
 
 
 @frappe.whitelist()
-def split_task(task: str, expected_time: float | str | None = None):
+def split_task(task: str, expected_time: float | None = None):
 	frappe.has_permission("Task", "create", throw=True)
 
 	ref_task = frappe.get_doc("Task", task, for_update=True)
