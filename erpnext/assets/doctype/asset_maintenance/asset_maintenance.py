@@ -1,6 +1,8 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _, throw
 from frappe.desk.form import assign_to
@@ -41,7 +43,12 @@ class AssetMaintenance(Document):
 
 
 @frappe.whitelist()
-def assign_tasks(asset_maintenance_name, assign_to_member, maintenance_task, next_due_date):
+def assign_tasks(
+	asset_maintenance_name: str,
+	assign_to_member: str | None,
+	maintenance_task: str,
+	next_due_date: str | datetime.date | None,
+):
 	team_member = frappe.db.get_value("User", assign_to_member, "email")
 	args = {
 		"doctype": "Asset Maintenance",
@@ -60,7 +67,13 @@ def assign_tasks(asset_maintenance_name, assign_to_member, maintenance_task, nex
 
 
 @frappe.whitelist()
-def calculate_next_due_date(periodicity, start_date=None, end_date=None, last_completion_date=None, next_due_date=None):
+def calculate_next_due_date(
+	periodicity: str,
+	start_date: str | datetime.date | None = None,
+	end_date: str | datetime.date | None = None,
+	last_completion_date: str | datetime.date | None = None,
+	next_due_date: str | datetime.date | None = None,
+):
 	if not start_date and not last_completion_date:
 		start_date = frappe.utils.now()
 
@@ -116,12 +129,12 @@ def update_maintenance_log(asset_maintenance, item_code, item_name, task):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_team_members(doctype, txt, searchfield, start, page_len, filters):
+def get_team_members(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	return frappe.db.get_values("Maintenance Team Member", {"parent": filters.get("maintenance_team")})
 
 
 @frappe.whitelist()
-def get_maintenance_log(asset_name):
+def get_maintenance_log(asset_name: str):
     return frappe.db.sql("""
         select maintenance_status, count(asset_name) as count, asset_name
         from `tabAsset Maintenance Log`
