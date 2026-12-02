@@ -843,7 +843,7 @@ class Project(StatusUpdaterERP):
 		if not validate_gross_margin and not validate_labour_margin:
 			return
 
-		margin_validation_override_role = frappe.get_cached_value("Projects Settings", None, "margin_validation_override_role")
+		margin_validation_override_role = frappe.db.get_single_value("Projects Settings", "margin_validation_override_role")
 		if margin_validation_override_role:
 			if margin_validation_override_role in frappe.get_roles():
 				return

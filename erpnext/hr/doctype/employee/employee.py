@@ -8,6 +8,7 @@ from frappe.permissions import add_user_permission, has_permission, remove_user_
 from frappe.utils import add_years, clean_whitespace, cstr, flt, getdate, today, validate_email_address
 from frappe.utils.nestedset import NestedSet
 
+from erpnext import get_default_company
 from erpnext.utilities.transaction_base import delete_events
 
 
@@ -23,7 +24,7 @@ class Employee(NestedSet):
 	nsm_parent_field = "reports_to"
 
 	def autoname(self):
-		naming_method = frappe.db.get_value("HR Settings", None, "emp_created_by")
+		naming_method = frappe.db.get_single_value("HR Settings", "emp_created_by")
 		if not naming_method:
 			throw(_("Please setup Employee Naming System in Human Resource > HR Settings"))
 		else:
@@ -345,7 +346,7 @@ def get_holiday_list_for_employee(employee, raise_exception=True):
 	# Default Holiday List from Company
 	if not holiday_list:
 		if not company:
-			company = frappe.db.get_single_value("Global Defaults", "default_company")
+			company = get_default_company()
 
 		holiday_list = get_default_holiday_list(company)
 
@@ -399,7 +400,7 @@ def get_employee_holiday_list_map(employees):
 	frappe.utils.call_hook_method("get_employee_holiday_list_map", employee_holiday_list_map)
 
 	# Default Holiday List from Company
-	default_company = frappe.db.get_single_value("Global Defaults", "default_company")
+	default_company = get_default_company()
 	for employee in employee_holiday_list_map:
 		if employee_holiday_list_map.get(employee):
 			continue
@@ -439,7 +440,7 @@ def get_standard_working_hours_for_employee(employee, date=None, company=None):
 		if not company and employee:
 			company = frappe.get_cached_value("Employee", employee, "company")
 		if not company:
-			company = frappe.db.get_single_value("Global Defaults", "default_company")
+			company = get_default_company()
 
 		if company:
 			standard_working_hours = get_company_standard_working_hours(company, date=date)
@@ -463,7 +464,7 @@ def get_standard_break_hours_for_employee(employee, date=None, company=None):
 		if not company and employee:
 			company = frappe.get_cached_value("Employee", employee, "company")
 		if not company:
-			company = frappe.db.get_single_value("Global Defaults", "default_company")
+			company = get_default_company()
 
 		if company:
 			standard_break_hours = get_company_standard_break_hours(company, date=date)

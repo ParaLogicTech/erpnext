@@ -96,13 +96,6 @@ class ShiftAssignment(Document):
 def get_events(start, end, filters=None):
 	from frappe.desk.calendar import get_event_conditions
 
-	employee = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, ["name", "company"], as_dict=True)
-	if employee:
-		employee, _company = employee.name, employee.company
-	else:
-		employee = ""
-		frappe.db.get_value("Global Defaults", None, "default_company")
-
 	conditions = get_event_conditions("Shift Assignment", filters)
 	events = add_assignments(start, end, conditions=conditions)
 	return events

@@ -4,7 +4,7 @@
 extend_cscript(cur_frm.cscript, {
 	onload: function() {
 		if (cur_frm.doc.__islocal) {
-			cur_frm.set_value("to_currency", frappe.defaults.get_global_default("currency"));
+			cur_frm.set_value("to_currency", erpnext.get_currency(frappe.defaults.get_user_default("Company")));
 		}
 	},
 

@@ -10,6 +10,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import today
 
+from erpnext import get_default_company
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.regional.india import states
 
@@ -520,7 +521,7 @@ def make_custom_fields(update=True):
 
 def make_fixtures(company=None):
 	docs = []
-	company = company.name if company else frappe.db.get_value("Global Defaults", None, "default_company")
+	company = company.name if company else get_default_company()
 
 	set_salary_components(docs)
 	set_tds_account(docs, company)

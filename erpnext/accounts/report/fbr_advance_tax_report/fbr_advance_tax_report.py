@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate
 
+from erpnext import get_default_company
+
 
 class FBRInvoiceWiseTaxes:
 	def __init__(self, filters=None):
@@ -13,7 +15,7 @@ class FBRInvoiceWiseTaxes:
 		self.filters.to_date = getdate(self.filters.to_date or nowdate())
 
 		if not self.filters.get("company"):
-			self.filters["company"] = frappe.db.get_single_value("Global Defaults", "default_company")
+			self.filters["company"] = get_default_company()
 
 	def run(self, args):
 		if self.filters.from_date > self.filters.to_date:
@@ -28,7 +30,7 @@ class FBRInvoiceWiseTaxes:
 			frappe.throw(_("Please set 'Advance Tax Account' for Company '{0}' first").format(self.filters.company))
 
 		self.filters.party_type = args.get("party_type")
-		self.party_naming_by = frappe.db.get_value(args.get("naming_by")[0], None, args.get("naming_by")[1])
+		self.party_naming_by = frappe.db.get_single_value(args.get("naming_by")[0], args.get("naming_by")[1])
 
 		data = self.get_data()
 		columns = self.get_columns()

@@ -358,7 +358,7 @@ def set_status(name, status):
 
 def auto_close_tickets():
 	"""Auto-close replied support tickets after days"""
-	auto_close_after_days = frappe.db.get_value("Support Settings", "Support Settings", "close_issue_after_days")
+	auto_close_after_days = frappe.db.get_single_value("Support Settings", "close_issue_after_days")
 
 	if auto_close_after_days:
 		issues = frappe.db.sql(""" select name from tabIssue where status='Replied' and

@@ -133,7 +133,8 @@ class ImportSupplierInvoice(Document):
 		frappe.enqueue_doc(self.doctype, self.name, "import_xml_data", queue="long", timeout=3600)
 
 	def publish(self, title, message, count, total):
-		frappe.publish_realtime("import_invoice_update", {"title": title, "message": message, "count": count, "total": total})
+		frappe.publish_realtime("import_invoice_update", {"title": title, "message": message, "count": count, "total": total},
+			user=frappe.session.user)
 
 
 def get_file_content(file_name, zip_file_object):

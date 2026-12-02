@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, date_diff, getdate
+from frappe.utils import add_days, cint, date_diff, flt, getdate
 
 from erpnext.hr.utils import (
 	create_additional_leave_ledger_entry,
@@ -58,15 +58,17 @@ class CompensatoryLeaveRequest(Document):
 			if leave_allocation:
 				leave_allocation.new_leaves_allocated += date_difference
 				leave_allocation.validate()
-				leave_allocation.db_set("new_leaves_allocated", leave_allocation.total_leaves_allocated)
-				leave_allocation.db_set("total_leaves_allocated", leave_allocation.total_leaves_allocated)
+				leave_allocation.db_set({
+					"new_leaves_allocated": leave_allocation.new_leaves_allocated,
+					"total_leaves_allocated": leave_allocation.total_leaves_allocated,
+				})
 
 				# generate additional ledger entry for the new compensatory leaves off
 				create_additional_leave_ledger_entry(leave_allocation, date_difference, add_days(self.work_end_date, 1))
 
 			else:
 				leave_allocation = self.create_leave_allocation(leave_period, date_difference)
-			self.leave_allocation = leave_allocation.name
+			self.db_set("leave_allocation", leave_allocation.name)
 		else:
 			frappe.throw(_("There is no leave period in between {0} and {1}").format(self.work_from_date, self.work_end_date))
 
@@ -77,12 +79,12 @@ class CompensatoryLeaveRequest(Document):
 				date_difference -= 0.5
 			leave_allocation = frappe.get_doc("Leave Allocation", self.leave_allocation)
 			if leave_allocation:
-				leave_allocation.new_leaves_allocated -= date_difference
-				if leave_allocation.new_leaves_allocated - date_difference <= 0:
-					leave_allocation.new_leaves_allocated = 0
+				leave_allocation.new_leaves_allocated = max(flt(leave_allocation.new_leaves_allocated) - date_difference, 0)
 				leave_allocation.validate()
-				leave_allocation.db_set("new_leaves_allocated", leave_allocation.total_leaves_allocated)
-				leave_allocation.db_set("total_leaves_allocated", leave_allocation.total_leaves_allocated)
+				leave_allocation.db_set({
+					"new_leaves_allocated": leave_allocation.new_leaves_allocated,
+					"total_leaves_allocated": leave_allocation.total_leaves_allocated,
+				})
 
 				# create reverse entry on cancelation
 				create_additional_leave_ledger_entry(leave_allocation, date_difference * -1, add_days(self.work_end_date, 1))

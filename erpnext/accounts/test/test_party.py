@@ -308,5 +308,5 @@ def clear_caches():
 	]:
 		frappe.clear_document_cache(doctype, name)
 
-	for namespace in ("party_gle_currency", "party_gle_account", "party_account_currency", "get_allow_cost_center_in_entry_of_bs_account"):
+	for namespace in ("party_gle_currency", "party_gle_account", "party_account_currency"):
 		frappe.local.cache.pop(namespace, None)

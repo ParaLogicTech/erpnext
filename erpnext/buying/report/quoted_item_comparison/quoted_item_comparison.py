@@ -4,6 +4,7 @@
 import frappe
 from frappe.utils import cint, flt
 
+from erpnext import get_default_currency
 from erpnext.setup.utils import get_exchange_rate
 
 
@@ -21,7 +22,7 @@ def get_quote_list(item, qty_list):
 
 	suppliers = []
 	price_data = []
-	company_currency = frappe.db.get_default("currency")
+	company_currency = get_default_currency()
 	float_precision = cint(frappe.db.get_default("float_precision")) or 2
 	# Get the list of suppliers
 	for root in frappe.db.sql("""select parent, qty, rate from `tabSupplier Quotation Item`

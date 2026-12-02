@@ -5,6 +5,8 @@ import frappe
 from frappe import _, scrub
 from frappe.utils import flt, getdate, nowdate
 
+from erpnext import get_default_company
+
 
 class SalesInvoiceWiseTaxes:
 	def __init__(self, filters=None):
@@ -13,14 +15,14 @@ class SalesInvoiceWiseTaxes:
 		self.filters.to_date = getdate(self.filters.to_date or nowdate())
 
 		if not self.filters.get("company"):
-			self.filters["company"] = frappe.db.get_single_value("Global Defaults", "default_company")
+			self.filters["company"] = get_default_company()
 
 	def run(self, args):
 		if self.filters.from_date > self.filters.to_date:
 			frappe.throw(_("From Date must be before To Date"))
 
 		self.filters.party_type = args.get("party_type")
-		self.party_naming_by = frappe.db.get_value(args.get("naming_by")[0], None, args.get("naming_by")[1])
+		self.party_naming_by = frappe.db.get_single_value(args.get("naming_by")[0], args.get("naming_by")[1])
 
 		data = self.get_data()
 		columns = self.get_columns()

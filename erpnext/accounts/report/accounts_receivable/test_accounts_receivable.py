@@ -153,8 +153,6 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
 		self.assertEqual(list(get_rows(cost_center="_Test Cost Center 2 - _TC")), [])
 		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
-		self.addCleanup(frappe.local.cache.pop, "get_allow_cost_center_in_entry_of_bs_account", None)
-		frappe.local.cache.pop("get_allow_cost_center_in_entry_of_bs_account", None)
 		cost_center_si = make_invoice(100, "2025-01-11", cost_center="_Test Cost Center 2 - _TC")
 		self.assertEqual(list(get_rows(cost_center="_Test Cost Center 2 - _TC")), [cost_center_si.name])
 		self.assertEqual(get_rows()[si.name].sales_person, "_Test Sales Person 1")

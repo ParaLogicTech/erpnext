@@ -31,7 +31,7 @@ def send_reminder():
 	if last_sent and date_diff(nowdate(), last_sent) < 3:
 		frappe.throw(_("Please wait 3 days before resending the reminder."))
 
-	frappe.db.set_value("GST Settings", "GST Settings", "gstin_email_sent_on", nowdate())
+	frappe.db.set_single_value("GST Settings", "gstin_email_sent_on", nowdate())
 
 	# enqueue if large number of customers, suppliser
 	frappe.enqueue("erpnext.regional.doctype.gst_settings.gst_settings.send_gstin_reminder_to_all_parties")
