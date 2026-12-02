@@ -9,6 +9,7 @@ from erpnext.accounts.doctype.tax_rule.tax_rule import (
 	ConflictingTaxRule,
 	IncorrectCustomerGroup,
 	IncorrectSupplierType,
+	get_party_details,
 	get_tax_template,
 )
 
@@ -163,6 +164,27 @@ class TestTaxRule(FrappeTestCase):
 
 		self.assertEqual(get_tax_template("2015-01-01", {"customer": "_Test Customer", "billing_city": "Test City 1"}),
 			"_Test Sales Taxes and Charges Template 1 - _TC")
+
+	def test_party_details(self):
+		# the Tax Rule form sends the party type as the DocType name
+		frappe.db.set_value("Customer", "_Test Customer", "tax_status", "Filer")
+		frappe.get_doc({
+			"doctype": "Address",
+			"address_title": "_Test Tax Rule Supplier",
+			"address_type": "Billing",
+			"address_line1": "1 Test Street",
+			"city": "_Test Tax Rule City",
+			"country": "India",
+			"is_primary_address": 1,
+			"is_shipping_address": 1,
+			"links": [{"link_doctype": "Supplier", "link_name": "_Test Supplier"}],
+		}).insert()
+
+		self.assertEqual(get_party_details("_Test Customer", "Customer").tax_status, "Filer")
+
+		details = get_party_details("_Test Supplier", "Supplier")
+		self.assertEqual(details.billing_city, "_Test Tax Rule City")
+		self.assertEqual(details.shipping_city, "_Test Tax Rule City")
 
 
 def make_tax_rule(**args):

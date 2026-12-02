@@ -19,7 +19,7 @@ frappe.ui.form.on("Tax Rule", "customer", function(frm) {
 			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details",
 			args: {
 				"party": frm.doc.customer,
-				"party_type": "customer",
+				"party_type": "Customer",
 			},
 			callback: function(r) {
 				if (!r.exc) {
@@ -38,7 +38,7 @@ frappe.ui.form.on("Tax Rule", "supplier", function(frm) {
 			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details",
 			args: {
 				"party": frm.doc.supplier,
-				"party_type": "supplier",
+				"party_type": "Supplier",
 			},
 			callback: function(r) {
 				if (!r.exc) {
