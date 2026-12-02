@@ -818,9 +818,6 @@ def get_previous_sle(args, for_update=False, packing_slip_sle=False):
 	else:
 		batch_wise_valuation = 0
 
-	# whitelisted methods (e.g. get_incoming_rate) pass client args here, and "conditions" is added to the query as SQL
-	args.pop("conditions", None)
-
 	args["name"] = args.get("sle", None) or ""
 	sle = get_stock_ledger_entries(
 		args,
@@ -838,7 +835,7 @@ def get_previous_sle(args, for_update=False, packing_slip_sle=False):
 def get_stock_ledger_entries(previous_sle, operator=None,
 		order="desc", limit=None, for_update=False,
 		batch_sle=False, packing_slip_sle=False, check_serial_no=False,
-		include_unprocessed=False,
+		include_unprocessed=False, extra_conditions=None,
 		debug=False):
 	"""get stock ledger entries filtered by specific posting datetime conditions"""
 	from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
@@ -879,8 +876,9 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	if not include_unprocessed:
 		conditions += " and is_processed = 1"
 
-	if previous_sle.get("conditions"):
-		conditions += " and " + previous_sle.get("conditions")
+	# from code only: previous_sle can hold client data
+	if extra_conditions:
+		conditions += " and " + extra_conditions
 
 	return frappe.db.sql("""
 		select *, timestamp(posting_date, posting_time) as timestamp
@@ -917,12 +915,12 @@ def get_serial_nos_after_sle(args, for_update=False):
 def get_previous_serial_no_sles(sle, incoming_only=True):
 	from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 
-	args = sle.copy()
-	args["conditions"] = "company = %(company)s"
+	extra_conditions = "company = %(company)s"
 	if incoming_only:
-		args["conditions"] += " and actual_qty > 0"
+		extra_conditions += " and actual_qty > 0"
 
-	previous_serial_sles = get_stock_ledger_entries(args, "<=", order="desc", check_serial_no=True)
+	previous_serial_sles = get_stock_ledger_entries(sle.copy(), "<=", order="desc", check_serial_no=True,
+		extra_conditions=extra_conditions)
 	previous_sle_map = {}
 	for previous_sle in previous_serial_sles:
 		previous_sle_serial_nos = get_serial_nos(previous_sle.serial_no)

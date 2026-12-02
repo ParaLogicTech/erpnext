@@ -79,6 +79,12 @@ class TestTaxRule(FrappeTestCase):
 		tax_rule = make_tax_rule()
 		self.assertEqual(tax_rule.purchase_tax_template, None)
 
+	def test_tax_template_rejects_unknown_keys(self):
+		# set_taxes builds a key from the party type it's given, and keys go into the query as column names
+		self.assertRaises(frappe.ValidationError, get_tax_template, "2015-01-01", {
+			"customer": "_Test Customer", "customer) or (1=1": "_Test Customer",
+		})
+
 	def test_select_tax_rule_based_on_customer(self):
 		make_tax_rule(customer="_Test Customer",
 			sales_tax_template="_Test Sales Taxes and Charges Template - _TC", save=1)
