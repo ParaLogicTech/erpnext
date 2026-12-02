@@ -574,16 +574,22 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assertTrue(get_allow_negative_stock())
 
+		self.receive(10, 100, self.day1, "10:00:00")
+		out = self.issue(11, self.day1, "11:00:00", do_not_submit=True)
+
+		# the role is checked for the user who submits; skip the user's document permissions, which are beside the point
 		frappe.set_user("test@example.com")
 		self.assertNotIn("Stock Manager", frappe.get_roles())
 		self.assertFalse(get_allow_negative_stock())
 
-		self.receive(10, 100, self.day1, "10:00:00")
-		assert_raises_and_rollback(self, NegativeStockError, self.issue, 11, self.day1, "11:00:00")
-		self.assert_bin_qty(10)
+		out.flags.ignore_permissions = True
+		assert_raises_and_rollback(self, NegativeStockError, out.submit)
 
 		frappe.set_user("Administrator")
-		out = self.issue(11, self.day1, "11:00:00")
+		self.assert_bin_qty(10)
+
+		out = frappe.get_doc("Stock Entry", out.name)
+		out.submit()
 		self.assert_ledger(out, -1, 100, -100)
 
 	def test_landed_cost_voucher_reposts_later_entries(self):
