@@ -9,6 +9,7 @@ from crm.crm.utils import get_primary_address, get_primary_contact
 from frappe import _
 from frappe.contacts.doctype.contact.contact import get_all_contact_nos
 from frappe.core.doctype.notification_count.notification_count import get_all_notification_count
+from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
 from frappe.model.naming import set_name_by_naming_series
 from frappe.model.utils import get_fetch_values
@@ -1246,7 +1247,7 @@ class Project(StatusUpdaterERP):
 		return "Customer", self.customer, self.customer_name
 
 	@frappe.whitelist()
-	def set_applies_to_details(self, for_validate=False):
+	def set_applies_to_details(self, for_validate: bool = False):
 		args = self.as_dict()
 		applies_to_details = get_applies_to_details(args, for_validate=for_validate)
 
@@ -2740,7 +2741,7 @@ def get_timeline_data(doctype, name):
 
 
 @frappe.whitelist()
-def create_kanban_board_if_not_exists(project):
+def create_kanban_board_if_not_exists(project: str):
 	from frappe.desk.doctype.kanban_board.kanban_board import quick_kanban_board
 
 	if not frappe.db.exists("Kanban Board", project):
@@ -2750,7 +2751,7 @@ def create_kanban_board_if_not_exists(project):
 
 
 @frappe.whitelist()
-def set_project_ready_to_close(project):
+def set_project_ready_to_close(project: str):
 	project = frappe.get_doc("Project", project)
 	project.check_permission("write")
 
@@ -2762,7 +2763,7 @@ def set_project_ready_to_close(project):
 
 
 @frappe.whitelist()
-def reopen_project_status(project):
+def reopen_project_status(project: str):
 	project = frappe.get_doc("Project", project)
 	project.check_permission("write")
 
@@ -2773,7 +2774,7 @@ def reopen_project_status(project):
 
 
 @frappe.whitelist()
-def set_project_status(project, project_status):
+def set_project_status(project: str, project_status: str):
 	project = frappe.get_doc("Project", project)
 	project.check_permission("write")
 
@@ -2782,11 +2783,8 @@ def set_project_status(project, project_status):
 
 
 @frappe.whitelist()
-def get_customer_details(args):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_customer_details(customer_args: str | dict):
+	args = frappe.parse_json(customer_args)
 	out = frappe._dict()
 
 	customer = frappe._dict()
@@ -2826,11 +2824,8 @@ def get_customer_details(args):
 
 
 @frappe.whitelist()
-def get_bill_to_details(args):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_bill_to_details(bill_to_args: str | dict):
+	args = frappe.parse_json(bill_to_args)
 	out = frappe._dict()
 
 	bill_to = frappe._dict()
@@ -2858,7 +2853,7 @@ def get_bill_to_details(args):
 
 
 @frappe.whitelist()
-def get_project_details(project, doctype, purpose=None, include_sales_team=False):
+def get_project_details(project: str | Document, doctype: str, purpose: str | None = None, include_sales_team: bool = False):
 	from erpnext.controllers.transaction_controller import is_doctype_selling_or_buying
 
 	if isinstance(project, str):
@@ -3039,7 +3034,7 @@ def set_depreciation_in_invoice_items(items_list, project, force=False):
 
 
 @frappe.whitelist()
-def set_warranty_claim_denied(projects, denied, reason=None):
+def set_warranty_claim_denied(projects: str | list, denied: bool, reason: str | None = None):
 	if isinstance(projects, str):
 		projects = json.loads(projects)
 

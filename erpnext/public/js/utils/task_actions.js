@@ -22,7 +22,7 @@ $.extend(erpnext.task_actions, {
 						task_type: values.task_type,
 						expected_time: values.expected_time,
 						exp_start_date: values.exp_start_date,
-						expected_days: values.expected_days,
+						expected_days: cint(values.expected_days),
 						description: values.description,
 						additional_values: values,
 					},

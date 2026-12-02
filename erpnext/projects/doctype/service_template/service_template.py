@@ -122,7 +122,7 @@ class ServiceTemplate(Document):
 
 
 @frappe.whitelist()
-def get_service_template_details(service_template, args=None):
+def get_service_template_details(service_template: str | None, args: str | dict | None = None):
 	out = frappe._dict()
 	if not service_template:
 		return out
@@ -143,15 +143,15 @@ def get_service_template_details(service_template, args=None):
 
 @frappe.whitelist()
 def add_service_template_items(
-	target_doc,
-	service_template,
-	applies_to_item=None,
-	applies_to_customer=None,
-	item_group=None,
-	items_type=None,
-	check_duplicate=False,
-	service_template_detail=None,
-	postprocess=True,
+	target_doc: str | Document,
+	service_template: str,
+	applies_to_item: str | None = None,
+	applies_to_customer: str | None = None,
+	item_group: str | None = None,
+	items_type: str | None = None,
+	check_duplicate: bool = False,
+	service_template_detail: Document | dict | None = None,
+	postprocess: bool = True,
 ):
 	from erpnext.stock.doctype.item_applicable_item.item_applicable_item import (
 		add_applicable_items,
@@ -308,7 +308,7 @@ def get_service_template_tasks(
 
 
 @frappe.whitelist()
-def guess_service_template(service_template_category, applies_to_item):
+def guess_service_template(service_template_category: str | None, applies_to_item: str | None):
 	service_template = frappe.db.get_value("Service Template", {
 		"service_template_category": service_template_category,
 		"applies_to_item": applies_to_item,

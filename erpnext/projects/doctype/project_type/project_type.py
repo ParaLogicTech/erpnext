@@ -11,7 +11,7 @@ class ProjectType(Document):
 
 
 @frappe.whitelist()
-def get_project_type_defaults(project_type):
+def get_project_type_defaults(project_type: str | None):
 	out = frappe._dict()
 	if not project_type:
 		return out
