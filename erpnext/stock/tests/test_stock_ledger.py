@@ -11,6 +11,7 @@ from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return as make_sales_invoice_return
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.controllers import stock_controller
+from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
@@ -958,3 +959,107 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assert_ledger(receipt, 10, 100, 1000)
 		self.assert_issue_value(out, 400)
+
+	def test_subcontracted_receipt_follows_supplied_raw_material(self):
+		frappe.db.set_single_value("Buying Settings", "backflush_raw_materials_of_subcontract_based_on", "BOM")
+		fg_item = make_item("_Test Stock Ledger Subcontracted Item", {
+			"is_stock_item": 1,
+			"is_sub_contracted_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		if not frappe.db.get_value("BOM", {"item": fg_item, "is_default": 1, "docstatus": 1}):
+			make_bom(item=fg_item, raw_materials=[self.item_code], rm_qty=2, currency="INR")
+
+		# raw material at the supplier
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		receipt = make_purchase_receipt(item_code=fg_item, qty=4, rate=50, is_subcontracted=1,
+			supplier_warehouse=WAREHOUSE_2, posting_date=self.day2, posting_time="10:00:00")
+		self.assertEqual(flt(receipt.supplied_items[0].consumed_qty), 8)
+
+		def assert_values(raw_material_rate):
+			# the service charge of 200 plus the raw material consumed
+			raw_material_value = 8 * raw_material_rate
+			self.assertAlmostEqual(flt(self.get_ledger(receipt, warehouse=WAREHOUSE_2).stock_value_difference),
+				-raw_material_value, places=2)
+			self.assertAlmostEqual(flt(self.get_ledger(receipt, warehouse=WAREHOUSE).incoming_rate),
+				(200 + raw_material_value) / 4, places=2)
+
+		assert_values(100)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=WAREHOUSE_2)
+		assert_values(150)
+
+		backdated.cancel()
+		assert_values(100)
+
+	def test_serial_no_stock_reconciliation_without_rate_after_backdated_entry(self):
+		item_code = self.serial_item_code
+		self.receive(1, 100, self.day1, "10:00:00", item_code=item_code, serial_no="_TSLE-RECO-SR-1")
+		reconciliation = create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE, qty=2,
+			serial_no="_TSLE-RECO-SR-1\n_TSLE-RECO-SR-2", posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(1, self.day2, "11:00:00", item_code=item_code, serial_no="_TSLE-RECO-SR-2")
+
+		# a serial no added by the reconciliation comes in at the rate at that time
+		self.assertAlmostEqual(flt(self.get_ledger(reconciliation).incoming_rate), 100, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+
+		backdated = self.receive(1, 400, self.day1, "11:00:00", item_code=item_code, serial_no="_TSLE-RECO-SR-3")
+
+		self.assertAlmostEqual(flt(self.get_ledger(reconciliation).incoming_rate), 250, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -250, places=2)
+
+		backdated.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(reconciliation).incoming_rate), 100, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+
+	def test_batch_stock_reconciliation_after_backdated_entry(self):
+		item_code = self.batch_item_code
+		batch_no = self.receive(10, 100, self.day1, "10:00:00", item_code=item_code).items[0].batch_no
+		reconciliation = create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE, qty=8, batch_no=batch_no,
+			posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(2, self.day2, "11:00:00", item_code=item_code, batch_no=batch_no)
+
+		def assert_values(reconciliation_qty, rate):
+			sle = self.get_ledger(reconciliation)
+			self.assertEqual(flt(sle.actual_qty), reconciliation_qty)
+			self.assertEqual(flt(sle.batch_qty_after_transaction), 8)
+			self.assertAlmostEqual(flt(sle.batch_valuation_rate), rate, places=2)
+
+			sle = self.get_ledger(out)
+			self.assertEqual(flt(sle.batch_qty_after_transaction), 6)
+			self.assertAlmostEqual(flt(sle.batch_stock_value), 6 * rate, places=2)
+
+		assert_values(-2, 100)
+
+		# more of the same batch before the reconciliation: it still sets the batch qty, at the batch's new rate
+		backdated = self.receive(10, 200, self.day1, "11:00:00", item_code=item_code, batch_no=batch_no)
+		assert_values(-12, 150)
+
+		backdated.cancel()
+		assert_values(-2, 100)
+
+	def test_batch_stock_reconciliation_with_rate_after_backdated_entry(self):
+		item_code = self.batch_item_code
+		batch_no = self.receive(10, 100, self.day1, "10:00:00", item_code=item_code).items[0].batch_no
+		reconciliation = create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE,
+			batch_details={batch_no: (8, 120)}, posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(2, self.day2, "11:00:00", item_code=item_code, batch_no=batch_no)
+
+		def assert_values(reconciliation_qty):
+			sle = self.get_ledger(reconciliation)
+			self.assertEqual(flt(sle.actual_qty), reconciliation_qty)
+			self.assertAlmostEqual(flt(sle.batch_stock_value), 960, places=2)
+
+			# the issue after it is unchanged: the reconciliation resets the batch to its qty and rate
+			sle = self.get_ledger(out)
+			self.assertAlmostEqual(flt(sle.stock_value_difference), -240, places=2)
+			self.assertAlmostEqual(flt(sle.batch_stock_value), 720, places=2)
+
+		assert_values(-2)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", item_code=item_code, batch_no=batch_no)
+		assert_values(-12)
+
+		backdated.cancel()
+		assert_values(-2)
