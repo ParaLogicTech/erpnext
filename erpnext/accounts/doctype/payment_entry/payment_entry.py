@@ -1357,13 +1357,13 @@ def validate_inclusive_tax(tax, doc):
 
 
 @frappe.whitelist()
-def get_outstanding_reference_documents(reference_args: str | dict):
-	args = frappe.parse_json(reference_args)
+def get_outstanding_reference_documents(filters: str | dict):
+	filters = frappe.parse_json(filters)
 
-	party_type = args.get("party_type")
-	party = args.get("party")
-	party_account = args.get("party_account")
-	company = args.get("company") or frappe.get_cached_value("Account", party_account, "company")
+	party_type = filters.get("party_type")
+	party = filters.get("party")
+	party_account = filters.get("party_account")
+	company = filters.get("company") or frappe.get_cached_value("Account", party_account, "company")
 
 	if not party_type or not party or not party_account:
 		return []
@@ -1378,7 +1378,7 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 				if not supplier_status["release_date"] or getdate(nowdate()) <= supplier_status["release_date"]:
 					return []
 
-	payment_type = args.get("payment_type")
+	payment_type = filters.get("payment_type")
 	party_account_type = erpnext.get_party_account_type(party_type)
 
 	is_refund_payment = (
@@ -1387,21 +1387,21 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 	)
 
 	# Filters
-	filters = frappe._dict({
-		"from_posting_date": args.get("from_posting_date"),
-		"to_posting_date": args.get("to_posting_date"),
-		"from_due_date": args.get("from_due_date"),
-		"to_due_date": args.get("to_due_date"),
-		"voucher_type": args.get("voucher_type"),
-		"voucher_no": args.get("voucher_no"),
-		"min_outstanding_amount": args.get("min_outstanding_amount"),
-		"max_outstanding_amount": args.get("max_outstanding_amount"),
+	voucher_filters = frappe._dict({
+		"from_posting_date": filters.get("from_posting_date"),
+		"to_posting_date": filters.get("to_posting_date"),
+		"from_due_date": filters.get("from_due_date"),
+		"to_due_date": filters.get("to_due_date"),
+		"voucher_type": filters.get("voucher_type"),
+		"voucher_no": filters.get("voucher_no"),
+		"min_outstanding_amount": filters.get("min_outstanding_amount"),
+		"max_outstanding_amount": filters.get("max_outstanding_amount"),
 	})
 
 	dimension_fields = get_all_dimension_fields()
 	for f in dimension_fields:
-		if args.get(f):
-			filters[f] = args.get(f)
+		if filters.get(f):
+			voucher_filters[f] = filters.get(f)
 
 	# Get outstanding invoices
 	outstanding_invoices = get_outstanding_invoices(
@@ -1410,7 +1410,7 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 		party_account,
 		include_negative_outstanding=True,
 		include_negative_payments=is_refund_payment,
-		filters=filters,
+		filters=voucher_filters,
 	)
 
 	# Post filter
@@ -1418,7 +1418,7 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 		outstanding_invoices = [i for i in outstanding_invoices if i["outstanding_amount"] < 0]
 
 	# Unpaid, unbilled Orders (SO/PO)
-	include_orders = cint(args.get("include_orders"))
+	include_orders = cint(filters.get("include_orders"))
 	if include_orders and not is_refund_payment:
 		include_orders = True
 	else:
@@ -1431,7 +1431,7 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 			party,
 			party_account=party_account,
 			company=company,
-			filters=filters,
+			filters=voucher_filters,
 		)
 
 	# Employee Advances
@@ -1441,7 +1441,7 @@ def get_outstanding_reference_documents(reference_args: str | dict):
 			party,
 			party_account,
 			is_return=payment_type == "Receive",
-			filters=filters,
+			filters=voucher_filters,
 		)
 
 	# Output
