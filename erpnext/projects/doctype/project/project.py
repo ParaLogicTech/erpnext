@@ -2783,8 +2783,11 @@ def set_project_status(project: str, project_status: str):
 
 
 @frappe.whitelist()
-def get_customer_details(customer_args: str | dict):
-	args = frappe.parse_json(customer_args)
+def get_customer_details(args: str | dict):
+	if isinstance(args, str):
+		args = json.loads(args)
+
+	args = frappe._dict(args)
 	out = frappe._dict()
 
 	customer = frappe._dict()
@@ -2824,8 +2827,11 @@ def get_customer_details(customer_args: str | dict):
 
 
 @frappe.whitelist()
-def get_bill_to_details(bill_to_args: str | dict):
-	args = frappe.parse_json(bill_to_args)
+def get_bill_to_details(args: str | dict):
+	if isinstance(args, str):
+		args = json.loads(args)
+
+	args = frappe._dict(args)
 	out = frappe._dict()
 
 	bill_to = frappe._dict()

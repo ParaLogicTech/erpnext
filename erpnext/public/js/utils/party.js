@@ -296,7 +296,7 @@ erpnext.utils.get_company_address = function(args, callback) {
 	return frappe.call({
 		method: "erpnext.get_company_address",
 		args: {
-			address_args: args,
+			args: args,
 		},
 		callback: function(r) {
 			if (callback) {

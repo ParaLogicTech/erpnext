@@ -1691,8 +1691,9 @@ def update_party_blanket_order(args, out):
 
 
 @frappe.whitelist()
-def get_blanket_order_details(blanket_args: str | dict):
-	args = frappe.parse_json(blanket_args)
+def get_blanket_order_details(args: str | frappe._dict | dict):
+	if isinstance(args, str):
+		args = frappe._dict(json.loads(args))
 
 	blanket_order_details = None
 	condition = ""

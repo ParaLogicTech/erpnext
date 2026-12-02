@@ -426,7 +426,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 		return frappe.call({
 			method: "erpnext.accounts.doctype.journal_entry.journal_entry.get_outstanding",
 			args: {
-				outstanding_args: args,
+				args: args,
 			},
 			callback: (r) => {
 				if (r.message) {

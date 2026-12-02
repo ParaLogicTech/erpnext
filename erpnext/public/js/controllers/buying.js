@@ -617,7 +617,7 @@ erpnext.buying.get_items_from_product_bundle = function(frm) {
 			type: "GET",
 			method: "erpnext.stock.doctype.bundled_item.bundled_item.get_items_from_product_bundle",
 			args: {
-				bundle_args: {
+				args: {
 					item_code: args.product_bundle,
 					quantity: args.quantity,
 					parenttype: frm.doc.doctype,

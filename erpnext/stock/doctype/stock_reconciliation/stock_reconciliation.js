@@ -82,7 +82,7 @@ frappe.ui.form.on("Stock Reconciliation", {
 		frappe.call({
 			method: "erpnext.stock.doctype.stock_reconciliation.stock_reconciliation.get_items",
 			args: {
-				filter_args: {
+				args: {
 					posting_date: frm.doc.posting_date,
 					posting_time: frm.doc.posting_time,
 					company: frm.doc.company,
@@ -118,7 +118,7 @@ frappe.ui.form.on("Stock Reconciliation", {
 			frappe.call({
 				method: "erpnext.stock.doctype.stock_reconciliation.stock_reconciliation.get_item_details",
 				args: {
-					item_args: {
+					args: {
 						name: frm.doc.name,
 						company: frm.doc.company,
 						posting_date: frm.doc.posting_date,

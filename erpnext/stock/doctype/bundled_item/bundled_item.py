@@ -3,6 +3,8 @@
 
 # For license information, please see license.txt
 
+import json
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -235,8 +237,9 @@ def get_parent_row_from_child_row(doc, child_row):
 
 
 @frappe.whitelist()
-def get_items_from_product_bundle(bundle_args: str | dict):
-	args = frappe.parse_json(bundle_args)
+def get_items_from_product_bundle(args: str | dict):
+	if isinstance(args, str):
+		args = json.loads(args)
 
 	items = []
 	bundled_items = get_product_bundle_items(args["item_code"])

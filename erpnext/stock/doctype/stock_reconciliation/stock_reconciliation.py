@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import json
+
 import frappe
 import frappe.defaults
 from frappe import _, msgprint
@@ -371,8 +373,10 @@ class StockReconciliation(StockController):
 
 
 @frappe.whitelist()
-def get_items(filter_args: str | dict):
-	args = frappe.parse_json(filter_args)
+def get_items(args: str | dict):
+	if isinstance(args, str):
+		args = json.loads(args)
+	args = frappe._dict(args)
 
 	# if not args.warehouse:
 	# 	frappe.throw(_("Please select Warehouse"))
@@ -467,8 +471,11 @@ def get_items(filter_args: str | dict):
 
 
 @frappe.whitelist()
-def get_item_details(item_args: str | dict):
-	args = frappe.parse_json(item_args)
+def get_item_details(args: str | dict):
+	if isinstance(args, str):
+		args = json.loads(args)
+
+	args = frappe._dict(args)
 	out = frappe._dict()
 
 	if not args.item_code or not args.posting_date or not args.posting_time or not args.company:

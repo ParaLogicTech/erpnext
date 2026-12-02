@@ -1190,11 +1190,12 @@ def get_against_jv(doctype: str, txt: str, searchfield: str, start: int, page_le
 
 
 @frappe.whitelist()
-def get_outstanding(outstanding_args: str | dict):
+def get_outstanding(args: str | dict):
 	if not frappe.has_permission("Account"):
 		frappe.msgprint(_("No Permission"), raise_exception=1)
 
-	args = frappe.parse_json(outstanding_args)
+	if isinstance(args, str):
+		args = json.loads(args)
 
 	company_currency = erpnext.get_company_currency(args.get("company"))
 
