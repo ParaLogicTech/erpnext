@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.core.doctype.notification_count.notification_count import (
@@ -9,6 +11,7 @@ from frappe.core.doctype.notification_count.notification_count import (
 	set_notification_last_scheduled,
 )
 from frappe.email.doctype.notification.notification import has_notification
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import add_days, cint, combine_datetime, date_diff, flt, get_time, getdate, now_datetime, nowdate
 
@@ -249,7 +252,13 @@ class Quotation(SellingController):
 			or frappe.db.get_value("Sales Invoice Item", {"quotation": self.name, "docstatus": 1})
 
 	@frappe.whitelist()
-	def set_is_lost(self, is_lost, lost_reasons_list=None, detailed_reason=None, lost_date=None):
+	def set_is_lost(
+		self,
+		is_lost: bool,
+		lost_reasons_list: str | list | None = None,
+		detailed_reason: str | None = None,
+		lost_date: str | datetime.date | None = None,
+	):
 		self.check_permission("write")
 
 		is_lost = cint(is_lost)
@@ -368,7 +377,7 @@ class Quotation(SellingController):
 
 
 @frappe.whitelist()
-def make_sales_order(source_name, target_doc=None):
+def make_sales_order(source_name: str, target_doc: str | Document | None = None):
 	quotation = frappe.db.get_value("Quotation", source_name, ["transaction_date", "valid_till"], as_dict=1)
 	if quotation.valid_till and (quotation.valid_till < quotation.transaction_date or quotation.valid_till < getdate(nowdate())):
 		frappe.throw(_("Validity period of this quotation has ended."))
@@ -456,7 +465,7 @@ def set_expired_status():
 
 
 @frappe.whitelist()
-def set_as_approved(name):
+def set_as_approved(name: str):
 	doc = frappe.get_doc("Quotation", name)
 	doc.check_permission("write")
 	doc.set_status(update=True, status="Approved")
@@ -464,7 +473,7 @@ def set_as_approved(name):
 
 
 @frappe.whitelist()
-def make_sales_invoice(source_name, target_doc=None):
+def make_sales_invoice(source_name: str, target_doc: str | Document | None = None):
 	return _make_sales_invoice(source_name, target_doc)
 
 
@@ -523,7 +532,7 @@ def _make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def get_previous_order_details(sales_order):
+def get_previous_order_details(sales_order: str | None):
 	out = frappe._dict({"previous_grand_total": 0, "previous_quotation": ""})
 	if not sales_order:
 		return out

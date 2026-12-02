@@ -141,7 +141,7 @@ def get_items(
 
 
 @frappe.whitelist()
-def search_serial_or_batch_or_barcode_number(search_value):
+def search_serial_or_batch_or_barcode_number(search_value: str):
 	# search barcode no
 	barcode_data = frappe.db.get_value("Item Barcode", {"barcode": search_value}, ["barcode", "parent as item_code"], as_dict=True)
 	if barcode_data:
@@ -192,7 +192,7 @@ def get_item_groups(pos_profile):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def item_group_query(doctype, txt, searchfield, start, page_len, filters):
+def item_group_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	item_groups = []
 	cond = "1=1"
 	pos_profile = filters.get("pos_profile")
