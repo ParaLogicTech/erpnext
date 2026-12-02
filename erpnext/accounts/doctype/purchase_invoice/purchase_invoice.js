@@ -7,6 +7,51 @@ frappe.provide("erpnext.accounts");
 erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.BuyingController {
 	setup(doc) {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("cash_bank_account", function(doc) {
+			return {
+				filters: [
+					["Account", "account_type", "in", ["Cash", "Bank"]],
+					["Account", "is_group", "=", 0],
+					["Account", "company", "=", doc.company],
+					["Account", "report_type", "=", "Balance Sheet"],
+				],
+			};
+		});
+
+		this.frm.set_query("credit_to", function(doc) {
+			return {
+				filters: {
+					"account_type": "Payable",
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("select_print_heading", function() {
+			return {
+				filters: [
+					["Print Heading", "docstatus", "!=", 2],
+				],
+			};
+		});
+
+		this.frm.set_query("expense_account", "items", function(doc) {
+			return {
+				query: "erpnext.controllers.queries.get_expense_account",
+				filters: {"company": doc.company},
+			};
+		});
+
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
 		super.setup(doc);
 	}
 	onload() {
@@ -464,66 +509,6 @@ cur_frm.script_manager.make(erpnext.accounts.PurchaseInvoice);
 
 frappe.ui.form.on("Purchase Invoice", {
 	setup: function(frm) {
-		frm.set_query("cash_bank_account", function(doc) {
-			return {
-				filters: [
-					["Account", "account_type", "in", ["Cash", "Bank"]],
-					["Account", "is_group", "=", 0],
-					["Account", "company", "=", doc.company],
-					["Account", "report_type", "=", "Balance Sheet"],
-				],
-			};
-		});
-
-		frm.set_query("credit_to", function(doc) {
-			return {
-				filters: {
-					"account_type": "Payable",
-					"is_group": 0,
-					"company": doc.company,
-				},
-			};
-		});
-
-		frm.set_query("select_print_heading", function() {
-			return {
-				filters: [
-					["Print Heading", "docstatus", "!=", 2],
-				],
-			};
-		});
-
-		frm.set_query("item_code", "items", function() {
-			return {
-				query: "erpnext.controllers.queries.item_query",
-				filters: {"is_purchase_item": 1},
-			};
-		});
-
-		frm.set_query("expense_account", "items", function(doc) {
-			return {
-				query: "erpnext.controllers.queries.get_expense_account",
-				filters: {"company": doc.company},
-			};
-		});
-
-		frm.set_query("cost_center", "items", function(doc) {
-			return {
-				filters: {
-					"company": doc.company,
-					"is_group": 0,
-				},
-			};
-		});
-
-		frm.set_query("project", "items", function() {
-			return {
-				filters: [
-					["Project", "status", "not in", "Completed, Cancelled"],
-				],
-			};
-		});
-
 		frm.custom_make_buttons = {
 			"Purchase Invoice": "Return / Debit Note",
 			"Payment Entry": "Payment",

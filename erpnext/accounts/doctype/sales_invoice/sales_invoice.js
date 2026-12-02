@@ -8,6 +8,45 @@ frappe.provide("erpnext.accounts");
 erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends erpnext.selling.SellingController {
 	setup() {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("write_off_account", function(doc) {
+			return {
+				filters: {
+					"report_type": "Profit and Loss",
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("write_off_cost_center", function(doc) {
+			return {
+				filters: {
+					"is_group": 0,
+					"company": doc.company,
+				},
+			};
+		});
+
+		this.frm.set_query("income_account", "items", function(doc) {
+			return {
+				query: "erpnext.controllers.queries.get_income_account",
+				filters: {"company": doc.company},
+			};
+		});
+
+		this.frm.set_query("asset", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["Asset", "item_code", "=", d.item_code],
+					["Asset", "docstatus", "=", 1],
+					["Asset", "status", "in", ["Submitted", "Partially Depreciated", "Fully Depreciated"]],
+					["Asset", "company", "=", doc.company],
+				],
+			};
+		});
+
 		super.setup();
 	}
 
@@ -848,53 +887,6 @@ extend_cscript(cur_frm.cscript, new erpnext.accounts.SalesInvoiceController({frm
 
 frappe.ui.form.on("Sales Invoice", {
 	setup: function(frm) {
-		frm.set_query("write_off_account", function(doc) {
-			return {
-				filters: {
-					"report_type": "Profit and Loss",
-					"is_group": 0,
-					"company": doc.company,
-				},
-			};
-		});
-
-		frm.set_query("write_off_cost_center", function(doc) {
-			return {
-				filters: {
-					"is_group": 0,
-					"company": doc.company,
-				},
-			};
-		});
-
-		frm.set_query("income_account", "items", function(doc) {
-			return {
-				query: "erpnext.controllers.queries.get_income_account",
-				filters: {"company": doc.company},
-			};
-		});
-
-		frm.set_query("cost_center", "items", function(doc) {
-			return {
-				filters: {
-					"company": doc.company,
-					"is_group": 0,
-				},
-			};
-		});
-
-		frm.set_query("asset", "items", function(doc, cdt, cdn) {
-			var d = locals[cdt][cdn];
-			return {
-				filters: [
-					["Asset", "item_code", "=", d.item_code],
-					["Asset", "docstatus", "=", 1],
-					["Asset", "status", "in", ["Submitted", "Partially Depreciated", "Fully Depreciated"]],
-					["Asset", "company", "=", doc.company],
-				],
-			};
-		});
-
 		frm.add_fetch("payment_term", "invoice_portion", "invoice_portion");
 		frm.add_fetch("payment_term", "description", "description");
 

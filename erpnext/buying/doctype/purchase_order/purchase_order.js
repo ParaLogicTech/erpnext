@@ -7,27 +7,6 @@ frappe.provide("erpnext.buying");
 
 frappe.ui.form.on("Purchase Order", {
 	setup: function(frm) {
-		frm.set_query("project", "items", function() {
-			return {
-				filters: [
-					["Project", "status", "not in", "Completed, Cancelled"],
-				],
-			};
-		});
-
-		frm.set_query("bom", "items", function(doc, cdt, cdn) {
-			var d = locals[cdt][cdn];
-			return {
-				filters: [
-					["BOM", "item", "=", d.item_code],
-					["BOM", "is_active", "=", "1"],
-					["BOM", "docstatus", "=", "1"],
-					["BOM", "company", "=", doc.company],
-				],
-			};
-		});
-
-
 		frm.set_query("reserve_warehouse", "supplied_items", function() {
 			return {
 				filters: {
@@ -91,6 +70,26 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 			"Payment Entry": "Payment",
 			"Auto Repeat": "Subscription",
 		};
+
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
+		this.frm.set_query("bom", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["BOM", "item", "=", d.item_code],
+					["BOM", "is_active", "=", "1"],
+					["BOM", "docstatus", "=", "1"],
+					["BOM", "company", "=", doc.company],
+				],
+			};
+		});
 
 		super.setup();
 	}

@@ -22,44 +22,6 @@ frappe.ui.form.on("Warranty Claim", {
 		frm.add_fetch("serial_no", "customer_name", "customer_name");
 		frm.add_fetch("item_code", "item_name", "item_name");
 		frm.add_fetch("item_code", "description", "description");
-
-		frm.set_query("serial_no", function(doc) {
-			var cond = [];
-			var filter = [
-				["Serial No", "docstatus", "!=", 2],
-			];
-			if (doc.item_code) {
-				cond = ["Serial No", "item_code", "=", doc.item_code];
-				filter.push(cond);
-			}
-			if (doc.customer) {
-				cond = ["Serial No", "customer", "=", doc.customer];
-				filter.push(cond);
-			}
-			return {
-				filters: filter,
-			};
-		});
-
-		frm.set_query("item_code", function(doc) {
-			if (doc.serial_no) {
-				return {
-					doctype: "Serial No",
-					fields: "item_code",
-					filters: {
-						name: doc.serial_no,
-					},
-				};
-			}
-			else {
-				return {
-					filters: [
-						["Item", "docstatus", "!=", 2],
-						["Item", "disabled", "=", 0],
-					],
-				};
-			}
-		});
 	},
 	onload: function(frm) {
 		if (!frm.doc.status) {
@@ -81,6 +43,46 @@ frappe.ui.form.on("Warranty Claim", {
 });
 
 erpnext.support.WarrantyClaim = class WarrantyClaim extends frappe.ui.form.Controller {
+	setup() {
+		this.frm.set_query("serial_no", function(doc) {
+			var cond = [];
+			var filter = [
+				["Serial No", "docstatus", "!=", 2],
+			];
+			if (doc.item_code) {
+				cond = ["Serial No", "item_code", "=", doc.item_code];
+				filter.push(cond);
+			}
+			if (doc.customer) {
+				cond = ["Serial No", "customer", "=", doc.customer];
+				filter.push(cond);
+			}
+			return {
+				filters: filter,
+			};
+		});
+
+		this.frm.set_query("item_code", function(doc) {
+			if (doc.serial_no) {
+				return {
+					doctype: "Serial No",
+					fields: "item_code",
+					filters: {
+						name: doc.serial_no,
+					},
+				};
+			}
+			else {
+				return {
+					filters: [
+						["Item", "docstatus", "!=", 2],
+						["Item", "disabled", "=", 0],
+					],
+				};
+			}
+		});
+	}
+
 	refresh() {
 		frappe.dynamic_link = {doc: this.frm.doc, fieldname: "customer", doctype: "Customer"};
 

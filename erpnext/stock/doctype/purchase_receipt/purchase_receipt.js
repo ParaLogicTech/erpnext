@@ -7,33 +7,6 @@ frappe.provide("erpnext.stock");
 
 frappe.ui.form.on("Purchase Receipt", {
 	setup: (frm) => {
-		frm.set_query("project", "items", function() {
-			return {
-				filters: [
-					["Project", "status", "not in", "Completed, Cancelled"],
-				],
-			};
-		});
-
-		frm.set_query("select_print_heading", function() {
-			return {
-				filters: [
-					["Print Heading", "docstatus", "!=", "2"],
-				],
-			};
-		});
-
-		frm.set_query("bom", "items", function(doc, cdt, cdn) {
-			var d = locals[cdt][cdn];
-			return {
-				filters: [
-					["BOM", "item", "=", d.item_code],
-					["BOM", "is_active", "=", "1"],
-					["BOM", "docstatus", "=", "1"],
-				],
-			};
-		});
-
 		frm.custom_make_buttons = {
 			"Purchase Receipt": "Purchase Return",
 			"Purchase Invoice": "Purchase Invoice",
@@ -110,6 +83,34 @@ frappe.ui.form.on("Purchase Receipt", {
 erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extends erpnext.buying.BuyingController {
 	setup(doc) {
 		this.setup_posting_date_time_check();
+
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
+		this.frm.set_query("select_print_heading", function() {
+			return {
+				filters: [
+					["Print Heading", "docstatus", "!=", "2"],
+				],
+			};
+		});
+
+		this.frm.set_query("bom", "items", function(doc, cdt, cdn) {
+			var d = locals[cdt][cdn];
+			return {
+				filters: [
+					["BOM", "item", "=", d.item_code],
+					["BOM", "is_active", "=", "1"],
+					["BOM", "docstatus", "=", "1"],
+				],
+			};
+		});
+
 		super.setup(doc);
 	}
 
