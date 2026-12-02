@@ -530,7 +530,7 @@ def check_credit_limit(customer, company, ignore_outstanding_sales_order=False, 
 			.format(customer, customer_outstanding, credit_limit))
 
 		# If not authorized person raise exception
-		credit_controller = frappe.get_cached_value("Accounts Settings", None, "credit_controller")
+		credit_controller = frappe.db.get_single_value("Accounts Settings", "credit_controller")
 		if not credit_controller or credit_controller not in frappe.get_roles():
 			frappe.throw(_("Credit limit has been crossed for customer {1}, "
 			"Please contact to the user who have Sales Master Manager {0} role")

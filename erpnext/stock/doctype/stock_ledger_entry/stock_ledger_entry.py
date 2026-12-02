@@ -146,15 +146,15 @@ class StockLedgerEntry(Document):
 			frappe.throw(_("Invalid reference in Stock Ledger Entry Dependency"))
 
 	def check_stock_frozen_date(self):
-		stock_frozen_upto = frappe.get_cached_value("Stock Settings", None, "stock_frozen_upto") or ""
+		stock_frozen_upto = frappe.db.get_single_value("Stock Settings", "stock_frozen_upto")
 		if stock_frozen_upto:
-			stock_auth_role = frappe.get_cached_value("Stock Settings", None, "stock_auth_role")
+			stock_auth_role = frappe.db.get_single_value("Stock Settings", "stock_auth_role")
 			if getdate(self.posting_date) <= getdate(stock_frozen_upto) and stock_auth_role not in frappe.get_roles():
 				frappe.throw(_("Stock transactions before {0} are frozen").format(formatdate(stock_frozen_upto)), StockFreezeError)
 
-		stock_frozen_upto_days = int(frappe.get_cached_value("Stock Settings", None, "stock_frozen_upto_days") or 0)
+		stock_frozen_upto_days = int(frappe.db.get_single_value("Stock Settings", "stock_frozen_upto_days") or 0)
 		if stock_frozen_upto_days:
-			stock_auth_role = frappe.get_cached_value("Stock Settings", None, "stock_auth_role")
+			stock_auth_role = frappe.db.get_single_value("Stock Settings", "stock_auth_role")
 			older_than_x_days_ago = (add_days(getdate(self.posting_date), stock_frozen_upto_days) <= date.today())
 			if older_than_x_days_ago and stock_auth_role not in frappe.get_roles():
 				frappe.throw(_("Not allowed to update stock transactions older than {0}").format(stock_frozen_upto_days), StockFreezeError)
