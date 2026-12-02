@@ -6,6 +6,7 @@ import math
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.utils import (
 	add_days,
 	add_months,
@@ -647,7 +648,7 @@ class Asset(AccountsController):
 			self.db_set("booked_fixed_asset", 1)
 
 	@frappe.whitelist()
-	def get_depreciation_rate(self, args, on_validate=False):
+	def get_depreciation_rate(self, args: str | dict | Document, on_validate: bool = False):
 		if isinstance(args, str):
 			args = json.loads(args)
 
@@ -701,7 +702,7 @@ def get_asset_naming_series():
 
 
 @frappe.whitelist()
-def make_sales_invoice(asset, item_code, company, serial_no=None):
+def make_sales_invoice(asset: str, item_code: str, company: str, serial_no: str | None = None):
 	si = frappe.new_doc("Sales Invoice")
 	si.company = company
 	si.currency = frappe.get_cached_value("Company", company, "default_currency")
@@ -720,7 +721,7 @@ def make_sales_invoice(asset, item_code, company, serial_no=None):
 
 
 @frappe.whitelist()
-def create_asset_maintenance(asset, item_code, item_name, asset_category, company):
+def create_asset_maintenance(asset: str, item_code: str, item_name: str, asset_category: str, company: str):
 	asset_maintenance = frappe.new_doc("Asset Maintenance")
 	asset_maintenance.update({
 		"asset_name": asset,
@@ -733,7 +734,7 @@ def create_asset_maintenance(asset, item_code, item_name, asset_category, compan
 
 
 @frappe.whitelist()
-def create_asset_adjustment(asset, asset_category, company):
+def create_asset_adjustment(asset: str, asset_category: str, company: str):
 	asset_maintenance = frappe.new_doc("Asset Value Adjustment")
 	asset_maintenance.update({
 		"asset": asset,
@@ -744,7 +745,7 @@ def create_asset_adjustment(asset, asset_category, company):
 
 
 @frappe.whitelist()
-def get_item_details(item_code, asset_category):
+def get_item_details(item_code: str, asset_category: str):
 	asset_category_doc = frappe.get_doc("Asset Category", asset_category)
 	books = []
 	for d in asset_category_doc.finance_books:
@@ -782,7 +783,7 @@ def get_asset_account(account_name, asset=None, asset_category=None, company=Non
 
 
 @frappe.whitelist()
-def make_journal_entry(asset_name):
+def make_journal_entry(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
 	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
 		get_depreciation_accounts(asset)
@@ -820,7 +821,7 @@ def make_journal_entry(asset_name):
 
 
 @frappe.whitelist()
-def make_asset_movement(assets, purpose=None):
+def make_asset_movement(assets: str | list, purpose: str | None = None):
 	import json
 
 	if isinstance(assets, str):

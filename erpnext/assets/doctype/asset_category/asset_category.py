@@ -73,7 +73,14 @@ class AssetCategory(Document):
 
 
 @frappe.whitelist()
-def get_asset_category_account(fieldname, item=None, asset=None, account=None, asset_category=None, company=None):
+def get_asset_category_account(
+	fieldname: str,
+	item: str | None = None,
+	asset: str | None = None,
+	account: str | None = None,
+	asset_category: str | None = None,
+	company: str | None = None,
+):
 	if item and frappe.db.get_value("Item", item, "is_fixed_asset"):
 		asset_category = frappe.db.get_value("Item", item, ["asset_category"])
 

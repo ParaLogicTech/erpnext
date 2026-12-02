@@ -110,7 +110,7 @@ class AssetValueAdjustment(Document):
 
 
 @frappe.whitelist()
-def get_current_asset_value(asset, finance_book=None):
+def get_current_asset_value(asset: str, finance_book: str | None = None):
 	cond = {"parent": asset, "parenttype": "Asset"}
 	if finance_book:
 		cond.update({"finance_book": finance_book})

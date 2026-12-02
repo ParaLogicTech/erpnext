@@ -14,6 +14,6 @@ class AssetRepair(Document):
 
 
 @frappe.whitelist()
-def get_downtime(failure_date, completion_date):
+def get_downtime(failure_date: str, completion_date: str):
 	downtime = time_diff_in_hours(completion_date, failure_date)
 	return round(downtime, 2)
