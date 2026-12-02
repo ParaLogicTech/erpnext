@@ -1,6 +1,7 @@
 import inspect
 
 import frappe
+from frappe.model.document import Document
 from frappe.utils import cint
 
 from erpnext.hooks import regional_overrides
@@ -49,7 +50,7 @@ def get_company_address_doc(args=None):
 
 
 @frappe.whitelist()
-def get_company_address(address_args: str | dict):
+def get_company_address(address_args: str | dict | Document):
 	from crm.crm.utils import get_primary_address
 
 	args = frappe.parse_json(address_args)
