@@ -62,9 +62,6 @@ class Quotation(SellingController):
 		self.update_project_quotation_status()
 
 	def on_cancel(self):
-		if self.lost_reasons:
-			self.lost_reasons = []
-
 		# update enquiry status
 		self.update_status_on_cancel()
 		self.update_opportunity()
