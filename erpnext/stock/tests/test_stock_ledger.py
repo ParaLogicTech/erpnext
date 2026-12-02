@@ -61,6 +61,26 @@ class TestStockLedger(FrappeTestCase):
 		return make_stock_entry(item_code=item_code or self.item_code, source=warehouse, qty=qty,
 			posting_date=posting_date, posting_time=posting_time, **kwargs)
 
+	def repack(self, rows, posting_date, posting_time):
+		stock_entry = frappe.new_doc("Stock Entry")
+		stock_entry.purpose = "Repack"
+		stock_entry.company = "_Test Company"
+		stock_entry.set_posting_time = 1
+		stock_entry.posting_date = posting_date
+		stock_entry.posting_time = posting_time
+		for row in rows:
+			stock_entry.append("items", {
+				"conversion_factor": 1,
+				"cost_center": "_Test Cost Center - _TC",
+				"expense_account": "Stock Adjustment - _TC",
+				**row,
+			})
+
+		stock_entry.set_stock_entry_type()
+		stock_entry.insert()
+		stock_entry.submit()
+		return stock_entry
+
 	def transfer(self, qty, posting_date, posting_time, item_code=None, **kwargs):
 		return make_stock_entry(item_code=item_code or self.item_code, source=WAREHOUSE, target=WAREHOUSE_2, qty=qty,
 			posting_date=posting_date, posting_time=posting_time, **kwargs)
@@ -294,6 +314,70 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assertEqual(flt(self.get_ledger(ps2, warehouse=PACKED_WAREHOUSE).packed_qty_after_transaction), 4)
 		self.assertEqual(get_unpacked_balance_qty(PACKED_ITEM, PACKED_WAREHOUSE), unpacked_qty)
+
+	def test_repack_rates_follow_backdated_change_in_raw_material(self):
+		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+			for item_code in ("_Test Stock Ledger FG 1", "_Test Stock Ledger FG 2", "_Test Stock Ledger FG 3",
+				"_Test Stock Ledger Scrap"))
+
+		self.receive(10, 100, self.day1, "10:00:00")
+
+		# 1000 of raw material less 50 of scrap, split between the finished goods by qty
+		repack1 = self.repack([
+			{"item_code": self.item_code, "s_warehouse": WAREHOUSE, "qty": 10},
+			{"item_code": fg1, "t_warehouse": WAREHOUSE, "qty": 2},
+			{"item_code": fg2, "t_warehouse": WAREHOUSE, "qty": 8},
+			{"item_code": scrap, "t_warehouse": WAREHOUSE, "qty": 1, "basic_rate": 50, "is_scrap_item": 1},
+		], self.day2, "10:00:00")
+
+		# a second step from one of the finished goods
+		repack2 = self.repack([
+			{"item_code": fg1, "s_warehouse": WAREHOUSE, "qty": 2},
+			{"item_code": fg3, "t_warehouse": WAREHOUSE, "qty": 1},
+		], self.day2, "11:00:00")
+
+		def assert_values(fg1_rate, fg2_rate, fg3_rate):
+			self.assertAlmostEqual(flt(self.get_ledger(repack1, voucher_detail_no=repack1.items[1].name).incoming_rate),
+				fg1_rate, places=2)
+			self.assertAlmostEqual(flt(self.get_ledger(repack1, voucher_detail_no=repack1.items[2].name).incoming_rate),
+				fg2_rate, places=2)
+			self.assertAlmostEqual(flt(self.get_ledger(repack1, voucher_detail_no=repack1.items[3].name).incoming_rate),
+				50, places=2)
+			self.assertAlmostEqual(flt(self.get_ledger(repack2, voucher_detail_no=repack2.items[1].name).incoming_rate),
+				fg3_rate, places=2)
+
+		assert_values(95, 95, 190)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+
+		# 1500 of raw material at 150 less 50 of scrap
+		assert_values(145, 145, 290)
+		self.assert_ledger(repack2, 1, 290, 290, voucher_detail_no=repack2.items[1].name)
+
+		backdated.cancel()
+
+		assert_values(95, 95, 190)
+		self.assert_ledger(repack2, 1, 190, 190, voucher_detail_no=repack2.items[1].name)
+
+	def test_packed_qty_is_kept_per_batch_and_packing_slip(self):
+		make_test_packing_items()
+		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=1, basic_rate=10)
+		batch1 = self.receive(10, 100, self.day1, "10:00:00", item_code=self.batch_item_code,
+			warehouse=SOURCE_WAREHOUSE).items[0].batch_no
+		batch2 = self.receive(10, 200, self.day1, "10:00:00", item_code=self.batch_item_code,
+			warehouse=SOURCE_WAREHOUSE).items[0].batch_no
+
+		ps = create_packing_slip(items=[
+			{"item_code": self.batch_item_code, "qty": 3, "batch_no": batch1},
+			{"item_code": self.batch_item_code, "qty": 4, "batch_no": batch2},
+		])
+
+		for row, packed_qty in zip(ps.items, (3, 4), strict=True):
+			sle = self.get_ledger(ps, warehouse=PACKED_WAREHOUSE, voucher_detail_no=row.name)
+			self.assertEqual(flt(sle.packed_qty_after_transaction), packed_qty)
+			self.assertEqual(flt(sle.batch_qty_after_transaction), packed_qty)
+
+		self.assertEqual(get_unpacked_balance_qty(self.batch_item_code, PACKED_WAREHOUSE, batch_no=batch1), 0)
 
 	def test_previous_sle_at_same_timestamp(self):
 		_in1, in2, out = self.make_same_timestamp_entries()
