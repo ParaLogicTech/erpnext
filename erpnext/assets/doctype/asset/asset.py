@@ -743,24 +743,6 @@ def create_asset_adjustment(asset, asset_category, company):
 	return asset_maintenance
 
 
-@frappe.whitelist(methods=["POST"])
-def transfer_asset(movement_details: str):
-	args = json.loads(movement_details)
-
-	if args.get("serial_no"):
-		args["quantity"] = len(args.get("serial_no").split("\n"))
-
-	movement_entry = frappe.new_doc("Asset Movement")
-	movement_entry.update(args)
-	movement_entry.insert()
-	movement_entry.submit()
-
-	frappe.db.commit()
-
-	frappe.msgprint(_("Asset Movement record {0} created")
-		.format(frappe.utils.get_link_to_form("Asset Movement", movement_entry.name)))
-
-
 @frappe.whitelist()
 def get_item_details(item_code, asset_category):
 	asset_category_doc = frappe.get_doc("Asset Category", asset_category)

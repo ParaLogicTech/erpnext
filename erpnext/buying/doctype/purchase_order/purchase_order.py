@@ -806,18 +806,7 @@ def make_purchase_invoice(source_name, target_doc=None):
 	return get_mapped_purchase_invoice(source_name, target_doc)
 
 
-@frappe.whitelist(methods=["POST"])
-def make_purchase_invoice_from_portal(purchase_order_name: str):
-	doc = get_mapped_purchase_invoice(purchase_order_name, ignore_permissions=True)
-	if doc.contact_email != frappe.session.user:
-		frappe.throw(_("Not Permitted"), frappe.PermissionError)
-	doc.save()
-	frappe.db.commit()
-	frappe.response["type"] = "redirect"
-	frappe.response.location = "/purchase-invoices/" + doc.name
-
-
-def get_mapped_purchase_invoice(source_name, target_doc=None, ignore_permissions=False):
+def get_mapped_purchase_invoice(source_name, target_doc=None):
 	unbilled_pr_qty_map = get_unbilled_pr_qty_map(source_name)
 
 	def get_pending_qty(source):
@@ -840,7 +829,6 @@ def get_mapped_purchase_invoice(source_name, target_doc=None, ignore_permissions
 		target.qty = get_pending_qty(source)
 
 	def postprocess(source, target):
-		target.flags.ignore_permissions = ignore_permissions
 		set_missing_values(source, target)
 
 		if target.get("allocate_advances_automatically"):
@@ -885,8 +873,7 @@ def get_mapped_purchase_invoice(source_name, target_doc=None, ignore_permissions
 
 	frappe.utils.call_hook_method("update_purchase_invoice_from_purchase_order_mapper", mapper, "Purchase Invoice")
 
-	doc = get_mapped_doc("Purchase Order", source_name, mapper,
-		target_doc, ignore_permissions=ignore_permissions)
+	doc = get_mapped_doc("Purchase Order", source_name, mapper, target_doc)
 
 	return doc
 

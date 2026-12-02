@@ -137,7 +137,6 @@ def add_log_based_on_employee_field(employee_field_value: str | int, timestamp: 
 	doc.flags.ignore_version = True
 	doc.insert()
 
-	frappe.db.commit()
 	return doc
 
 
