@@ -22,7 +22,7 @@ frappe.ui.form.on("Leave Allocation", {
 	},
 
 	refresh: function(frm) {
-		if (frm.doc.docstatus === 1 && frm.doc.expired) {
+		if (frm.doc.docstatus === 1 && !frm.doc.expired) {
 			var valid_expiry = moment(frappe.datetime.get_today()).isBetween(frm.doc.from_date, frm.doc.to_date);
 			if (valid_expiry) {
 				// expire current allocation
@@ -35,10 +35,9 @@ frappe.ui.form.on("Leave Allocation", {
 
 	expire_allocation: function(frm) {
 		frappe.call({
-			method: "erpnext.hr.doctype.leave_ledger_entry.leave_ledger_entry.expire_allocation",
+			method: "erpnext.hr.doctype.leave_allocation.leave_allocation.expire_leave_allocation",
 			args: {
-				"allocation": frm.doc,
-				"expiry_date": frappe.datetime.get_today(),
+				"name": frm.doc.name,
 			},
 			freeze: true,
 			callback: function(r) {

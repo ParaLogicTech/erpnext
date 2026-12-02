@@ -507,6 +507,7 @@ def cancel_subscription(name: str):
 	`Subscriber` but all already outstanding invoices will not be affected.
 	"""
 	subscription = frappe.get_doc("Subscription", name)
+	subscription.check_permission("write")
 	subscription.cancel_subscription()
 
 
@@ -517,6 +518,7 @@ def restart_subscription(name: str):
 	all invoices it has generated
 	"""
 	subscription = frappe.get_doc("Subscription", name)
+	subscription.check_permission("write")
 	subscription.restart_subscription()
 
 
@@ -526,4 +528,5 @@ def get_subscription_updates(name: str):
 	Use this to get the latest state of the given `Subscription`
 	"""
 	subscription = frappe.get_doc("Subscription", name)
+	subscription.check_permission("write")
 	subscription.process()

@@ -1435,6 +1435,7 @@ def make_sales_order(customer: str, source_name: str, target_doc: str | Document
 def change_release_date(name: str, release_date: str | datetime.date | None = None):
 	if frappe.db.exists("Purchase Invoice", name):
 		pi = frappe.get_doc("Purchase Invoice", name)
+		pi.check_permission("write")
 		pi.db_set("release_date", release_date)
 
 
@@ -1442,6 +1443,7 @@ def change_release_date(name: str, release_date: str | datetime.date | None = No
 def unblock_invoice(name: str):
 	if frappe.db.exists("Purchase Invoice", name):
 		pi = frappe.get_doc("Purchase Invoice", name)
+		pi.check_permission("write")
 		pi.unblock_invoice()
 
 
@@ -1449,6 +1451,7 @@ def unblock_invoice(name: str):
 def block_invoice(name: str, release_date: str | datetime.date | None, hold_comment: str | None = None):
 	if frappe.db.exists("Purchase Invoice", name):
 		pi = frappe.get_doc("Purchase Invoice", name)
+		pi.check_permission("write")
 		pi.block_invoice(hold_comment, release_date)
 
 
