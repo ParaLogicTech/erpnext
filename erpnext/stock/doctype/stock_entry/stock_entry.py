@@ -57,8 +57,7 @@ form_grid_templates = {
 }
 
 
-# pro_doc, set by update_work_order on submit/cancel, is a cached Work Order, not a field to save
-class StockEntry(TransactionController):  # nosemgrep: frappe-modifying-but-not-comitting-other-method
+class StockEntry(TransactionController):
 	source_warehouse_mandatory: ClassVar[list[str]] = [
 		"Material Issue", "Material Transfer", "Send to Subcontractor",
 		"Material Transfer for Manufacture", "Material Consumption for Manufacture",
@@ -171,8 +170,8 @@ class StockEntry(TransactionController):  # nosemgrep: frappe-modifying-but-not-
 	def set_title(self):
 		self.title = self.stock_entry_type
 
-	def get_work_order(self):
-		if self.get("pro_doc"):
+	def get_work_order(self, reload=False):
+		if self.get("pro_doc") and not reload:
 			return self.pro_doc
 
 		self.pro_doc = frappe._dict()
@@ -1016,10 +1015,10 @@ class StockEntry(TransactionController):  # nosemgrep: frappe-modifying-but-not-
 			job_doc.set_transferred_qty(update_status=True)
 
 		if self.work_order:
-			self.pro_doc = frappe.get_doc("Work Order", self.work_order)
-			_validate_work_order(self.pro_doc)
-			self.pro_doc.run_method("update_status", from_doctype=self.doctype)
-			self.pro_doc.notify_update()
+			pro_doc = self.get_work_order(reload=True)
+			_validate_work_order(pro_doc)
+			pro_doc.run_method("update_status", from_doctype=self.doctype)
+			pro_doc.notify_update()
 
 		# Rejected / Loss Qty
 		if self.purpose in ("Material Issue", "Material Transfer"):
