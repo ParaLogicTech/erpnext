@@ -96,10 +96,13 @@ class SellingController(TransactionController):
 		self.calculate_sales_team_contribution(self.get("base_net_total"))
 
 	def set_title(self):
-		if self.meta.has_field("bill_to") and self.get("bill_to") and self.bill_to != self.customer:
-			self.title = "{0} ({1})".format(self.bill_to_name or self.bill_to, self.customer_name or self.customer)
+		party_type, party, party_name = self.get_party()
+		party_name = party_name or party
+
+		if self.meta.has_field("bill_to") and self.get("bill_to") and self.bill_to != party:
+			self.title = "{0} ({1})".format(self.bill_to_name or self.bill_to, party_name)
 		else:
-			self.title = self.customer_name or self.customer
+			self.title = party_name
 
 	def get_party(self):
 		party_type = "Customer"
