@@ -431,7 +431,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					item_code: item.item_code,
 					warehouse: item.warehouse,
 					batch_no: item.batch_no,
-					stock_qty: item.stock_qty,
+					stock_qty: flt(item.stock_qty),
 					serial_no: item.serial_no || "",
 				},
 			});
@@ -518,7 +518,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 				child: item,
 				args: {
 					"batch_no": item.batch_no,
-					"stock_qty": item.stock_qty || item.qty,
+					"stock_qty": flt(item.stock_qty || item.qty),
 					"warehouse": item.warehouse,
 					"item_code": item.item_code,
 				},

@@ -700,7 +700,7 @@ def get_comparison_ratio_field(numerator_price_list, divisor_price_list):
 
 
 @frappe.whitelist()
-def set_multiple_item_pl_rate(effective_date, price_list, items):
+def set_multiple_item_pl_rate(effective_date: str, price_list: str, items: str | list):
 	if isinstance(items, str):
 		items = json.loads(items)
 
@@ -711,13 +711,13 @@ def set_multiple_item_pl_rate(effective_date, price_list, items):
 
 @frappe.whitelist()
 def set_item_pl_rate(
-	effective_date,
-	item_code,
-	price_list,
-	price_list_rate,
-	uom=None,
-	conversion_factor=None,
-	filters=None,
+	effective_date: str | datetime.date,
+	item_code: str,
+	price_list: str,
+	price_list_rate: float,
+	uom: str | None = None,
+	conversion_factor: float | None = None,
+	filters: str | dict | None = None,
 ):
 	effective_date = getdate(effective_date)
 	_set_item_pl_rate(effective_date, item_code, price_list, price_list_rate, uom, conversion_factor)

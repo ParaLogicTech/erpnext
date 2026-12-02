@@ -164,7 +164,7 @@ def get_serial_nos_data(serial_nos):
 
 
 @frappe.whitelist()
-def get_latest_stock_qty(item_code, warehouse=None):
+def get_latest_stock_qty(item_code: str, warehouse: str | None = None):
 	values, condition = [item_code], ""
 	if warehouse:
 		is_group = frappe.db.get_value("Warehouse", warehouse, "is_group", cache=1)
@@ -227,7 +227,7 @@ def update_bin(args, allow_negative_stock=False, via_landed_cost_voucher=False):
 
 
 @frappe.whitelist()
-def get_incoming_rate(args, raise_error_if_no_rate=False):
+def get_incoming_rate(args: str | dict, raise_error_if_no_rate: bool = False):
 	"""Get Incoming Rate based on valuation method"""
 	from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
 	if isinstance(args, str):
