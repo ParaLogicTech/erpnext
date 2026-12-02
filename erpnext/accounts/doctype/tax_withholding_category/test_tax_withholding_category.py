@@ -7,6 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import today
 
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.controllers.sales_and_purchase_return import make_return_doc
 
 test_dependencies = ["Supplier Group"]
 
@@ -103,6 +104,51 @@ class TestTaxWithholdingCategory(FrappeTestCase):
 		for d in invoices:
 			d.cancel()
 
+	def test_tds_deducted_on_advance(self):
+		frappe.db.set_value("Supplier", "Test TDS Supplier3", "tax_withholding_category", "Single Threshold TDS")
+		# advance to the supplier with TDS deducted
+		je = frappe.get_doc({
+			"doctype": "Journal Entry",
+			"company": "_Test Company",
+			"posting_date": today(),
+			"accounts": [
+				{"account": "Creditors - _TC", "party_type": "Supplier", "party": "Test TDS Supplier3",
+					"debit_in_account_currency": 10000, "is_advance": "Yes", "cost_center": "Main - _TC"},
+				{"account": "TDS - _TC", "credit_in_account_currency": 1000, "cost_center": "Main - _TC"},
+				{"account": "Cash - _TC", "credit_in_account_currency": 9000, "cost_center": "Main - _TC"},
+			],
+		}).insert()
+		je.submit()
+
+		# below the single threshold, but TDS is already deducted for the supplier
+		pi = create_purchase_invoice(supplier="Test TDS Supplier3")
+		pi.submit()
+
+		self.assertEqual(pi.taxes_and_charges_deducted, 1000)
+
+		pi.cancel()
+		je.cancel()
+
+	def test_debit_note_reduces_cumulative_amount(self):
+		frappe.db.set_value("Supplier", "Test TDS Supplier4", "tax_withholding_category", "Cumulative Threshold TDS")
+		pi = create_purchase_invoice(supplier="Test TDS Supplier4", rate=20000)
+		pi.submit()
+
+		debit_note = make_return_doc("Purchase Invoice", pi.name)
+		debit_note.apply_tds = 0
+		debit_note.insert()
+		debit_note.submit()
+
+		# 20000 + 15000 crosses the cumulative threshold of 30000 only without the debit note
+		pi2 = create_purchase_invoice(supplier="Test TDS Supplier4", rate=15000)
+		pi2.submit()
+
+		self.assertEqual(pi2.taxes_and_charges_deducted, 0)
+
+		for d in [pi2, debit_note, pi]:
+			d.reload()
+			d.cancel()
+
 
 def create_purchase_invoice(**args):
 	# return sales invoice doc object
@@ -135,7 +181,7 @@ def create_purchase_invoice(**args):
 
 def create_records():
 	# create a new suppliers
-	for name in ["Test TDS Supplier", "Test TDS Supplier1", "Test TDS Supplier2"]:
+	for name in ["Test TDS Supplier", "Test TDS Supplier1", "Test TDS Supplier2", "Test TDS Supplier3", "Test TDS Supplier4"]:
 		if frappe.db.exists("Supplier", name):
 			continue
 
