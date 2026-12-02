@@ -102,7 +102,7 @@ def get_data(filters):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_work_orders(doctype, txt, searchfield, start, page_len, filters):
+def get_work_orders(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	cond = "1=1"
 	if filters.get("bom_no"):
 		cond += " and bom_no = %(bom_no)s"

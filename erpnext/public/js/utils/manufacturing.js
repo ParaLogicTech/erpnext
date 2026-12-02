@@ -82,7 +82,7 @@ $.extend(erpnext.manufacturing, {
 					"operation": args.operation,
 					"workstation": args.workstation,
 					"qty": args.qty,
-					"process_loss_qty": args.process_loss_qty,
+					"process_loss_qty": flt(args.process_loss_qty),
 				},
 				freeze: 1,
 				callback: (r) => {
@@ -329,7 +329,7 @@ $.extend(erpnext.manufacturing, {
 					"work_order_id": doc.name,
 					"purpose": purpose,
 					"qty": r.data.qty,
-					"process_loss_qty": r.data.process_loss_qty,
+					"process_loss_qty": flt(r.data.process_loss_qty),
 					"use_alternative_item": r.data.use_alternative_item,
 					"args": r.args,
 				},

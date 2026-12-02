@@ -4,9 +4,11 @@
 import copy
 import json
 import math
+from collections.abc import Callable
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, flt, get_link_to_form, getdate, round_up
 
@@ -1190,7 +1192,7 @@ class WorkOrder(StatusUpdaterERP):
 		return bom
 
 	@frappe.whitelist()
-	def get_sub_assembly_items(self, for_raw_material_request=False, item_condition=None):
+	def get_sub_assembly_items(self, for_raw_material_request: bool = False, item_condition: Callable | None = None):
 		"""Returns items with BOM that already do not have a linked work order"""
 		work_order_items = []
 		default_rm_warehouse = frappe.get_cached_value("Manufacturing Settings", None, "default_rm_warehouse")
@@ -1277,7 +1279,7 @@ def get_over_production_allowance(qty_to_produce, max_qty):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_bom_operations(doctype, txt, searchfield, start, page_len, filters):
+def get_bom_operations(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	if txt:
 		filters["operation"] = ("like", "%%%s%%" % txt)
 
@@ -1285,7 +1287,7 @@ def get_bom_operations(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
-def get_item_details(args, with_settings=False, without_bom=False):
+def get_item_details(args: str | dict, with_settings: bool = False, without_bom: bool = False):
 	args = process_args(args)
 	with_settings = cint(with_settings)
 	without_bom = cint(without_bom)
@@ -1337,7 +1339,7 @@ def get_item_details(args, with_settings=False, without_bom=False):
 
 
 @frappe.whitelist()
-def get_default_warehouses(args=None, ignore_global_default=False):
+def get_default_warehouses(args: str | dict | None = None, ignore_global_default: bool = False):
 	args = process_args(args)
 	ignore_global_default = cint(ignore_global_default)
 
@@ -1415,7 +1417,7 @@ def process_args(args):
 
 
 @frappe.whitelist()
-def make_work_order(bom_no, item, qty=0, project=None):
+def make_work_order(bom_no: str, item: str, qty: float = 0, project: str | None = None):
 	if not frappe.has_permission("Work Order", "write"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
@@ -1436,12 +1438,12 @@ def make_work_order(bom_no, item, qty=0, project=None):
 
 @frappe.whitelist()
 def create_work_orders(
-	items,
-	company,
-	use_multi_level_bom=None,
-	create_sub_assembly_work_orders=False,
-	ignore_version=True,
-	ignore_feed=False,
+	items: str | list,
+	company: str,
+	use_multi_level_bom: bool | None = None,
+	create_sub_assembly_work_orders: bool = False,
+	ignore_version: bool = True,
+	ignore_feed: bool = False,
 ):
 	wo_docs = _create_work_orders(
 		items,
@@ -1591,7 +1593,7 @@ def create_work_order(
 
 
 @frappe.whitelist()
-def finish_multiple_work_orders(work_orders, args=None):
+def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None = None):
 	if work_orders and isinstance(work_orders, str):
 		work_orders = json.loads(work_orders)
 
@@ -1633,14 +1635,14 @@ def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
 
 @frappe.whitelist()
 def make_stock_entry(
-	work_order_id,
-	purpose,
-	qty=None,
-	process_loss_qty=0,
-	use_alternative_item=False,
-	job_card=None,
-	auto_submit=False,
-	args=None,
+	work_order_id: str,
+	purpose: str,
+	qty: float | None = None,
+	process_loss_qty: float = 0,
+	use_alternative_item: bool = False,
+	job_card: str | None = None,
+	auto_submit: bool = False,
+	args: str | dict | None = None,
 ):
 	if args and isinstance(args, str):
 		args = json.loads(args)
@@ -1737,7 +1739,7 @@ def make_stock_entry(
 
 
 @frappe.whitelist()
-def stop_unstop(work_order, status):
+def stop_unstop(work_order: str, status: str):
 	""" Called from client side on Stop/Unstop event"""
 
 	if not frappe.has_permission("Work Order", "write"):
@@ -1753,7 +1755,7 @@ def stop_unstop(work_order, status):
 
 
 @frappe.whitelist()
-def create_job_cards(work_order, operations):
+def create_job_cards(work_order: str, operations: str | list):
 	if isinstance(operations, str):
 		operations = json.loads(operations)
 
@@ -1780,12 +1782,12 @@ def validate_operation_data(row):
 
 @frappe.whitelist()
 def make_job_card(
-	work_order,
-	operation,
-	workstation,
-	qty,
-	process_loss_qty=0,
-	auto_submit=False,
+	work_order: str,
+	operation: str,
+	workstation: str | None,
+	qty: float,
+	process_loss_qty: float = 0,
+	auto_submit: bool = False,
 ):
 	for_submit = auto_submit or frappe.db.get_single_value("Manufacturing Settings", "auto_submit_job_card")
 
@@ -1847,7 +1849,7 @@ def get_subcontractable_qty(producible_qty, material_transferred_for_manufacturi
 
 
 @frappe.whitelist()
-def create_pick_list(source_name, target_doc=None, for_qty=None):
+def create_pick_list(source_name: str, target_doc: str | Document | None = None, for_qty: float | None = None):
 	for_qty = for_qty or json.loads(target_doc).get("for_qty")
 	max_finished_goods_qty = frappe.db.get_value("Work Order", source_name, "qty")
 
@@ -1892,7 +1894,7 @@ def create_pick_list(source_name, target_doc=None, for_qty=None):
 
 
 @frappe.whitelist()
-def create_bulk_packing_slips(work_order, carton_type, qty_per_carton, carton_qty):
+def create_bulk_packing_slips(work_order: str, carton_type: str | None, qty_per_carton: float, carton_qty: int):
 	if not work_order:
 		frappe.throw(_("Work Order not provided"))
 	if not carton_type:
@@ -1929,7 +1931,7 @@ def create_bulk_packing_slips(work_order, carton_type, qty_per_carton, carton_qt
 
 
 @frappe.whitelist()
-def make_packing_slip(work_orders, package_type=None, target_doc=None):
+def make_packing_slip(work_orders: str | list, package_type: str | None = None, target_doc: str | Document | None = None):
 	from erpnext.selling.doctype.sales_order.sales_order import (
 		make_packing_slip as make_packing_slip_from_so,
 	)
@@ -2035,7 +2037,7 @@ def make_packing_slip(work_orders, package_type=None, target_doc=None):
 
 
 @frappe.whitelist()
-def make_purchase_order(work_orders, target_doc=None, supplier=None):
+def make_purchase_order(work_orders: str | list, target_doc: str | Document | None = None, supplier: str | None = None):
 	if isinstance(work_orders, str):
 		work_orders = json.loads(work_orders)
 
