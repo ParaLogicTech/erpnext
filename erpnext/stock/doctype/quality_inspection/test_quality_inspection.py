@@ -13,6 +13,7 @@ from erpnext.controllers.stock_controller import (
 )
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import create_item
+from erpnext.stock.doctype.quality_inspection.quality_inspection import item_query
 
 # test_records = frappe.get_test_records('Quality Inspection')
 
@@ -36,6 +37,16 @@ class TestQualityInspection(FrappeTestCase):
 		frappe.db.set_value("Quality Inspection Reading", {"parent": qa.name}, "status", "Accepted")
 		dn.reload()
 		dn.submit()
+
+	def test_item_query_from_must_be_a_doctype_name(self):
+		self.assertTrue(isinstance(item_query("Item", "", "item_code", 0, 10, {
+			"from": "Delivery Note Item", "parent": "_Test Non Existing DN",
+		}), (list, tuple)))
+
+		# a JSON object would pass frappe.db.exists("DocType", ...) as filters
+		self.assertRaises(frappe.ValidationError, item_query, "Item", "", "item_code", 0, 10, {
+			"from": {"name": ["like", "%"]}, "parent": "_Test Non Existing DN",
+		})
 
 	def test_qa_not_submit(self):
 		dn = create_delivery_note(item_code="_Test Item with QA", do_not_submit=True, allow_zero_valuation=True)

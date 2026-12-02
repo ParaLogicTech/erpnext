@@ -13,7 +13,12 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
-from erpnext.stock.stock_ledger import NegativeStockError, get_previous_sle, get_valuation_rate
+from erpnext.stock.stock_ledger import (
+	NegativeStockError,
+	get_previous_sle,
+	get_stock_ledger_entries,
+	get_valuation_rate,
+)
 from erpnext.stock.utils import get_incoming_rate, get_unpacked_balance_qty
 from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint
 
@@ -438,6 +443,9 @@ class TestStockLedger(FrappeTestCase):
 
 		args.pop("warehouse")
 		self.assertTrue(get_previous_sle({**args, "warehouse_condition": "1=0"}))
+
+		# nor when the dict is passed to get_stock_ledger_entries directly
+		self.assertTrue(get_stock_ledger_entries({**args, "conditions": "1=0"}, "<=", "desc", "limit 1"))
 
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
