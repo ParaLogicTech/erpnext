@@ -97,7 +97,7 @@ frappe.ui.form.on("Company", {
 			}, __("Create"));
 		}
 
-		erpnext.company.set_chart_of_accounts_options(frm.doc);
+		erpnext.company.set_chart_of_accounts_options(frm);
 
 	},
 
@@ -117,8 +117,43 @@ frappe.ui.form.on("Company", {
 			frm.get_field("delete_company_transactions").$input.removeClass("btn-default").addClass("btn-danger");
 	},
 
+	change_abbr: function(frm) {
+		var dialog = new frappe.ui.Dialog({
+			title: "Replace Abbr",
+			fields: [
+				{"fieldtype": "Data", "label": "New Abbreviation", "fieldname": "new_abbr",
+					"reqd": 1},
+				{"fieldtype": "Button", "label": "Update", "fieldname": "update"},
+			],
+		});
+
+		dialog.fields_dict.update.$input.click(function() {
+			var args = dialog.get_values();
+			if (!args) return;
+			frappe.show_alert(__("Update in progress. It might take a while."));
+			return frappe.call({
+				method: "erpnext.setup.doctype.company.company.enqueue_replace_abbr",
+				args: {
+					"company": frm.doc.name,
+					"old": frm.doc.abbr,
+					"new": args.new_abbr,
+				},
+				callback: function(r) {
+					if (r.exc) {
+						frappe.msgprint(__("There were errors."));
+						return;
+					}
+					dialog.hide();
+					frm.refresh();
+				},
+				btn: this,
+			});
+		});
+		dialog.show();
+	},
+
 	country: function(frm) {
-		erpnext.company.set_chart_of_accounts_options(frm.doc);
+		erpnext.company.set_chart_of_accounts_options(frm);
 	},
 
 	delete_company_transactions: function(frm) {
@@ -158,59 +193,24 @@ frappe.ui.form.on("Company", {
 });
 
 
-erpnext.company.set_chart_of_accounts_options = function(doc) {
-	var selected_value = doc.chart_of_accounts;
-	if (doc.country) {
+erpnext.company.set_chart_of_accounts_options = function(frm) {
+	var selected_value = frm.doc.chart_of_accounts;
+	if (frm.doc.country) {
 		return frappe.call({
 			method: "erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts.get_charts_for_country",
 			args: {
-				"country": doc.country,
+				"country": frm.doc.country,
 				"with_standard": true,
 			},
 			callback: function(r) {
 				if (!r.exc) {
-					set_field_options("chart_of_accounts", [""].concat(r.message).join("\n"));
+					frm.set_df_property("chart_of_accounts", "options", [""].concat(r.message).join("\n"));
 					if (in_list(r.message, selected_value))
-						cur_frm.set_value("chart_of_accounts", selected_value);
+						frm.set_value("chart_of_accounts", selected_value);
 				}
 			},
 		});
 	}
-};
-
-cur_frm.cscript.change_abbr = function() {
-	var dialog = new frappe.ui.Dialog({
-		title: "Replace Abbr",
-		fields: [
-			{"fieldtype": "Data", "label": "New Abbreviation", "fieldname": "new_abbr",
-				"reqd": 1},
-			{"fieldtype": "Button", "label": "Update", "fieldname": "update"},
-		],
-	});
-
-	dialog.fields_dict.update.$input.click(function() {
-		var args = dialog.get_values();
-		if (!args) return;
-		frappe.show_alert(__("Update in progress. It might take a while."));
-		return frappe.call({
-			method: "erpnext.setup.doctype.company.company.enqueue_replace_abbr",
-			args: {
-				"company": cur_frm.doc.name,
-				"old": cur_frm.doc.abbr,
-				"new": args.new_abbr,
-			},
-			callback: function(r) {
-				if (r.exc) {
-					frappe.msgprint(__("There were errors."));
-					return;
-				}
-				dialog.hide();
-				cur_frm.refresh();
-			},
-			btn: this,
-		});
-	});
-	dialog.show();
 };
 
 erpnext.company.setup_queries = function(frm) {

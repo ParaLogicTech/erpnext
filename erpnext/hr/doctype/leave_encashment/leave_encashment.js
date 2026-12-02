@@ -12,7 +12,7 @@ frappe.ui.form.on("Leave Encashment", {
 		});
 	},
 	refresh: function(frm) {
-		cur_frm.set_intro("");
+		frm.set_intro("");
 		if (frm.doc.__islocal && !in_list(frappe.user_roles, "Employee")) {
 			frm.set_intro(__("Fill the form and save it"));
 		}

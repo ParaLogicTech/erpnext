@@ -49,7 +49,7 @@ frappe.ui.form.on("Asset Movement", {
 		frm.trigger("set_required_fields");
 	},
 
-	set_required_fields: (frm, cdt, cdn) => {
+	set_required_fields: (frm) => {
 		let fieldnames_to_be_altered;
 		if (frm.doc.purpose === "Transfer") {
 			fieldnames_to_be_altered = {
@@ -75,11 +75,13 @@ frappe.ui.form.on("Asset Movement", {
 				to_employee: {read_only: 0, reqd: 1},
 			};
 		}
+		if (!fieldnames_to_be_altered) return;
+
 		Object.keys(fieldnames_to_be_altered).forEach(fieldname => {
 			let property_to_be_altered = fieldnames_to_be_altered[fieldname];
 			Object.keys(property_to_be_altered).forEach(property => {
 				let value = property_to_be_altered[property];
-				frm.set_df_property(fieldname, property, value, cdn, "assets");
+				frm.fields_dict.assets.grid.update_docfield_property(fieldname, property, value);
 			});
 		});
 		frm.refresh_field("assets");

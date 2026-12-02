@@ -21,6 +21,47 @@ frappe.ui.form.on("POS Profile", "onload", function(frm) {
 
 frappe.ui.form.on("POS Profile", {
 	setup: function(frm) {
+		frm.set_query("income_account", function(doc) {
+			return {
+				filters: {
+					"is_group": 0,
+					"company": doc.company,
+					"account_type": "Income Account",
+				},
+			};
+		});
+
+		for (let fieldname of ["cost_center", "write_off_cost_center"]) {
+			frm.set_query(fieldname, function(doc) {
+				return {
+					filters: {
+						"company": doc.company,
+						"is_group": 0,
+					},
+				};
+			});
+		}
+
+		for (let fieldname of ["expense_account", "write_off_account"]) {
+			frm.set_query(fieldname, function(doc) {
+				return {
+					filters: {
+						"report_type": "Profit and Loss",
+						"company": doc.company,
+						"is_group": 0,
+					},
+				};
+			});
+		}
+
+		frm.set_query("select_print_heading", function() {
+			return {
+				filters: [
+					["Print Heading", "docstatus", "!=", 2],
+				],
+			};
+		});
+
 		frm.set_query("print_format_for_online", function() {
 			return {
 				filters: [
@@ -119,70 +160,3 @@ frappe.ui.form.on("POS Profile", {
 			erpnext.is_perpetual_inventory_enabled(frm.doc.company));
 	},
 });
-
-// Income Account
-// --------------------------------
-cur_frm.fields_dict["income_account"].get_query = function(doc, cdt, cdn) {
-	return {
-		filters: {
-			"is_group": 0,
-			"company": doc.company,
-			"account_type": "Income Account",
-		},
-	};
-};
-
-
-// Cost Center
-// -----------------------------
-cur_frm.fields_dict["cost_center"].get_query = function(doc, cdt, cdn) {
-	return {
-		filters: {
-			"company": doc.company,
-			"is_group": 0,
-		},
-	};
-};
-
-
-// Expense Account
-// -----------------------------
-cur_frm.fields_dict["expense_account"].get_query = function(doc) {
-	return {
-		filters: {
-			"report_type": "Profit and Loss",
-			"company": doc.company,
-			"is_group": 0,
-		},
-	};
-};
-
-// ------------------ Get Print Heading ------------------------------------
-cur_frm.fields_dict["select_print_heading"].get_query = function(doc, cdt, cdn) {
-	return {
-		filters: [
-			["Print Heading", "docstatus", "!=", 2],
-		],
-	};
-};
-
-cur_frm.fields_dict.write_off_account.get_query = function(doc) {
-	return {
-		filters: {
-			"report_type": "Profit and Loss",
-			"is_group": 0,
-			"company": doc.company,
-		},
-	};
-};
-
-// Write off cost center
-// -----------------------
-cur_frm.fields_dict.write_off_cost_center.get_query = function(doc) {
-	return {
-		filters: {
-			"is_group": 0,
-			"company": doc.company,
-		},
-	};
-};

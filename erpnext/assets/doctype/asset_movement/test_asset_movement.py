@@ -69,6 +69,17 @@ class TestAssetMovement(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "location"), None)
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "custodian"), employee)
 
+	def test_make_asset_movement_sets_purpose(self):
+		from erpnext.assets.doctype.asset.asset import make_asset_movement
+
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=100000.0, location="Test Location")
+		asset_name = frappe.db.get_value("Asset", {"purchase_receipt": pr.name}, "name")
+
+		movement = make_asset_movement([{"name": asset_name}], purpose="Transfer")
+
+		self.assertEqual(movement.purpose, "Transfer")
+		self.assertEqual(movement.assets[0].asset, asset_name)
+
 	def test_last_movement_cancellation(self):
 		pr = make_purchase_receipt(item_code="Macbook Pro", posting_date="2020-06-06",
 			qty=1, rate=100000.0, location="Test Location")

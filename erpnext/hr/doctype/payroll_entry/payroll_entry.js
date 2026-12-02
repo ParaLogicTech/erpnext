@@ -166,7 +166,7 @@ frappe.ui.form.on("Payroll Entry", {
 						primary_action_label: "Submit",
 						primary_action: function(r) {
 							return frappe.call({
-								doc: cur_frm.doc,
+								doc: frm.doc,
 								method: "make_payment_entry",
 								args: {
 									payment_account: r.payment_account,
