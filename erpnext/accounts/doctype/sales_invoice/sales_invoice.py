@@ -129,9 +129,6 @@ class SalesInvoice(SellingController):
 		self.set_status()
 		self.set_title()
 
-	def on_update(self):
-		self.set_paid_amount()
-
 	def before_submit(self):
 		super().before_submit()
 		self.validate_pos_payments_on_submit()
@@ -767,7 +764,7 @@ class SalesInvoice(SellingController):
 		check_credit_limit(self.bill_to, self.company, bypass_credit_limit_check_at_sales_order)
 
 	@frappe.whitelist()
-	def set_missing_values(self, for_validate=False):
+	def set_missing_values(self, for_validate: bool | None = False):
 		pos = self.set_pos_fields(for_validate)
 		set_account_for_mode_of_payment(self, force=True)
 
@@ -858,17 +855,6 @@ class SalesInvoice(SellingController):
 				(not self.project and not data.sales_invoice) or \
 				(not sales_invoice and data.sales_invoice == self.name):
 				data.sales_invoice = sales_invoice
-
-	def set_paid_amount(self):
-		paid_amount = 0.0
-		base_paid_amount = 0.0
-		for data in self.payments:
-			data.base_amount = flt(data.amount * self.conversion_rate, self.precision("base_paid_amount"))
-			paid_amount += data.amount
-			base_paid_amount += data.base_amount
-
-		self.paid_amount = paid_amount
-		self.base_paid_amount = base_paid_amount
 
 	def validate_stin(self):
 		if not self.has_stin:
