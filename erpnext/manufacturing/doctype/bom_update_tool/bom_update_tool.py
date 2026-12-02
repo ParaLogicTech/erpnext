@@ -1,7 +1,6 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import json
 
 import click
 import frappe
@@ -85,18 +84,19 @@ class BOMUpdateTool(Document):
 		return list(set(bom_list))
 
 
-@frappe.whitelist()
-def enqueue_replace_bom(args):
-	if isinstance(args, str):
-		args = json.loads(args)
+@frappe.whitelist(methods=["POST"])
+def enqueue_replace_bom(current_bom: str, new_bom: str):
+	frappe.has_permission("BOM Update Tool", "write", throw=True)
 
 	frappe.enqueue("erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.replace_bom",
-		args=args, timeout=40000, queue="long")
+		current_bom=current_bom, new_bom=new_bom, timeout=40000, queue="long", now=frappe.flags.in_test)
 	frappe.msgprint(_("Queued for replacing the BOM. It may take a few minutes."))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def enqueue_update_cost():
+	frappe.has_permission("BOM Update Tool", "write", throw=True)
+
 	frappe.enqueue("erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool.update_cost",
 		timeout=40000, queue="long")
 	frappe.msgprint(_("Queued for updating latest price in all Bill of Materials. It may take a few minutes."))
@@ -107,12 +107,10 @@ def update_latest_price_in_all_boms():
 		update_cost()
 
 
-def replace_bom(args):
-	args = frappe._dict(args)
-
+def replace_bom(current_bom, new_bom):
 	doc = frappe.get_doc("BOM Update Tool")
-	doc.current_bom = args.current_bom
-	doc.new_bom = args.new_bom
+	doc.current_bom = current_bom
+	doc.new_bom = new_bom
 	doc.replace_bom()
 
 

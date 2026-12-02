@@ -139,7 +139,7 @@ class Company(NestedSet):
 				except frappe.ValidationError as e:
 					frappe.clear_last_message()
 					frappe.throw(_("{0} {1}: {2}").format(
-						_(df.label), frappe.bold(account), e,
+						_(df.label), frappe.bold(account), str(e),
 					))
 
 	def validate_default_warehouses(self):
@@ -502,8 +502,8 @@ class Company(NestedSet):
 		frappe.db.sql("delete from `tabPurchase Taxes and Charges Template` where company=%s", self.name)
 
 
-@frappe.whitelist()
-def enqueue_replace_abbr(company, old, new):
+@frappe.whitelist(methods=["POST"])
+def enqueue_replace_abbr(company: str, old: str, new: str):
 	frappe.only_for("System Manager")
 
 	kwargs = dict(company=company, old=old, new=new, queue="long")

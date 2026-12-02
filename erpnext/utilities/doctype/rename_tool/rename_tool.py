@@ -35,7 +35,7 @@ def get_doctypes():
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def upload(select_doctype: str | None = None):
 	from frappe.utils.csvutils import read_csv_content_from_attached_file
 

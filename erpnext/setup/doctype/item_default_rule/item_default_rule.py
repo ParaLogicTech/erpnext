@@ -46,7 +46,7 @@ class ItemDefaultRule(Document):
 		try:
 			compile(self.condition.strip(), "<condition>", "eval")
 		except SyntaxError as e:
-			frappe.throw(_("Invalid Condition: {0}").format(e))
+			frappe.throw(_("Invalid Condition: {0}").format(str(e)))
 
 	def on_change(self):
 		clear_item_default_rule_cache()

@@ -55,7 +55,7 @@ class EmailDigest(Document):
 
 		frappe.response["user_list"] = user_list
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def send(self):
 		# send email only to enabled users
 		valid_users = [p[0] for p in frappe.db.sql("""select name from `tabUser`

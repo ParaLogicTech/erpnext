@@ -123,7 +123,7 @@ def get_naming_series():
 	return series[0]
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def upload():
 	if not frappe.has_permission("Attendance", "create"):
 		raise frappe.PermissionError
