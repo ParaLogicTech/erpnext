@@ -1395,7 +1395,7 @@ def is_system_expected_time_restricted(user=None):
 	if not restrict_expected_time:
 		return False
 
-	override_role = frappe.db.get_single_value("Projects Settings", "restrict_expected_time_override_role")
+	override_role = frappe.get_cached_value("Projects Settings", None, "restrict_expected_time_override_role")
 	if restrict_expected_time and override_role and override_role in frappe.get_roles(user):
 		return False
 
