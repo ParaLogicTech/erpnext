@@ -1,8 +1,12 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, nowdate
 
+from erpnext.controllers import stock_controller
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import submit_landed_cost_voucher
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	PACKED_ITEM,
 	PACKED_WAREHOUSE,
@@ -11,14 +15,27 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	create_packing_slip,
 	make_test_packing_items,
 )
+from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
+from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
-from erpnext.stock.stock_ledger import NegativeStockError, get_previous_sle, get_valuation_rate
+from erpnext.stock.stock_ledger import (
+	NegativeStockError,
+	get_allow_negative_stock,
+	get_previous_sle,
+	get_valuation_rate,
+)
 from erpnext.stock.utils import get_incoming_rate, get_unpacked_balance_qty
 from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint
 
 WAREHOUSE = "_Test Warehouse - _TC"
 WAREHOUSE_2 = "_Test Warehouse 1 - _TC"
+
+# a company with perpetual inventory, for GL Entries
+PERPETUAL_COMPANY = "_Test Company with perpetual inventory"
+PERPETUAL_WAREHOUSE = "Stores - TCP1"
+STOCK_ACCOUNT = "Stock In Hand - TCP1"
+STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment - TCP1"
 
 
 class TestStockLedger(FrappeTestCase):
@@ -116,6 +133,27 @@ class TestStockLedger(FrappeTestCase):
 		actual_qty = frappe.db.get_value("Bin", {"item_code": item_code or self.item_code, "warehouse": warehouse},
 			"actual_qty")
 		self.assertEqual(flt(actual_qty), qty)
+
+	def get_gl_balances(self, voucher):
+		gl_entries = frappe.get_all("GL Entry", filters={
+			"voucher_type": voucher.doctype,
+			"voucher_no": voucher.name,
+		}, fields=["account", "debit", "credit"])
+
+		balances = {}
+		for gle in gl_entries:
+			balances[gle.account] = flt(balances.get(gle.account, 0) + flt(gle.debit) - flt(gle.credit), 2)
+		return balances
+
+	def assert_issue_value(self, issue, value):
+		# stock credit and stock adjustment debit, in both the ledger and the GL
+		self.assertAlmostEqual(flt(self.get_ledger(issue).stock_value_difference), -value, places=2)
+		self.assertEqual(self.get_gl_balances(issue), {STOCK_ACCOUNT: -value, STOCK_ADJUSTMENT_ACCOUNT: value})
+
+	def make_perpetual_receipt(self, qty, rate):
+		return make_purchase_receipt(company=PERPETUAL_COMPANY, warehouse=PERPETUAL_WAREHOUSE,
+			supplier_warehouse="Work In Progress - TCP1", item_code=self.item_code, qty=qty, rate=rate,
+			posting_date=self.day1, posting_time="10:00:00")
 
 	def test_same_timestamp_entries_follow_creation_order(self):
 		in1, in2, out = self.make_same_timestamp_entries()
@@ -475,3 +513,143 @@ class TestStockLedger(FrappeTestCase):
 		self.assertAlmostEqual(flt(incoming_rate(self.day1, -5)), 100, places=2)
 		# the oldest 10 at 100, then 5 of the next at 200
 		self.assertAlmostEqual(flt(incoming_rate(self.day2, -15)), 133.33, places=2)
+
+	def test_gl_entries_follow_backdated_change(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 600)
+
+		backdated.cancel()
+		self.assert_issue_value(out, 400)
+
+	def test_gl_entries_reposted_only_for_vouchers_whose_value_changed(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		later_receipt = self.receive(5, 150, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		later_receipt_gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": later_receipt.name}, pluck="name")
+
+		# the issue's value changes, the later receipt's doesn't, so only the issue's GL is compared and reposted
+		with patch.object(stock_controller, "update_gl_entries_for_stock_voucher",
+				wraps=stock_controller.update_gl_entries_for_stock_voucher) as update_gl_entries:
+			self.receive(10, 200, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		reposted_vouchers = [voucher for call in update_gl_entries.call_args_list for voucher in call.args[0]]
+		self.assertIn(("Stock Entry", out.name), reposted_vouchers)
+		self.assertNotIn(("Stock Entry", later_receipt.name), reposted_vouchers)
+
+		self.assert_issue_value(out, 600)
+		self.assertEqual(frappe.get_all("GL Entry", filters={"voucher_no": later_receipt.name}, pluck="name"),
+			later_receipt_gl_entries)
+
+	def test_moving_average_with_negative_stock(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+
+		self.receive(10, 100, self.day1, "10:00:00")
+		out1 = self.issue(15, self.day2, "10:00:00")
+		out2 = self.issue(2, self.day2, "11:00:00")
+		in2 = self.receive(10, 200, self.day2, "12:00:00")
+
+		# going negative and further negative keeps the last rate
+		self.assert_ledger(out1, -5, 100, -500)
+		self.assert_ledger(out2, -7, 100, -700)
+		# a receipt that brings stock back above zero takes its own rate, so the negative qty is revalued
+		self.assert_ledger(in2, 3, 200, 600)
+		self.assertAlmostEqual(flt(self.get_ledger(in2).stock_value_difference), 1300, places=2)
+
+		# a backdated receipt that removes the negative
+		self.receive(10, 300, self.day1, "11:00:00")
+
+		self.assert_ledger(out1, 5, 200, 1000)
+		self.assert_ledger(out2, 3, 200, 600)
+		self.assert_ledger(in2, 13, 200, 2600)
+		self.assert_bin_qty(13)
+
+	def test_negative_stock_restricted_to_role(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		frappe.db.set_single_value("Stock Settings", "restrict_negative_stock_to_role", "Stock Manager")
+		self.addCleanup(frappe.set_user, "Administrator")
+
+		self.assertTrue(get_allow_negative_stock())
+
+		frappe.set_user("test@example.com")
+		self.assertNotIn("Stock Manager", frappe.get_roles())
+		self.assertFalse(get_allow_negative_stock())
+
+		self.receive(10, 100, self.day1, "10:00:00")
+		assert_raises_and_rollback(self, NegativeStockError, self.issue, 11, self.day1, "11:00:00")
+		self.assert_bin_qty(10)
+
+		frappe.set_user("Administrator")
+		out = self.issue(11, self.day1, "11:00:00")
+		self.assert_ledger(out, -1, 100, -100)
+
+	def test_landed_cost_voucher_reposts_later_entries(self):
+		receipt = self.make_perpetual_receipt(10, 100)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		lcv = submit_landed_cost_voucher("Purchase Receipt", receipt.name, charges=50)
+
+		self.assert_ledger(receipt, 10, 105, 1050)
+		self.assert_issue_value(out, 420)
+
+		lcv.cancel()
+
+		self.assert_ledger(receipt, 10, 100, 1000)
+		self.assert_issue_value(out, 400)
+
+	def test_purchase_invoice_revaluation_reposts_later_entries(self):
+		frappe.db.set_single_value("Buying Settings", "maintain_same_rate", 0)
+
+		receipt = self.make_perpetual_receipt(10, 100)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		invoice = make_purchase_invoice(receipt.name)
+		invoice.items[0].rate = 120
+		invoice.insert()
+		self.assertEqual(invoice.revalue_purchase_receipt, 1)
+		invoice.submit()
+
+		self.assert_ledger(receipt, 10, 120, 1200)
+		self.assert_issue_value(out, 480)
+
+		invoice.cancel()
+
+		self.assert_ledger(receipt, 10, 100, 1000)
+		self.assert_issue_value(out, 400)
+
+	def test_cancel_transfer_in_dependency_chain_with_additional_cost(self):
+		self.receive(10, 300, self.day1, "09:00:00", warehouse=WAREHOUSE_2)
+		self.receive(10, 100, self.day1, "10:00:00")
+
+		transfer = self.transfer(4, self.day2, "10:00:00", do_not_save=True)
+		transfer.append("additional_costs", {
+			"description": "Freight",
+			"expense_account": "Expenses Included In Valuation - _TC",
+			"amount": 40,
+		})
+		transfer.insert()
+		transfer.submit()
+
+		out = self.issue(2, self.day2, "11:00:00", warehouse=WAREHOUSE_2)
+
+		# 400 out of the source plus 40 of additional cost
+		self.assertAlmostEqual(flt(self.get_ledger(transfer, warehouse=WAREHOUSE_2).incoming_rate), 110, places=2)
+		self.assert_ledger(out, 12, 3440 / 14, 3440 * 12 / 14)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+
+		# 600 out of the source plus 40
+		self.assertAlmostEqual(flt(self.get_ledger(transfer, warehouse=WAREHOUSE_2).incoming_rate), 160, places=2)
+		self.assert_ledger(out, 12, 260, 3120)
+
+		backdated.cancel()
+		transfer.cancel()
+
+		self.assert_ledger(out, 8, 300, 2400)
+		self.assert_bin_qty(8, warehouse=WAREHOUSE_2)
+		self.assert_bin_qty(10)
