@@ -31,6 +31,7 @@ from erpnext.stock.stock_ledger import (
 	NegativeStockError,
 	get_allow_negative_stock,
 	get_previous_sle,
+	get_stock_ledger_entries,
 	get_valuation_rate,
 )
 from erpnext.stock.utils import get_incoming_rate, get_unpacked_balance_qty
@@ -484,6 +485,9 @@ class TestStockLedger(FrappeTestCase):
 
 		args.pop("warehouse")
 		self.assertTrue(get_previous_sle({**args, "warehouse_condition": "1=0"}))
+
+		# nor when the dict is passed to get_stock_ledger_entries directly
+		self.assertTrue(get_stock_ledger_entries({**args, "conditions": "1=0"}, "<=", "desc", "limit 1"))
 
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")

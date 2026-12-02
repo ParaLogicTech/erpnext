@@ -69,7 +69,8 @@ def item_query(doctype, txt, searchfield, start, page_len, filters):
 	if filters.get("from"):
 		from frappe.desk.reportview import get_match_cond
 
-		if not frappe.db.exists("DocType", filters["from"]):
+		# exists() would take a dict as filters
+		if not isinstance(filters["from"], str) or not frappe.db.exists("DocType", filters["from"]):
 			frappe.throw(_("Invalid DocType {0}").format(filters["from"]))
 
 		mcond = get_match_cond(filters["from"])

@@ -177,6 +177,12 @@ def get_tax_template(posting_date, args):
 
 	conditions = ["(from_date is null or from_date <= '{0}') and (to_date is null or to_date >= '{0}')".format(posting_date)]
 
+	# the keys go into the query as column names, and set_taxes builds one from the party type it's given
+	tax_rule_meta = frappe.get_meta("Tax Rule")
+	for key in args:
+		if not tax_rule_meta.has_field(key):
+			frappe.throw(_("Invalid Tax Rule field {0}").format(key))
+
 	for key, value in args.items():
 		if key == "customer_group":
 			if not value:
