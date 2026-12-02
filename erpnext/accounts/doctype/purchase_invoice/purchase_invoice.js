@@ -37,13 +37,6 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 			};
 		});
 
-		this.frm.set_query("expense_account", "items", function(doc) {
-			return {
-				query: "erpnext.controllers.queries.get_expense_account",
-				filters: {"company": doc.company},
-			};
-		});
-
 		this.frm.set_query("project", "items", function() {
 			return {
 				filters: [
