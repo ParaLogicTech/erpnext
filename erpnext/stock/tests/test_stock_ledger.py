@@ -5,6 +5,8 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, nowdate
 
 from erpnext.controllers import stock_controller
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
+from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import submit_landed_cost_voucher
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
@@ -15,7 +17,7 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	create_packing_slip,
 	make_test_packing_items,
 )
-from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
+from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice, make_purchase_return
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
@@ -659,3 +661,172 @@ class TestStockLedger(FrappeTestCase):
 		self.assert_ledger(out, 8, 300, 2400)
 		self.assert_bin_qty(8, warehouse=WAREHOUSE_2)
 		self.assert_bin_qty(10)
+
+	def make_return(self, return_doc, qty, posting_date, posting_time):
+		return_doc.items[0].qty = qty
+		if return_doc.items[0].meta.has_field("received_qty"):
+			return_doc.items[0].received_qty = qty
+		return_doc.set_posting_time = 1
+		return_doc.posting_date = posting_date
+		return_doc.posting_time = posting_time
+		return_doc.insert()
+		return_doc.submit()
+		return return_doc
+
+	def get_stock_queue(self, voucher):
+		return frappe.parse_json(frappe.db.get_value("Stock Ledger Entry", self.get_ledger(voucher).name, "stock_queue"))
+
+	def test_fifo_queue_rebuilt_after_backdated_entry(self):
+		item_code = self.fifo_item_code
+		self.receive(10, 100, self.day1, "10:00:00", item_code=item_code)
+		self.receive(10, 200, self.day2, "09:00:00", item_code=item_code)
+		out = self.issue(15, self.day2, "10:00:00", item_code=item_code)
+
+		# 10 at 100, then 5 at 200
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -2000, places=2)
+		self.assertEqual(self.get_stock_queue(out), [[5, 200]])
+
+		backdated = self.receive(10, 50, self.day1, "11:00:00", item_code=item_code)
+
+		# the backdated receipt joins the queue before the day 2 receipt: 10 at 100, then 5 at 50
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -1250, places=2)
+		self.assertEqual(self.get_stock_queue(out), [[5, 50], [10, 200]])
+		self.assert_ledger(out, 15, 150, 2250)
+
+		backdated.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -2000, places=2)
+		self.assertEqual(self.get_stock_queue(out), [[5, 200]])
+		self.assert_bin_qty(5, item_code=item_code)
+
+	def test_fifo_with_negative_stock(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		item_code = self.fifo_item_code
+
+		self.receive(5, 100, self.day1, "10:00:00", item_code=item_code)
+		out = self.issue(8, self.day2, "10:00:00", item_code=item_code)
+		in2 = self.receive(10, 200, self.day2, "11:00:00", item_code=item_code)
+
+		# the shortfall is kept as a negative batch at the last rate, and the next receipt fills it at its own rate
+		self.assertEqual(self.get_stock_queue(out), [[-3, 100]])
+		self.assert_ledger(out, -3, 100, -300)
+		self.assertEqual(self.get_stock_queue(in2), [[7, 200]])
+		self.assert_ledger(in2, 7, 200, 1400)
+
+		# a backdated receipt that covers the shortfall
+		self.receive(10, 50, self.day1, "11:00:00", item_code=item_code)
+
+		self.assertEqual(self.get_stock_queue(out), [[7, 50]])
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -650, places=2)
+		self.assertEqual(self.get_stock_queue(in2), [[7, 50], [10, 200]])
+		self.assert_ledger(in2, 17, 2350 / 17, 2350)
+
+	def test_sales_return_rate_follows_delivery_note(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00")
+		sales_return = self.make_return(make_sales_return(delivery_note.name), -2, self.day2, "11:00:00")
+
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 100, places=2)
+		self.assert_ledger(sales_return, 8, 100, 800)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+
+		# returned at the rate it was delivered at
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 150, places=2)
+		self.assert_ledger(sales_return, 18, 150, 2700)
+
+		backdated.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 100, places=2)
+		self.assert_ledger(sales_return, 8, 100, 800)
+
+	def test_purchase_return_rate_follows_landed_cost(self):
+		receipt = self.make_perpetual_receipt(10, 100)
+		purchase_return = self.make_return(make_purchase_return(receipt.name), -2, self.day2, "10:00:00")
+		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -200, places=2)
+
+		lcv = submit_landed_cost_voucher("Purchase Receipt", receipt.name, charges=50)
+
+		# returned at the receipt's new rate
+		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -210, places=2)
+		self.assert_ledger(purchase_return, 8, 105, 840)
+
+		lcv.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -200, places=2)
+
+	def test_unbilled_stock_of_sales_invoice_follows_delivery_note(self):
+		account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": "_Test Stock Ledger Delivered But Not Billed",
+			"parent_account": "Current Assets - _TC",
+			"company": "_Test Company",
+		}).insert().name
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+
+		self.receive(10, 100, self.day1, "10:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00")
+		self.assertEqual(delivery_note.items[0].unbilled_stock_account, account)
+
+		sales_invoice = make_sales_invoice(delivery_note.name)
+		sales_invoice.items[0].qty = 1
+		sales_invoice.insert()
+		sales_invoice.submit()
+
+		def assert_billed_cost(value):
+			gl_balances = self.get_gl_balances(sales_invoice)
+			self.assertEqual(gl_balances[account], -value)
+			self.assertEqual(gl_balances[sales_invoice.items[0].expense_account], value)
+
+		assert_billed_cost(100)
+
+		# the invoice's GL is reposted along with the Delivery Note's
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+		assert_billed_cost(150)
+
+		backdated.cancel()
+		assert_billed_cost(100)
+
+	def test_cancel_receipt_that_later_entries_depend_on(self):
+		in1 = self.receive(10, 100, self.day1, "10:00:00")
+		out = self.issue(8, self.day2, "10:00:00")
+
+		assert_raises_and_rollback(self, NegativeStockError, in1.cancel)
+		self.assert_ledger(out, 2, 100, 200)
+		self.assert_bin_qty(2)
+
+	def test_batch_wise_valuation_after_backdated_entry_in_another_batch(self):
+		item_code = self.batch_item_code
+		batch1 = self.receive(10, 100, self.day1, "10:00:00", item_code=item_code).items[0].batch_no
+		out = self.issue(5, self.day2, "10:00:00", item_code=item_code, batch_no=batch1)
+
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_code)
+
+		# the other batch changes the total, not the value issued from this batch
+		sle = self.get_ledger(out)
+		self.assertAlmostEqual(flt(sle.stock_value_difference), -500, places=2)
+		self.assertEqual(flt(sle.batch_qty_after_transaction), 5)
+		self.assertAlmostEqual(flt(sle.batch_stock_value), 500, places=2)
+		self.assert_ledger(out, 15, 2500 / 15, 2500)
+
+	def test_stock_reconciliation_without_rate_after_backdated_entry(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		reconciliation = create_stock_reconciliation(item_code=self.item_code, warehouse=WAREHOUSE, qty=8,
+			posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(2, self.day2, "11:00:00")
+
+		self.assertEqual(flt(self.get_ledger(reconciliation).actual_qty), -2)
+		self.assert_ledger(reconciliation, 8, 100, 800)
+		self.assert_ledger(out, 6, 100, 600)
+
+		# the reconciliation still sets the qty, and keeps the rate it is reposted with
+		self.receive(10, 200, self.day1, "11:00:00")
+
+		self.assertEqual(flt(self.get_ledger(reconciliation).actual_qty), -12)
+		self.assert_ledger(reconciliation, 8, 150, 1200)
+		self.assert_ledger(out, 6, 150, 900)
+		self.assert_bin_qty(6)
