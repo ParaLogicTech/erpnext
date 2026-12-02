@@ -154,7 +154,6 @@ def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payr
 
 def calculate_lwp(employee, start_date, holidays, working_days):
 	lwp = 0
-	holidays = "','".join(holidays)
 	for d in range(working_days):
 		dt = add_days(cstr(getdate(start_date)), d)
 		leave = frappe.db.sql("""
@@ -164,10 +163,10 @@ def calculate_lwp(employee, start_date, holidays, working_days):
 			and t2.is_lwp = 1
 			and t1.docstatus = 1
 			and t1.employee = %(employee)s
-			and CASE WHEN t2.include_holiday != 1 THEN %(dt)s not in ('{0}') and %(dt)s between from_date and to_date
+			and CASE WHEN t2.include_holiday != 1 THEN %(dt)s not in %(holidays)s and %(dt)s between from_date and to_date
 			WHEN t2.include_holiday THEN %(dt)s between from_date and to_date
 			END
-			""".format(holidays), {"employee": employee, "dt": dt})
+			""", {"employee": employee, "dt": dt, "holidays": holidays or [""]})
 		if leave:
 			lwp = (cint(leave[0][1]) and (lwp + 0.5)) or (lwp + 1)
 	return lwp

@@ -228,8 +228,6 @@ class SalarySlip(TransactionBase):
 
 	def calculate_late_days(self, holidays):
 		late_days = 0
-
-		holidays = "','".join(holidays)
 		late_days = frappe.db.sql("""
 			SELECT count(t1.name)
 			FROM `tabAttendance` as t1
@@ -239,8 +237,13 @@ class SalarySlip(TransactionBase):
 				AND ifnull(leave_application, '') = ''
 				AND employee = %(employee)s
 				AND attendance_date between %(st_dt)s AND %(end_dt)s
-				AND attendance_date not in ('{0}')
-			""".format(holidays), {"employee": self.employee, "st_dt": self.start_date, "end_dt": self.end_date})
+				AND attendance_date not in %(holidays)s
+			""", {
+				"employee": self.employee,
+				"st_dt": self.start_date,
+				"end_dt": self.end_date,
+				"holidays": holidays or [""],
+			})
 
 		late_days = cint(late_days[0][0]) if late_days else 0
 		return late_days
@@ -337,8 +340,6 @@ class SalarySlip(TransactionBase):
 		return holidays
 
 	def get_leave_count(self, holidays, working_days, joining_date, relieving_date):
-		holidays = "','".join(holidays)
-
 		start_date = self.start_date
 		if joining_date and getdate(self.start_date) <= getdate(joining_date) <= getdate(self.end_date):
 			start_date = joining_date
@@ -368,10 +369,10 @@ class SalarySlip(TransactionBase):
 				AND app.late_deduction = 0
 				AND app.employee = %(employee)s
 				AND CASE
-					WHEN type.include_holiday != 1 THEN %(dt)s not in ('{0}') and %(dt)s between from_date and to_date and ifnull(app.salary_slip, '') = ''
+					WHEN type.include_holiday != 1 THEN %(dt)s not in %(holidays)s and %(dt)s between from_date and to_date and ifnull(app.salary_slip, '') = ''
 					WHEN type.include_holiday THEN %(dt)s between from_date and to_date and ifnull(app.salary_slip, '') = ''
 				END
-			""".format(holidays), {"employee": self.employee, "dt": dt}, as_dict=1)
+			""", {"employee": self.employee, "dt": dt, "holidays": holidays or [""]}, as_dict=1)
 
 			if leave:
 				leave = leave[0]

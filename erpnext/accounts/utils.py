@@ -141,7 +141,7 @@ def get_balance_on(
 		# for pnl accounts, get balance within a fiscal year
 		if report_type == "Profit and Loss":
 			conditions.append("posting_date >= '{0}' and voucher_type != 'Period Closing Voucher'".format(
-				year_start_date,
+				getdate(year_start_date),
 			))
 
 		# different filter for group and ledger - improved performance
@@ -278,7 +278,7 @@ def get_count_on(account, fieldname, date):
 		# for pl accounts, get balance within a fiscal year
 		if acc.report_type == "Profit and Loss":
 			cond.append("posting_date >= '%s' and voucher_type != 'Period Closing Voucher'"
-				% year_start_date)
+				% getdate(year_start_date))
 
 		# different filter for group and ledger - improved performance
 		if acc.is_group:
