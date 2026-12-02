@@ -235,7 +235,14 @@ def execute(filters=None):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def advance_tax_account_query(doctype, txt, searchfield, start, page_len, filters):
+def advance_tax_account_query(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+):
 	accounts = frappe.db.sql("""
 		SELECT name, parent_account
 		FROM `tabAccount`

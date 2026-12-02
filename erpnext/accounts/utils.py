@@ -2,6 +2,8 @@
 # License: GNU General Public License v3. See license.txt
 
 
+import datetime
+
 import frappe
 import frappe.defaults
 from frappe import _
@@ -18,7 +20,14 @@ class FiscalYearError(frappe.ValidationError):
 
 
 @frappe.whitelist()
-def get_fiscal_year(date=None, fiscal_year=None, label="Date", verbose=1, company=None, as_dict=False):
+def get_fiscal_year(
+	date: str | datetime.date | datetime.datetime | None = None,
+	fiscal_year: str | None = None,
+	label: str = "Date",
+	verbose: int = 1,
+	company: str | None = None,
+	as_dict: bool = False,
+):
 	return get_fiscal_years(date, fiscal_year, label, verbose, company, as_dict=as_dict)[0]
 
 
@@ -91,14 +100,14 @@ def validate_fiscal_year(date, fiscal_year, company, label="Date", doc=None):
 
 @frappe.whitelist()
 def get_balance_on(
-	account=None,
-	date=None,
-	party_type=None,
-	party=None,
-	company=None,
-	in_account_currency=True,
-	cost_center=None,
-	ignore_account_permission=False,
+	account: str | None = None,
+	date: str | datetime.date | datetime.datetime | None = None,
+	party_type: str | None = None,
+	party: str | None = None,
+	company: str | None = None,
+	in_account_currency: bool = True,
+	cost_center: str | None = None,
+	ignore_account_permission: bool = False,
 ):
 	in_account_currency = cint(in_account_currency)
 
@@ -317,11 +326,10 @@ def get_count_on(account, fieldname, date):
 
 
 @frappe.whitelist()
-def add_ac(args=None):
+def add_ac(account_args: frappe._dict | dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
-	if not args:
-		args = frappe.local.form_dict
+	args = account_args or frappe.local.form_dict
 
 	args.doctype = "Account"
 	args = make_tree_args(**args)
@@ -349,11 +357,10 @@ def add_ac(args=None):
 
 
 @frappe.whitelist()
-def add_cc(args=None):
+def add_cc(cost_center_args: frappe._dict | dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
-	if not args:
-		args = frappe.local.form_dict
+	args = cost_center_args or frappe.local.form_dict
 
 	args.doctype = "Cost Center"
 	args = make_tree_args(**args)
@@ -378,7 +385,7 @@ def get_advance_against_voucher_types():
 
 
 @frappe.whitelist()
-def get_company_default(company, fieldname):
+def get_company_default(company: str, fieldname: str):
 	value = frappe.get_cached_value("Company", company, fieldname)
 
 	if not value:
@@ -488,7 +495,7 @@ def get_companies():
 
 
 @frappe.whitelist()
-def get_children(doctype, parent, company, is_root=False):
+def get_children(doctype: str, parent: str | None, company: str | None, is_root: bool = False):
 	from erpnext.accounts.report.financial_statements import sort_accounts
 
 	parent_fieldname = "parent_" + doctype.lower().replace(" ", "_")
@@ -524,7 +531,7 @@ def get_children(doctype, parent, company, is_root=False):
 
 
 @frappe.whitelist()
-def update_cost_center(docname, cost_center_name, cost_center_number, company, merge):
+def update_cost_center(docname: str, cost_center_name: str, cost_center_number: str | None, company: str, merge: bool):
 	"""
 		Renames the document by adding the number as a prefix to the current name and updates
 		all transaction where it was present.
@@ -572,7 +579,7 @@ def get_autoname_with_number(number_value, doc_title, name, company):
 
 
 @frappe.whitelist()
-def get_coa(doctype, parent, is_root, chart=None):
+def get_coa(doctype: str, parent: str | None, is_root: bool, chart: str | None = None):
 	from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import build_tree_from_json
 
 	# add chart to flags to retrieve when called from expand all function

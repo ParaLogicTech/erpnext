@@ -309,8 +309,12 @@ def get_fiscal_years(filters):
 	return fiscal_year
 
 
-@frappe.whitelist(allow_guest=True)
-def get_period_date_ranges(period, fiscal_year=None, year_start_date=None):
+@frappe.whitelist()
+def get_period_date_ranges(
+	period: str,
+	fiscal_year: str | None = None,
+	year_start_date: str | datetime.date | None = None,
+):
 	from dateutil.relativedelta import relativedelta
 
 	if not year_start_date:
