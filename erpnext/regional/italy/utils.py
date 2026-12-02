@@ -101,7 +101,7 @@ def prepare_invoice(invoice, progressive_number):
 
 
 def get_conditions(filters):
-	filters = json.loads(filters)
+	filters = json.loads(filters) if filters else {}
 
 	conditions = {"docstatus": 1}
 

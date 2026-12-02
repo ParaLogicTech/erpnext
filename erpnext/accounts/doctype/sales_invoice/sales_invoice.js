@@ -1056,8 +1056,6 @@ frappe.ui.form.on("Sales Invoice", {
 				args: {
 					"customer": frm.doc.customer,
 					"loyalty_program": frm.doc.loyalty_program,
-					"expiry_date": frm.doc.posting_date,
-					"company": frm.doc.company,
 				},
 				callback: function(r) {
 					if (r) {

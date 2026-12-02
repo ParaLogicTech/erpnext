@@ -317,7 +317,10 @@ def get_period_date_ranges(
 ):
 	from dateutil.relativedelta import relativedelta
 
-	if not year_start_date:
+	if year_start_date:
+		year_start_date = getdate(year_start_date)
+		year_end_date = year_start_date + relativedelta(years=1, days=-1)
+	else:
 		year_start_date, year_end_date = frappe.db.get_value("Fiscal Year",
 			fiscal_year, ["year_start_date", "year_end_date"])
 

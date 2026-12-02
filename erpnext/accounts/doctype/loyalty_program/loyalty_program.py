@@ -8,8 +8,6 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, today
 
-from erpnext import get_default_company
-
 
 class LoyaltyProgram(Document):
 	pass
@@ -52,7 +50,7 @@ def get_loyalty_program_details_with_points(
 	include_expired_entry: bool = False,
 	current_transaction_amount: float = 0,
 ):
-	lp_details = get_loyalty_program_details(customer, loyalty_program, company=company, silent=silent)
+	lp_details = get_loyalty_program_details(customer, loyalty_program, silent=silent)
 	loyalty_program_name = loyalty_program or lp_details.loyalty_program
 	if not loyalty_program_name:
 		return
@@ -79,8 +77,7 @@ def get_loyalty_program_details_with_points(
 
 
 @frappe.whitelist()
-def get_loyalty_program_details(customer: str, loyalty_program: str | None = None, expiry_date: str | None = None,
-		company: str | None = None, silent: bool = False, include_expired_entry: bool = False):
+def get_loyalty_program_details(customer: str, loyalty_program: str | None = None, silent: bool = False):
 	lp_details = frappe._dict()
 
 	if not loyalty_program:
@@ -90,9 +87,6 @@ def get_loyalty_program_details(customer: str, loyalty_program: str | None = Non
 			frappe.throw(_("Customer isn't enrolled in any Loyalty Program"))
 		elif silent and not loyalty_program:
 			return frappe._dict({"loyalty_program": None})
-
-	if not company:
-		company = get_default_company() or frappe.get_all("Company")[0].name
 
 	loyalty_program = frappe.get_doc("Loyalty Program", loyalty_program)
 	lp_details.update({"loyalty_program": loyalty_program.name})

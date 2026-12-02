@@ -73,7 +73,6 @@ class BankStatementTransactionEntry(Document):
 		transactions = get_transaction_entries(file_url, statement_headers)
 		for entry in transactions:
 			date = entry[statement_headers["Date"]].strip()
-			# print("Processing entry DESC:{0}-W:{1}-D:{2}-DT:{3}".format(entry["Particulars"], entry["Withdrawals"], entry["Deposits"], entry["Date"]))
 			if (not date):
 				continue
 			transaction_date = datetime.strptime(date, date_format).date()
@@ -125,7 +124,7 @@ class BankStatementTransactionEntry(Document):
 			outstanding_invoices = [invoice for invoice in invoices if invoice.posting_date <= transaction_date]
 			amount = abs(entry.amount)
 			matching_invoices = [invoice for invoice in outstanding_invoices if invoice.outstanding_amount == amount]
-			sorted(outstanding_invoices, key=lambda k: k["posting_date"])
+			outstanding_invoices.sort(key=lambda k: k["posting_date"])
 			for e in (matching_invoices + outstanding_invoices):
 				added = next((inv for inv in added_invoices if inv == e.get("voucher_no")), None)
 				if (added is not None):
@@ -182,7 +181,6 @@ class BankStatementTransactionEntry(Document):
 				payment_entries += self.get_matching_payments(entry.party, amount, entry.transaction_date)
 				payment = next((payment for payment in payment_entries if payment.amount == amount and payment not in added_payments), None)
 				if (payment is None):
-					print("Failed to find payments for {0}:{1}".format(entry.party, amount))
 					continue
 			added_payments += [payment]
 			entry.reference_type = payment.reference_type
@@ -192,7 +190,6 @@ class BankStatementTransactionEntry(Document):
 			if (entry.payment_reference is None):
 				entry.payment_reference = frappe.safe_decode(entry.description)
 			entry.invoices = ",".join(matching_invoices)
-			# print("Matching payment is {0}:{1}".format(entry.reference_type, entry.reference_name))
 
 	def get_matching_payments(self, party, amount, pay_date):
 		query = """select 'Payment Entry' as reference_type, name as reference_name, paid_amount as amount
@@ -219,7 +216,6 @@ class BankStatementTransactionEntry(Document):
 		for entry in self.new_transaction_items:
 			if (not entry.party or entry.reference_name):
 				continue
-			print("Finding matching voucher for {0}".format(frappe.safe_decode(entry.description)))
 			amount = abs(entry.amount)
 			invoices = []
 			vouchers = get_matching_journal_entries(self.from_date, self.to_date, entry.party, self.bank_account, amount)
@@ -228,9 +224,7 @@ class BankStatementTransactionEntry(Document):
 			for voucher in vouchers:
 				added = next((entry.invoice for entry in self.payment_invoice_items if entry.invoice == voucher.voucher_no), None)
 				if (added):
-					print("Found voucher {0}".format(added))
 					continue
-				print("Adding voucher {0} {1} {2}".format(voucher.voucher_no, voucher.posting_date, voucher.debit))
 				ent = self.append("payment_invoice_items", {})
 				ent.invoice_date = voucher.posting_date
 				ent.invoice_type = "Journal Entry"
@@ -253,7 +247,6 @@ class BankStatementTransactionEntry(Document):
 				continue
 			if (payment_entry.reference_name):
 				continue
-			print("Creating payment entry for {0}".format(frappe.safe_decode(payment_entry.description)))
 			if (payment_entry.party_type == "Account"):
 				payment = self.create_journal_entry(payment_entry)
 				invoices = [payment.doctype + "|" + payment.name]
@@ -290,12 +283,10 @@ class BankStatementTransactionEntry(Document):
 			reference.reference_doctype = inv_entry.invoice_type
 			reference.reference_name = inv_entry.invoice
 			reference.allocated_amount = inv_entry.allocated_amount
-			print("Adding invoice {0} {1}".format(reference.reference_name, reference.allocated_amount))
 		payment.setup_party_account_field()
 		payment.set_missing_values()
 		# payment.set_exchange_rate()
 		# payment.set_amounts()
-		# print("Created payment entry {0}".format(payment.as_dict()))
 		payment.save()
 		return payment
 
@@ -361,10 +352,8 @@ class BankStatementTransactionEntry(Document):
 					continue
 				if doc.unallocated_amount == 0:
 					continue
-				print("Reconciling payment {0}".format(payment.reference_name))
 				self.update_payment_entry(payment)
 			else:
-				print("Submitting payment {0}".format(payment.reference_name))
 				if (payment.reference_type == "Payment Entry"):
 					if (payment.payment_reference):
 						doc.reference_no = payment.payment_reference
@@ -378,10 +367,6 @@ class BankStatementTransactionEntry(Document):
 		idx = 0
 		while idx < len(self.new_transaction_items):
 			entry = self.new_transaction_items[idx]
-			try:
-				print("Checking transaction {0}: {2} in {1} entries".format(idx, len(self.new_transaction_items), frappe.safe_decode(entry.description)))
-			except UnicodeEncodeError:
-				pass
 			idx += 1
 			if entry.reference_name is None:
 				continue
@@ -401,7 +386,6 @@ def get_matching_journal_entries(from_date, to_date, account, against, amount):
 								  where posting_date between %s and %s and account = %s and against = %s and debit = %s
 								  """
 	jv_entries = frappe.db.sql(query, (from_date, to_date, account, against, amount), as_dict=True)
-	# print("voucher query:{0}\n Returned {1} entries".format(query, len(jv_entries)))
 	return jv_entries
 
 
@@ -467,7 +451,6 @@ def get_transaction_entries(file_url, headers):
 	for row in rows:
 		if len(row) == 0 or row[0] is None or not row[0]:
 			continue
-		# print("Processing row {0}".format(row))
 		if header_index:
 			transaction = get_transaction_info(stmt_headers, header_index, row)
 			transactions.append(transaction)
