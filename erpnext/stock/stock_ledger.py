@@ -818,6 +818,9 @@ def get_previous_sle(args, for_update=False, packing_slip_sle=False):
 	else:
 		batch_wise_valuation = 0
 
+	# whitelisted methods (e.g. get_incoming_rate) pass client args here, and "conditions" is added to the query as SQL
+	args.pop("conditions", None)
+
 	args["name"] = args.get("sle", None) or ""
 	sle = get_stock_ledger_entries(
 		args,
@@ -849,8 +852,6 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 
 	if previous_sle.get("warehouse"):
 		conditions += " and warehouse = %(warehouse)s"
-	elif previous_sle.get("warehouse_condition"):
-		conditions += " and " + previous_sle.get("warehouse_condition")
 
 	if check_serial_no and previous_sle.get("serial_no"):
 		serial_nos = get_serial_nos(previous_sle.get("serial_no"))

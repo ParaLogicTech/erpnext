@@ -340,6 +340,21 @@ class TestStockLedger(FrappeTestCase):
 		})
 		self.assertEqual(previous_sle.name, self.get_ledger(in2).name)
 
+	def test_previous_sle_ignores_sql_conditions_in_args(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		args = {
+			"item_code": self.item_code,
+			"warehouse": WAREHOUSE,
+			"posting_date": self.day2,
+			"posting_time": "10:00:00",
+		}
+
+		# whitelisted methods (e.g. get_incoming_rate) pass client args through, so they must not reach the query as SQL
+		self.assertTrue(get_previous_sle({**args, "conditions": "1=0"}))
+
+		args.pop("warehouse")
+		self.assertTrue(get_previous_sle({**args, "warehouse_condition": "1=0"}))
+
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 		self.receive(10, 200, self.day2, "10:00:00")
