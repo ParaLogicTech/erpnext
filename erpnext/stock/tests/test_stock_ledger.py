@@ -152,10 +152,10 @@ class TestStockLedger(FrappeTestCase):
 		self.assertAlmostEqual(flt(self.get_ledger(issue).stock_value_difference), -value, places=2)
 		self.assertEqual(self.get_gl_balances(issue), {STOCK_ACCOUNT: -value, STOCK_ADJUSTMENT_ACCOUNT: value})
 
-	def make_perpetual_receipt(self, qty, rate):
+	def make_perpetual_receipt(self, qty, rate, item_code=None, **kwargs):
 		return make_purchase_receipt(company=PERPETUAL_COMPANY, warehouse=PERPETUAL_WAREHOUSE,
-			supplier_warehouse="Work In Progress - TCP1", item_code=self.item_code, qty=qty, rate=rate,
-			posting_date=self.day1, posting_time="10:00:00")
+			supplier_warehouse="Work In Progress - TCP1", item_code=item_code or self.item_code, qty=qty, rate=rate,
+			posting_date=self.day1, posting_time="10:00:00", **kwargs)
 
 	def test_same_timestamp_entries_follow_creation_order(self):
 		in1, in2, out = self.make_same_timestamp_entries()
@@ -827,3 +827,60 @@ class TestStockLedger(FrappeTestCase):
 		self.assert_ledger(reconciliation, 8, 150, 1200)
 		self.assert_ledger(out, 6, 150, 900)
 		self.assert_bin_qty(6)
+
+	def test_serial_no_issue_value_follows_landed_cost(self):
+		receipt = self.make_perpetual_receipt(2, 100, item_code=self.serial_item_code,
+			serial_no="_TSLE-LCV-SR-1\n_TSLE-LCV-SR-2")
+		out = self.issue(1, self.day2, "10:00:00", item_code=self.serial_item_code, serial_no="_TSLE-LCV-SR-1",
+			warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 100)
+
+		lcv = submit_landed_cost_voucher("Purchase Receipt", receipt.name, charges=50)
+
+		# a serial no goes out at the value it came in at, which the landed cost raised to 125
+		self.assert_issue_value(out, 125)
+		self.assert_ledger(out, 1, 125, 125)
+
+		lcv.cancel()
+
+		self.assert_issue_value(out, 100)
+
+	def test_serial_no_transfer_chain_follows_landed_cost(self):
+		target_warehouse = "Finished Goods - TCP1"
+		receipt = self.make_perpetual_receipt(2, 100, item_code=self.serial_item_code,
+			serial_no="_TSLE-CHAIN-SR-1\n_TSLE-CHAIN-SR-2")
+		transfer = make_stock_entry(item_code=self.serial_item_code, source=PERPETUAL_WAREHOUSE, target=target_warehouse,
+			qty=1, serial_no="_TSLE-CHAIN-SR-1", posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(1, self.day2, "11:00:00", item_code=self.serial_item_code, serial_no="_TSLE-CHAIN-SR-1",
+			warehouse=target_warehouse)
+
+		self.assertAlmostEqual(flt(self.get_ledger(transfer, warehouse=target_warehouse).incoming_rate), 100, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+
+		lcv = submit_landed_cost_voucher("Purchase Receipt", receipt.name, charges=50)
+
+		# the transfer takes the serial no's new value, and the issue in the target warehouse follows
+		self.assertAlmostEqual(flt(self.get_ledger(transfer, warehouse=target_warehouse).incoming_rate), 125, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -125, places=2)
+
+		lcv.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(transfer, warehouse=target_warehouse).incoming_rate), 100, places=2)
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+
+	def test_serial_no_issue_value_after_backdated_receipt_of_another_serial_no(self):
+		self.receive(1, 100, self.day1, "10:00:00", item_code=self.serial_item_code, serial_no="_TSLE-BD-SR-1")
+		out = self.issue(1, self.day2, "10:00:00", item_code=self.serial_item_code, serial_no="_TSLE-BD-SR-1")
+		self.assert_ledger(out, 0, 100, 0)
+
+		backdated = self.receive(1, 300, self.day1, "11:00:00", item_code=self.serial_item_code,
+			serial_no="_TSLE-BD-SR-2")
+
+		# the issued serial no keeps its own value; what's left is the other one
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+		self.assert_ledger(out, 1, 300, 300)
+
+		backdated.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
+		self.assert_ledger(out, 0, 100, 0)
