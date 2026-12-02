@@ -2565,6 +2565,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 				args: {
 					item_code: item.item_code,
 					company: doc.company,
+					doctype: doc.doctype,
 					customer: doc.customer,
 					supplier: doc.supplier,
 					blanket_order: item.blanket_order,
