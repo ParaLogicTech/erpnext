@@ -831,6 +831,7 @@ def make_asset_movement(assets: str | list, purpose: str | None = None):
 		frappe.throw(_("Atleast one asset has to be selected."))
 
 	asset_movement = frappe.new_doc("Asset Movement")
+	asset_movement.purpose = purpose
 	asset_movement.quantity = len(assets)
 	for asset in assets:
 		asset = frappe.get_doc("Asset", asset.get("name"))
