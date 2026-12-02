@@ -1,11 +1,11 @@
 // Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 // License: GNU General Public License v3. See license.txt
 
-cur_frm.add_fetch("employee", "employee_name", "employee_name");
-cur_frm.add_fetch("employee", "company", "company");
-
 frappe.ui.form.on("Leave Application", {
 	setup: function(frm) {
+		frm.add_fetch("employee", "employee_name", "employee_name");
+		frm.add_fetch("employee", "company", "company");
+
 		frm.set_query("leave_approver", function() {
 			return {
 				query: "erpnext.hr.doctype.department_approver.department_approver.get_approvers",
@@ -78,7 +78,7 @@ frappe.ui.form.on("Leave Application", {
 		if (frm.is_new()) {
 			frm.trigger("calculate_total_days");
 		}
-		cur_frm.set_intro("");
+		frm.set_intro("");
 		if (frm.doc.__islocal && !in_list(frappe.user_roles, "Employee")) {
 			frm.set_intro(__("Fill the form and save it"));
 		}

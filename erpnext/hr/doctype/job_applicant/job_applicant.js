@@ -3,10 +3,12 @@
 
 // For license information, please see license.txt
 
-// for communication
-cur_frm.email_field = "email_id";
-
 frappe.ui.form.on("Job Applicant", {
+	setup: function(frm) {
+		// for communication
+		frm.email_field = "email_id";
+	},
+
 	refresh: function(frm) {
 		if (!frm.doc.__islocal) {
 			if (frm.doc.__onload && frm.doc.__onload.job_offer) {

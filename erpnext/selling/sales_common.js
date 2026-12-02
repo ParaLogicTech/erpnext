@@ -535,7 +535,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 		var item = locals[cdt][cdn];
 		this.apply_pricing_rule_on_item(item);
 		this.calculate_taxes_and_totals();
-		cur_frm.refresh_fields();
+		this.frm.refresh_fields();
 	}
 
 	margin_type(doc, cdt, cdn) {
@@ -546,7 +546,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 		} else {
 			this.apply_pricing_rule_on_item(item, doc, cdt, cdn);
 			this.calculate_taxes_and_totals();
-			cur_frm.refresh_fields();
+			this.frm.refresh_fields();
 		}
 	}
 

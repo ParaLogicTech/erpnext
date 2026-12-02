@@ -1,8 +1,11 @@
 // Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and contributors
 // For license information, please see license.txt
-cur_frm.add_fetch("employee", "company", "company");
 
 frappe.ui.form.on("Attendance Request", {
+	setup: function(frm) {
+		frm.add_fetch("employee", "company", "company");
+	},
+
 	refresh: function(frm) {
 		erpnext.hide_company();
 	},

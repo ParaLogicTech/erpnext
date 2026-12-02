@@ -2,17 +2,11 @@
 // License: GNU General Public License v3. See license.txt
 {% include "erpnext/public/js/controllers/accounts.js" %}
 
-cur_frm.add_fetch("company", "default_letter_head", "letter_head");
-
-
-cur_frm.cscript.onload = function(doc, dt, dn) {
-	var e_tbl = doc.earnings || [];
-	var d_tbl = doc.deductions || [];
-	if (e_tbl.length == 0 && d_tbl.length == 0)
-		return function(r, rt) { refresh_many(["earnings", "deductions"]);};
-};
-
 frappe.ui.form.on("Salary Structure", {
+	setup: function(frm) {
+		frm.add_fetch("company", "default_letter_head", "letter_head");
+	},
+
 	onload: function(frm) {
 		frm.toggle_reqd(["payroll_frequency"], !frm.doc.salary_slip_based_on_timesheet),
 
@@ -69,6 +63,10 @@ frappe.ui.form.on("Salary Structure", {
 		fields_read_only.forEach(function(field) {
 			frappe.meta.get_docfield("Salary Detail", field, frm.doc.name).read_only = 1;
 		});
+	},
+
+	validate: function(frm) {
+		calculate_totals(frm.doc);
 	},
 
 	assign_to_employees: function(frm) {
@@ -187,10 +185,6 @@ var validate_date = function(frm, cdt, cdn) {
 };
 
 
-cur_frm.cscript.amount = function(doc, cdt, cdn) {
-	calculate_totals(doc, cdt, cdn);
-};
-
 var calculate_totals = function(doc) {
 	var tbl1 = doc.earnings || [];
 	var tbl2 = doc.deductions || [];
@@ -211,11 +205,6 @@ var calculate_totals = function(doc) {
 
 	refresh_many(["total_earning", "total_deduction", "net_pay"]);
 };
-
-cur_frm.cscript.validate = function(doc, cdt, cdn) {
-	calculate_totals(doc);
-};
-
 
 frappe.ui.form.on("Salary Detail", {
 	amount: function(frm) {

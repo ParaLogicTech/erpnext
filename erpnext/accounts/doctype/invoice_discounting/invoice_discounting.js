@@ -189,7 +189,7 @@ frappe.ui.form.on("Invoice Discounting", {
 
 	add_general_ledger_report_button: (frm) => {
 		if (frm.doc.docstatus === 1) {
-			cur_frm.add_custom_button(__("Accounting Ledger"), function() {
+			frm.add_custom_button(__("Accounting Ledger"), function() {
 				frappe.route_options = {
 					voucher_no: frm.doc.name,
 					from_date: frm.doc.posting_date,

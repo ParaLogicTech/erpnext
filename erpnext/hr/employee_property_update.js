@@ -28,8 +28,8 @@ frappe.ui.form.on(cur_frm.doctype, {
 			table = "transfer_details";
 		}
 		if (!table) {return;}
-		cur_frm.fields_dict[table].grid.wrapper.find(".grid-add-row").hide();
-		cur_frm.fields_dict[table].grid.add_custom_button(__("Add Row"), () => {
+		frm.fields_dict[table].grid.wrapper.find(".grid-add-row").hide();
+		frm.fields_dict[table].grid.add_custom_button(__("Add Row"), () => {
 			if (!frm.doc.employee) {
 				frappe.msgprint(__("Please select Employee"));
 				return;

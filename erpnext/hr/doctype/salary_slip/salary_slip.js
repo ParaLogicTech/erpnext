@@ -1,11 +1,11 @@
 // Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 // License: GNU General Public License v3. See license.txt
 
-cur_frm.add_fetch("employee", "company", "company");
-cur_frm.add_fetch("time_sheet", "total_hours", "working_hours");
-
 frappe.ui.form.on("Salary Slip", {
 	setup: function(frm) {
+		frm.add_fetch("employee", "company", "company");
+		frm.add_fetch("time_sheet", "total_hours", "working_hours");
+
 		$.each(["earnings", "deductions"], function(i, table_fieldname) {
 			frm.get_field(table_fieldname).grid.editable_fields = [
 				{fieldname: "salary_component", columns: 6},
@@ -81,8 +81,8 @@ frappe.ui.form.on("Salary Slip", {
 		frm.trigger("toggle_fields");
 
 		var salary_detail_fields = ["formula", "abbr", "statistical_component", "variable_based_on_taxable_salary"];
-		cur_frm.fields_dict["earnings"].grid.set_column_disp(salary_detail_fields, false);
-		cur_frm.fields_dict["deductions"].grid.set_column_disp(salary_detail_fields, false);
+		frm.fields_dict["earnings"].grid.set_column_disp(salary_detail_fields, false);
+		frm.fields_dict["deductions"].grid.set_column_disp(salary_detail_fields, false);
 
 		if (frm.doc.docstatus === 0) {
 			frm.add_custom_button(__("Update Salary Slip"), function() {

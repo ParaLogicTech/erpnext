@@ -37,31 +37,28 @@ frappe.listview_settings["Delivery Note"] = {
 					}
 				}
 
-				frappe.new_doc("Delivery Trip")
-					.then(() => {
-						// Empty out the child table before inserting new ones
-						cur_frm.set_value("delivery_stops", []);
+				frappe.model.with_doctype("Delivery Trip", () => {
+					let delivery_trip = frappe.model.get_new_doc("Delivery Trip");
 
-						// We don't want to use `map_current_doc` since it brings up
-						// the dialog to select more items. We just want the mapper
-						// function to be called.
-						frappe.call({
-							type: "POST",
-							method: "frappe.model.mapper.map_docs",
-							args: {
-								"method": "erpnext.stock.doctype.delivery_note.delivery_note.make_delivery_trip",
-								"source_names": docnames,
-								"target_doc": cur_frm.doc,
-							},
-							callback: function(r) {
-								if (!r.exc) {
-									frappe.model.sync(r.message);
-									cur_frm.dirty();
-									cur_frm.refresh();
-								}
-							},
-						});
+					// We don't want to use `map_current_doc` since it brings up
+					// the dialog to select more items. We just want the mapper
+					// function to be called.
+					frappe.call({
+						type: "POST",
+						method: "frappe.model.mapper.map_docs",
+						args: {
+							"method": "erpnext.stock.doctype.delivery_note.delivery_note.make_delivery_trip",
+							"source_names": docnames,
+							"target_doc": delivery_trip,
+						},
+						callback: function(r) {
+							if (!r.exc) {
+								let doc = frappe.model.sync(r.message)[0];
+								frappe.set_route("Form", doc.doctype, doc.name);
+							}
+						},
 					});
+				});
 			}
 		};
 
