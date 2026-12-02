@@ -1,6 +1,8 @@
 # Copyright (c) 2018, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -41,7 +43,7 @@ class AdditionalSalary(Document):
 
 
 @frappe.whitelist()
-def get_additional_salary_component(employee, start_date, end_date, component_type):
+def get_additional_salary_component(employee: str, start_date: str | datetime.date, end_date: str | datetime.date, component_type: str):
 	additional_components = frappe.db.sql("""
 		select salary_component, sum(amount) as amount, overwrite_salary_structure_amount, deduct_full_tax_on_selected_payroll_date
 		from `tabAdditional Salary`

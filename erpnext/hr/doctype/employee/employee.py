@@ -296,7 +296,7 @@ def get_timeline_data(doctype, name):
 
 
 @frappe.whitelist()
-def get_retirement_date(date_of_birth=None):
+def get_retirement_date(date_of_birth: str | None = None):
 	ret = {}
 	if date_of_birth:
 		try:
@@ -508,7 +508,7 @@ def get_company_standard_hours(company, date, standard_hours_field, non_standard
 
 
 @frappe.whitelist()
-def create_user(employee, user=None, email=None):
+def create_user(employee: str, user: str | None = None, email: str | None = None):
 	emp = frappe.get_doc("Employee", employee)
 
 	employee_name = emp.employee_name.split(" ")
@@ -557,7 +557,13 @@ def get_employee_emails(employee_list):
 
 
 @frappe.whitelist()
-def get_children(doctype, parent=None, company=None, is_root=False, is_tree=False):
+def get_children(
+	doctype: str,
+	parent: str | None = None,
+	company: str | None = None,
+	is_root: bool = False,
+	is_tree: bool = False,
+):
 	filters = [["company", "=", company]]
 	fields = ["name as value", "employee_name as title"]
 

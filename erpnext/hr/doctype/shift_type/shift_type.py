@@ -265,7 +265,11 @@ def process_auto_attendance_for_all_shifts():
 
 
 @frappe.whitelist()
-def update_shift_in_logs(process_attendance_after=None, last_sync_of_checkin=None, publish_progress=True):
+def update_shift_in_logs(
+	process_attendance_after: str | datetime.date | None = None,
+	last_sync_of_checkin: str | datetime.datetime | None = None,
+	publish_progress: bool = True,
+):
 	frappe.has_permission("Shift Type", "write", throw=True)
 
 	filters = {

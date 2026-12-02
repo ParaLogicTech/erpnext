@@ -32,7 +32,7 @@ class TrainingEvent(Document):
 
 
 @frappe.whitelist()
-def make_training_result(source_name, target_doc=None):
+def make_training_result(source_name: str, target_doc: str | Document | None = None):
 	from frappe.model.mapper import get_mapped_doc
 
 	def postprocess(source, target):
@@ -63,7 +63,7 @@ def make_training_result(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_training_feedback(source_name, target_doc=None):
+def make_training_feedback(source_name: str, target_doc: str | Document | None = None):
 	from frappe.model.mapper import get_mapped_doc
 
 	def postprocess(source, target):

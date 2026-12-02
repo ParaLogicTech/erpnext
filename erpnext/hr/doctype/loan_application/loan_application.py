@@ -56,7 +56,7 @@ class LoanApplication(Document):
 
 
 @frappe.whitelist()
-def make_loan(source_name, target_doc=None):
+def make_loan(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Loan Application", source_name, {
 		"Loan Application": {
 			"doctype": "Loan",

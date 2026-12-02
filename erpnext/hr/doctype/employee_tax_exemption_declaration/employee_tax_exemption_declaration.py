@@ -43,7 +43,7 @@ class EmployeeTaxExemptionDeclaration(Document):
 
 
 @frappe.whitelist()
-def make_proof_submission(source_name, target_doc=None):
+def make_proof_submission(source_name: str, target_doc: str | Document | None = None):
 	doclist = get_mapped_doc("Employee Tax Exemption Declaration", source_name, {
 		"Employee Tax Exemption Declaration": {
 			"doctype": "Employee Tax Exemption Proof Submission",

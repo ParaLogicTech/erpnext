@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -211,7 +213,7 @@ def get_leave_allocation_for_period(employee, leave_type, from_date, to_date):
 
 
 @frappe.whitelist()
-def get_carry_forwarded_leaves(employee, leave_type, date, carry_forward=None):
+def get_carry_forwarded_leaves(employee: str, leave_type: str, date: str | datetime.date, carry_forward: bool | None = None):
 	""" Returns carry forwarded leaves for the given employee """
 	unused_leaves = 0.0
 	previous_allocation = get_previous_allocation(date, leave_type, employee)

@@ -1,6 +1,8 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -496,7 +498,16 @@ def get_allocation_expiry(employee, leave_type, to_date, from_date):
 
 
 @frappe.whitelist()
-def get_number_of_leave_days(employee, leave_type, from_date, to_date, half_day=None, half_day_date=None, late_deduction=None, holiday_list=None):
+def get_number_of_leave_days(
+	employee: str,
+	leave_type: str,
+	from_date: str | datetime.date,
+	to_date: str | datetime.date,
+	half_day: bool | None = None,
+	half_day_date: str | datetime.date | None = None,
+	late_deduction: bool | None = None,
+	holiday_list: str | None = None,
+):
 	half_day = cint(half_day)
 	late_deduction = cint(late_deduction)
 
@@ -525,7 +536,7 @@ def get_number_of_leave_days(employee, leave_type, from_date, to_date, half_day=
 
 
 @frappe.whitelist()
-def get_number_of_late_days(employee, from_date, to_date):
+def get_number_of_late_days(employee: str, from_date: str | datetime.date, to_date: str | datetime.date):
 	late_days = frappe.db.sql("""
 		SELECT count(name)
 		FROM `tabAttendance`
@@ -542,7 +553,7 @@ def get_number_of_late_days(employee, from_date, to_date):
 
 
 @frappe.whitelist()
-def get_leave_details(employee, date):
+def get_leave_details(employee: str, date: str | datetime.date):
 	allocation_records = get_leave_allocation_records(employee, date)
 	leave_allocation = {}
 	for d in allocation_records:
@@ -579,7 +590,13 @@ def get_leave_details(employee, date):
 
 
 @frappe.whitelist()
-def get_leave_balance_on(employee, leave_type, date, to_date=None, consider_all_leaves_in_the_allocation_period=False):
+def get_leave_balance_on(
+	employee: str,
+	leave_type: str,
+	date: str | datetime.date,
+	to_date: str | datetime.date | None = None,
+	consider_all_leaves_in_the_allocation_period: bool = False,
+):
 	"""
 		Returns leave balance till date
 		:param employee: employee name
@@ -741,7 +758,7 @@ def get_leave_entries(employee, leave_type, from_date, to_date):
 
 
 @frappe.whitelist()
-def get_holidays(employee, from_date, to_date, holiday_list=None):
+def get_holidays(employee: str, from_date: str | datetime.date, to_date: str | datetime.date, holiday_list: str | None = None):
 	"""get holidays between two dates for the given employee"""
 	if not holiday_list:
 		holiday_list = get_holiday_list_for_employee(employee)
@@ -882,7 +899,7 @@ def add_holidays(events, start, end, employee, company):
 
 
 @frappe.whitelist()
-def get_mandatory_approval(doctype):
+def get_mandatory_approval(doctype: str):
 	mandatory = ""
 	if doctype == "Leave Application":
 		mandatory = frappe.db.get_single_value("HR Settings",
@@ -931,7 +948,7 @@ def get_approved_leaves_for_period(employee, leave_type, from_date, to_date):
 
 
 @frappe.whitelist()
-def get_leave_approver(employee):
+def get_leave_approver(employee: str):
 	leave_approver, department = frappe.db.get_value("Employee",
 		employee, ["leave_approver", "department"])
 

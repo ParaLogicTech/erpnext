@@ -96,7 +96,7 @@ class EmployeeBoardingController(Document):
 
 
 @frappe.whitelist()
-def get_onboarding_details(parent, parenttype):
+def get_onboarding_details(parent: str, parenttype: str):
 	return frappe.get_all("Employee Boarding Activity",
 		fields=["activity_name", "role", "user", "required_for_employee_creation", "description", "task_weight"],
 		filters={"parent": parent, "parenttype": parenttype},
@@ -104,7 +104,7 @@ def get_onboarding_details(parent, parenttype):
 
 
 @frappe.whitelist()
-def get_boarding_status(project):
+def get_boarding_status(project: str | None):
 	status = "Pending"
 	if project:
 		doc = frappe.get_doc("Project", project)
@@ -170,7 +170,7 @@ def get_employee_transfer_fieldnames():
 
 
 @frappe.whitelist()
-def get_employee_field_property(employee, fieldname):
+def get_employee_field_property(employee: str | None, fieldname: str | None):
 	if employee and fieldname:
 		field = frappe.get_meta("Employee").get_field(fieldname)
 		value = frappe.db.get_value("Employee", employee, fieldname)
@@ -508,7 +508,7 @@ def get_previous_claimed_amount(employee, payroll_period, non_pro_rata=False, co
 
 
 @frappe.whitelist()
-def get_all_nodes(method, company):
+def get_all_nodes(method: str, company: str | None):
 	"""Recursively gets all data from nodes"""
 	method = frappe.get_attr(method)
 

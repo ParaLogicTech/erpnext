@@ -147,7 +147,7 @@ class EmployeeAdvance(AccountsController):
 
 
 @frappe.whitelist()
-def get_due_advance_amount(employee, posting_date):
+def get_due_advance_amount(employee: str, posting_date: str):
 	employee_due_amount = frappe.get_all("Employee Advance",
 		filters={"employee": employee, "docstatus": 1, "posting_date": ("<=", posting_date)},
 		fields=["advance_amount", "paid_amount"])
@@ -155,7 +155,7 @@ def get_due_advance_amount(employee, posting_date):
 
 
 @frappe.whitelist()
-def get_unclaimed_advances(employee, advance_account):
+def get_unclaimed_advances(employee: str, advance_account: str | None):
 	return frappe.db.sql("""
 		select 'Employee Advance' as reference_type, name as reference_name, posting_date, paid_amount,
 			balance_amount as advance_amount, purpose as remarks, project
@@ -166,7 +166,7 @@ def get_unclaimed_advances(employee, advance_account):
 
 
 @frappe.whitelist()
-def get_advance_details(employee_advance):
+def get_advance_details(employee_advance: str):
 	details = frappe.db.sql("""
 		select name as employee_advance, posting_date, advance_account, paid_amount as advance_paid,
 			balance_amount as unclaimed_amount, balance_amount as allocated_amount
@@ -177,7 +177,7 @@ def get_advance_details(employee_advance):
 
 
 @frappe.whitelist()
-def make_bank_entry(dt, dn, is_advance_return=False):
+def make_bank_entry(dt: str, dn: str, is_advance_return: bool = False):
 	from erpnext.accounts.doctype.journal_entry.journal_entry import get_default_bank_cash_account
 
 	if not frappe.has_permission("Journal Entry", "write"):
@@ -223,7 +223,7 @@ def make_bank_entry(dt, dn, is_advance_return=False):
 
 
 @frappe.whitelist()
-def make_multiple_bank_entries(names):
+def make_multiple_bank_entries(names: str | list):
 	from erpnext.accounts.doctype.journal_entry.journal_entry import get_default_bank_cash_account
 
 	if not frappe.has_permission("Journal Entry", "write"):

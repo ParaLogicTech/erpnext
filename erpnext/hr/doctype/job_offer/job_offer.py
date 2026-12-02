@@ -67,7 +67,7 @@ def get_staffing_plan_detail(designation, company, offer_date):
 
 
 @frappe.whitelist()
-def make_employee(source_name, target_doc=None):
+def make_employee(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.personal_email = frappe.db.get_value("Job Applicant", source.job_applicant, "email_id")
 	doc = get_mapped_doc("Job Offer", source_name, {

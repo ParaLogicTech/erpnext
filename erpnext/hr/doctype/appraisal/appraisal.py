@@ -65,7 +65,7 @@ class Appraisal(Document):
 
 
 @frappe.whitelist()
-def fetch_appraisal_template(source_name, target_doc=None):
+def fetch_appraisal_template(source_name: str, target_doc: str | Document | None = None):
 	target_doc = get_mapped_doc("Appraisal Template", source_name, {
 		"Appraisal Template": {
 			"doctype": "Appraisal",

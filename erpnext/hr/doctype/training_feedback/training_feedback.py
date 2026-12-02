@@ -51,7 +51,7 @@ class TrainingFeedback(Document):
 
 
 @frappe.whitelist()
-def trigger_training_feedback_notification(training_feedback):
+def trigger_training_feedback_notification(training_feedback: str):
 	doc = frappe.get_doc("Training Feedback", training_feedback)
 	doc.check_permission("write")
 	doc.trigger_training_feedback_notification()

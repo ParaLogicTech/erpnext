@@ -3,6 +3,8 @@
 
 # For license information, please see license.txt
 
+import datetime
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -21,8 +23,13 @@ class LeaveBlockList(Document):
 
 
 @frappe.whitelist()
-def get_applicable_block_dates(from_date, to_date, employee=None,
-	company=None, all_lists=False):
+def get_applicable_block_dates(
+	from_date: str | datetime.date,
+	to_date: str | datetime.date,
+	employee: str | None = None,
+	company: str | None = None,
+	all_lists: bool = False,
+):
 	block_dates = []
 	for block_list in get_applicable_block_lists(employee, company, all_lists):
 		block_dates.extend(frappe.db.sql("""select block_date, reason
