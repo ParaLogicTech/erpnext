@@ -27,7 +27,7 @@ frappe.ui.form.on("Delivery Note", {
 			frm.add_custom_button(__("Credit Note"), function() {
 				frappe.model.open_mapped_doc({
 					method: "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice",
-					frm: cur_frm,
+					frm: frm,
 				});
 			}, __("Create"));
 		}

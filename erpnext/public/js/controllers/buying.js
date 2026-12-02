@@ -395,8 +395,8 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 		return frappe.call({
 			method: "erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher.get_landed_cost_voucher",
 			args: {
-				"dt": cur_frm.doc.doctype,
-				"dn": cur_frm.doc.name,
+				"dt": this.frm.doc.doctype,
+				"dn": this.frm.doc.name,
 			},
 			callback: function(r) {
 				var doclist = frappe.model.sync(r.message);
@@ -429,10 +429,11 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 	}
 
 	link_to_mrs() {
+		const frm = this.frm;
 		var my_items = [];
-		for (var i in cur_frm.doc.items) {
-			if (!cur_frm.doc.items[i].material_request) {
-				my_items.push(cur_frm.doc.items[i].item_code);
+		for (var i in frm.doc.items) {
+			if (!frm.doc.items[i].material_request) {
+				my_items.push(frm.doc.items[i].item_code);
 			}
 		}
 		frappe.call({
@@ -446,30 +447,30 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 				}
 				else {
 					var i = 0;
-					var item_length = cur_frm.doc.items.length;
+					var item_length = frm.doc.items.length;
 					while (i < item_length) {
-						var qty = cur_frm.doc.items[i].qty;
+						var qty = frm.doc.items[i].qty;
 						(r.message[0] || []).forEach(function(d) {
-							if (d.qty > 0 && qty > 0 && cur_frm.doc.items[i].item_code == d.item_code && !cur_frm.doc.items[i].material_request_item)
+							if (d.qty > 0 && qty > 0 && frm.doc.items[i].item_code == d.item_code && !frm.doc.items[i].material_request_item)
 							{
-								cur_frm.doc.items[i].material_request = d.mr_name;
-								cur_frm.doc.items[i].material_request_item = d.mr_item;
+								frm.doc.items[i].material_request = d.mr_name;
+								frm.doc.items[i].material_request_item = d.mr_item;
 								var my_qty = Math.min(qty, d.qty);
 								qty = qty - my_qty;
 								d.qty = d.qty  - my_qty;
-								cur_frm.doc.items[i].stock_qty = my_qty * cur_frm.doc.items[i].conversion_factor;
-								cur_frm.doc.items[i].qty = my_qty;
+								frm.doc.items[i].stock_qty = my_qty * frm.doc.items[i].conversion_factor;
+								frm.doc.items[i].qty = my_qty;
 
-								frappe.msgprint("Assigning " + d.mr_name + " to " + d.item_code + " (row " + cur_frm.doc.items[i].idx + ")");
+								frappe.msgprint("Assigning " + d.mr_name + " to " + d.item_code + " (row " + frm.doc.items[i].idx + ")");
 								if (qty > 0)
 								{
 									frappe.msgprint("Splitting " + qty + " units of " + d.item_code);
-									var newrow = frappe.model.add_child(cur_frm.doc, cur_frm.doc.items[i].doctype, "items");
+									var newrow = frappe.model.add_child(frm.doc, frm.doc.items[i].doctype, "items");
 									item_length++;
 
-									for (var key in cur_frm.doc.items[i])
+									for (var key in frm.doc.items[i])
 									{
-										newrow[key] = cur_frm.doc.items[i][key];
+										newrow[key] = frm.doc.items[i][key];
 									}
 
 									newrow.idx = item_length;
@@ -485,7 +486,6 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 						i++;
 					}
 					refresh_field("items");
-					//cur_frm.save();
 				}
 			},
 		});

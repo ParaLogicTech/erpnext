@@ -7,6 +7,8 @@ frappe.provide("erpnext.taxes.flags");
 
 frappe.ui.form.on(cur_frm.doctype, {
 	setup: function(frm) {
+		Object.assign(frm.cscript, erpnext.taxes.form_methods);
+
 		// set conditional display for rate column in taxes
 		// $(frm.wrapper).on('grid-row-render', function(e, grid_row) {
 		// 	if(in_list(['Sales Taxes and Charges', 'Purchase Taxes and Charges'], grid_row.doc.doctype)) {
@@ -93,8 +95,8 @@ frappe.ui.form.on("Sales Invoice Payment", {
 });
 
 frappe.ui.form.on("Sales Invoice", {
-	payment_terms_template: function() {
-		cur_frm.trigger("disable_due_date");
+	payment_terms_template: function(frm) {
+		frm.trigger("disable_due_date");
 	},
 });
 
@@ -105,14 +107,14 @@ frappe.ui.form.on("Purchase Invoice", {
 		}, "outgoing");
 	},
 
-	payment_terms_template: function() {
-		cur_frm.trigger("disable_due_date");
+	payment_terms_template: function(frm) {
+		frm.trigger("disable_due_date");
 	},
 });
 
 frappe.ui.form.on("Payment Schedule", {
-	payment_schedule_remove: function() {
-		cur_frm.trigger("disable_due_date");
+	payment_schedule_remove: function(frm) {
+		frm.trigger("disable_due_date");
 	},
 
 });
@@ -125,217 +127,220 @@ frappe.ui.form.on("Salary Structure", {
 	},
 });
 
-cur_frm.cscript.account_head = function(doc, cdt, cdn) {
-	let d = locals[cdt][cdn];
-	if (!d.charge_type && d.account_head) {
-		frappe.msgprint(__("Please select Charge Type first"));
-		frappe.model.set_value(cdt, cdn, "account_head", "");
-	} else if (d.account_head) {
-		return frappe.call({
-			type: "GET",
-			method: "erpnext.accounts.doctype.account.account.get_tax_account_details",
-			args: {
-				account_head: d.account_head,
-			},
-			callback: function(r) {
-				if (r.message) {
-					frappe.model.set_value(cdt, cdn, "description", r.message.account_name);
-					frappe.model.set_value(cdt, cdn, "exclude_from_item_tax_amount", cint(r.message.exclude_from_item_tax_amount));
+// methods the tax table handlers call on frm.cscript, added in setup since not every form has a controller
+erpnext.taxes.form_methods = {
+	account_head: function(doc, cdt, cdn) {
+		let d = locals[cdt][cdn];
+		if (!d.charge_type && d.account_head) {
+			frappe.msgprint(__("Please select Charge Type first"));
+			frappe.model.set_value(cdt, cdn, "account_head", "");
+		} else if (d.account_head) {
+			return frappe.call({
+				type: "GET",
+				method: "erpnext.accounts.doctype.account.account.get_tax_account_details",
+				args: {
+					account_head: d.account_head,
+				},
+				callback: function(r) {
+					if (r.message) {
+						frappe.model.set_value(cdt, cdn, "description", r.message.account_name);
+						frappe.model.set_value(cdt, cdn, "exclude_from_item_tax_amount", cint(r.message.exclude_from_item_tax_amount));
 
-					if (["Actual", "Manual"].includes(d.charge_type)) {
-						frappe.model.set_value(cdt, cdn, "rate", flt(r.message.tax_rate) || 0);
-					} else {
-						frappe.model.set_value(cdt, cdn, "rate", 0);
+						if (["Actual", "Manual"].includes(d.charge_type)) {
+							frappe.model.set_value(cdt, cdn, "rate", flt(r.message.tax_rate) || 0);
+						} else {
+							frappe.model.set_value(cdt, cdn, "rate", 0);
+						}
 					}
-				}
-			},
-		});
-	}
-};
-
-cur_frm.cscript.validate_taxes_and_charges = function(cdt, cdn) {
-	var d = locals[cdt][cdn];
-	var msg = "";
-
-	if (d.account_head && !d.description) {
-		// set description from account head
-		d.description = d.account_head.split(" - ").slice(0, -1).join(" - ");
-	}
-
-	if (!d.charge_type && (d.row_id || d.rate || d.tax_amount)) {
-		msg = __("Please select Charge Type first");
-		d.row_id = "";
-		d.rate = d.tax_amount = 0.0;
-	} else if ((d.charge_type !== "On Previous Row Amount" && d.charge_type !== "On Previous Row Total") && d.row_id) {
-		msg = __("Can refer row only if the charge type is 'On Previous Row Amount' or 'Previous Row Total'");
-		d.row_id = "";
-	} else if ((d.charge_type == "On Previous Row Amount" || d.charge_type == "On Previous Row Total") && d.row_id) {
-		if (d.idx == 1) {
-			msg = __("Cannot select charge type as 'On Previous Row Amount' or 'On Previous Row Total' for first row");
-			d.charge_type = "";
-		} else if (!d.row_id) {
-			msg = __("Please specify a valid Row ID for row {0} in table {1}", [d.idx, __(d.doctype)]);
-			d.row_id = "";
-		} else if (d.row_id && d.row_id >= d.idx) {
-			msg = __("Cannot refer row number greater than or equal to current row number for this Charge type");
-			d.row_id = "";
+				},
+			});
 		}
-	}
-	if (msg) {
-		frappe.validated = false;
-		refresh_field("taxes");
-		frappe.throw(msg);
-	}
+	},
 
-};
+	validate_taxes_and_charges: function(cdt, cdn) {
+		var d = locals[cdt][cdn];
+		var msg = "";
 
-cur_frm.cscript.validate_inclusive_tax = function(tax) {
-	var actual_type_error = function() {
-		var msg = __("Actual/Weighted Distribution/Manual type tax cannot be included in Item rate in row {0}", [tax.idx]);
-		frappe.throw(msg);
-	};
+		if (d.account_head && !d.description) {
+			// set description from account head
+			d.description = d.account_head.split(" - ").slice(0, -1).join(" - ");
+		}
 
-	var on_previous_row_error = function(row_range) {
-		var msg = __("For row {0} in {1}. To include {2} in Item rate, rows {3} must also be included",
-			[tax.idx, __(tax.doctype), tax.charge_type, row_range]);
-		frappe.throw(msg);
-	};
-
-	if (cint(tax.included_in_print_rate)) {
-		if (tax.charge_type === "Actual" || tax.charge_type === "Weighted Distribution" || tax.charge_type === "Manual") {
-			// inclusive tax cannot be of type Actual
-			actual_type_error();
-		} else if (tax.charge_type == "On Previous Row Amount"
-			&& !cint(this.frm.doc["taxes"][tax.row_id - 1].included_in_print_rate)
-		) {
-			// referred row should also be an inclusive tax
-			on_previous_row_error(tax.row_id);
-		} else if (tax.charge_type == "On Previous Row Total") {
-			var taxes_not_included = $.map(this.frm.doc["taxes"].slice(0, tax.row_id),
-				function(t) { return cint(t.included_in_print_rate) ? null : t; });
-			if (taxes_not_included.length > 0) {
-				// all rows above this tax should be inclusive
-				on_previous_row_error(tax.row_id == 1 ? "1" : "1 - " + tax.row_id);
+		if (!d.charge_type && (d.row_id || d.rate || d.tax_amount)) {
+			msg = __("Please select Charge Type first");
+			d.row_id = "";
+			d.rate = d.tax_amount = 0.0;
+		} else if ((d.charge_type !== "On Previous Row Amount" && d.charge_type !== "On Previous Row Total") && d.row_id) {
+			msg = __("Can refer row only if the charge type is 'On Previous Row Amount' or 'Previous Row Total'");
+			d.row_id = "";
+		} else if ((d.charge_type == "On Previous Row Amount" || d.charge_type == "On Previous Row Total") && d.row_id) {
+			if (d.idx == 1) {
+				msg = __("Cannot select charge type as 'On Previous Row Amount' or 'On Previous Row Total' for first row");
+				d.charge_type = "";
+			} else if (!d.row_id) {
+				msg = __("Please specify a valid Row ID for row {0} in table {1}", [d.idx, __(d.doctype)]);
+				d.row_id = "";
+			} else if (d.row_id && d.row_id >= d.idx) {
+				msg = __("Cannot refer row number greater than or equal to current row number for this Charge type");
+				d.row_id = "";
 			}
-		} else if (tax.category == "Valuation") {
-			frappe.throw(__("Valuation type charges can not marked as Inclusive"));
 		}
-	}
-};
-
-cur_frm.cscript.set_manual_distribution = function(doc, cdt, cdn) {
-	var me = this;
-	var tax_row = frappe.get_doc(cdt, cdn);
-	if (!tax_row) {
-		return;
-	}
-
-	var company_currency = this.get_company_currency();
-
-	var itemised_rows = [];
-	$.each(me.frm.doc.items || [], function(i, item_row) {
-		var item_key = item_row.item_code || item_row.item_name;
-		var tax_amount = flt(JSON.parse(tax_row.manual_distribution_detail || "{}")[item_key]);
-
-		var current_row = itemised_rows.filter(d => (d.item_code || d.item_name) === item_key);
-		if (current_row && current_row.length) {
-			current_row = current_row[0];
-		} else {
-			current_row = {
-				item_code: item_row.item_code,
-				item_name: item_row.item_name,
-				net_amount: 0,
-				tax_amount: tax_amount,
-				currency: me.frm.doc.calculate_tax_on_company_currency ? company_currency : me.frm.doc.currency,
-			};
-			itemised_rows.push(current_row);
+		if (msg) {
+			frappe.validated = false;
+			refresh_field("taxes");
+			frappe.throw(msg);
 		}
 
-		current_row.net_amount += me.frm.doc.calculate_tax_on_company_currency ? item_row.base_net_amount : item_row.net_amount;
-	});
+	},
 
-	let table_data = [];
+	validate_inclusive_tax: function(tax) {
+		var actual_type_error = function() {
+			var msg = __("Actual/Weighted Distribution/Manual type tax cannot be included in Item rate in row {0}", [tax.idx]);
+			frappe.throw(msg);
+		};
 
-	var dialog = new frappe.ui.Dialog({
-		title: __("Manual Distribution for {0}", [tax_row.description]),
-		size: "extra-large",
-		fields: [
-			{label: __("Items"), fieldname: "items", fieldtype: "Table", data: table_data,
-				get_data: () => table_data,
-				cannot_add_rows: true, in_place_edit: true,
-				fields: [
-					{
-						label: __("Item Code"),
-						fieldname: "item_code",
-						fieldtype: "Link",
-						options: "Item",
-						read_only: 1,
-						in_list_view: 1,
-						columns: 6,
-					},
-					{
-						label: __("Item Name"),
-						fieldname: "item_name",
-						fieldtype: "Data",
-						read_only: 1,
-						in_list_view: 0,
-						columns: 4,
-					},
-					{
-						label: __("Net Amount"),
-						fieldtype: "Currency",
-						options: "currency",
-						fieldname: "net_amount",
-						read_only: 1,
-						in_list_view: 1,
-						columns: 2,
-					},
-					{
-						label: __(tax_row.description),
-						fieldtype: "Currency",
-						options: "currency",
-						fieldname: "tax_amount",
-						in_list_view: 1,
-						columns: 2,
-					},
-				],
-			},
-		],
-	});
+		var on_previous_row_error = function(row_range) {
+			var msg = __("For row {0} in {1}. To include {2} in Item rate, rows {3} must also be included",
+				[tax.idx, __(tax.doctype), tax.charge_type, row_range]);
+			frappe.throw(msg);
+		};
 
-	dialog.fields_dict.items.df.data = itemised_rows;
-	table_data = dialog.fields_dict.items.df.data;
-	dialog.fields_dict.items.grid.refresh();
+		if (cint(tax.included_in_print_rate)) {
+			if (tax.charge_type === "Actual" || tax.charge_type === "Weighted Distribution" || tax.charge_type === "Manual") {
+				// inclusive tax cannot be of type Actual
+				actual_type_error();
+			} else if (tax.charge_type == "On Previous Row Amount"
+				&& !cint(this.frm.doc["taxes"][tax.row_id - 1].included_in_print_rate)
+			) {
+				// referred row should also be an inclusive tax
+				on_previous_row_error(tax.row_id);
+			} else if (tax.charge_type == "On Previous Row Total") {
+				var taxes_not_included = $.map(this.frm.doc["taxes"].slice(0, tax.row_id),
+					function(t) { return cint(t.included_in_print_rate) ? null : t; });
+				if (taxes_not_included.length > 0) {
+					// all rows above this tax should be inclusive
+					on_previous_row_error(tax.row_id == 1 ? "1" : "1 - " + tax.row_id);
+				}
+			} else if (tax.category == "Valuation") {
+				frappe.throw(__("Valuation type charges can not marked as Inclusive"));
+			}
+		}
+	},
 
-	dialog.show();
-	dialog.set_primary_action(__("Update"), function() {
-		var updated_items = this.get_values()["items"];
-		$.each(updated_items || [], function(i, d) {
-			var item_key = d.item_code || d.item_name;
-			var distribution_detail = JSON.parse(tax_row.manual_distribution_detail || "{}");
-			distribution_detail[item_key] = flt(d.tax_amount);
-			tax_row.manual_distribution_detail = JSON.stringify(distribution_detail);
+	set_manual_distribution: function(doc, cdt, cdn) {
+		var me = this;
+		var tax_row = frappe.get_doc(cdt, cdn);
+		if (!tax_row) {
+			return;
+		}
+
+		var company_currency = this.get_company_currency();
+
+		var itemised_rows = [];
+		$.each(me.frm.doc.items || [], function(i, item_row) {
+			var item_key = item_row.item_code || item_row.item_name;
+			var tax_amount = flt(JSON.parse(tax_row.manual_distribution_detail || "{}")[item_key]);
+
+			var current_row = itemised_rows.filter(d => (d.item_code || d.item_name) === item_key);
+			if (current_row && current_row.length) {
+				current_row = current_row[0];
+			} else {
+				current_row = {
+					item_code: item_row.item_code,
+					item_name: item_row.item_name,
+					net_amount: 0,
+					tax_amount: tax_amount,
+					currency: me.frm.doc.calculate_tax_on_company_currency ? company_currency : me.frm.doc.currency,
+				};
+				itemised_rows.push(current_row);
+			}
+
+			current_row.net_amount += me.frm.doc.calculate_tax_on_company_currency ? item_row.base_net_amount : item_row.net_amount;
 		});
 
-		me.frm.dirty();
-		me.calculate_taxes_and_totals();
-		dialog.hide();
-	});
+		let table_data = [];
+
+		var dialog = new frappe.ui.Dialog({
+			title: __("Manual Distribution for {0}", [tax_row.description]),
+			size: "extra-large",
+			fields: [
+				{label: __("Items"), fieldname: "items", fieldtype: "Table", data: table_data,
+					get_data: () => table_data,
+					cannot_add_rows: true, in_place_edit: true,
+					fields: [
+						{
+							label: __("Item Code"),
+							fieldname: "item_code",
+							fieldtype: "Link",
+							options: "Item",
+							read_only: 1,
+							in_list_view: 1,
+							columns: 6,
+						},
+						{
+							label: __("Item Name"),
+							fieldname: "item_name",
+							fieldtype: "Data",
+							read_only: 1,
+							in_list_view: 0,
+							columns: 4,
+						},
+						{
+							label: __("Net Amount"),
+							fieldtype: "Currency",
+							options: "currency",
+							fieldname: "net_amount",
+							read_only: 1,
+							in_list_view: 1,
+							columns: 2,
+						},
+						{
+							label: __(tax_row.description),
+							fieldtype: "Currency",
+							options: "currency",
+							fieldname: "tax_amount",
+							in_list_view: 1,
+							columns: 2,
+						},
+					],
+				},
+			],
+		});
+
+		dialog.fields_dict.items.df.data = itemised_rows;
+		table_data = dialog.fields_dict.items.df.data;
+		dialog.fields_dict.items.grid.refresh();
+
+		dialog.show();
+		dialog.set_primary_action(__("Update"), function() {
+			var updated_items = this.get_values()["items"];
+			$.each(updated_items || [], function(i, d) {
+				var item_key = d.item_code || d.item_name;
+				var distribution_detail = JSON.parse(tax_row.manual_distribution_detail || "{}");
+				distribution_detail[item_key] = flt(d.tax_amount);
+				tax_row.manual_distribution_detail = JSON.stringify(distribution_detail);
+			});
+
+			me.frm.dirty();
+			me.calculate_taxes_and_totals();
+			dialog.hide();
+		});
+	},
 };
 
 if (!erpnext.taxes.flags[cur_frm.cscript.tax_table]) {
 	erpnext.taxes.flags[cur_frm.cscript.tax_table] = true;
 
 	frappe.ui.form.on(cur_frm.cscript.tax_table, "row_id", function(frm, cdt, cdn) {
-		cur_frm.cscript.validate_taxes_and_charges(cdt, cdn);
+		frm.cscript.validate_taxes_and_charges(cdt, cdn);
 	});
 
 	frappe.ui.form.on(cur_frm.cscript.tax_table, "rate", function(frm, cdt, cdn) {
-		cur_frm.cscript.validate_taxes_and_charges(cdt, cdn);
+		frm.cscript.validate_taxes_and_charges(cdt, cdn);
 	});
 
 	frappe.ui.form.on(cur_frm.cscript.tax_table, "tax_amount", function(frm, cdt, cdn) {
-		cur_frm.cscript.validate_taxes_and_charges(cdt, cdn);
+		frm.cscript.validate_taxes_and_charges(cdt, cdn);
 	});
 
 	frappe.ui.form.on(cur_frm.cscript.tax_table, "charge_type", function(frm, cdt, cdn) {
@@ -365,8 +370,8 @@ if (!erpnext.taxes.flags[cur_frm.cscript.tax_table]) {
 	frappe.ui.form.on(cur_frm.cscript.tax_table, "included_in_print_rate", function(frm, cdt, cdn) {
 		var tax = frappe.get_doc(cdt, cdn);
 		try {
-			cur_frm.cscript.validate_taxes_and_charges(cdt, cdn);
-			cur_frm.cscript.validate_inclusive_tax(tax);
+			frm.cscript.validate_taxes_and_charges(cdt, cdn);
+			frm.cscript.validate_inclusive_tax(tax);
 		} catch (e) {
 			tax.included_in_print_rate = 0;
 			refresh_field("included_in_print_rate", tax.name, tax.parentfield);

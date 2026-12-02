@@ -12,6 +12,14 @@ erpnext.buying.SupplierQuotationController = class SupplierQuotationController e
 			"Subscription": "Subscription",
 		};
 
+		this.frm.set_query("project", "items", function() {
+			return {
+				filters: [
+					["Project", "status", "not in", "Completed, Cancelled"],
+				],
+			};
+		});
+
 		super.setup();
 	}
 
@@ -20,12 +28,12 @@ erpnext.buying.SupplierQuotationController = class SupplierQuotationController e
 		super.refresh();
 		if (this.frm.doc.docstatus === 1) {
 			if (frappe.model.can_create("Purchase Order")) {
-				this.frm.add_custom_button(__("Purchase Order"), this.make_purchase_order,
+				this.frm.add_custom_button(__("Purchase Order"), () => this.make_purchase_order(),
 					__("Create"));
 			}
 
 			if (frappe.model.can_create("Quotation")) {
-				this.frm.add_custom_button(__("Quotation"), this.make_quotation,
+				this.frm.add_custom_button(__("Quotation"), () => this.make_quotation(),
 					__("Create"));
 			}
 
@@ -75,13 +83,13 @@ erpnext.buying.SupplierQuotationController = class SupplierQuotationController e
 	make_purchase_order() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.buying.doctype.supplier_quotation.supplier_quotation.make_purchase_order",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 	make_quotation() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.buying.doctype.supplier_quotation.supplier_quotation.make_quotation",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 
 	}
@@ -89,12 +97,3 @@ erpnext.buying.SupplierQuotationController = class SupplierQuotationController e
 
 // for backward compatibility: combine new and previous states
 extend_cscript(cur_frm.cscript, new erpnext.buying.SupplierQuotationController({frm: cur_frm}));
-
-cur_frm.fields_dict["items"].grid.get_field("project").get_query
-	= function(doc, cdt, cdn) {
-		return {
-			filters: [
-				["Project", "status", "not in", "Completed, Cancelled"],
-			],
-		};
-	};

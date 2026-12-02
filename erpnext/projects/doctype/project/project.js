@@ -774,14 +774,16 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			item_code: me.frm.doc.item_code,
 			serial_no: me.frm.doc.serial_no,
 			item_serial_no: me.frm.doc.serial_no,
-		}).then(r => {
-			if (items_fieldname) {
-				cur_frm.doc[items_fieldname] = [];
-				let child = cur_frm.add_child(items_fieldname, {
-					project: me.frm.doc.name,
-				});
-				cur_frm.refresh_field(items_fieldname);
+		}, (doc) => {
+			// called with the new document before its form opens (a quick entry passes its dialog instead)
+			if (!items_fieldname || doc.doctype !== doctype) {
+				return;
 			}
+
+			let child_doctype = frappe.meta.get_docfield(doctype, items_fieldname).options;
+			doc[items_fieldname] = [];
+			let child = frappe.model.add_child(doc, child_doctype, items_fieldname);
+			child.project = me.frm.doc.name;
 		});
 	}
 

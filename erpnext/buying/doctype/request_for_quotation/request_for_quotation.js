@@ -4,10 +4,10 @@
 
 {% include 'erpnext/public/js/controllers/buying.js' %};
 
-cur_frm.add_fetch("contact", "email_id", "email_id");
-
 frappe.ui.form.on("Request for Quotation", {
 	setup: function(frm) {
+		frm.add_fetch("contact", "email_id", "email_id");
+
 		frm.custom_make_buttons = {
 			"Supplier Quotation": "Create",
 		};

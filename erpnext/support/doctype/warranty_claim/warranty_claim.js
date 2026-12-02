@@ -22,6 +22,44 @@ frappe.ui.form.on("Warranty Claim", {
 		frm.add_fetch("serial_no", "customer_name", "customer_name");
 		frm.add_fetch("item_code", "item_name", "item_name");
 		frm.add_fetch("item_code", "description", "description");
+
+		frm.set_query("serial_no", function(doc) {
+			var cond = [];
+			var filter = [
+				["Serial No", "docstatus", "!=", 2],
+			];
+			if (doc.item_code) {
+				cond = ["Serial No", "item_code", "=", doc.item_code];
+				filter.push(cond);
+			}
+			if (doc.customer) {
+				cond = ["Serial No", "customer", "=", doc.customer];
+				filter.push(cond);
+			}
+			return {
+				filters: filter,
+			};
+		});
+
+		frm.set_query("item_code", function(doc) {
+			if (doc.serial_no) {
+				return {
+					doctype: "Serial No",
+					fields: "item_code",
+					filters: {
+						name: doc.serial_no,
+					},
+				};
+			}
+			else {
+				return {
+					filters: [
+						["Item", "docstatus", "!=", 2],
+						["Item", "disabled", "=", 0],
+					],
+				};
+			}
+		});
 	},
 	onload: function(frm) {
 		if (!frm.doc.status) {
@@ -46,57 +84,19 @@ erpnext.support.WarrantyClaim = class WarrantyClaim extends frappe.ui.form.Contr
 	refresh() {
 		frappe.dynamic_link = {doc: this.frm.doc, fieldname: "customer", doctype: "Customer"};
 
-		if (!cur_frm.doc.__islocal
-			&& (cur_frm.doc.status == "Open" || cur_frm.doc.status == "Work In Progress")) {
-			cur_frm.add_custom_button(__("Maintenance Visit"),
-				this.make_maintenance_visit);
+		if (!this.frm.doc.__islocal
+			&& (this.frm.doc.status == "Open" || this.frm.doc.status == "Work In Progress")) {
+			this.frm.add_custom_button(__("Maintenance Visit"),
+				() => this.make_maintenance_visit());
 		}
 	}
 
 	make_maintenance_visit() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.support.doctype.warranty_claim.warranty_claim.make_maintenance_visit",
-			frm: cur_frm,
+			frm: this.frm,
 		});
 	}
 };
 
 extend_cscript(cur_frm.cscript, new erpnext.support.WarrantyClaim({frm: cur_frm}));
-
-cur_frm.fields_dict["serial_no"].get_query = function(doc, cdt, cdn) {
-	var cond = [];
-	var filter = [
-		["Serial No", "docstatus", "!=", 2],
-	];
-	if (doc.item_code) {
-		cond = ["Serial No", "item_code", "=", doc.item_code];
-		filter.push(cond);
-	}
-	if (doc.customer) {
-		cond = ["Serial No", "customer", "=", doc.customer];
-		filter.push(cond);
-	}
-	return {
-		filters: filter,
-	};
-};
-
-cur_frm.fields_dict["item_code"].get_query = function(doc, cdt, cdn) {
-	if (doc.serial_no) {
-		return {
-			doctype: "Serial No",
-			fields: "item_code",
-			filters: {
-				name: doc.serial_no,
-			},
-		};
-	}
-	else {
-		return {
-			filters: [
-				["Item", "docstatus", "!=", 2],
-				["Item", "disabled", "=", 0],
-			],
-		};
-	}
-};

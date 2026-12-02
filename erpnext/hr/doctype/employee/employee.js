@@ -82,7 +82,7 @@ erpnext.hr.EmployeeController = class EmployeeController extends frappe.ui.form.
 	}
 
 	date_of_birth() {
-		return cur_frm.call({
+		return this.frm.call({
 			method: "get_retirement_date",
 			args: {date_of_birth: this.frm.doc.date_of_birth},
 		});

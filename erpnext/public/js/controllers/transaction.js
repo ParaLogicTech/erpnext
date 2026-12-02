@@ -119,50 +119,50 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "rate", function(frm, cdt, cdn) {
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "tax_amount", function(frm, cdt, cdn) {
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "base_tax_amount", function(frm, cdt, cdn) {
 			if (flt(frm.doc.conversion_rate) > 0.0) {
 				var tax = locals[cdt][cdn];
 				tax.tax_amount = flt(tax.base_tax_amount) / flt(frm.doc.conversion_rate);
-				cur_frm.cscript.calculate_taxes_and_totals();
+				frm.cscript.calculate_taxes_and_totals();
 			}
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "row_id", function(frm, cdt, cdn) {
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "included_in_print_rate", function(frm, cdt, cdn) {
-			cur_frm.cscript.set_dynamic_labels();
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.set_dynamic_labels();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, "apply_on_net_amount", function(frm, cdt, cdn) {
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.cscript.tax_table, {
 			taxes_remove: function(frm, cdt, cdn) {
-				cur_frm.cscript.set_dynamic_labels();
-				cur_frm.cscript.calculate_taxes_and_totals();
+				frm.cscript.set_dynamic_labels();
+				frm.cscript.calculate_taxes_and_totals();
 			},
 		});
 
 		frappe.ui.form.on(this.frm.doctype, "calculate_tax_on_company_currency", function(frm, cdt, cdn) {
-			cur_frm.cscript.calculate_taxes_and_totals();
+			frm.cscript.calculate_taxes_and_totals();
 		});
 
 		frappe.ui.form.on(this.frm.doctype, "apply_discount_on", function(frm) {
 			if (frm.doc.additional_discount_percentage) {
 				frm.trigger("additional_discount_percentage");
 			} else {
-				cur_frm.cscript.calculate_taxes_and_totals();
+				frm.cscript.calculate_taxes_and_totals();
 			}
 		});
 
@@ -279,7 +279,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 			this.frm.set_query("recurring_print_format", function(doc) {
 				return {
 					filters: [
-						["Print Format", "doc_type", "=", cur_frm.doctype],
+						["Print Format", "doc_type", "=", doc.doctype],
 					],
 				};
 			});
@@ -1595,7 +1595,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 				item_grid.set_column_disp(fname, me.frm.doc.currency != company_currency, true);
 		});
 
-		var show_exclusive = (cur_frm.doc.taxes || []).filter(function(d) {return d.included_in_print_rate === 1;}).length;
+		var show_exclusive = (me.frm.doc.taxes || []).filter(function(d) {return d.included_in_print_rate === 1;}).length;
 
 		$.each([
 			"tax_exclusive_price_list_rate", "tax_exclusive_rate", "tax_exclusive_amount",
@@ -1617,8 +1617,8 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 				item_grid.set_column_disp(fname, (show_exclusive && (me.frm.doc.currency != company_currency)), true);
 		});
 
-		var apply_taxes_on_retail = (cur_frm.doc.items || []).filter(d => cint(d.apply_taxes_on_retail)).length;
-		var show_net = cint(cur_frm.doc.discount_amount) || apply_taxes_on_retail || show_exclusive;
+		var apply_taxes_on_retail = (me.frm.doc.items || []).filter(d => cint(d.apply_taxes_on_retail)).length;
+		var show_net = cint(me.frm.doc.discount_amount) || apply_taxes_on_retail || show_exclusive;
 
 		$.each(["taxable_rate", "taxable_amount", "net_rate", "net_amount"], function(i, fname) {
 			if (frappe.meta.get_docfield(item_grid.doctype, fname))
