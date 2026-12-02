@@ -22,8 +22,13 @@ class ItemTemplateCannotHaveStock(frappe.ValidationError):
 
 
 @frappe.whitelist()
-def get_variant(template, args=None, variant=None, manufacturer=None,
-	manufacturer_part_no=None):
+def get_variant(
+	template: str,
+	args: str | dict | None = None,
+	variant: str | None = None,
+	manufacturer: str | None = None,
+	manufacturer_part_no: str | None = None,
+):
 	"""Validates Attributes and their Values, then looks for an exactly
 		matching Item Variant
 
@@ -167,7 +172,7 @@ def find_variant(template, args, variant_item_code=None):
 
 
 @frappe.whitelist()
-def create_variant(item, args):
+def create_variant(item: str, args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -369,7 +374,7 @@ def evaluate_variant_naming_format(naming_format, abbreviations, values):
 
 
 @frappe.whitelist()
-def create_variant_doc_for_quick_entry(template, args):
+def create_variant_doc_for_quick_entry(template: str, args: str):
 	variant_based_on = frappe.db.get_value("Item", template, "variant_based_on")
 	args = json.loads(args)
 	if variant_based_on == "Manufacturer":

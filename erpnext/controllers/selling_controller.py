@@ -1359,7 +1359,7 @@ class SellingController(TransactionController):
 
 
 @frappe.whitelist()
-def update_customer_name_from_master(doctype, name):
+def update_customer_name_from_master(doctype: str, name: str):
 	from erpnext.accounts.party import get_party_name
 
 	if doctype not in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
@@ -1399,7 +1399,7 @@ def update_customer_name_from_master(doctype, name):
 
 
 @frappe.whitelist()
-def update_applies_to_details_from_master(doctype, name):
+def update_applies_to_details_from_master(doctype: str, name: str):
 	if doctype not in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
 		frappe.throw(_("DocType {0} not allowed").format(doctype))
 

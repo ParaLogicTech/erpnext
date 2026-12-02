@@ -4,6 +4,7 @@ from collections import OrderedDict
 
 import frappe
 from frappe import _
+from frappe.model.document import Document
 from frappe.utils import (
 	cint,
 	clean_whitespace,
@@ -1367,7 +1368,7 @@ class TransactionController(StockController):
 
 
 @frappe.whitelist()
-def get_default_taxes_and_charges(master_doctype, tax_template=None, company=None):
+def get_default_taxes_and_charges(master_doctype: str, tax_template: str | None = None, company: str | None = None):
 	if not company:
 		return {}
 
@@ -1385,7 +1386,7 @@ def get_default_taxes_and_charges(master_doctype, tax_template=None, company=Non
 
 
 @frappe.whitelist()
-def get_taxes_and_charges(master_doctype, master_name, for_payment_entry=False):
+def get_taxes_and_charges(master_doctype: str, master_name: str | None, for_payment_entry: bool = False):
 	if not master_name:
 		return
 	from frappe.model import child_table_fields, default_fields
@@ -1485,7 +1486,7 @@ def set_invoice_as_overdue():
 
 
 @frappe.whitelist()
-def update_child_items(parent_doctype, parent_name, data):
+def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	from frappe.model.workflow import WorkflowPermissionError, get_workflow_name, is_transition_condition_satisfied
 
 	from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list, validate_bundled_item_list
@@ -1757,7 +1758,7 @@ def update_child_items(parent_doctype, parent_name, data):
 
 
 @frappe.whitelist()
-def add_multiple_items(item_codes, target_doc, items_field="items"):
+def add_multiple_items(item_codes: str | list, target_doc: str | Document, items_field: str = "items"):
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 

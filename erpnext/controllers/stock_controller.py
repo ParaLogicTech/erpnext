@@ -737,7 +737,7 @@ def get_voucherwise_gl_entries(stock_vouchers):
 
 
 @frappe.whitelist()
-def update_item_qty_from_availability(items):
+def update_item_qty_from_availability(items: str | list):
 	if isinstance(items, str):
 		items = json.loads(items)
 

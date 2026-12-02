@@ -440,7 +440,7 @@ class AccountsController(TransactionBase):
 		unlink_voucher_from_payments(self.doctype, self.name, validate_permission="Order")
 
 	@frappe.whitelist()
-	def set_advances(self, include_unallocated=True, against_project=None):
+	def set_advances(self, include_unallocated: bool = True, against_project: str | None = None):
 		"""Returns list of advances against Account, Party, Reference"""
 		self.set("advances", [])
 		if self.get("is_return"):
