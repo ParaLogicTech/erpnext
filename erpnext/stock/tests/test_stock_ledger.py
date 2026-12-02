@@ -4,6 +4,12 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, nowdate
 
+from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
+	make_purchase_invoice as create_purchase_invoice,
+)
+from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return as make_sales_invoice_return
+from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.controllers import stock_controller
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
@@ -663,12 +669,15 @@ class TestStockLedger(FrappeTestCase):
 		return_doc.items[0].qty = qty
 		if return_doc.items[0].meta.has_field("received_qty"):
 			return_doc.items[0].received_qty = qty
-		return_doc.set_posting_time = 1
-		return_doc.posting_date = posting_date
-		return_doc.posting_time = posting_time
-		return_doc.insert()
-		return_doc.submit()
-		return return_doc
+		return self.submit_at(return_doc, posting_date, posting_time)
+
+	def submit_at(self, doc, posting_date, posting_time):
+		doc.set_posting_time = 1
+		doc.posting_date = posting_date
+		doc.posting_time = posting_time
+		doc.insert()
+		doc.submit()
+		return doc
 
 	def get_stock_queue(self, voucher):
 		return frappe.parse_json(frappe.db.get_value("Stock Ledger Entry", self.get_ledger(voucher).name, "stock_queue"))
@@ -884,3 +893,64 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assertAlmostEqual(flt(self.get_ledger(out).stock_value_difference), -100, places=2)
 		self.assert_ledger(out, 0, 100, 0)
+
+	def test_sales_invoice_return_rate_follows_invoice(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		sales_invoice = self.submit_at(create_sales_invoice(item_code=self.item_code, qty=4, rate=150, update_stock=1,
+			do_not_save=True), self.day2, "10:00:00")
+		sales_return = self.make_return(make_sales_invoice_return(sales_invoice.name), -2, self.day2, "11:00:00")
+
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 100, places=2)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 150, places=2)
+		self.assert_ledger(sales_return, 18, 150, 2700)
+
+		backdated.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 100, places=2)
+		self.assert_ledger(sales_return, 8, 100, 800)
+
+	def test_purchase_invoice_return_rate_follows_landed_cost(self):
+		purchase_invoice = self.submit_at(create_purchase_invoice(update_stock=1, company=PERPETUAL_COMPANY,
+			warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+			expense_account="_Test Account Cost for Goods Sold - TCP1", item_code=self.item_code, qty=10, rate=100,
+			do_not_save=True), self.day1, "10:00:00")
+		debit_note = self.make_return(make_debit_note(purchase_invoice.name), -2, self.day2, "10:00:00")
+		self.assertAlmostEqual(flt(self.get_ledger(debit_note).stock_value_difference), -200, places=2)
+
+		lcv = submit_landed_cost_voucher("Purchase Invoice", purchase_invoice.name, charges=50)
+
+		# returned at the invoice's new rate
+		self.assertAlmostEqual(flt(self.get_ledger(debit_note).stock_value_difference), -210, places=2)
+		self.assert_ledger(debit_note, 8, 105, 840)
+
+		lcv.cancel()
+
+		self.assertAlmostEqual(flt(self.get_ledger(debit_note).stock_value_difference), -200, places=2)
+
+	def test_debit_note_revalues_receipt_and_reposts_later_entries(self):
+		receipt = self.make_perpetual_receipt(10, 100)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		invoice = make_purchase_invoice(receipt.name)
+		invoice.insert()
+		self.assertEqual(invoice.revalue_purchase_receipt, 0)
+		invoice.submit()
+		self.assert_issue_value(out, 400)
+
+		# a debit note without stock lowers what the receipt was billed at: 1000 less 100
+		debit_note = make_debit_note(invoice.name)
+		debit_note.items[0].qty = -1
+		debit_note.insert()
+		self.assertEqual(debit_note.revalue_purchase_receipt, 1)
+		debit_note.submit()
+
+		self.assert_ledger(receipt, 10, 90, 900)
+		self.assert_issue_value(out, 360)
+
+		debit_note.cancel()
+
+		self.assert_ledger(receipt, 10, 100, 1000)
+		self.assert_issue_value(out, 400)
