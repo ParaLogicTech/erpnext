@@ -19,12 +19,22 @@ $.extend(erpnext, {
 	},
 
 	toggle_naming_series: function(frm) {
+		if (!frm) {
+			// fallback for apps that don't pass the form yet
+			frm = cur_frm; // nosemgrep: frappe-cur-frm-usage
+		}
+
 		if (frm.fields_dict.naming_series && !frm.doc.__islocal) {
 			frm.toggle_display("naming_series", false);
 		}
 	},
 
 	hide_company: function(frm) {
+		if (!frm) {
+			// fallback for apps that don't pass the form yet
+			frm = cur_frm; // nosemgrep: frappe-cur-frm-usage
+		}
+
 		if (frm.fields_dict.company) {
 			let companies = Object.keys(locals[":Company"] || {});
 			let company_user_permissions = frappe.defaults.get_user_permissions()["Company"];
