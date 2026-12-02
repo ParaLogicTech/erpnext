@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 from frappe.core.doctype.notification_count.notification_count import get_all_notification_count
+from frappe.model.document import Document
 from frappe.regional.regional import validate_mobile_no
 from frappe.utils import cint, combine_datetime, flt, getdate, now_datetime, validate_email_address
 from payments.utils import get_payment_gateway_controller
@@ -222,7 +223,7 @@ class PaymentRequest(AccountsController):
 			frappe.throw(_("Payment Account is mandatory for Payment Gateway Request"))
 
 	@frappe.whitelist()
-	def set_missing_values(self, for_validate=False):
+	def set_missing_values(self, for_validate: bool = False):
 		self.set_reference_document_details()
 		self.set_payment_gateway_details()
 		self.set_pos_fields()
@@ -912,7 +913,7 @@ def get_payment_gateway_account(company, currency, payment_gateway=None):
 
 
 @frappe.whitelist()
-def get_payment_gateway_account_details(payment_gateway_account):
+def get_payment_gateway_account_details(payment_gateway_account: str | None):
 	doc = frappe.get_cached_doc("Payment Gateway Account", payment_gateway_account) if payment_gateway_account else frappe._dict()
 
 	expiry_date_allowed = 0
@@ -939,13 +940,13 @@ def get_payment_gateway_account_details(payment_gateway_account):
 
 
 @frappe.whitelist()
-def get_reference_document_details(reference_doctype, reference_name, exclude=None):
+def get_reference_document_details(reference_doctype: str, reference_name: str, exclude: str | None = None):
 	reference_doc = frappe.get_doc(reference_doctype, reference_name)
 	return PaymentRequest.get_reference_document_details(reference_doc, exclude=exclude)
 
 
 @frappe.whitelist()
-def trigger_payment_request_notification(payment_request):
+def trigger_payment_request_notification(payment_request: str):
 	doc = frappe.get_doc("Payment Request", payment_request)
 	doc.check_permission("read")
 	doc.trigger_payment_request_notification()
@@ -957,13 +958,13 @@ def trigger_payment_request_notification(payment_request):
 
 
 @frappe.whitelist()
-def make_payment_entry(payment_request):
+def make_payment_entry(payment_request: str):
 	doc = frappe.get_doc("Payment Request", payment_request)
 	return doc.create_payment_entry(submit=False)
 
 
 @frappe.whitelist()
-def make_payment_order(source_name, target_doc=None):
+def make_payment_order(source_name: str, target_doc: str | Document | None = None):
 	from frappe.model.mapper import get_mapped_doc
 
 	def set_missing_values(source, target):

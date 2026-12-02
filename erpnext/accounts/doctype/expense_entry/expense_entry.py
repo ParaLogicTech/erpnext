@@ -522,7 +522,7 @@ def has_duplicate_bill_no(bill_no: str, supplier: str, exclude: str | None = Non
 
 
 @frappe.whitelist()
-def get_supplier_details(supplier):
+def get_supplier_details(supplier: str | None):
 	out = frappe._dict()
 
 	supplier_doc = frappe.get_cached_doc("Supplier", supplier) if supplier else frappe._dict()
@@ -533,7 +533,7 @@ def get_supplier_details(supplier):
 
 
 @frappe.whitelist()
-def get_exchange_rates(bill_dates, from_currency, to_currency):
+def get_exchange_rates(bill_dates: str | list, from_currency: str, to_currency: str):
 	if isinstance(bill_dates, str):
 		bill_dates = json.loads(bill_dates)
 

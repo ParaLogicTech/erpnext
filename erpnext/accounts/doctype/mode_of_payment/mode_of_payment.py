@@ -46,11 +46,11 @@ class ModeofPayment(Document):
 
 @frappe.whitelist()
 def get_mode_of_payment_account(
-	mode_of_payment,
-	company,
-	pos_profile=None,
-	override_till_account=True,
-	direction="incoming",
+	mode_of_payment: str | None,
+	company: str,
+	pos_profile: str | None = None,
+	override_till_account: bool = True,
+	direction: str = "incoming",
 ):
 	account = None
 

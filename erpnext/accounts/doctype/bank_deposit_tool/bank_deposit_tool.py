@@ -468,7 +468,7 @@ class BankDepositTool(Document):
 		return out
 
 	@frappe.whitelist()
-	def submit_deposit_entry(self, selected_row_names):
+	def submit_deposit_entry(self, selected_row_names: str | list):
 		je = self.make_deposit_journal_entry(selected_row_names)
 		je.is_system_generated = 1
 		je.insert()
@@ -484,7 +484,7 @@ class BankDepositTool(Document):
 		return je.name
 
 	@frappe.whitelist()
-	def make_deposit_entry(self, selected_row_names):
+	def make_deposit_entry(self, selected_row_names: str | list):
 		je = self.make_deposit_journal_entry(selected_row_names)
 		je.set_amounts_in_company_currency()
 		je.set_total_debit_credit()
