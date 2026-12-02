@@ -137,8 +137,6 @@ class StockReconciliation(StockController):
 		self.validation_messages = []
 		unique_combinations = []
 
-		frappe.db.get_default("currency")
-
 		for row_num, row in enumerate(self.items):
 			key = (row.item_code, row.warehouse, cstr(row.batch_no))
 			# find duplicates

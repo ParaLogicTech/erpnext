@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext import get_company_currency
 from erpnext.accounts.report.utils import convert
 
 
@@ -72,7 +73,7 @@ def get_opp_by_lead_source(from_date, to_date, company):
 	)
 
 	if opportunities:
-		default_currency = frappe.get_cached_value("Global Defaults", "None", "default_currency")
+		default_currency = get_company_currency(company)
 
 		cp_opportunities = [
 			dict(
@@ -122,7 +123,7 @@ def get_pipeline_data(from_date, to_date, company):
 	)
 
 	if opportunities:
-		default_currency = frappe.get_cached_value("Global Defaults", "None", "default_currency")
+		default_currency = get_company_currency(company)
 
 		cp_opportunities = [
 			dict(
