@@ -69,7 +69,8 @@ def get_loyalty_program_details_with_points(customer, loyalty_program=None, expi
 
 
 @frappe.whitelist()
-def get_loyalty_program_details(customer, loyalty_program=None, expiry_date=None, company=None, silent=False, include_expired_entry=False):
+def get_loyalty_program_details(customer: str, loyalty_program: str | None = None, expiry_date: str | None = None,
+		company: str | None = None, silent: bool = False, include_expired_entry: bool = False):
 	lp_details = frappe._dict()
 
 	if not loyalty_program:
