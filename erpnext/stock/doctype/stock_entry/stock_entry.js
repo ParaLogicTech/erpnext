@@ -290,7 +290,7 @@ frappe.ui.form.on("Stock Entry", {
 			frappe.call({
 				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
 				args: {
-					"args": {
+					"warehouse_args": {
 						"item_code": child.item_code,
 						"warehouse": cstr(child.s_warehouse) || cstr(child.t_warehouse),
 						"batch_no": child.batch_no,
@@ -880,7 +880,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			frappe.call({
 				method: "erpnext.stock.doctype.stock_entry_type.stock_entry_type.get_stock_entry_type_details",
 				args: {
-					args: args,
+					entry_args: args,
 				},
 				callback: function(r) {
 					if (!r.exc) {
@@ -933,7 +933,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			return this.frm.call({
 				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_item_expense_accounts",
 				args: {
-					args: args,
+					entry_args: args,
 				},
 				callback: function(r) {
 					if (!r.exc) {

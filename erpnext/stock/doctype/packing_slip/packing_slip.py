@@ -1603,11 +1603,8 @@ def get_package_type_details(package_type: str, args: str | dict):
 
 
 @frappe.whitelist()
-def get_item_details(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_item_details(item_args: str | dict):
+	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 
 	if not args.item_code:

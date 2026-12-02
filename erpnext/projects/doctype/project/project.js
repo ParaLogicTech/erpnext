@@ -512,7 +512,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		return frappe.call({
 			method: "erpnext.projects.doctype.project.project.get_customer_details",
 			args: {
-				args: {
+				customer_args: {
 					doctype: me.frm.doc.doctype,
 					company: me.frm.doc.company,
 					customer: me.frm.doc.customer,
@@ -540,7 +540,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		return frappe.call({
 			method: "erpnext.projects.doctype.project.project.get_bill_to_details",
 			args: {
-				args: {
+				bill_to_args: {
 					doctype: me.frm.doc.doctype,
 					company: me.frm.doc.company,
 					customer: me.frm.doc.customer,

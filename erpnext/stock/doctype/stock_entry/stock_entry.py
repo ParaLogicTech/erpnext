@@ -2011,11 +2011,8 @@ def get_expired_batch_items():
 
 
 @frappe.whitelist()
-def get_warehouse_details(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_warehouse_details(warehouse_args: str | dict):
+	args = frappe.parse_json(warehouse_args)
 
 	ret = {}
 	if args.warehouse and args.item_code:
@@ -2078,11 +2075,8 @@ def get_expense_account(
 
 
 @frappe.whitelist()
-def get_item_expense_accounts(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_item_expense_accounts(entry_args: str | dict):
+	args = frappe.parse_json(entry_args)
 
 	expense_account_item = {}
 	for d in args.get("items"):

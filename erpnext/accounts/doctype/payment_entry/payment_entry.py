@@ -2,7 +2,6 @@
 # For license information, please see license.txt
 
 import datetime
-import json
 
 import frappe
 from crm.crm.utils import get_primary_address, get_primary_contact, render_address
@@ -1358,9 +1357,8 @@ def validate_inclusive_tax(tax, doc):
 
 
 @frappe.whitelist()
-def get_outstanding_reference_documents(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
+def get_outstanding_reference_documents(reference_args: str | dict):
+	args = frappe.parse_json(reference_args)
 
 	party_type = args.get("party_type")
 	party = args.get("party")

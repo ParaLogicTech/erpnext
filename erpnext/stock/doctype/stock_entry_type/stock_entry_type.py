@@ -1,8 +1,6 @@
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import json
-
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -14,13 +12,10 @@ class StockEntryType(Document):
 
 
 @frappe.whitelist()
-def get_stock_entry_type_details(args: str | dict):
+def get_stock_entry_type_details(entry_args: str | dict):
 	from erpnext.stock.doctype.stock_entry.stock_entry import get_item_expense_accounts
 
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+	args = frappe.parse_json(entry_args)
 	if not args.stock_entry_type:
 		frappe.throw(_("Stock Entry Type is mandatory"))
 
