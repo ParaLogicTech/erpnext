@@ -176,7 +176,7 @@ def get_place_of_supply(party_details, doctype):
 
 
 @frappe.whitelist()
-def get_regional_address_details(party_details: str | frappe._dict | dict, doctype: str | None, company: str | None,
+def get_regional_address_details(party_details: str | dict, doctype: str | None, company: str | None,
 		return_taxes: bool | None = None):
 
 	if isinstance(party_details, str):

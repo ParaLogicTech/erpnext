@@ -305,8 +305,7 @@ def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=
 
 	# set and split batch lines
 	updated_rows = []
-	# frappe._dict, not dict: get_sufficient_batch_or_fifo adds to it, and its type check copies plain dicts
-	batches_used = frappe._dict()
+	batches_used = {}
 	for d in doc.get("items"):
 		updated_rows.append(d)
 		if not row_condtion(d):
@@ -370,7 +369,7 @@ def get_sufficient_batch_or_fifo(
 	warehouse: str | None,
 	qty: float = 1.0,
 	conversion_factor: float = 1.0,
-	batches_used: str | frappe._dict | dict | None = None,
+	batches_used: str | dict | None = None,
 	include_empty_batch: bool = False,
 	precision: int | None = None,
 	include_unselected_batches: bool = False,

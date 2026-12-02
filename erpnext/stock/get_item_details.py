@@ -1661,7 +1661,7 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_serial_no(args: str | frappe._dict | dict, serial_nos: str | None = None, sales_order: str | None = None):
+def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: str | None = None):
 	serial_no = None
 	if isinstance(args, str):
 		args = json.loads(args)
@@ -1691,7 +1691,7 @@ def update_party_blanket_order(args, out):
 
 
 @frappe.whitelist()
-def get_blanket_order_details(args: str | frappe._dict | dict):
+def get_blanket_order_details(args: str | dict):
 	if isinstance(args, str):
 		args = frappe._dict(json.loads(args))
 
