@@ -96,7 +96,6 @@ class PaymentEntry(AccountsController):
 		self.set_remarks()
 
 	def on_submit(self):
-		self.setup_party_account_field()
 		if self.difference_amount:
 			frappe.throw(_("Difference Amount must be zero"))
 		self.make_gl_entries()
@@ -108,7 +107,6 @@ class PaymentEntry(AccountsController):
 		self.set_status()
 
 	def on_cancel(self):
-		self.setup_party_account_field()
 		self.make_gl_entries(cancel=1)
 		self.update_expense_claim()
 		self.set_missing_reference_details()
@@ -250,7 +248,7 @@ class PaymentEntry(AccountsController):
 				doc.unlink_advance_entries(self.doctype, self.name)
 
 	@frappe.whitelist()
-	def set_missing_values(self, for_validate=False):
+	def set_missing_values(self, for_validate: bool | None = False):
 		if self.payment_type == "Internal Transfer":
 			for field in ("party", "party_balance", "total_allocated_amount", "base_total_allocated_amount", "unallocated_amount"):
 				self.set(field, None)

@@ -55,6 +55,27 @@ class TestLoyaltyProgram(FrappeTestCase):
 		for d in [si_redeem, si_original]:
 			d.cancel()
 
+	def test_paid_amount_after_redemption_save(self):
+		frappe.db.set_value("Customer", "Test Loyalty Customer", "loyalty_program", "Test Single Loyalty")
+		si_original = create_sales_invoice_record()
+		si_original.insert()
+		si_original.submit()
+
+		si_redeem = create_sales_invoice_record()
+		si_redeem.redeem_loyalty_points = 1
+		si_redeem.loyalty_points = get_points_earned(si_original)
+		# the form sets loyalty_amount before saving
+		conversion_factor = frappe.db.get_value("Loyalty Program", "Test Single Loyalty", "conversion_factor")
+		si_redeem.loyalty_amount = flt(si_redeem.loyalty_points * conversion_factor)
+		si_redeem.insert()
+
+		self.assertTrue(si_redeem.loyalty_amount)
+		self.assertEqual(si_redeem.paid_amount, si_redeem.loyalty_amount)
+		self.assertEqual(si_redeem.paid_amount, frappe.db.get_value("Sales Invoice", si_redeem.name, "paid_amount"))
+
+		si_redeem.delete()
+		si_original.cancel()
+
 	def test_loyalty_points_earned_multiple_tier(self):
 		frappe.db.set_value("Customer", "Test Loyalty Customer", "loyalty_program", "Test Multiple Loyalty")
 		# assign multiple tier program to the customer

@@ -296,7 +296,7 @@ class StockEntry(TransactionController):
 			allowance_type=None, from_doctype=from_doctype, row_names=row_names)
 
 	@frappe.whitelist()
-	def auto_select_batches(self, postprocess=True, exclude_item_codes=None):
+	def auto_select_batches(self, postprocess: bool | None = True, exclude_item_codes: list | None = None):
 		auto_select_and_split_batches(
 			self,
 			warehouse_field="s_warehouse",
@@ -1015,10 +1015,10 @@ class StockEntry(TransactionController):
 			job_doc.set_transferred_qty(update_status=True)
 
 		if self.work_order:
-			self.pro_doc = frappe.get_doc("Work Order", self.work_order)
-			_validate_work_order(self.pro_doc)
-			self.pro_doc.run_method("update_status", from_doctype=self.doctype)
-			self.pro_doc.notify_update()
+			work_order = frappe.get_doc("Work Order", self.work_order)
+			_validate_work_order(work_order)
+			work_order.run_method("update_status", from_doctype=self.doctype)
+			work_order.notify_update()
 
 		# Rejected / Loss Qty
 		if self.purpose in ("Material Issue", "Material Transfer"):
@@ -1030,7 +1030,7 @@ class StockEntry(TransactionController):
 				work_order.notify_update()
 
 	@frappe.whitelist()
-	def get_item_details(self, args=None, for_update=False):
+	def get_item_details(self, args: str | dict | None = None, for_update: bool | None = False):
 		if isinstance(args, str):
 			args = json.loads(args)
 
@@ -1104,7 +1104,7 @@ class StockEntry(TransactionController):
 		return out
 
 	@frappe.whitelist()
-	def set_item_cost_centers(self, row=None):
+	def set_item_cost_centers(self, row: str | None = None):
 		for d in self.get("items"):
 			if d.get("item_code") and (not row or d.name == row):
 				d.cost_center = get_default_cost_center(d.item_code, {
@@ -1122,7 +1122,7 @@ class StockEntry(TransactionController):
 			make_stock_in_entry(self.outgoing_stock_entry, self)
 
 	@frappe.whitelist()
-	def get_items(self, auto_select_batches=False):
+	def get_items(self, auto_select_batches: bool | None = False):
 		auto_select_batches = cint(auto_select_batches)
 
 		self.set("items", [])
