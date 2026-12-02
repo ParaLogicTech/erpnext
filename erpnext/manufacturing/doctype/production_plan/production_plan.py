@@ -426,7 +426,7 @@ class ProductionPlan(Document):
 
 
 @frappe.whitelist()
-def download_raw_materials(doc: str | frappe._dict | dict):
+def download_raw_materials(doc: str | dict):
 	item_list = [["Item Code", "Description", "Stock UOM", "Required Qty", "Warehouse",
 		"projected Qty", "Actual Qty"]]
 
@@ -631,7 +631,7 @@ def get_bin_details(row: str | dict, company: str, for_warehouse: str | None = N
 
 
 @frappe.whitelist()
-def get_items_for_material_requests(doc: str | frappe._dict | dict, ignore_existing_ordered_qty: bool | None = None):
+def get_items_for_material_requests(doc: str | dict, ignore_existing_ordered_qty: bool | None = None):
 	if isinstance(doc, str):
 		doc = frappe._dict(json.loads(doc))
 

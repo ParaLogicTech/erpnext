@@ -1662,7 +1662,7 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_serial_no(args: str | frappe._dict | dict, serial_nos: str | None = None, sales_order: str | None = None):
+def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: str | None = None):
 	serial_no = None
 	if isinstance(args, str):
 		args = json.loads(args)

@@ -966,7 +966,7 @@ def validate_bom_no(item, bom_no):
 
 
 @frappe.whitelist()
-def get_children(doctype: str, parent: str | None = None, is_root: bool = False, **filters):
+def get_children(doctype: str, parent: str | None = None, is_root: str | bool | None = False, **filters):
 	is_root = sbool(is_root)
 
 	if not parent or parent == "BOM":

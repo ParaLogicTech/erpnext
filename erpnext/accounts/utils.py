@@ -326,7 +326,7 @@ def get_count_on(account, fieldname, date):
 
 
 @frappe.whitelist()
-def add_ac(account_args: frappe._dict | dict | None = None):
+def add_ac(account_args: dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
 	args = account_args or frappe.local.form_dict
@@ -357,7 +357,7 @@ def add_ac(account_args: frappe._dict | dict | None = None):
 
 
 @frappe.whitelist()
-def add_cc(cost_center_args: frappe._dict | dict | None = None):
+def add_cc(cost_center_args: dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
 	args = cost_center_args or frappe.local.form_dict
@@ -495,7 +495,7 @@ def get_companies():
 
 
 @frappe.whitelist()
-def get_children(doctype: str, parent: str | None, company: str | None, is_root: bool = False):
+def get_children(doctype: str, parent: str | None, company: str | None, is_root: str | bool | None = False):
 	from erpnext.accounts.report.financial_statements import sort_accounts
 
 	parent_fieldname = "parent_" + doctype.lower().replace(" ", "_")
@@ -579,7 +579,7 @@ def get_autoname_with_number(number_value, doc_title, name, company):
 
 
 @frappe.whitelist()
-def get_coa(doctype: str, parent: str | None, is_root: bool, chart: str | None = None):
+def get_coa(doctype: str, parent: str | None, is_root: str | bool | None, chart: str | None = None):
 	from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import build_tree_from_json
 
 	# add chart to flags to retrieve when called from expand all function

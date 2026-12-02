@@ -1847,7 +1847,7 @@ def get_supplier(doctype: str, txt: str, searchfield: str, start: int, page_len:
 
 
 @frappe.whitelist()
-def make_raw_material_request(items: str | frappe._dict | dict, company: str, sales_order: str, project: str | None = None):
+def make_raw_material_request(items: str | dict, company: str, sales_order: str, project: str | None = None):
 	if not frappe.has_permission("Sales Order", "read"):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 

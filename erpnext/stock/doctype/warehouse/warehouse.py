@@ -144,7 +144,7 @@ class Warehouse(NestedSet):
 
 
 @frappe.whitelist()
-def get_children(doctype: str, parent: str | None = None, company: str | None = None, is_root: bool = False):
+def get_children(doctype: str, parent: str | None = None, company: str | None = None, is_root: str | bool | None = False):
 	from erpnext.stock.utils import get_stock_value_from_bin
 
 	if is_root:
