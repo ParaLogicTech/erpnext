@@ -1190,43 +1190,48 @@ def get_against_jv(doctype: str, txt: str, searchfield: str, start: int, page_le
 
 
 @frappe.whitelist()
-def get_outstanding(args: str | dict):
+def get_outstanding(
+	doctype: str,
+	docname: str,
+	company: str | None = None,
+	account: str | None = None,
+	account_currency: str | None = None,
+	party_type: str | None = None,
+	party: str | None = None,
+):
 	if not frappe.has_permission("Account"):
 		frappe.msgprint(_("No Permission"), raise_exception=1)
 
-	if isinstance(args, str):
-		args = json.loads(args)
+	company_currency = erpnext.get_company_currency(company)
 
-	company_currency = erpnext.get_company_currency(args.get("company"))
-
-	if args.get("doctype") == "Journal Entry":
-		against_jv_amount = get_balance_on_voucher("Journal Entry", args.get("docname"), args.get("party_type"),
-			args.get("party"), args.get("account"), dr_or_cr="debit_in_account_currency - credit_in_account_currency")
+	if doctype == "Journal Entry":
+		against_jv_amount = get_balance_on_voucher("Journal Entry", docname, party_type,
+			party, account, dr_or_cr="debit_in_account_currency - credit_in_account_currency")
 
 		amount_field = "credit_in_account_currency" if against_jv_amount >= 0 else "debit_in_account_currency"
 		return {
 			amount_field: abs(against_jv_amount),
 		}
 
-	elif args.get("doctype") in ("Sales Invoice", "Purchase Invoice", "Landed Cost Voucher"):
+	elif doctype in ("Sales Invoice", "Purchase Invoice", "Landed Cost Voucher"):
 		fields = ["outstanding_amount", "conversion_rate"]
-		if args.get("doctype") == "Landed Cost Voucher":
+		if doctype == "Landed Cost Voucher":
 			party_type = "Supplier"
 			party_field = "party"
 			fields.append("party_type")
 		else:
-			party_type = "Customer" if args.get("doctype") == "Sales Invoice" else "Supplier"
+			party_type = "Customer" if doctype == "Sales Invoice" else "Supplier"
 			party_field = scrub(party_type)
 
-		account_field = "debit_to" if args.get("doctype") == "Sales Invoice" else "credit_to"
+		account_field = "debit_to" if doctype == "Sales Invoice" else "credit_to"
 		fields.append(account_field)
 		fields.append(party_field)
-		if args.get("doctype") == "Purchase Invoice":
+		if doctype == "Purchase Invoice":
 			fields.append("letter_of_credit")
-		if args.get("doctype") == "Sales Invoice":
+		if doctype == "Sales Invoice":
 			fields.append("bill_to")
 
-		invoice = frappe.db.get_value(args["doctype"], args["docname"], fields, as_dict=1)
+		invoice = frappe.db.get_value(doctype, docname, fields, as_dict=1)
 		if invoice.get("party_type"):
 			party_type = invoice.get("party_type")
 		if invoice.get("letter_of_credit"):
@@ -1235,9 +1240,9 @@ def get_outstanding(args: str | dict):
 		if invoice.get("bill_to"):
 			party_field = "bill_to"
 
-		exchange_rate = invoice.conversion_rate if (args.get("account_currency") != company_currency) else 1
+		exchange_rate = invoice.conversion_rate if (account_currency != company_currency) else 1
 
-		if args["doctype"] == "Sales Invoice":
+		if doctype == "Sales Invoice":
 			amount_field = "credit_in_account_currency" \
 				if flt(invoice.outstanding_amount) > 0 else "debit_in_account_currency"
 		else:
@@ -1252,12 +1257,12 @@ def get_outstanding(args: str | dict):
 			"account": invoice.get(account_field),
 		}
 
-	elif args.get("doctype") in ("Employee Advance", "Expense Claim"):
-		account_field = "advance_account" if args.get("doctype") == "Employee Advance" else "payable_account"
-		balance_field = "balance_amount" if args.get("doctype") == "Employee Advance" else "outstanding_amount"
-		details = frappe.db.get_value(args["doctype"], args["docname"], ["employee", account_field, balance_field], as_dict=1)
+	elif doctype in ("Employee Advance", "Expense Claim"):
+		account_field = "advance_account" if doctype == "Employee Advance" else "payable_account"
+		balance_field = "balance_amount" if doctype == "Employee Advance" else "outstanding_amount"
+		details = frappe.db.get_value(doctype, docname, ["employee", account_field, balance_field], as_dict=1)
 
-		balance_amount = details.get(balance_field) if args.get("doctype") == "Expense Claim" \
+		balance_amount = details.get(balance_field) if doctype == "Expense Claim" \
 			else -1 * flt(details.get(balance_field))
 		amount_field = "debit_in_account_currency" \
 			if flt(balance_amount) > 0 else "credit_in_account_currency"

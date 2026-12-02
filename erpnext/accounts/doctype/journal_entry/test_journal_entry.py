@@ -805,8 +805,8 @@ class TestJournalEntryForkCode(FrappeTestCase):
 
 		base_jv = make_party_jv(party_type="Customer", party="_Test Customer", amount=-250, posting_date="2033-01-01")
 		base_jv.submit()
-		self.assertEqual(get_outstanding({"doctype": "Journal Entry", "docname": base_jv.name, "company": "_Test Company",
-			"party_type": "Customer", "party": "_Test Customer", "account": "Debtors - _TC"}), {"credit_in_account_currency": 250})
+		self.assertEqual(get_outstanding("Journal Entry", base_jv.name, company="_Test Company",
+			party_type="Customer", party="_Test Customer", account="Debtors - _TC"), {"credit_in_account_currency": 250})
 
 		# Searched by party, with the balance left
 		filters = {"account": "Debtors - _TC", "party_type": "Customer", "party": "_Test Customer"}
@@ -817,7 +817,7 @@ class TestJournalEntryForkCode(FrappeTestCase):
 		self.assertEqual([r[0] for r in rows], [base_jv.name])
 
 		si = create_sales_invoice(rate=120)
-		self.assertEqual(get_outstanding(frappe.as_json({"doctype": "Sales Invoice", "docname": si.name, "company": "_Test Company"})), {
+		self.assertEqual(get_outstanding("Sales Invoice", si.name, company="_Test Company"), {
 			"credit_in_account_currency": 120, "exchange_rate": 1, "party_type": "Customer", "party": "_Test Customer", "account": "Debtors - _TC",
 		})
 
@@ -827,7 +827,7 @@ class TestJournalEntryForkCode(FrappeTestCase):
 		pi.credit_to = "Letters of Credit - _TC"
 		pi.insert()
 		pi.submit()
-		self.assertEqual(get_outstanding({"doctype": "Purchase Invoice", "docname": pi.name, "company": "_Test Company"}), {
+		self.assertEqual(get_outstanding("Purchase Invoice", pi.name, company="_Test Company"), {
 			"debit_in_account_currency": 80, "exchange_rate": 1, "party_type": "Letter of Credit", "party": loc.name, "account": "Letters of Credit - _TC",
 		})
 

@@ -283,13 +283,13 @@ def set_address_details(
 
 	# Company Address
 	is_delivery_document = doctype == "Delivery Note"
-	party_details["company_address"] = erpnext.get_company_address({
-		"company_address": company_address,
-		"company": company,
-		"branch": branch,
-		"warehouse": set_warehouse,
-		"is_shipping_address": is_delivery_document,
-	})
+	party_details["company_address"] = erpnext.get_company_address(
+		company_address=company_address,
+		company=company,
+		branch=branch,
+		warehouse=set_warehouse,
+		is_shipping_address=is_delivery_document,
+	)
 	party_details["company_address_display"] = render_address(party_details["company_address"])
 
 	if doctype and frappe.get_meta(doctype).has_field("company_address"):
@@ -304,13 +304,13 @@ def set_address_details(
 
 	# Shipping Address for Purchase
 	if doctype and doctype in ["Purchase Invoice", "Purchase Order", "Purchase Receipt"]:
-		company_shipping_address = erpnext.get_company_address({
-			"company_address": shipping_address,
-			"company": company,
-			"branch": branch,
-			"warehouse": set_warehouse,
-			"is_shipping_address": 1,
-		})
+		company_shipping_address = erpnext.get_company_address(
+			company_address=shipping_address,
+			company=company,
+			branch=branch,
+			warehouse=set_warehouse,
+			is_shipping_address=True,
+		)
 
 		party_details["shipping_address"] = shipping_address or company_shipping_address or party_details.get("company_address")
 		party_details.shipping_address_display = render_address(party_details["shipping_address"])

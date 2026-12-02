@@ -2563,14 +2563,13 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 			frappe.call({
 				method: "erpnext.stock.get_item_details.get_blanket_order_details",
 				args: {
-					args: {
-						item_code: item.item_code,
-						customer: doc.customer,
-						supplier: doc.supplier,
-						company: doc.company,
-						transaction_date: doc.transaction_date,
-						blanket_order: item.blanket_order,
-					},
+					item_code: item.item_code,
+					company: doc.company,
+					doctype: doc.doctype,
+					customer: doc.customer,
+					supplier: doc.supplier,
+					blanket_order: item.blanket_order,
+					transaction_date: doc.transaction_date,
 				},
 				callback: function(r) {
 					if (!r.message) {

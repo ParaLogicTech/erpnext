@@ -326,11 +326,10 @@ def get_count_on(account, fieldname, date):
 
 
 @frappe.whitelist()
-def add_ac(args: dict | None = None):
+def add_ac(account_args: dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
-	if not args:
-		args = frappe.local.form_dict
+	args = account_args or frappe.local.form_dict
 
 	args.doctype = "Account"
 	args = make_tree_args(**args)
@@ -358,11 +357,10 @@ def add_ac(args: dict | None = None):
 
 
 @frappe.whitelist()
-def add_cc(args: dict | None = None):
+def add_cc(cost_center_args: dict | None = None):
 	from frappe.desk.treeview import make_tree_args
 
-	if not args:
-		args = frappe.local.form_dict
+	args = cost_center_args or frappe.local.form_dict
 
 	args.doctype = "Cost Center"
 	args = make_tree_args(**args)

@@ -290,7 +290,7 @@ frappe.ui.form.on("Stock Entry", {
 			frappe.call({
 				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
 				args: {
-					"args": {
+					"warehouse_args": {
 						"item_code": child.item_code,
 						"warehouse": cstr(child.s_warehouse) || cstr(child.t_warehouse),
 						"batch_no": child.batch_no,
@@ -879,9 +879,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			var args = me.get_args_for_stock_entry_type();
 			frappe.call({
 				method: "erpnext.stock.doctype.stock_entry_type.stock_entry_type.get_stock_entry_type_details",
-				args: {
-					args: args,
-				},
+				args: args,
 				callback: function(r) {
 					if (!r.exc) {
 						me.frm.set_value(r.message.parent);
@@ -932,9 +930,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		if (this.frm.doc.company && erpnext.is_perpetual_inventory_enabled(this.frm.doc.company)) {
 			return this.frm.call({
 				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_item_expense_accounts",
-				args: {
-					args: args,
-				},
+				args: args,
 				callback: function(r) {
 					if (!r.exc) {
 						$.each(me.frm.doc.items || [], function(i, d) {

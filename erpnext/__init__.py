@@ -1,8 +1,6 @@
 import inspect
-import json
 
 import frappe
-from frappe.model.document import Document
 from frappe.utils import cint
 
 from erpnext.hooks import regional_overrides
@@ -45,32 +43,42 @@ def get_default_branch(user=None):
 	return default_branch
 
 
-def get_company_address_doc(args=None):
-	address_name = get_company_address(args or {})
+def get_company_address_doc(doc=None):
+	doc = doc or {}
+	address_name = get_company_address(
+		company_address=doc.get("company_address"),
+		company=doc.get("company"),
+		branch=doc.get("branch"),
+		warehouse=doc.get("warehouse"),
+		is_shipping_address=cint(doc.get("is_shipping_address")),
+	)
 	return frappe.get_cached_doc("Address", address_name) if address_name else None
 
 
 @frappe.whitelist()
-def get_company_address(args: str | dict | Document):
+def get_company_address(
+	company_address: str | None = None,
+	company: str | None = None,
+	branch: str | None = None,
+	warehouse: str | None = None,
+	is_shipping_address: bool = False,
+):
 	from crm.crm.utils import get_primary_address
 
-	if isinstance(args, str):
-		args = json.loads(args)
+	shipping_address = cint(is_shipping_address)
 
-	shipping_address = cint(args.get("is_shipping_address"))
+	address_name = company_address
 
-	address_name = args.get("company_address")
-
-	if not address_name and shipping_address and args.get("warehouse"):
-		address_name = get_primary_address("Warehouse", args.get("warehouse"), shipping_address=shipping_address)
+	if not address_name and shipping_address and warehouse:
+		address_name = get_primary_address("Warehouse", warehouse, shipping_address=shipping_address)
 
 	if not address_name:
-		branch = args.get("branch") or get_default_branch()
+		branch = branch or get_default_branch()
 		if branch:
 			address_name = get_primary_address("Branch", branch, shipping_address=shipping_address)
 
 	if not address_name:
-		company = args.get("company") or get_default_company()
+		company = company or get_default_company()
 		if company:
 			address_name = get_primary_address("Company", company, shipping_address=shipping_address)
 

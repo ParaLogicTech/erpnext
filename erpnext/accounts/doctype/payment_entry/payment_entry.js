@@ -947,7 +947,7 @@ frappe.ui.form.on("Payment Entry", {
 		return frappe.call({
 			method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_outstanding_reference_documents",
 			args: {
-				args: args,
+				filters: args,
 			},
 			callback: (r) => {
 				if (r.message) {

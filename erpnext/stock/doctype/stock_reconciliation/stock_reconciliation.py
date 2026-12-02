@@ -1,8 +1,6 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-import json
-
 import frappe
 import frappe.defaults
 from frappe import _, msgprint
@@ -373,48 +371,46 @@ class StockReconciliation(StockController):
 
 
 @frappe.whitelist()
-def get_items(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
-	args = frappe._dict(args)
+def get_items(filters: str | dict):
+	filters = frappe.parse_json(filters)
 
-	# if not args.warehouse:
+	# if not filters.warehouse:
 	# 	frappe.throw(_("Please select Warehouse"))
-	if not args.company:
-		args.company = frappe.get_cached_value("Warehouse", args.warehouse, "company")
-	if not args.company:
+	if not filters.company:
+		filters.company = frappe.get_cached_value("Warehouse", filters.warehouse, "company")
+	if not filters.company:
 		frappe.throw(_("Please select Company"))
-	if not args.posting_date:
+	if not filters.posting_date:
 		frappe.throw(_("Please set Posting Date"))
 
 	conditions = []
 
-	if args.warehouse:
-		lft, rgt = frappe.db.get_value("Warehouse", args.warehouse, ["lft", "rgt"])
+	if filters.warehouse:
+		lft, rgt = frappe.db.get_value("Warehouse", filters.warehouse, ["lft", "rgt"])
 		conditions.append("exists(select wh.name from `tabWarehouse` wh where wh.lft >= {0} and wh.rgt <= {1} and wh.name=bin.warehouse)"
 			.format(lft, rgt))
 
-	if args.item_code:
+	if filters.item_code:
 		conditions.append("i.name = %(item_code)s")
 	else:
-		if args.item_group:
-			lft, rgt = frappe.db.get_value("Item Group", args.item_group, ["lft", "rgt"])
+		if filters.item_group:
+			lft, rgt = frappe.db.get_value("Item Group", filters.item_group, ["lft", "rgt"])
 			conditions.append("exists (select ig.name from `tabItem Group` ig where ig.lft >= {0} and ig.rgt <= {1} and ig.name=i.item_group)"
 				.format(lft, rgt))
-		if args.brand:
+		if filters.brand:
 			conditions.append("i.brand = %(brand)s")
 
 	conditions = "and {0}".format(" and ".join(conditions)) if conditions else ""
 
 	qty_condition = "both"
-	if args.positive_or_negative == "Negative Only":
+	if filters.positive_or_negative == "Negative Only":
 		qty_condition = "negative"
-	elif args.positive_or_negative == "Positive Only":
+	elif filters.positive_or_negative == "Positive Only":
 		qty_condition = "positive"
-	elif args.positive_or_negative == "Fractional Only":
+	elif filters.positive_or_negative == "Fractional Only":
 		qty_condition = "fractional"
 
-	has_batch_no_condition = "or i.has_batch_no = 1" if cint(args.get_batches) else ""
+	has_batch_no_condition = "or i.has_batch_no = 1" if cint(filters.get_batches) else ""
 	bin_qty_condition = "and (bin.actual_qty > 0 {0})".format(has_batch_no_condition)
 	if qty_condition == "negative":
 		bin_qty_condition = "and (bin.actual_qty < 0 {0})".format(has_batch_no_condition)
@@ -427,24 +423,24 @@ def get_items(args: str | dict):
 		select i.name, bin.warehouse
 		from tabBin bin, tabItem i
 		where i.name=bin.item_code and i.disabled=0 {0} {1}
-	""".format(bin_qty_condition, conditions), args)
+	""".format(bin_qty_condition, conditions), filters)
 
 	res = []
 	for d in set(items):
 		item_code, warehouse = d
 		item_details_args = {
-			"company": args.company,
-			"posting_date": args.posting_date,
-			"posting_time": args.posting_time,
+			"company": filters.company,
+			"posting_date": filters.posting_date,
+			"posting_time": filters.posting_time,
 			"item_code": item_code,
 			"warehouse": warehouse,
-			"reset_rate": cint(args.reset_rate),
-			"loose_uom": args.loose_uom,
+			"reset_rate": cint(filters.reset_rate),
+			"loose_uom": filters.loose_uom,
 		}
 		batch_list = []
 
-		if frappe.get_cached_value("Item", item_code, "has_batch_no") and cint(args.get_batches):
-			batches = get_batches(item_code, warehouse, posting_date=args.posting_date, posting_time=args.posting_time,
+		if frappe.get_cached_value("Item", item_code, "has_batch_no") and cint(filters.get_batches):
+			batches = get_batches(item_code, warehouse, posting_date=filters.posting_date, posting_time=filters.posting_time,
 				qty_condition=qty_condition)
 			for b in batches:
 				batch_list.append({"batch_no": b.name, "batch_date": b.received_date})
@@ -458,9 +454,9 @@ def get_items(args: str | dict):
 			res.append(item_details)
 
 	def sort_by(d):
-		if args.sort_by == "Item Group":
+		if filters.sort_by == "Item Group":
 			return cstr(d.get("item_group")), cstr(d.get("item_code")), cstr(d.get("warehouse")), get_datetime(d.get("batch_date"))
-		elif args.sort_by == "Stock Qty":
+		elif filters.sort_by == "Stock Qty":
 			return -flt(d.get("current_qty"))
 		else:
 			return cstr(d.get("item_code")), cstr(d.get("warehouse")), get_datetime(d.get("batch_date"))
@@ -471,11 +467,8 @@ def get_items(args: str | dict):
 
 
 @frappe.whitelist()
-def get_item_details(args: str | dict):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_item_details(item_args: str | dict):
+	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 
 	if not args.item_code or not args.posting_date or not args.posting_time or not args.company:

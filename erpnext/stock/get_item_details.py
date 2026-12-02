@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
 import json
 
 import frappe
@@ -1685,26 +1686,39 @@ def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: 
 
 
 def update_party_blanket_order(args, out):
-	blanket_order_details = get_blanket_order_details(args)
+	blanket_order_details = get_blanket_order_details(
+		args.item_code,
+		company=args.company,
+		doctype=args.doctype,
+		customer=args.customer,
+		supplier=args.supplier,
+		blanket_order=args.blanket_order,
+		transaction_date=args.transaction_date,
+	)
 	if blanket_order_details:
 		out.update(blanket_order_details)
 
 
 @frappe.whitelist()
-def get_blanket_order_details(args: str | dict):
-	if isinstance(args, str):
-		args = frappe._dict(json.loads(args))
-
+def get_blanket_order_details(
+	item_code: str | None,
+	company: str | None = None,
+	doctype: str | None = None,
+	customer: str | None = None,
+	supplier: str | None = None,
+	blanket_order: str | None = None,
+	transaction_date: str | datetime.date | None = None,
+):
 	blanket_order_details = None
 	condition = ""
-	if args.item_code:
-		if args.customer and args.doctype == "Sales Order":
+	if item_code:
+		if customer and doctype == "Sales Order":
 			condition = " and bo.customer=%(customer)s"
-		elif args.supplier and args.doctype == "Purchase Order":
+		elif supplier and doctype == "Purchase Order":
 			condition = " and bo.supplier=%(supplier)s"
-		if args.blanket_order:
+		if blanket_order:
 			condition += " and bo.name =%(blanket_order)s"
-		if args.transaction_date:
+		if transaction_date:
 			condition += " and bo.to_date>=%(transaction_date)s"
 
 		blanket_order_details = frappe.db.sql("""
@@ -1713,12 +1727,12 @@ def get_blanket_order_details(args: str | dict):
 				where bo.company=%(company)s and boi.item_code=%(item_code)s
 					and bo.docstatus=1 and bo.name = boi.parent {0}
 			""".format(condition), {
-			"company": args.get("company"),
-			"customer": args.get("customer"),
-			"supplier": args.get("supplier"),
-			"blanket_order": args.get("blanket_order"),
-			"transaction_date": args.get("transaction_date"),
-			"item_code": args.get("item_code"),
+			"company": company,
+			"customer": customer,
+			"supplier": supplier,
+			"blanket_order": blanket_order,
+			"transaction_date": transaction_date,
+			"item_code": item_code,
 		}, as_dict=True)
 
 		blanket_order_details = blanket_order_details[0] if blanket_order_details else ""
