@@ -1038,9 +1038,10 @@ class SellingController(TransactionController):
 				frappe.get_desk_link("Project", self.project),
 			))
 
-		if project_details.customer and self.customer != project_details.customer:
+		party_type, party, party_name = self.get_party()
+		if project_details.customer and party_type == "Customer" and party != project_details.customer:
 			frappe.throw(_("Customer {0} does not belong to {1}").format(
-				frappe.bold(self.customer), frappe.get_desk_link("Project", self.project),
+				frappe.bold(party_name or party), frappe.get_desk_link("Project", self.project),
 			))
 
 	def update_project_billing_and_sales(self, material_cost_of_sales=False, validate_insurance_excess=False):
