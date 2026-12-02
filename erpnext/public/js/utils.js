@@ -401,11 +401,14 @@ $.extend(erpnext.utils, {
 	add_payment_reconciliation_button: function(party_type, page, get_values) {
 		page.add_inner_button(__("Payment Reconciliation"), function() {
 			var values = get_values();
-			frappe.new_doc("Payment Reconciliation", {
-				company: values.company,
-				party_type: party_type,
-				party: values[frappe.scrub(party_type)],
-				receivable_payable_account: values.account,
+			frappe.new_doc("Payment Reconciliation").then(() => {
+				// set after the form opens so its triggers fetch the party's account
+				let frm = frappe.views.formview["Payment Reconciliation"]?.frm;
+				frm?.set_value({
+					company: values.company,
+					party_type: party_type,
+					party: values[frappe.scrub(party_type)],
+				});
 			});
 		});
 	},
