@@ -561,7 +561,7 @@ def get_children(
 	doctype: str,
 	parent: str | None = None,
 	company: str | None = None,
-	is_root: str | bool | None = False,
+	is_root: bool | None = False,
 	is_tree: bool = False,
 ):
 	filters = [["company", "=", company]]

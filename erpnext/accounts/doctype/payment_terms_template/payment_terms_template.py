@@ -55,7 +55,7 @@ class PaymentTermsTemplate(Document):
 def get_payment_terms(
 	terms_template: str | None,
 	posting_date: str | datetime.date | None = None,
-	grand_total: float | str | None = None,
+	grand_total: float | None = None,
 	bill_date: str | datetime.date | None = None,
 	delivery_date: str | datetime.date | None = None,
 ):
@@ -81,7 +81,7 @@ def get_payment_terms(
 def get_payment_term_details(
 	term: str | Document,
 	posting_date: str | datetime.date | None = None,
-	grand_total: float | str | None = None,
+	grand_total: float | None = None,
 	bill_date: str | datetime.date | None = None,
 	delivery_date: str | datetime.date | None = None,
 	remaining_amount: float = 0.0,
