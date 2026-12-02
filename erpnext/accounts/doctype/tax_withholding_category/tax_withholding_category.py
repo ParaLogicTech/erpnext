@@ -164,7 +164,7 @@ def get_tds_amount(suppliers, net_total, company, tax_details, fiscal_year_detai
 
 		supplier_credit_amount += net_total
 
-		debit_note_amount = get_debit_note_amount(suppliers, year_start_date, year_end_date)
+		debit_note_amount = get_debit_note_amount(suppliers, year_start_date, year_end_date, company=company)
 		supplier_credit_amount -= debit_note_amount
 
 		if ((tax_details.get("threshold", 0) and supplier_credit_amount >= tax_details.threshold)
@@ -181,40 +181,29 @@ def get_tds_amount(suppliers, net_total, company, tax_details, fiscal_year_detai
 
 
 def get_advance_vouchers(suppliers, fiscal_year=None, company=None, from_date=None, to_date=None):
-	condition = "fiscal_year=%s" % fiscal_year
-
+	filters = {"party": ("in", suppliers), "debit": (">", 0)}
+	if fiscal_year:
+		filters["fiscal_year"] = fiscal_year
 	if company:
-		condition += "and company =%s" % (company)
+		filters["company"] = company
 	if from_date and to_date:
-		condition += "and posting_date between %s and %s" % (from_date, to_date)
+		filters["posting_date"] = ("between", [from_date, to_date])
 
-	# Appending the same supplier again if length of suppliers list is 1
-	# since tuple of single element list contains None, For example ('Test Supplier 1', )
-	# and the below query fails
-	if len(suppliers) == 1:
-		suppliers.append(suppliers[0])
-
-	return frappe.db.sql_list("""
-		select distinct voucher_no
-		from `tabGL Entry`
-		where party in %s and %s and debit > 0
-	""", (tuple(suppliers), condition)) or []
+	return frappe.get_all("GL Entry", filters=filters, pluck="voucher_no", distinct=True)
 
 
 def get_debit_note_amount(suppliers, year_start_date, year_end_date, company=None):
-	condition = "and 1=1"
+	filters = {
+		"supplier": ("in", suppliers),
+		"is_return": 1,
+		"docstatus": 1,
+		"posting_date": ("between", [year_start_date, year_end_date]),
+	}
 	if company:
-		condition = " and company=%s " % company
+		filters["company"] = company
 
-	if len(suppliers) == 1:
-		suppliers.append(suppliers[0])
-
-	return flt(frappe.db.sql("""
-		select abs(sum(net_total))
-		from `tabPurchase Invoice`
-		where supplier in %s and is_return=1 and docstatus=1
-			and posting_date between %s and %s %s
-	""", (tuple(suppliers), year_start_date, year_end_date, condition)))
+	debit_note_amount = frappe.get_all("Purchase Invoice", filters=filters, fields=["sum(net_total)"], as_list=1)
+	return abs(flt(debit_note_amount[0][0]))
 
 
 def get_ltds_amount(current_amount, deducted_amount, certificate_limit, rate, tax_details):
