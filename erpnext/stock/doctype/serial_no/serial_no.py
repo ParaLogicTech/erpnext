@@ -750,7 +750,7 @@ def get_delivery_note_serial_no(item_code, qty, delivery_note):
 
 
 @frappe.whitelist()
-def get_serial_no_item_customer(serial_no):
+def get_serial_no_item_customer(serial_no: str):
 	details = frappe.db.get_value("Serial No", serial_no, ["item_code", "customer"], as_dict=1)
 	if not details:
 		frappe.throw(_("Serial No {0} does not exist").format(serial_no))
@@ -763,7 +763,13 @@ def get_serial_no_item_customer(serial_no):
 
 
 @frappe.whitelist()
-def auto_fetch_serial_number(qty, item_code, warehouse, batch_no=None, sales_order_item=None):
+def auto_fetch_serial_number(
+	qty: float,
+	item_code: str,
+	warehouse: str | None,
+	batch_no: str | None = None,
+	sales_order_item: str | None = None,
+):
 	qty = cint(qty)
 	filters = {
 		"item_code": item_code,

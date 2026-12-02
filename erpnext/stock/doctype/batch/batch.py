@@ -186,7 +186,7 @@ def get_batch_qty_on(batch_no, warehouse, posting_date, posting_time):
 
 
 @frappe.whitelist()
-def get_batches_by_oldest(item_code, warehouse):
+def get_batches_by_oldest(item_code: str, warehouse: str):
 	"""Returns the oldest batch and qty for the given item_code and warehouse"""
 	batches = get_batch_qty(item_code=item_code, warehouse=warehouse)
 	batches_dates = [[batch, frappe.get_value("Batch", batch.batch_no, "expiry_date")] for batch in batches]
@@ -195,7 +195,7 @@ def get_batches_by_oldest(item_code, warehouse):
 
 
 @frappe.whitelist()
-def split_batch(batch_no, item_code, warehouse, qty, new_batch_id=None):
+def split_batch(batch_no: str, item_code: str, warehouse: str, qty: float, new_batch_id: str | None = None):
 	"""Split the batch into a new batch"""
 	batch = frappe.get_doc(dict(doctype="Batch", item=item_code, batch_id=new_batch_id)).insert()
 
@@ -305,7 +305,8 @@ def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=
 
 	# set and split batch lines
 	updated_rows = []
-	batches_used = {}
+	# frappe._dict, not dict: get_sufficient_batch_or_fifo adds to it, and its type check copies plain dicts
+	batches_used = frappe._dict()
 	for d in doc.get("items"):
 		updated_rows.append(d)
 		if not row_condtion(d):
@@ -332,7 +333,14 @@ def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=
 
 
 @frappe.whitelist()
-def get_batch_no(item_code, warehouse, qty=1, throw=False, sales_order_item=None, serial_no=None):
+def get_batch_no(
+	item_code: str,
+	warehouse: str | None,
+	qty: float = 1,
+	throw: bool = False,
+	sales_order_item: str | None = None,
+	serial_no: str | None = None,
+):
 	"""
 	Get batch number using First Expiring First Out method.
 	:param item_code: `item_code` of Item Document
@@ -357,8 +365,16 @@ def get_batch_no(item_code, warehouse, qty=1, throw=False, sales_order_item=None
 
 
 @frappe.whitelist()
-def get_sufficient_batch_or_fifo(item_code, warehouse, qty=1.0, conversion_factor=1.0, batches_used=None,
-		include_empty_batch=False, precision=None, include_unselected_batches=False):
+def get_sufficient_batch_or_fifo(
+	item_code: str,
+	warehouse: str | None,
+	qty: float = 1.0,
+	conversion_factor: float = 1.0,
+	batches_used: str | frappe._dict | dict | None = None,
+	include_empty_batch: bool = False,
+	precision: int | None = None,
+	include_unselected_batches: bool = False,
+):
 	if not warehouse or not qty:
 		return []
 

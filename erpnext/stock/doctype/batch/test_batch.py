@@ -109,6 +109,31 @@ class TestBatch(FrappeTestCase):
 			get_batch_no(item_code, receipt.items[0].warehouse, batch_qty),
 		)
 
+	def test_auto_select_batches_shares_batch_qty_between_rows(self):
+		"""Rows that aren't merged (paid and free) must not select more than the batch has between them"""
+		item_code = "_Test Batch Split Item"
+		self.make_batch_item(item_code)
+		receipt = frappe.get_doc({
+			"doctype": "Purchase Receipt",
+			"supplier": "_Test Supplier",
+			"items": [{"item_code": item_code, "qty": 15, "rate": 10, "warehouse": "Stores - WP"}],
+		}).insert()
+		receipt.submit()
+		batch_no = receipt.items[0].batch_no
+
+		delivery_note = frappe.get_doc({
+			"doctype": "Delivery Note",
+			"customer": "_Test Customer",
+			"company": receipt.company,
+			"items": [
+				{"item_code": item_code, "qty": 10, "rate": 10, "warehouse": "Stores - WP"},
+				{"item_code": item_code, "qty": 10, "rate": 0, "is_free_item": 1, "warehouse": "Stores - WP"},
+			],
+		})
+		delivery_note.auto_select_batches()
+
+		self.assertEqual(sum(d.qty for d in delivery_note.items if d.batch_no == batch_no), 15)
+
 	def test_stock_entry_outgoing(self):
 		"""Test automatic batch selection for outgoing stock entry"""
 

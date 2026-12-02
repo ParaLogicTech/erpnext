@@ -6,6 +6,7 @@ import unittest
 
 import frappe
 import frappe.defaults
+from frappe.exceptions import FrappeTypeError
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import cint, cstr, flt, random_string, today
 
@@ -24,7 +25,7 @@ class TestPurchaseReceipt(FrappeTestCase):
 
 	def test_make_purchase_invoice(self):
 		pr = make_purchase_receipt(do_not_save=True)
-		self.assertRaises(frappe.ValidationError, make_purchase_invoice, pr.name)
+		self.assertRaises(FrappeTypeError, make_purchase_invoice, pr.name)
 		pr.submit()
 
 		pi = make_purchase_invoice(pr.name)

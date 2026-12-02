@@ -7,6 +7,7 @@ from typing import ClassVar
 import frappe
 from frappe import _
 from frappe.desk.reportview import get_filters_cond, get_match_cond
+from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc, map_child_doc
 from frappe.utils import cint, combine_datetime, cstr, flt, round_up
 
@@ -1565,7 +1566,7 @@ class PackingSlip(TransactionController):
 
 
 @frappe.whitelist()
-def get_package_type_details(package_type, args):
+def get_package_type_details(package_type: str, args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -1602,11 +1603,8 @@ def get_package_type_details(package_type, args):
 
 
 @frappe.whitelist()
-def get_item_details(args):
-	if isinstance(args, str):
-		args = json.loads(args)
-
-	args = frappe._dict(args)
+def get_item_details(item_args: str | dict):
+	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 
 	if not args.item_code:
@@ -1692,7 +1690,7 @@ def get_default_source_warehouse(item, args):
 
 
 @frappe.whitelist()
-def get_item_weights_per_unit(item_codes, weight_uom=None):
+def get_item_weights_per_unit(item_codes: str | list, weight_uom: str | None = None):
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 
@@ -1713,12 +1711,12 @@ def get_item_weights_per_unit(item_codes, weight_uom=None):
 
 @frappe.whitelist()
 def make_pallet_packing_slip(
-	sales_order_items=None,
-	work_orders=None,
-	carton_type=None,
-	pallet_type=None,
-	carton_per_pallet=None,
-	target_doc=None,
+	sales_order_items: str | list | None = None,
+	work_orders: str | list | None = None,
+	carton_type: str | None = None,
+	pallet_type: str | None = None,
+	carton_per_pallet: int | None = None,
+	target_doc: str | Document | None = None,
 ):
 	if isinstance(sales_order_items, str):
 		sales_order_items = json.loads(sales_order_items)
@@ -1756,7 +1754,7 @@ def make_pallet_packing_slip(
 
 
 @frappe.whitelist()
-def make_target_packing_slip(source_name, target_doc=None):
+def make_target_packing_slip(source_name: str | list, target_doc: str | Document | None = None):
 	if isinstance(source_name, str):
 		packing_slip_names = [source_name]
 	else:
@@ -1812,7 +1810,7 @@ def make_target_packing_slip(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_unpack_packing_slip(source_name, target_doc=None):
+def make_unpack_packing_slip(source_name: str, target_doc: str | Document | None = None):
 	def item_condition(source, source_parent, target_parent):
 		return bool(flt(source.qty))
 
@@ -1885,7 +1883,11 @@ def make_unpack_packing_slip(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def make_delivery_note(source_name, target_doc=None, skip_postprocess=False):
+def make_delivery_note(
+	source_name: str | list,
+	target_doc: str | Document | None = None,
+	skip_postprocess: bool = False,
+):
 	from erpnext.selling.doctype.sales_order.sales_order import (
 		get_item_mapper_for_delivery,
 	)
@@ -1954,7 +1956,11 @@ def make_delivery_note(source_name, target_doc=None, skip_postprocess=False):
 
 
 @frappe.whitelist()
-def make_sales_invoice(source_name, target_doc=None, skip_postprocess=False):
+def make_sales_invoice(
+	source_name: str | list,
+	target_doc: str | Document | None = None,
+	skip_postprocess: bool = False,
+):
 	from erpnext.selling.doctype.sales_order.sales_order import (
 		get_item_mapper_for_invoice,
 	)
@@ -2031,7 +2037,7 @@ def make_sales_invoice(source_name, target_doc=None, skip_postprocess=False):
 
 
 @frappe.whitelist()
-def make_stock_entry(source_name, target_doc=None):
+def make_stock_entry(source_name: str | list, target_doc: str | Document | None = None):
 	if isinstance(source_name, str):
 		packing_slip_names = [source_name]
 	else:
@@ -2129,7 +2135,7 @@ def update_mapped_delivery_item(target, packing_slip, warehouse_field="warehouse
 
 
 @frappe.whitelist()
-def reassign_sales_order(packing_slips, sales_order=None):
+def reassign_sales_order(packing_slips: str | list, sales_order: str | None = None):
 	if isinstance(packing_slips, str):
 		packing_slips = json.loads(packing_slips)
 
@@ -2164,7 +2170,15 @@ def reassign_sales_order(packing_slips, sales_order=None):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_packing_slips_to_be_delivered(doctype, txt, searchfield, start, page_len, filters, as_dict):
+def get_packing_slips_to_be_delivered(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+	as_dict: bool,
+):
 	return _get_packing_slips_to_be_delivered(
 		doctype,
 		txt,
@@ -2270,7 +2284,15 @@ def _get_packing_slips_to_be_delivered(
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_sales_orders_for_reassignment(doctype, txt, searchfield, start, page_len, filters, as_dict):
+def get_sales_orders_for_reassignment(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+	as_dict: bool,
+):
 	return _get_sales_orders_for_reassignment(
 		doctype,
 		txt,
@@ -2375,7 +2397,15 @@ def _get_sales_orders_for_reassignment(
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_packing_slips_for_reassignment(doctype, txt, searchfield, start, page_len, filters, as_dict):
+def get_packing_slips_for_reassignment(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+	as_dict: bool,
+):
 	return _get_packing_slips_for_reassignment(doctype, txt, searchfield, start, page_len, filters, as_dict)
 
 

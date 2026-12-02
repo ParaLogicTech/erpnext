@@ -896,7 +896,7 @@ def check_stock_uom_with_bin(item, stock_uom):
 
 
 @frappe.whitelist()
-def get_uom_conv_factor(from_uom, to_uom):
+def get_uom_conv_factor(from_uom: str | None, to_uom: str | None):
 	from erpnext.setup.doctype.uom_conversion_factor.uom_conversion_factor import get_uom_conv_factor
 	return get_uom_conv_factor(from_uom, to_uom)
 
@@ -918,8 +918,15 @@ def get_convertible_item_uoms(item_code):
 
 
 @frappe.whitelist()
-def convert_item_uom_for(value, item_code, from_uom=None, to_uom=None, conversion_factor=None,
-		null_if_not_convertible=False, is_rate=False):
+def convert_item_uom_for(
+	value: float | None,
+	item_code: str,
+	from_uom: str | None = None,
+	to_uom: str | None = None,
+	conversion_factor: float | None = None,
+	null_if_not_convertible: bool = False,
+	is_rate: bool = False,
+):
 	from erpnext.stock.get_item_details import get_conversion_factor
 
 	value = flt(value)
@@ -958,7 +965,7 @@ def convert_item_uom_for(value, item_code, from_uom=None, to_uom=None, conversio
 
 
 @frappe.whitelist()
-def get_item_attribute(parent, attribute_value=""):
+def get_item_attribute(parent: str, attribute_value: str = ""):
 	if not frappe.has_permission("Item"):
 		frappe.msgprint(_("No Permission"), raise_exception=1)
 
@@ -967,7 +974,7 @@ def get_item_attribute(parent, attribute_value=""):
 
 
 @frappe.whitelist()
-def get_item_override_values(args, validate=False):
+def get_item_override_values(args: str | dict, validate: bool = False):
 	if isinstance(args, str):
 		args = json.loads(args)
 
@@ -1051,7 +1058,12 @@ def get_item_override_values(args, validate=False):
 
 
 @frappe.whitelist()
-def change_uom(item_code, stock_uom=None, alt_uom=None, alt_uom_size=None):
+def change_uom(
+	item_code: str,
+	stock_uom: str | None = None,
+	alt_uom: str | None = None,
+	alt_uom_size: float | None = None,
+):
 	item = frappe.get_doc("Item", item_code)
 	item.check_permission("write")
 

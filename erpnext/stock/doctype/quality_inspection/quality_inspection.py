@@ -65,7 +65,7 @@ class QualityInspection(Document):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def item_query(doctype, txt, searchfield, start, page_len, filters):
+def item_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	if filters.get("from"):
 		from frappe.desk.reportview import get_match_cond
 
@@ -101,7 +101,7 @@ def item_query(doctype, txt, searchfield, start, page_len, filters):
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def quality_inspection_query(doctype, txt, searchfield, start, page_len, filters):
+def quality_inspection_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	return frappe.get_all("Quality Inspection",
 		limit_start=start,
 		limit_page_length=page_len,
@@ -114,7 +114,7 @@ def quality_inspection_query(doctype, txt, searchfield, start, page_len, filters
 
 
 @frappe.whitelist()
-def make_quality_inspection(source_name, target_doc=None):
+def make_quality_inspection(source_name: str, target_doc: str | Document | None = None):
 	def postprocess(source, doc):
 		doc.inspected_by = frappe.session.user
 		doc.get_quality_inspection_template()

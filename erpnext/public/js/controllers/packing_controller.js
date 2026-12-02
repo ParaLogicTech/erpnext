@@ -14,7 +14,7 @@ erpnext.stock.PackingController = class PackingController extends erpnext.stock.
 				method: "erpnext.stock.doctype.packing_slip.packing_slip.get_item_details",
 				child: item,
 				args: {
-					args: {
+					item_args: {
 						item_code: item.item_code,
 						qty: item.qty || 1,
 						uom: item.uom,

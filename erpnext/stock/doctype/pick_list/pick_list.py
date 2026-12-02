@@ -33,7 +33,7 @@ class PickList(Document):
 				.format(frappe.bold(item.item_code), frappe.bold(item.idx)))
 
 	@frappe.whitelist()
-	def set_item_locations(self, save=False):
+	def set_item_locations(self, save: bool = False):
 		items = self.aggregate_item_qty()
 		self.item_location_map = frappe._dict()
 
@@ -255,7 +255,7 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses, requ
 
 
 @frappe.whitelist()
-def create_delivery_note(source_name, target_doc=None):
+def create_delivery_note(source_name: str, target_doc: str | Document | None = None):
 	pick_list = frappe.get_doc("Pick List", source_name)
 	validate_item_locations(pick_list)
 
@@ -316,7 +316,7 @@ def create_delivery_note(source_name, target_doc=None):
 
 
 @frappe.whitelist()
-def create_stock_entry(pick_list):
+def create_stock_entry(pick_list: str):
 	pick_list = frappe.get_doc(json.loads(pick_list))
 	validate_item_locations(pick_list)
 
@@ -340,7 +340,15 @@ def create_stock_entry(pick_list):
 
 
 @frappe.whitelist()
-def get_pending_work_orders(doctype, txt, searchfield, start, page_length, filters, as_dict):
+def get_pending_work_orders(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_length: int,
+	filters: dict | None,
+	as_dict: bool,
+):
 	return frappe.db.sql("""
 		SELECT
 			`name`, `company`, `planned_start_date`
@@ -366,7 +374,7 @@ def get_pending_work_orders(doctype, txt, searchfield, start, page_length, filte
 
 
 @frappe.whitelist()
-def target_document_exists(pick_list_name, purpose):
+def target_document_exists(pick_list_name: str, purpose: str):
 	if purpose == "Delivery":
 		return frappe.db.exists("Delivery Note", {
 			"pick_list": pick_list_name,
@@ -376,7 +384,7 @@ def target_document_exists(pick_list_name, purpose):
 
 
 @frappe.whitelist()
-def get_item_details(item_code, uom=None):
+def get_item_details(item_code: str, uom: str | None = None):
 	details = frappe.db.get_value("Item", item_code, ["stock_uom", "name"], as_dict=1)
 	details.uom = uom or details.stock_uom
 	if uom:

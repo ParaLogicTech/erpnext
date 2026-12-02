@@ -603,7 +603,7 @@ def get_purchase_landed_cost_gl_details(doc, item):
 
 
 @frappe.whitelist()
-def get_landed_cost_voucher(dt, dn):
+def get_landed_cost_voucher(dt: str, dn: str):
 	doc = frappe.get_doc(dt, dn)
 
 	lcv = frappe.new_doc("Landed Cost Voucher")
@@ -630,7 +630,7 @@ def get_landed_cost_voucher(dt, dn):
 
 
 @frappe.whitelist()
-def get_party_details(party_type, party, company):
+def get_party_details(party_type: str, party: str, company: str | None):
 	out = frappe._dict()
 
 	out.party_name = get_party_name(party_type, party)
@@ -641,7 +641,7 @@ def get_party_details(party_type, party, company):
 
 
 @frappe.whitelist()
-def get_receipt_details(doctype, docname):
+def get_receipt_details(doctype: str, docname: str):
 	if doctype not in ("Purchase Receipt", "Purchase Invoice"):
 		return frappe._dict()
 
