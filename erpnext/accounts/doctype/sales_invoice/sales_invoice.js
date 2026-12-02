@@ -660,11 +660,11 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 	}
 
 	items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	bundled_items_on_form_rendered() {
-		erpnext.setup_serial_no();
+		erpnext.setup_serial_no(this.frm);
 	}
 
 	make_delivery_note() {

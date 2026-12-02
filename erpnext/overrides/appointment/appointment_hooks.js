@@ -12,7 +12,7 @@ erpnext.AppointmentERP = class AppointmentERP extends crm.Appointment {
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		super.refresh();
 	}
 

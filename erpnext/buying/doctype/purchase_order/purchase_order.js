@@ -256,6 +256,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 		erpnext.utils.map_current_doc({
 			method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order_based_on_supplier",
 			source_name: this.frm.doc.supplier,
+			frm: this.frm,
 			get_query_filters: {
 				docstatus: ["!=", 2],
 			},

@@ -62,8 +62,8 @@ frappe.ui.form.on("Stock Reconciliation", {
 	},
 
 	refresh: function(frm) {
-		erpnext.toggle_naming_series();
-		erpnext.hide_company();
+		erpnext.toggle_naming_series(frm);
+		erpnext.hide_company(frm);
 
 		if (frm.doc.company) {
 			frm.trigger("toggle_display_account_head");

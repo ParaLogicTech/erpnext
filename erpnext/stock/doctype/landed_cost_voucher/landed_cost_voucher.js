@@ -24,8 +24,8 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 	}
 
 	refresh() {
-		erpnext.toggle_naming_series();
-		erpnext.hide_company();
+		erpnext.toggle_naming_series(this.frm);
+		erpnext.hide_company(this.frm);
 		this.set_dynamic_labels();
 		this.setup_buttons();
 		this.load_manual_distribution_data();

@@ -28,7 +28,7 @@ frappe.ui.form.on("Employee Advance", {
 	},
 
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 
 		// Make buttons
 		if (frm.doc.docstatus === 1) {

@@ -15,7 +15,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 		this.set_dynamic_link();
 		this.setup_route_options();
 		this.setup_naming_series();
@@ -137,7 +137,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		if (frappe.defaults.get_default("project_naming_by") != "Naming Series") {
 			this.frm.toggle_display("naming_series", false);
 		} else {
-			erpnext.toggle_naming_series();
+			erpnext.toggle_naming_series(this.frm);
 		}
 	}
 

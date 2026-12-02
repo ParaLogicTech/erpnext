@@ -129,8 +129,8 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 	refresh() {
 		var me = this;
 
-		erpnext.hide_company();
-		erpnext.toggle_naming_series();
+		erpnext.hide_company(this.frm);
+		erpnext.toggle_naming_series(this.frm);
 
 		if (me.frm.doc.docstatus === 1) {
 			if (frappe.model.can_read("GL Entry")) {

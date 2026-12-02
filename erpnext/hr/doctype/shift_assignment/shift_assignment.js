@@ -3,7 +3,7 @@
 
 frappe.ui.form.on("Shift Assignment", {
 	refresh: function(frm) {
-		erpnext.hide_company();
+		erpnext.hide_company(frm);
 		frm.events.toggle_employee_reqd(frm);
 	},
 

@@ -9,7 +9,7 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 	}
 
 	refresh() {
-		erpnext.hide_company();
+		erpnext.hide_company(this.frm);
 
 		frappe.flags.pause_job = 0;
 		frappe.flags.resume_job = 0;

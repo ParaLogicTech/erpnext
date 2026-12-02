@@ -5,8 +5,6 @@ frappe.provide("erpnext.utils");
 
 $.extend(erpnext, {
 	get_currency: function(company) {
-		if (!company && cur_frm)
-			company = cur_frm.doc.company;
 		if (company)
 			return frappe.get_doc(":Company", company).default_currency || frappe.boot.sysdefaults.currency;
 		else
@@ -20,17 +18,13 @@ $.extend(erpnext, {
 		return currency_list;
 	},
 
-	toggle_naming_series: function() {
-		if (cur_frm.fields_dict.naming_series && !cur_frm.doc.__islocal) {
-			cur_frm.toggle_display("naming_series", false);
+	toggle_naming_series: function(frm) {
+		if (frm.fields_dict.naming_series && !frm.doc.__islocal) {
+			frm.toggle_display("naming_series", false);
 		}
 	},
 
 	hide_company: function(frm) {
-		if (!frm) {
-			frm = cur_frm;
-		}
-
 		if (frm.fields_dict.company) {
 			let companies = Object.keys(locals[":Company"] || {});
 			let company_user_permissions = frappe.defaults.get_user_permissions()["Company"];
@@ -73,8 +67,8 @@ $.extend(erpnext, {
 		return cint(frappe.boot.sysdefaults.allow_stale);
 	},
 
-	setup_serial_no: function(on_click) {
-		let grid_row = cur_frm.open_grid_row();
+	setup_serial_no: function(frm, on_click) {
+		let grid_row = frm.open_grid_row();
 		if (!grid_row
 			|| !grid_row.grid_form.fields_dict.serial_no
 			|| grid_row.grid_form.fields_dict.serial_no.get_status() !== "Write"
@@ -397,13 +391,11 @@ $.extend(erpnext.utils, {
 	add_payment_reconciliation_button: function(party_type, page, get_values) {
 		page.add_inner_button(__("Payment Reconciliation"), function() {
 			var values = get_values();
-			frappe.new_doc("Payment Reconciliation").then(() => {
-				cur_frm.set_value({
-					company: values.company,
-					party_type: party_type,
-					party: values[frappe.scrub(party_type)],
-					receivable_payable_accocunt: values.account,
-				});
+			frappe.new_doc("Payment Reconciliation", {
+				company: values.company,
+				party_type: party_type,
+				party: values[frappe.scrub(party_type)],
+				receivable_payable_account: values.account,
 			});
 		});
 	},
@@ -826,13 +818,20 @@ $.extend(erpnext.utils, {
 		}
 	},
 
+	get_parent_doc(doc) {
+		if (doc?.parenttype && doc?.parent) {
+			return frappe.get_doc(doc.parenttype, doc.parent);
+		}
+	},
+
 	set_item_sales_detail_link_formatter(df, years, filter_customer) {
 		years = years || 1;
 		df.formatter = (value, df, options, doc) => {
 			let formatted_value = frappe.format(value, df, options, doc, true);
 
-			const company = cur_frm?.doc?.company;
-			const customer = filter_customer ? cur_frm?.doc?.customer : null;
+			const parent_doc = erpnext.utils.get_parent_doc(doc);
+			const company = parent_doc?.company;
+			const customer = filter_customer ? parent_doc?.customer : null;
 			if (doc?.item_code && company && (customer || !filter_customer)) {
 				const today = frappe.datetime.get_today();
 				const from_date = moment(today).subtract(years, "years").format("YYYY-MM-DD");
@@ -871,7 +870,7 @@ $.extend(erpnext.utils, {
 		df.formatter = (value, df, options, doc) => {
 			let formatted_value = frappe.format(value, df, options, doc, true);
 
-			const company = cur_frm?.doc?.company;
+			const company = erpnext.utils.get_parent_doc(doc)?.company;
 			if (doc?.item_code && company) {
 				const item_code = doc.item_code;
 
@@ -1410,20 +1409,22 @@ erpnext.utils.update_child_items = function(opts) {
 };
 
 erpnext.utils.map_current_doc = function(opts) {
+	const frm = opts.frm || opts.target;
+
 	if (opts.get_query_filters) {
 		opts.get_query = function() {
 			return {filters: opts.get_query_filters};
 		};
 	}
 	var _map = function() {
-		if ($.isArray(cur_frm.doc.items) && cur_frm.doc.items.length > 0) {
+		if ($.isArray(frm.doc.items) && frm.doc.items.length > 0) {
 			// remove first item row if empty
-			if (!cur_frm.doc.items[0].item_code) {
-				cur_frm.doc.items = cur_frm.doc.items.splice(1);
+			if (!frm.doc.items[0].item_code) {
+				frm.doc.items = frm.doc.items.splice(1);
 			}
 
 			// find the doctype of the items table
-			var items_doctype = frappe.meta.get_docfield(cur_frm.doctype, "items").options;
+			var items_doctype = frappe.meta.get_docfield(frm.doctype, "items").options;
 
 			// find the link fieldname from items table for the given
 			// source_doctype
@@ -1435,7 +1436,7 @@ erpnext.utils.map_current_doc = function(opts) {
 			var already_set = false;
 			var item_qty_map = {};
 
-			$.each(cur_frm.doc.items, function(i, d) {
+			$.each(frm.doc.items, function(i, d) {
 				opts.source_name.forEach(function(src) {
 					if (d[link_fieldname] == src) {
 						already_set = true;
@@ -1478,7 +1479,7 @@ erpnext.utils.map_current_doc = function(opts) {
 			args: {
 				"method": opts.method,
 				"source_names": opts.source_name,
-				"target_doc": cur_frm.doc,
+				"target_doc": frm.doc,
 				"args": opts.args,
 				"method_supports_list": opts.method_supports_list ? 1 : 0,
 			},
@@ -1486,8 +1487,8 @@ erpnext.utils.map_current_doc = function(opts) {
 			callback: function(r) {
 				if (!r.exc) {
 					var doc = frappe.model.sync(r.message);
-					cur_frm.dirty();
-					cur_frm.refresh_fields();
+					frm.dirty();
+					frm.refresh_fields();
 				}
 			},
 		});
@@ -1599,7 +1600,7 @@ $(document).on("app_ready", function() {
 		$.each(["Stock Reconciliation", "Stock Entry", "Stock Ledger Entry",
 			"Delivery Note", "Purchase Receipt", "Sales Invoice"], function(i, d) {
 			frappe.ui.form.on(d, "onload", function(frm) {
-				cur_frm.set_df_property("posting_time", "description",
+				frm.set_df_property("posting_time", "description",
 					frappe.sys_defaults.time_zone);
 			});
 		});
