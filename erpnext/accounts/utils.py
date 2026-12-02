@@ -600,15 +600,11 @@ def get_coa(doctype, parent, is_root, chart=None):
 
 
 def get_allow_cost_center_in_entry_of_bs_account():
-	def generator():
-		return cint(frappe.db.get_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account"))
-	return frappe.local_cache("get_allow_cost_center_in_entry_of_bs_account", (), generator, regenerate_if_none=True)
+	return cint(frappe.get_cached_value("Accounts Settings", None, "allow_cost_center_in_entry_of_bs_account"))
 
 
 def get_allow_project_in_entry_of_bs_account():
-	def generator():
-		return cint(frappe.db.get_single_value("Accounts Settings", "allow_project_in_entry_of_bs_account"))
-	return frappe.local_cache("get_allow_project_in_entry_of_bs_account", (), generator, regenerate_if_none=True)
+	return cint(frappe.get_cached_value("Accounts Settings", None, "allow_project_in_entry_of_bs_account"))
 
 
 def get_stock_accounts(company):

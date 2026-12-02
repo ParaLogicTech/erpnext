@@ -116,6 +116,27 @@ class TestLeaveApplication(FrappeTestCase):
 		add_department_leaves(events, "2013-05-01", "2013-05-31", "_T-Employee-00003", "_Test Company")
 		self.assertEqual([d["name"] for d in events], ["_Test Department Leave 1"])
 
+	def test_holidays_in_calendar(self):
+		from erpnext.hr.doctype.holiday_list.test_holiday_list import make_holiday_list
+		from erpnext.hr.doctype.leave_application.leave_application import add_holidays
+
+		holiday_list = make_holiday_list("_Test Calendar Holidays", "2013-05-01", "2013-05-31",
+			[{"holiday_date": "2013-05-15", "description": "Calendar Holiday"}])
+		company = "_Test Company"
+		self.addCleanup(set_default_holiday_list, company, frappe.db.get_value("Company", company, "default_holiday_list"))
+
+		# a user without an employee sees the company's holidays
+		set_default_holiday_list(company, holiday_list.name)
+		events = []
+		add_holidays(events, "2013-05-01", "2013-05-31", "", company)
+		self.assertEqual([d["from_date"] for d in events], [getdate("2013-05-15")])
+
+		# and none, rather than an error, when the company has no holiday list
+		set_default_holiday_list(company, None)
+		events = []
+		add_holidays(events, "2013-05-01", "2013-05-31", "", company)
+		self.assertEqual(events, [])
+
 	def test_block_list(self):
 		self._clear_roles()
 
@@ -654,3 +675,8 @@ def allocate_leaves(employee, leave_period, leave_type, new_leaves_allocated, el
 	}).insert()
 
 	allocate_leave.submit()
+
+
+def set_default_holiday_list(company, holiday_list):
+	frappe.db.set_value("Company", company, "default_holiday_list", holiday_list)
+	frappe.clear_document_cache("Company", company)

@@ -152,7 +152,7 @@ class Account(NestedSet):
 	def validate_frozen_accounts_modifier(self):
 		old_value = frappe.db.get_value("Account", self.name, "freeze_account")
 		if old_value and old_value != self.freeze_account:
-			frozen_accounts_modifier = frappe.db.get_single_value("Accounts Settings", "frozen_accounts_modifier")
+			frozen_accounts_modifier = frappe.get_cached_value("Accounts Settings", None, "frozen_accounts_modifier")
 			if not frozen_accounts_modifier or \
 				frozen_accounts_modifier not in frappe.get_roles():
 					throw(_("You are not authorized to set Frozen value"))
