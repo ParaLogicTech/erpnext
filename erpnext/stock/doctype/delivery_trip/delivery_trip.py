@@ -10,7 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, get_link_to_form
 
 from erpnext.accounts.party import render_address
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class DeliveryTrip(Document):

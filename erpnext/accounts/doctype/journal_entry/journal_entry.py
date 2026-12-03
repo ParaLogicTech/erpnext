@@ -22,7 +22,7 @@ from erpnext.accounts.utils import (
 	get_stock_and_account_balance,
 )
 from erpnext.controllers.accounts_controller import AccountsController, has_advance_entry_reference_to_unlink
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class JournalEntry(AccountsController):
@@ -916,7 +916,7 @@ class JournalEntry(AccountsController):
 	def set_party_name(self):
 		for d in self.get("accounts"):
 			if d.party_type and d.party:
-				d.party_name = get_party_name(d.party_type, d.party)
+				d.party_name = get_party_name(d.party_type, d.party, ignore_permissions=True)
 
 
 @frappe.whitelist()
@@ -1307,7 +1307,7 @@ def get_party_account_and_balance(
 
 	account_balance = get_balance_on(account=account, cost_center=cost_center, date=date)
 	party_balance = get_balance_on(party_type=party_type, party=party, company=company, cost_center=cost_center, date=date)
-	party_name = get_party_name(party_type, party)
+	party_name = get_party_name(party_type, party, ignore_permissions=True)
 
 	out = {
 		"account": account,

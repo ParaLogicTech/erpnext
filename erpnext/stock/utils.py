@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, nowdate, nowtime
 
+from erpnext.permissions import check_is_system_user
+
 
 class InvalidWarehouseCompany(frappe.ValidationError):
 	pass
@@ -164,7 +166,10 @@ def get_serial_nos_data(serial_nos):
 
 
 @frappe.whitelist()
-def get_latest_stock_qty(item_code: str, warehouse: str | None = None):
+def get_latest_stock_qty(item_code: str, warehouse: str | None = None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	values, condition = [item_code], ""
 	if warehouse:
 		is_group = frappe.db.get_value("Warehouse", warehouse, "is_group", cache=1)

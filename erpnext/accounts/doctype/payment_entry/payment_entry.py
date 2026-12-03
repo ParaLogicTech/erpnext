@@ -30,8 +30,8 @@ from erpnext.controllers.accounts_controller import (
 	has_advance_entry_reference_to_unlink,
 )
 from erpnext.controllers.transaction_controller import validate_taxes_and_charges
+from erpnext.permissions import check_form_permission
 from erpnext.setup.utils import get_exchange_rate
-from erpnext.utilities import check_form_permission
 
 
 class InvalidPaymentEntry(frappe.ValidationError):
@@ -77,6 +77,7 @@ class PaymentEntry(AccountsController):
 		self.validate_pos()
 		self.validate_party_details()
 		self.validate_bank_accounts()
+		self.validate_company_and_party_bank_accounts()
 		self.set_exchange_rate()
 		self.validate_mandatory()
 		self.validate_reference_documents()
@@ -209,12 +210,12 @@ class PaymentEntry(AccountsController):
 
 	def set_bank_account_data(self):
 		if self.bank_account:
-			bank_data = get_bank_account_details(self.bank_account)
+			bank_data = get_bank_account_details(self.bank_account, ignore_permissions=True)
 
 			field = "paid_from" if self.payment_type == "Pay" else "paid_to"
 
-			self.bank, self.bank_account_no = frappe.db.get_value("Bank Account", self.bank_account,
-				["bank", "bank_account_no"])
+			self.bank = bank_data.bank
+			self.bank_account_no = bank_data.bank_account_no
 
 			if not self.get(field):
 				self.set(field, bank_data.account)
@@ -335,7 +336,7 @@ class PaymentEntry(AccountsController):
 
 	def set_missing_party_details(self):
 		if self.party_type and self.party:
-			self.party_name = get_party_name(self.party_type, self.party)
+			self.party_name = get_party_name(self.party_type, self.party, ignore_permissions=True)
 
 			if not self.get("party_balance"):
 				self.party_balance = get_balance_on(
@@ -438,6 +439,23 @@ class PaymentEntry(AccountsController):
 
 		if self.payment_type in ("Receive", "Internal Transfer"):
 			self.validate_account_type(self.paid_to, ["Bank", "Cash", "Loan", "Equity"], raise_exception=False)
+
+	def validate_company_and_party_bank_accounts(self):
+		# The form only offers matching accounts, but their details (e.g. account number) are copied into the entry
+		if self.bank_account:
+			is_company_account, company = frappe.db.get_value("Bank Account", self.bank_account,
+				["is_company_account", "company"])
+			if not is_company_account or company != self.company:
+				frappe.throw(_("Company Bank Account {0} is not a bank account of {1}").format(
+					frappe.bold(self.bank_account), frappe.bold(self.company),
+				))
+
+		if self.party_bank_account:
+			party_type, party = frappe.db.get_value("Bank Account", self.party_bank_account, ["party_type", "party"])
+			if not party or party_type != self.party_type or party != self.party:
+				frappe.throw(_("Party Bank Account {0} is not a bank account of {1} {2}").format(
+					frappe.bold(self.party_bank_account), _(self.party_type), frappe.bold(self.party),
+				))
 
 	def validate_account_type(self, account, account_types, raise_exception=True):
 		account_type = frappe.db.get_value("Account", account, "account_type")
@@ -1597,7 +1615,7 @@ def get_party_details(
 	if not frappe.db.exists(party_type, party):
 		frappe.throw(_("Invalid {0}: {1}").format(party_type, party))
 
-	party_name = get_party_name(party_type, party)
+	party_name = get_party_name(party_type, party, ignore_permissions=True)
 	party_account = get_party_account(party_type, party, company)
 	account_currency = get_account_currency(party_account)
 	account_balance = get_balance_on(party_account, date, cost_center=cost_center)
@@ -1607,7 +1625,7 @@ def get_party_details(
 	party_address = get_primary_address(party_type, party)
 
 	if party_type in ("Customer", "Supplier"):
-		bank_account = get_party_bank_account(party_type, party)
+		bank_account = get_party_bank_account(party_type, party, company)
 
 	return {
 		"party_account": party_account,
@@ -1826,7 +1844,7 @@ def get_payment_entry(
 	pe.letter_head = doc.get("letter_head")
 
 	if pe.party_type in ["Customer", "Supplier"]:
-		party_bank_account = get_party_bank_account(pe.party_type, pe.party)
+		party_bank_account = get_party_bank_account(pe.party_type, pe.party, pe.company)
 		pe.set("bank_account", party_bank_account)
 		pe.set_bank_account_data()
 

@@ -18,13 +18,13 @@ from erpnext.accounts.party import (
 	get_party_account_details,
 	get_party_cost_center,
 	get_party_name,
-	get_party_name_for_party_type,
 	get_payment_terms_template,
 	get_timeline_data,
 	set_party_name_in_list,
 	set_taxes,
 	validate_party_frozen_disabled,
 )
+from erpnext.tests.utils import get_user_without_roles
 
 COMPANY = "_Test Company"
 CUSTOMER = "_Test Party Customer"
@@ -43,9 +43,15 @@ class TestParty(FrappeTestCase):
 			"doctype": "Customer", "customer_name": CUSTOMER, "customer_group": CUSTOMER_GROUP, "territory": "_Test Territory",
 		}).insert()
 
-	def test_party_name_for_party_type(self):
-		self.assertEqual(get_party_name_for_party_type("Customer", CUSTOMER), CUSTOMER)
-		self.assertRaises(frappe.ValidationError, get_party_name_for_party_type, "Item", "_Test Item")
+	def test_party_name_is_for_desk_users(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(get_party_name("Customer", CUSTOMER), CUSTOMER)
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_party_name, "Customer", CUSTOMER)
+
+		# erpnext's own callers, e.g. a Payment Entry saved by an online payment as Guest
+		self.assertEqual(get_party_name("Customer", CUSTOMER, ignore_permissions=True), CUSTOMER)
 
 	def test_party_account(self):
 		# Company default, or the company's account for the currency

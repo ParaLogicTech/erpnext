@@ -18,7 +18,7 @@ from erpnext.accounts.party import (
 )
 from erpnext.controllers.accounts_controller import AccountsController, validate_conversion_rate
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class LandedCostVoucher(AccountsController):
@@ -87,7 +87,7 @@ class LandedCostVoucher(AccountsController):
 
 	def set_missing_values(self, for_validate=False):
 		super().set_missing_values(for_validate=for_validate)
-		self.party_name = get_party_name(self.party_type, self.party)
+		self.party_name = get_party_name(self.party_type, self.party, ignore_permissions=True)
 		self.set_party_account()
 		self.set_cost_center()
 
@@ -635,7 +635,7 @@ def get_landed_cost_voucher(dt: str, dn: str):
 def get_party_details(party_type: str, party: str, company: str | None):
 	out = frappe._dict()
 
-	out.party_name = get_party_name(party_type, party)
+	out.party_name = get_party_name(party_type, party, ignore_permissions=True)
 	out.currency = get_party_default_currency(party_type, party, company)
 	out.credit_to = get_party_account(party_type, party, company, currency=out.currency)
 

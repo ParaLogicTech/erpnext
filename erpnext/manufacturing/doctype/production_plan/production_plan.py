@@ -11,6 +11,7 @@ from frappe.utils.csvutils import build_csv_response
 
 from erpnext.manufacturing.doctype.bom.bom import get_children, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_item_details
+from erpnext.permissions import check_is_system_user
 from erpnext.stock.get_item_details import get_default_warehouse
 
 
@@ -439,7 +440,7 @@ def download_raw_materials(doc: str | dict):
 
 		if not doc.for_warehouse:
 			row = {"item_code": d.get("item_code")}
-			for bin_dict in get_bin_details(row, doc.company, all_warehouse=True):
+			for bin_dict in get_bin_details(row, doc.company, all_warehouse=True, ignore_permissions=True):
 				if d.get("warehouse") == bin_dict.get("warehouse"):
 					continue
 
@@ -606,7 +607,16 @@ def get_sales_orders(self):
 
 
 @frappe.whitelist()
-def get_bin_details(row: str | dict, company: str, for_warehouse: str | None = None, all_warehouse: bool = False):
+def get_bin_details(
+	row: str | dict,
+	company: str,
+	for_warehouse: str | None = None,
+	all_warehouse: bool = False,
+	ignore_permissions: bool = False,
+):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	if isinstance(row, str):
 		row = frappe._dict(json.loads(row))
 
@@ -714,7 +724,7 @@ def get_items_for_material_requests(doc: str | dict, ignore_existing_ordered_qty
 	for sales_order, _item_code in so_item_details.items():
 		item_dict = so_item_details[sales_order]
 		for details in item_dict.values():
-			bin_dict = get_bin_details(details, doc.company, warehouse)
+			bin_dict = get_bin_details(details, doc.company, warehouse, ignore_permissions=True)
 			bin_dict = bin_dict[0] if bin_dict else {}
 
 			items = get_material_request_items(details, sales_order, company, ignore_existing_ordered_qty, warehouse, bin_dict)

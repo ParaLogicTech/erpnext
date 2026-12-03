@@ -640,10 +640,12 @@ class WorkOrder(StatusUpdaterERP):
 	def set_available_qty(self):
 		for d in self.get("required_items"):
 			if d.source_warehouse:
-				d.available_qty_at_source_warehouse = get_latest_stock_qty(d.item_code, d.source_warehouse)
+				d.available_qty_at_source_warehouse = get_latest_stock_qty(d.item_code, d.source_warehouse,
+					ignore_permissions=True)
 
 			if self.wip_warehouse:
-				d.available_qty_at_wip_warehouse = get_latest_stock_qty(d.item_code, self.wip_warehouse)
+				d.available_qty_at_wip_warehouse = get_latest_stock_qty(d.item_code, self.wip_warehouse,
+					ignore_permissions=True)
 
 	def update_status(self, status=None, from_doctype=None):
 		self.set_status(status=status)

@@ -17,7 +17,7 @@ from frappe.utils import add_days, cint, combine_datetime, date_diff, flt, get_t
 
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.overrides.lead.lead_hooks import get_customer_from_lead
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 form_grid_templates = {
 	"items": "templates/form_grid/item_grid.html",

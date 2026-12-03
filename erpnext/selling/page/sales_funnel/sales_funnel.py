@@ -9,7 +9,7 @@ from frappe.utils import flt
 
 from erpnext import get_company_currency
 from erpnext.accounts.report.utils import convert
-from erpnext.utilities import check_page_permission
+from erpnext.permissions import check_page_permission
 
 
 def validate_filters(from_date, to_date, company):

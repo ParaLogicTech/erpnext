@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, nowdate
 from frappe.utils.nestedset import get_descendants_of
 
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class SubsidiaryCompanyError(frappe.ValidationError):

@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, date_diff, flt, formatdate, getdate
 
 from erpnext.assets.doctype.asset.depreciation import get_depreciation_accounts
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class AssetValueAdjustment(Document):

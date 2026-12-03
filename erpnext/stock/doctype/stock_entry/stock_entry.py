@@ -17,6 +17,7 @@ from erpnext.accounts.party import render_address
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
+from erpnext.permissions import check_form_permission, check_is_system_user
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batch_no
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
@@ -34,7 +35,6 @@ from erpnext.stock.get_item_details import (
 )
 from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
 from erpnext.stock.utils import get_incoming_rate, get_latest_stock_qty
-from erpnext.utilities import check_form_permission
 
 
 class IncorrectValuationRateError(frappe.ValidationError):
@@ -81,7 +81,7 @@ class StockEntry(TransactionController):
 
 	def onload(self):
 		for item in self.get("items"):
-			item.update(get_bin_details(item.item_code, item.s_warehouse))
+			item.update(get_bin_details(item.item_code, item.s_warehouse, ignore_permissions=True))
 
 	def before_print(self, print_settings=None):
 		super().before_print(print_settings)
@@ -1471,7 +1471,7 @@ class StockEntry(TransactionController):
 			original_item_code = item.item_code
 			warehouse = item.get("from_warehouse") or self.from_warehouse
 
-			original_item_stock_qty = get_latest_stock_qty(original_item_code, warehouse)
+			original_item_stock_qty = get_latest_stock_qty(original_item_code, warehouse, ignore_permissions=True)
 			original_item_required_qty = flt(item.qty) * (flt(item.conversion_factor) or 1)
 			if flt(original_item_stock_qty, 6) >= flt(original_item_required_qty, 6):
 				continue
@@ -2005,7 +2005,10 @@ def get_uom_details(item_code: str, uom: str, qty: float | None):
 
 
 @frappe.whitelist()
-def get_expired_batch_items():
+def get_expired_batch_items(ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	return frappe.db.sql("""select b.item, sum(sle.actual_qty) as qty, sle.batch_no, sle.warehouse, sle.stock_uom\
 	from `tabBatch` b, `tabStock Ledger Entry` sle
 	where b.expiry_date <= %s
@@ -2052,7 +2055,7 @@ def validate_sample_quantity(
 	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")
 	retainted_qty = 0
 	if batch_no:
-		retainted_qty = get_batch_qty(batch_no, retention_warehouse, item_code)
+		retainted_qty = get_batch_qty(batch_no, retention_warehouse, item_code, ignore_permissions=True)
 	max_retain_qty = frappe.get_value("Item", item_code, "sample_quantity")
 	if retainted_qty >= max_retain_qty:
 		frappe.msgprint(_("Maximum Samples - {0} have already been retained for Batch {1} and Item {2} in Batch {3}.").

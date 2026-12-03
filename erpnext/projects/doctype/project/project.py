@@ -19,6 +19,7 @@ import erpnext
 from erpnext.accounts.party import _get_contact_details, render_address
 from erpnext.controllers.status_updater import StatusUpdaterERP
 from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_code
+from erpnext.permissions import check_form_permission
 from erpnext.projects.doctype.project_status.project_status import (
 	apply_project_status_transition,
 	get_auto_project_status,
@@ -30,7 +31,6 @@ from erpnext.projects.doctype.project_status.project_status import (
 from erpnext.projects.doctype.project_type.project_type import get_project_type_defaults
 from erpnext.stock.doctype.item.item import convert_item_uom_for
 from erpnext.stock.get_item_details import get_applies_to_details, get_force_applies_to_fields
-from erpnext.utilities import check_form_permission
 
 
 class Project(StatusUpdaterERP):

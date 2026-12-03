@@ -237,7 +237,8 @@ class TransactionController(StockController):
 			parent_dict = self.get_item_details_parent_args()
 
 		args = self.get_item_details_child_args(item, parent_dict)
-		item_details = get_item_details(args, self, for_validate=for_validate, overwrite_warehouse=False)
+		item_details = get_item_details(args, self, for_validate=for_validate, overwrite_warehouse=False,
+			ignore_permissions=True)
 
 		for fieldname, value in item_details.items():
 			if not item.meta.get_field(fieldname) or value is None:

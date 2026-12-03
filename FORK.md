@@ -182,6 +182,12 @@ patching it. The main ones:
 
 Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
 
+Permission checks other apps can reuse are in `erpnext/permissions.py`: `check_form_permission` /
+`has_form_permission` (create or edit one of the given forms), `check_page_permission` / `has_page_permission`, and
+`check_is_system_user` (refuses portal and other website users). Whitelisted lookups that check permissions take an
+`ignore_permissions` argument; Python callers, in erpnext and in other apps, pass `ignore_permissions=True`. Frappe
+strips it from requests.
+
 ## Keeping this file current
 
 Update this file in the same pull request when a change adds a module or a main DocType, removes one, or adds or

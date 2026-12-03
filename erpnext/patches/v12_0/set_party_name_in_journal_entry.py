@@ -18,7 +18,7 @@ def execute():
 		for d in doc.get("accounts"):
 			if d.party_type and d.party:
 				if frappe.db.exists(d.party_type, d.party, cache=1):
-					d.party_name = get_party_name(d.party_type, d.party)
+					d.party_name = get_party_name(d.party_type, d.party, ignore_permissions=True)
 					frappe.db.set_value("Journal Entry Account", d.name, "party_name", d.party_name,
 						update_modified=False)
 

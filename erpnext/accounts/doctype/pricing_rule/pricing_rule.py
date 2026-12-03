@@ -11,6 +11,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate
 
+from erpnext.permissions import check_is_system_user
 from erpnext.stock.doctype.item.item import convert_item_uom_for
 
 apply_on_dict = {
@@ -167,7 +168,7 @@ class PricingRule(Document):
 
 
 @frappe.whitelist()
-def apply_pricing_rule(args: str | dict, doc: str | dict | Document | None = None):
+def apply_pricing_rule(args: str | dict, doc: str | dict | Document | None = None, ignore_permissions: bool = False):
 	"""
 		args = {
 			"items": [{"doctype": "", "name": "", "item_code": "", "brand": "", "item_group": ""}, ...],
@@ -187,6 +188,9 @@ def apply_pricing_rule(args: str | dict, doc: str | dict | Document | None = Non
 			"ignore_pricing_rule": "something"
 		}
 	"""
+
+	if not ignore_permissions:
+		check_is_system_user()
 
 	from erpnext.stock.get_item_details import process_args
 

@@ -1,7 +1,7 @@
 import frappe
 from frappe.query_builder.functions import Count
 
-from erpnext.utilities import check_page_permission
+from erpnext.permissions import check_page_permission
 
 
 @frappe.whitelist()

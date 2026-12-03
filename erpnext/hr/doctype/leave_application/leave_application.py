@@ -513,14 +513,10 @@ def get_number_of_leave_days(
 	half_day = cint(half_day)
 	late_deduction = cint(late_deduction)
 
-	# Late deductions come from the employee's attendance
-	if late_deduction and not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
-
 	number_of_days = 0
 
 	if cint(late_deduction):
-		late_days = get_number_of_late_days(employee, from_date, to_date, ignore_permissions=True)
+		late_days = get_number_of_late_days(employee, from_date, to_date, ignore_permissions=ignore_permissions)
 		leave_policy = get_employee_leave_policy(employee)
 		late_lwp = leave_policy.get_lwp_from_late_days(late_days) if leave_policy else 0
 		number_of_days = late_lwp

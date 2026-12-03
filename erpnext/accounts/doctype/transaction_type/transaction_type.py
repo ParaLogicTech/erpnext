@@ -54,7 +54,7 @@ def get_transaction_type_details(args: str | dict, items: str | list):
 		party = args.bill_to or args.customer
 
 	out = frappe._dict({
-		"items": get_item_defaults_info(args, items),
+		"items": get_item_defaults_info(args, items, ignore_permissions=True),
 		"doc": frappe._dict(),
 	})
 

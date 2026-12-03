@@ -11,7 +11,7 @@ import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class InvoiceDiscounting(AccountsController):

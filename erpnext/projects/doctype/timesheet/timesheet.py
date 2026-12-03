@@ -8,7 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_to_date, cint, cstr, flt, get_datetime, getdate, time_diff_in_hours
 
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class OverlapError(frappe.ValidationError):

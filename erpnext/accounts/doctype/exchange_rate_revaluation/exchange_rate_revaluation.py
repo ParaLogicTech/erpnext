@@ -11,8 +11,8 @@ from frappe.utils import flt
 
 import erpnext
 from erpnext.accounts.doctype.journal_entry.journal_entry import get_balance_on
+from erpnext.permissions import check_form_permission
 from erpnext.setup.utils import get_exchange_rate
-from erpnext.utilities import check_form_permission
 
 
 class ExchangeRateRevaluation(Document):

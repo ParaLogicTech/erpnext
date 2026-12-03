@@ -926,7 +926,7 @@ def get_free_item_data(
 		free_item_args.name = free_item_args.get("parent") or free_item_args.get("name")
 		free_item_args.pop("child_docname", None)
 
-		free_item_details = get_item_details(free_item_args, doc=doc)
+		free_item_details = get_item_details(free_item_args, doc=doc, ignore_permissions=True)
 		for k, v in free_item_data.items():
 			if v is not None:
 				free_item_details[k] = v

@@ -9,7 +9,7 @@ from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.hr.doctype.employee_advance.employee_advance import get_unclaimed_advances
 from erpnext.hr.utils import set_employee_name
-from erpnext.utilities import check_form_permission
+from erpnext.permissions import check_form_permission
 
 
 class InvalidExpenseApproverError(frappe.ValidationError):

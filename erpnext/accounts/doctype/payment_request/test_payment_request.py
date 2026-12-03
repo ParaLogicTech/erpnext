@@ -8,6 +8,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, nowdate
 
+from erpnext.accounts.doctype.bank_account.test_bank_account import make_test_bank_account
 from erpnext.accounts.doctype.payment_request import payment_request
 from erpnext.accounts.doctype.payment_request.payment_request import (
 	PaymentRequest,
@@ -162,6 +163,25 @@ class TestPaymentRequestValidations(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_payment_request")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_payment_request")
+
+	def test_bank_account(self):
+		company_account = make_test_bank_account("_Test PR Company Bank", company="_Test Company",
+			gl_account="_Test Bank - _TC")
+		supplier_account = make_test_bank_account("_Test PR Supplier Bank", party_type="Supplier", party="_Test Supplier")
+
+		pr = frappe.new_doc("Payment Request")
+		pr.update({"company": "_Test Company", "party_type": "Supplier", "party": "_Test Supplier"})
+		for bank_account in (company_account, supplier_account):
+			pr.bank_account = bank_account
+			pr.validate_bank_account()
+
+		# Another party's account
+		pr.party = "_Test Supplier 1"
+		self.assertRaises(frappe.ValidationError, pr.validate_bank_account)
+
+		# Another company's account
+		pr.update({"company": "_Test Company 1", "bank_account": company_account})
+		self.assertRaises(frappe.ValidationError, pr.validate_bank_account)
 
 	def test_reference_document(self):
 		so = make_sales_order(do_not_submit=True)

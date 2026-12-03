@@ -16,6 +16,7 @@ from erpnext.accounts.doctype.payment_terms_template.payment_terms_template impo
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.exceptions import PartyDisabled, PartyFrozen
 from erpnext.overrides.sales_person.sales_person_hooks import get_sales_person_commission_details
+from erpnext.permissions import check_is_system_user
 
 
 class DuplicatePartyAccountError(frappe.ValidationError):
@@ -1091,23 +1092,27 @@ def validate_party_frozen_disabled(party_type, party):
 
 
 @frappe.whitelist()
-def get_party_name_for_party_type(party_type: str | None, party: str | None):
-	# Other DocTypes would let callers read their "<doctype>_name" field
-	if party_type and party_type not in erpnext.get_all_party_types():
-		frappe.throw(_("Invalid Party Type {0}").format(party_type))
+def get_party_name(party_type: str | None, party: str | None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
 
-	return get_party_name(party_type, party)
-
-
-def get_party_name(party_type: str | None, party: str | None):
 	if not party_type or not party:
 		return None
 
-	if party_type == "Letter of Credit":
-		return party
+	if party_type in ("Company", "Letter of Credit"):
+		name_fieldname = "name"
+	elif party_type == "Shareholder":
+		name_fieldname = "title"
 	else:
-		name_fieldname = "title" if party_type == "Shareholder" else scrub(party_type) + "_name"
+		name_fieldname = scrub(party_type) + "_name"
+
+	if name_fieldname == "name":
+		return party
+
+	if frappe.get_meta(party_type).has_field(name_fieldname):
 		return frappe.get_cached_value(party_type, party, name_fieldname)
+
+	return None
 
 
 def set_party_name_in_list(entries):

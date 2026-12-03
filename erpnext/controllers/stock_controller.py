@@ -18,6 +18,7 @@ from erpnext.accounts.general_ledger import (
 )
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
+from erpnext.permissions import check_is_system_user
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.stock_ledger import get_valuation_rate
 
@@ -737,7 +738,10 @@ def get_voucherwise_gl_entries(stock_vouchers):
 
 
 @frappe.whitelist()
-def update_item_qty_from_availability(items: str | list):
+def update_item_qty_from_availability(items: str | list, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	if isinstance(items, str):
 		items = json.loads(items)
 

@@ -156,7 +156,7 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	else:
 		child_row.target_warehouse = None
 
-	bin_details = get_bin_details(child_row.item_code, child_row.warehouse)
+	bin_details = get_bin_details(child_row.item_code, child_row.warehouse, ignore_permissions=True)
 	child_row.actual_qty = flt(bin_details.get("actual_qty"))
 	child_row.projected_qty = flt(bin_details.get("projected_qty"))
 
@@ -246,7 +246,7 @@ def get_items_from_product_bundle(bundle_args: str | dict):
 				"item_code": item.item_code,
 				"qty": flt(args["quantity"]) * flt(item.qty),
 			})
-			items.append(get_item_details(args))
+			items.append(get_item_details(args, ignore_permissions=True))
 
 	return items
 

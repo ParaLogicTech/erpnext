@@ -11,6 +11,8 @@ from frappe.model.naming import make_autoname, revert_series_if_last
 from frappe.utils import cint, cstr, flt, get_link_to_form, getdate, round_down
 from frappe.utils.data import add_days
 
+from erpnext.permissions import check_is_system_user
+
 
 class UnableToSelectBatchError(frappe.ValidationError):
 	pass
@@ -124,6 +126,7 @@ def get_batch_qty(
 	item_code: str | None = None,
 	posting_date: str | None = None,
 	posting_time: str | None = None,
+	ignore_permissions: bool = False,
 ):
 	"""Returns batch actual qty if warehouse is passed,
 		or returns dict of qty by warehouse if warehouse is None
@@ -133,6 +136,9 @@ def get_batch_qty(
 	:param batch_no: Optional - give qty for this batch no
 	:param warehouse: Optional - give qty for this warehouse
 	:param item_code: Optional - give qty for this item"""
+
+	if not ignore_permissions:
+		check_is_system_user()
 
 	out = 0
 
@@ -186,9 +192,12 @@ def get_batch_qty_on(batch_no, warehouse, posting_date, posting_time):
 
 
 @frappe.whitelist()
-def get_batches_by_oldest(item_code: str, warehouse: str):
+def get_batches_by_oldest(item_code: str, warehouse: str, ignore_permissions: bool = False):
 	"""Returns the oldest batch and qty for the given item_code and warehouse"""
-	batches = get_batch_qty(item_code=item_code, warehouse=warehouse)
+	if not ignore_permissions:
+		check_is_system_user()
+
+	batches = get_batch_qty(item_code=item_code, warehouse=warehouse, ignore_permissions=True)
 	batches_dates = [[batch, frappe.get_value("Batch", batch.batch_no, "expiry_date")] for batch in batches]
 	batches_dates.sort(key=lambda tup: tup[1])
 	return batches_dates
@@ -241,7 +250,7 @@ def set_batch_nos(doc, warehouse_field, throw=False):
 			if not d.batch_no:
 				d.batch_no = get_batch_no(d.item_code, warehouse, qty, throw)
 			else:
-				batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse)
+				batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse, ignore_permissions=True)
 				if flt(batch_qty, d.precision("qty")) < flt(qty, d.precision("qty")) and throw:
 					frappe.throw(_("Row #{0}: The batch {1} has only {2} qty. Please select another batch which has {3} qty available or split the row into multiple rows, to deliver/issue from multiple batches").format(d.idx, d.batch_no, batch_qty, qty))
 

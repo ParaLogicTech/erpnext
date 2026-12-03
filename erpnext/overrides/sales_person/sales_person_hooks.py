@@ -4,8 +4,8 @@ from frappe import _
 from frappe.utils import flt
 
 from erpnext import get_default_currency
+from erpnext.permissions import check_form_permission
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
-from erpnext.utilities import check_form_permission
 
 
 class SalesPersonERP(SalesPerson):

@@ -11,6 +11,7 @@ from frappe.utils import add_days, add_months, add_years, cint, cstr, flt, getda
 
 from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
+from erpnext.permissions import check_is_system_user
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_item_default_values
 from erpnext.setup.utils import get_exchange_rate
@@ -24,6 +25,7 @@ def get_item_details(
 	doc: str | dict | Document | None = None,
 	for_validate: bool = False,
 	overwrite_warehouse: bool = True,
+	ignore_permissions: bool = False,
 ):
 	"""
 		args = {
@@ -46,6 +48,9 @@ def get_item_details(
 			"set_warehouse": ""
 		}
 	"""
+
+	if not ignore_permissions:
+		check_is_system_user()
 
 	args = process_args(args)
 	item = frappe.get_cached_doc("Item", args.item_code)
@@ -112,7 +117,7 @@ def get_item_details(
 		or child_meta.has_field("projected_qty")
 		or child_meta.has_field("reserved_qty")
 	):
-		out.update(get_bin_details(args.item_code, out.warehouse))
+		out.update(get_bin_details(args.item_code, out.warehouse, ignore_permissions=True))
 
 	if child_meta.has_field("actual_batch_qty"):
 		out["actual_batch_qty"] = get_batch_qty(out.batch_no, out.warehouse, out.item_code) if out.has_batch_no else 0
@@ -835,7 +840,12 @@ def get_ignore_depreciation(item):
 
 
 @frappe.whitelist()
-def get_item_defaults_info(args: str | dict, items: str | list, set_warehouse: bool = True):
+def get_item_defaults_info(
+	args: str | dict,
+	items: str | list,
+	set_warehouse: bool = True,
+	ignore_permissions: bool = False,
+):
 	"""
 	:param args: {
 		"doctype": "",
@@ -855,6 +865,9 @@ def get_item_defaults_info(args: str | dict, items: str | list, set_warehouse: b
 	}, ...]
 	:return: dict
 	"""
+
+	if not ignore_permissions:
+		check_is_system_user()
 
 	args = json.loads(args) if isinstance(args, str) else args
 	items = json.loads(items) if isinstance(items, str) else items
@@ -1362,9 +1375,13 @@ def get_bin_details_and_serial_nos(
 	stock_qty: float | None = None,
 	batch_no: str | None = None,
 	serial_no: str | None = None,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	bin_details_and_serial_nos = frappe._dict({"actual_batch_qty": 0})
-	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse))
+	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse, ignore_permissions=True))
 
 	has_batch_no = cint(frappe.get_cached_value("Item", item_code, "has_batch_no"))
 	if batch_no and has_batch_no:
@@ -1386,7 +1403,10 @@ def get_bin_details_and_serial_nos(
 
 
 @frappe.whitelist()
-def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
+def get_multilple_bin_details(item_codes: str | list, warehouse: str | None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 
@@ -1394,13 +1414,16 @@ def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
 
 	out = frappe._dict()
 	for item_code in item_codes:
-		out[item_code] = get_bin_details(item_code, warehouse)
+		out[item_code] = get_bin_details(item_code, warehouse, ignore_permissions=True)
 
 	return out
 
 
 @frappe.whitelist()
-def get_bin_details(item_code: str, warehouse: str | None):
+def get_bin_details(item_code: str, warehouse: str | None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	empty = frappe._dict({"projected_qty": 0, "actual_qty": 0, "reserved_qty": 0})
 
 	def generator():
@@ -1418,7 +1441,16 @@ def get_bin_details(item_code: str, warehouse: str | None):
 
 
 @frappe.whitelist()
-def get_batch_qty_and_serial_no(batch_no: str, warehouse: str | None, item_code: str, stock_qty: float | None):
+def get_batch_qty_and_serial_no(
+	batch_no: str,
+	warehouse: str | None,
+	item_code: str,
+	stock_qty: float | None,
+	ignore_permissions: bool = False,
+):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	batch_qty_and_serial_no = frappe._dict({
 		"actual_batch_qty": get_batch_qty(batch_no, warehouse, item_code),
 	})
@@ -1439,11 +1471,16 @@ def get_batch_qty_and_serial_no(batch_no: str, warehouse: str | None, item_code:
 
 def get_batch_qty(batch_no, warehouse, item_code):
 	from erpnext.stock.doctype.batch.batch import get_batch_qty
-	return get_batch_qty(batch_no, warehouse) if batch_no and warehouse else 0
+	return get_batch_qty(batch_no, warehouse, ignore_permissions=True) if batch_no and warehouse else 0
 
 
 @frappe.whitelist()
-def apply_price_list(args: str | dict, as_doc: bool = False, doc: str | dict | Document | None = None):
+def apply_price_list(
+	args: str | dict,
+	as_doc: bool = False,
+	doc: str | dict | Document | None = None,
+	ignore_permissions: bool = False,
+):
 	"""Apply pricelist on a document-like dict object and return as
 	{'parent': dict, 'children': list}
 
@@ -1468,6 +1505,9 @@ def apply_price_list(args: str | dict, as_doc: bool = False, doc: str | dict | D
 			"ignore_pricing_rule": 0/1
 		}
 	"""
+
+	if not ignore_permissions:
+		check_is_system_user()
 
 	if isinstance(args, str):
 		args = json.loads(args)
@@ -1709,6 +1749,7 @@ def update_party_blanket_order(args, out):
 		supplier=args.supplier,
 		blanket_order=args.blanket_order,
 		transaction_date=args.transaction_date,
+		ignore_permissions=True,
 	)
 	if blanket_order_details:
 		out.update(blanket_order_details)
@@ -1723,7 +1764,11 @@ def get_blanket_order_details(
 	supplier: str | None = None,
 	blanket_order: str | None = None,
 	transaction_date: str | datetime.date | None = None,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	blanket_order_details = None
 	condition = ""
 	if item_code:

@@ -1386,11 +1386,11 @@ def update_customer_name_from_master(doctype: str, name: str):
 		party = doc.get("customer")
 
 	if party_type and party:
-		doc.customer_name = get_party_name(party_type, party)
+		doc.customer_name = get_party_name(party_type, party, ignore_permissions=True)
 		doc.db_set("customer_name", doc.customer_name)
 
 	if doc.get("bill_to"):
-		doc.bill_to_name = get_party_name("Customer", doc.bill_to)
+		doc.bill_to_name = get_party_name("Customer", doc.bill_to, ignore_permissions=True)
 		doc.db_set("bill_to_name", doc.bill_to_name)
 
 	if doc.meta.has_field("title"):
