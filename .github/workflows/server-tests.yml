@@ -158,13 +158,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Setup Bench installs erpnext from this checkout, so it's switched to the base commit first. The commit
-      # under test is kept as a branch to fetch later
+      # erpnext is installed from a copy of the base commit. The checkout stays on the commit under test, so the steps
+      # below (and the Setup Bench action) are this commit's
       - name: Check Out Base Commit
         run: |
-          git branch patch-test-head "${GITHUB_SHA}"
-          git checkout -q --detach "${BASE_SHA}"
-          git log -1 --format="Installing from %h %s"
+          git worktree add -q --detach "${RUNNER_TEMP}/erpnext-base" "${BASE_SHA}"
+          git -C "${RUNNER_TEMP}/erpnext-base" log -1 --format="Installing from %h %s"
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
@@ -172,11 +171,12 @@ jobs:
         uses: ./.github/actions/setup-bench
         with:
           github_token: ${{ github.token }}
+          app_path: ${{ runner.temp }}/erpnext-base
 
       - name: Update to This Commit
         working-directory: /home/runner/frappe-bench
         run: |
-          git -C apps/erpnext fetch -q "${GITHUB_WORKSPACE}" patch-test-head
+          git -C apps/erpnext fetch -q "${GITHUB_WORKSPACE}" HEAD
           git -C apps/erpnext checkout -q --detach FETCH_HEAD
           git -C apps/erpnext log -1 --format="Migrating to %h %s"
           bench setup requirements --python
