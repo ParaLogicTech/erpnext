@@ -34,6 +34,7 @@ from erpnext.stock.get_item_details import (
 	process_args,
 	scan_barcode,
 )
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Project"]
 
@@ -414,6 +415,11 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual((out.applies_to_variant_of, out.applies_to_variant_of_name, out.applies_to_item_brand), (ITEM, ITEM, "_Test Brand"))
 
 		self.assertEqual(get_applies_to_details({}).applies_to_variant_of, None)
+
+	def test_serial_no_is_for_desk_users(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_serial_no, {"item_code": "_Test Item"})
 
 
 def make_serial_no_item(qty=1):
