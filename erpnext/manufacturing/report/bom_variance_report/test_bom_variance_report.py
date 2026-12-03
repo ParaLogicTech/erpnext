@@ -6,6 +6,8 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.manufacturing.report.bom_variance_report.bom_variance_report import execute
 
+test_dependencies = ["BOM", "Warehouse"]
+
 
 class TestBOMVarianceReport(FrappeTestCase):
 	def setUp(self):
