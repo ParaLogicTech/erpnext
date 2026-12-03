@@ -601,7 +601,7 @@ class PaymentRequest(AccountsController):
 			return
 
 		sales_invoice.flags.ignore_permissions = True
-		sales_invoice.set_advances(include_unallocated=False)
+		sales_invoice.set_advances(include_unallocated=False, ignore_permissions=True)
 		sales_invoice.insert()
 		sales_invoice.submit()
 

@@ -70,7 +70,8 @@ The helpers are in `erpnext/permissions.py`: a `has_…`/`is_…` check and a `c
 use them too.
 
 A method that checks takes `ignore_permissions: bool = False`. frappe strips that argument from requests, so only
-Python can set it, and Python callers in every app pass `ignore_permissions=True`. Don't read other flags from
+Python can set it, and Python callers in every app pass `ignore_permissions=True`. This holds for doc methods too:
+the fork's frappe strips the argument from doc method requests as well (upstream frappe doesn't). Don't read other flags from
 `frappe.local.form_dict` or the arguments: the client controls them. Throw with `frappe.throw(_("…"),
 exc=frappe.PermissionError)` for custom rules and `frappe.has_permission(…, throw=True)` for doctypes. Methods that
 only Python calls aren't whitelisted.

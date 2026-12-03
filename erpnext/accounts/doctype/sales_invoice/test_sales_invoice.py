@@ -21,7 +21,7 @@ from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
 from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt, set_perpetual_inventory
 from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_transaction, make_stock_entry
-from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles, set_return_against_row_references
 
 
 class TestSalesInvoice(FrappeTestCase):
@@ -1982,6 +1982,16 @@ class TestSalesInvoice(FrappeTestCase):
 		args["posting_date"] = add_days(nowdate(), 1)
 		item_tax_rate = get_item_tax_template_details(template.name, args, as_json=False).item_tax_rate
 		self.assertEqual(item_tax_rate.get(row.tax_type), row.tax_rate)
+
+	def test_advances_and_timesheets_need_form_permission(self):
+		si = create_sales_invoice(do_not_save=True)
+		si.set_advances()
+		si.add_timesheet_data()
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, si.set_advances)
+		self.assertRaises(frappe.PermissionError, si.add_timesheet_data)
 
 
 class TestSalesInvoiceForkCode(FrappeTestCase):

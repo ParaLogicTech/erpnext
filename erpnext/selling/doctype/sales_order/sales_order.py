@@ -1474,7 +1474,7 @@ def make_sales_invoice(
 			target.redeem_loyalty_points = 1
 
 		if target.get("allocate_advances_automatically"):
-			target.set_advances()
+			target.set_advances(ignore_permissions=True)
 
 	mapping = {
 		"Sales Order": {

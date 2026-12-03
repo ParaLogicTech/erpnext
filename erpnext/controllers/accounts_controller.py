@@ -36,6 +36,7 @@ from erpnext.accounts.doctype.payment_terms_template.payment_terms_template impo
 from erpnext.accounts.party import get_party_account, get_party_account_currency, validate_party_frozen_disabled
 from erpnext.accounts.utils import get_account_currency, get_fiscal_years, validate_fiscal_year
 from erpnext.exceptions import InvalidCurrency
+from erpnext.permissions import check_form_permission
 from erpnext.utilities.transaction_base import TransactionBase
 
 
@@ -440,8 +441,17 @@ class AccountsController(TransactionBase):
 		unlink_voucher_from_payments(self.doctype, self.name, validate_permission="Order")
 
 	@frappe.whitelist()
-	def set_advances(self, include_unallocated: bool = True, against_project: str | None = None):
+	def set_advances(
+		self,
+		include_unallocated: bool = True,
+		against_project: str | None = None,
+		ignore_permissions: bool = False,
+	):
 		"""Returns list of advances against Account, Party, Reference"""
+		# frappe only checks read before a doc method, and an unsaved form can name any party
+		if not ignore_permissions:
+			check_form_permission(self.doctype)
+
 		self.set("advances", [])
 		if self.get("is_return"):
 			return

@@ -43,7 +43,7 @@ class LandedCostVoucher(AccountsController):
 		self.set_purchase_receipt_details()
 
 		if self.allocate_advances_automatically and self.is_payable:
-			self.set_advances()
+			self.set_advances(ignore_permissions=True)
 		self.clear_advances_table_if_not_payable()
 		self.clear_unallocated_advances()
 
