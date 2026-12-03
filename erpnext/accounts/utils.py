@@ -533,6 +533,7 @@ def update_cost_center(docname: str, cost_center_name: str, cost_center_number: 
 		Renames the document by adding the number as a prefix to the current name and updates
 		all transaction where it was present.
 	"""
+	frappe.get_doc("Cost Center", docname).check_permission("write")
 	validate_field_number("Cost Center", docname, cost_center_number, company, "cost_center_number")
 
 	if cost_center_number:

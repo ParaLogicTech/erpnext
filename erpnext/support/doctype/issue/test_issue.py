@@ -8,9 +8,11 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import get_datetime, now_datetime
 
+from erpnext.support.doctype.issue.issue import make_issue_from_communication
 from erpnext.support.doctype.service_level_agreement.test_service_level_agreement import (
 	create_service_level_agreements_for_issues,
 )
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestIssue(FrappeTestCase):
@@ -74,6 +76,27 @@ class TestIssue(FrappeTestCase):
 		issue.save()
 
 		self.assertEqual(issue.agreement_fulfilled, "Fulfilled")
+
+	def test_make_issue_from_communication(self):
+		communication = frappe.get_doc({
+			"doctype": "Communication",
+			"communication_type": "Communication",
+			"communication_medium": "Email",
+			"sent_or_received": "Received",
+			"subject": "_Test Issue From Communication",
+			"sender": "test_issue_sender@example.com",
+			"content": "Test",
+		}).insert()
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, make_issue_from_communication, communication.name)
+		frappe.set_user("Administrator")
+
+		issue = make_issue_from_communication(communication.name)
+
+		self.assertEqual(frappe.db.get_value("Issue", issue, "raised_by"), "test_issue_sender@example.com")
+		communication.load_from_db()
+		self.assertEqual((communication.reference_doctype, communication.reference_name), ("Issue", issue))
 
 
 def make_issue(creation=None, customer=None, index=0):

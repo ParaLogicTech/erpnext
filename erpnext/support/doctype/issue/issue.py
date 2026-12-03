@@ -401,13 +401,15 @@ def make_issue_from_communication(communication: str, ignore_communication_links
 	""" raise a issue from email """
 
 	doc = frappe.get_doc("Communication", communication)
+	doc.check_permission("read")
+
 	issue = frappe.get_doc({
 		"doctype": "Issue",
 		"subject": doc.subject,
 		"communication_medium": doc.communication_medium,
 		"raised_by": doc.sender or "",
 		"raised_by_phone": doc.phone_no or "",
-	}).insert(ignore_permissions=True)
+	}).insert()
 
 	link_communication_to_document(doc, "Issue", issue.name, ignore_communication_links)
 

@@ -10,6 +10,7 @@ from erpnext.assets.doctype.asset.asset import make_sales_invoice
 from erpnext.assets.doctype.asset.depreciation import post_depreciation_entries, restore_asset, scrap_asset
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as make_invoice
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestAsset(FrappeTestCase):
@@ -390,6 +391,10 @@ class TestAsset(FrappeTestCase):
 
 		post_depreciation_entries(date=add_months(nowdate(), 10))
 
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, scrap_asset, asset.name)
+		frappe.set_user("Administrator")
+
 		scrap_asset(asset.name)
 
 		asset.load_from_db()
@@ -406,6 +411,10 @@ class TestAsset(FrappeTestCase):
 			where voucher_type='Journal Entry' and voucher_no = %s
 			order by account""", asset.journal_entry_for_scrap)
 		self.assertEqual(gle, expected_gle)
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, restore_asset, asset.name)
+		frappe.set_user("Administrator")
 
 		restore_asset(asset.name)
 

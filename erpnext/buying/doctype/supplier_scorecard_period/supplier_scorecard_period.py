@@ -80,7 +80,6 @@ def import_string_path(path):
     return mod
 
 
-@frappe.whitelist()
 def make_supplier_scorecard(source_name: str, target_doc: str | Document | None = None):
 	def update_criteria_fields(obj, target, source_parent, target_parent):
 		target.max_score, target.formula = frappe.db.get_value("Supplier Scorecard Criteria",

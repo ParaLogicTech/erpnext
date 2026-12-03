@@ -158,6 +158,7 @@ def get_depreciation_accounts(asset):
 @frappe.whitelist()
 def scrap_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
+	asset.check_permission("write")
 
 	if asset.docstatus != 1:
 		frappe.throw(_("Asset {0} must be submitted").format(asset.name))
@@ -200,6 +201,7 @@ def scrap_asset(asset_name: str):
 @frappe.whitelist()
 def restore_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
+	asset.check_permission("write")
 
 	je = asset.journal_entry_for_scrap
 
