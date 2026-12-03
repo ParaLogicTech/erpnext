@@ -1361,11 +1361,11 @@ def set_serial_batch_details(args, out):
 		if out.has_serial_no and args.get("batch_no"):
 			reserved_so = get_so_reservation_for_item(args)
 			out.batch_no = args.get("batch_no")
-			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so)
+			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so, ignore_permissions=True)
 
 		elif out.has_serial_no:
 			reserved_so = get_so_reservation_for_item(args)
-			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so)
+			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so, ignore_permissions=True)
 
 
 @frappe.whitelist()
@@ -1396,7 +1396,7 @@ def get_bin_details_and_serial_nos(
 			"serial_no": serial_no,
 			"stock_qty": stock_qty,
 		})
-		serial_no = get_serial_no(args)
+		serial_no = get_serial_no(args, ignore_permissions=True)
 		bin_details_and_serial_nos["serial_no"] = serial_no
 
 	return bin_details_and_serial_nos
@@ -1464,7 +1464,7 @@ def get_batch_qty_and_serial_no(
 			"stock_qty": stock_qty,
 			"batch_no": batch_no,
 		})
-		batch_qty_and_serial_no["serial_no"] = get_serial_no(args)
+		batch_qty_and_serial_no["serial_no"] = get_serial_no(args, ignore_permissions=True)
 
 	return batch_qty_and_serial_no
 
@@ -1717,7 +1717,15 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: str | None = None):
+def get_serial_no(
+	args: str | dict,
+	serial_nos: str | None = None,
+	sales_order: str | None = None,
+	ignore_permissions: bool = False,
+):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	serial_no = None
 	if isinstance(args, str):
 		args = json.loads(args)

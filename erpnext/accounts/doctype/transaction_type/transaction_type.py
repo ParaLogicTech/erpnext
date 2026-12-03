@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cint
 
 from erpnext.accounts.party import validate_party_accounts
+from erpnext.permissions import check_is_system_user
 
 
 class TransactionType(Document):
@@ -31,6 +32,8 @@ class TransactionType(Document):
 def get_transaction_type_details(args: str | dict, items: str | list):
 	from erpnext.accounts.party import get_party_account_details
 	from erpnext.stock.get_item_details import get_item_defaults_info
+
+	check_is_system_user()
 
 	args = json.loads(args) if isinstance(args, str) else args
 	args = frappe._dict(args)

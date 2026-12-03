@@ -1126,6 +1126,8 @@ def get_payment_journal_entry(ref_doc, args):
 @frappe.whitelist()
 def get_opening_accounts(company: str):
 	"""get all balance sheet accounts for opening entry"""
+	check_form_permission("Journal Entry")
+
 	accounts = frappe.db.sql_list("""select
 			name from tabAccount
 		where

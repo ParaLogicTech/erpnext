@@ -1869,7 +1869,7 @@ def move_sample_to_retention_warehouse(company: str, items: str | list):
 	for item in items:
 		if item.get("sample_quantity") and item.get("batch_no"):
 			sample_quantity = validate_sample_quantity(item.get("item_code"), item.get("sample_quantity"),
-				item.get("stock_qty") or item.get("qty"), item.get("batch_no"))
+				item.get("stock_qty") or item.get("qty"), item.get("batch_no"), ignore_permissions=True)
 			if sample_quantity:
 				sample_serial_nos = ""
 				if item.get("serial_no"):
@@ -2049,7 +2049,11 @@ def validate_sample_quantity(
 	sample_quantity: float | None,
 	qty: float | None,
 	batch_no: str | None = None,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		check_is_system_user()
+
 	if cint(qty) < cint(sample_quantity):
 		frappe.throw(_("Sample quantity {0} cannot be more than received quantity {1}").format(sample_quantity, qty))
 	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")

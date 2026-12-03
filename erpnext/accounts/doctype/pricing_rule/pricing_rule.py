@@ -232,7 +232,7 @@ def get_serial_no_for_item(args):
 		"serial_no": args.serial_no,
 	})
 	if args.get("parenttype") in ("Sales Invoice", "Delivery Note") and flt(args.stock_qty) > 0:
-		item_details.serial_no = get_serial_no(args)
+		item_details.serial_no = get_serial_no(args, ignore_permissions=True)
 	return item_details
 
 
@@ -612,7 +612,6 @@ def set_discount_amount(rate, item_details):
 			item_details.rate = rate
 
 
-@frappe.whitelist()
 def remove_pricing_rules(item_list: str | list):
 	if isinstance(item_list, str):
 		item_list = json.loads(item_list)

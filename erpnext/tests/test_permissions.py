@@ -4,7 +4,8 @@ from frappe.tests.utils import FrappeTestCase
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import apply_pricing_rule
 from erpnext.permissions import check_page_permission
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
-from erpnext.stock.get_item_details import get_bin_details, get_item_details, get_multilple_bin_details
+from erpnext.stock.doctype.bundled_item.bundled_item import get_items_from_product_bundle
+from erpnext.stock.get_item_details import get_bin_details, get_item_details, get_multilple_bin_details, get_serial_no
 from erpnext.tests.utils import get_user_without_roles
 
 
@@ -27,6 +28,8 @@ class TestPermissions(FrappeTestCase):
 		self.assertRaises(frappe.PermissionError, apply_pricing_rule, {"items": []})
 		self.assertRaises(frappe.PermissionError, get_bin_details, "_Test Item", "_Test Warehouse - _TC")
 		self.assertRaises(frappe.PermissionError, get_item_details, {"item_code": "_Test Item", "doctype": "Sales Order"})
+		self.assertRaises(frappe.PermissionError, get_serial_no, {"item_code": "_Test Item"})
+		self.assertRaises(frappe.PermissionError, get_items_from_product_bundle, {"item_code": "_Test Item", "quantity": 1})
 
 		# Orders a website user makes (e.g. on a portal) still get item details through erpnext's own calls
 		frappe.set_user("Administrator")

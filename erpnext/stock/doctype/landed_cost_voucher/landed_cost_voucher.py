@@ -633,6 +633,8 @@ def get_landed_cost_voucher(dt: str, dn: str):
 
 @frappe.whitelist()
 def get_party_details(party_type: str, party: str, company: str | None):
+	check_form_permission("Landed Cost Voucher")
+
 	out = frappe._dict()
 
 	out.party_name = get_party_name(party_type, party, ignore_permissions=True)

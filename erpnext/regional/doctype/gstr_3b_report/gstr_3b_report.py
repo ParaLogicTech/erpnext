@@ -493,6 +493,7 @@ def get_period(month, year=None):
 
 @frappe.whitelist()
 def view_report(name: str):
+	frappe.has_permission("GSTR 3B Report", "read", name, throw=True)
 
 	json_data = frappe.get_value("GSTR 3B Report", name, "json_output")
 	return json.loads(json_data)

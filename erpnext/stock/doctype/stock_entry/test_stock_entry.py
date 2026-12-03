@@ -19,6 +19,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry import (
 	get_work_order_details,
 	make_stock_in_entry,
 	move_sample_to_retention_warehouse,
+	validate_sample_quantity,
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_ledger_entry.stock_ledger_entry import StockFreezeError
@@ -1110,6 +1111,11 @@ class TestStockEntry(FrappeTestCase):
 				["Miscellaneous Expenses - TCP1", 0.0, 100.0],
 			]),
 		)
+
+	def test_sample_quantity_is_for_desk_users(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, validate_sample_quantity, "_Test Item", 1, 1)
 
 
 class TestStockEntryForkCode(FrappeTestCase):

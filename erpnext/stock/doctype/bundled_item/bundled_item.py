@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
+from erpnext.permissions import check_is_system_user
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.get_item_details import get_default_warehouse, get_item_details
 
@@ -236,6 +237,8 @@ def get_parent_row_from_child_row(doc, child_row):
 
 @frappe.whitelist()
 def get_items_from_product_bundle(bundle_args: str | dict):
+	check_is_system_user()
+
 	args = frappe.parse_json(bundle_args)
 
 	items = []
