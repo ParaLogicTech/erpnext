@@ -3,14 +3,6 @@
 
 frappe.ui.form.on("GST Settings", {
 	refresh: function(frm) {
-		frm.add_custom_button("Send GST Update Reminder", () => {
-			return new Promise((resolve) => {
-				return frappe.call({
-					method: "erpnext.regional.doctype.gst_settings.gst_settings.send_reminder",
-				}).always(() => { resolve(); });
-			});
-		});
-
 		$(frm.fields_dict.gst_summary.wrapper).empty().html(
 			`<table class="table table-bordered">
 				<tbody>
