@@ -29,8 +29,8 @@ ParaLogic started building on ERPNext in 2018 and sent dozens of pull requests u
 as fast as our clients needed the changes, so at the end of 2019 we began developing ERPNext on our own branch, and it
 has grown in its own direction since.
 
-Having our own fork lets us build ways to customise into ERPNext itself. Client and industry apps (textile,
-automotive, …) extend it through hooks and controller subclasses made for them, instead of patching around it, so
+Having our own fork lets us build ways to customise into ERPNext itself. Client and industry apps (Textile,
+ParaLogic Auto, …) extend it through hooks and controller subclasses made for them, instead of patching around it, so
 their customisations are cleaner, more stable, and keep working as the fork evolves.
 
 We keep adopting good ideas, from upstream ERPNext and from other software such as Microsoft Dynamics, SAP and
@@ -74,8 +74,8 @@ features that aren't here, and the hooks it offers other apps.
 - [Textile](https://github.com/ParaLogicTech/textile): digital printing, coating and pre-treatment of fabric.
 - [FBR Integration](https://github.com/ParaLogicTech/fbr_integration): reports tax invoices to Pakistan's Federal Board
   of Revenue through FBR POS and Digital Invoicing.
-- ParaLogic also builds private industry apps, such as automotive (vehicle sales and workshops), and client apps on
-  this fork.
+- ParaLogic Auto: an ERP for auto dealerships and workshops, from vehicle sales to repair orders (private).
+- ParaLogic also builds client apps on this fork.
 
 ## Installation
 
