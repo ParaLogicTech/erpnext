@@ -9,7 +9,6 @@ import "./templates/lcv_manual_distribution.html";
 import "./utils/party.js";
 import "./controllers/stock_controller.js";
 import "./controllers/packing_controller.js";
-import "./payment/payments.js";
 import "./controllers/taxes_and_totals.js";
 import "./controllers/transaction.js";
 import "./controllers/applies_to_common.js";
@@ -35,18 +34,6 @@ import "./utils/vehicle_quick_entry.js";
 
 // HR
 import "./templates/employees_to_mark_attendance.html";
-
-// POS
-import "./pos/pos.html";
-import "./pos/pos_bill_item.html";
-import "./pos/pos_bill_item_new.html";
-import "./pos/pos_selected_item.html";
-import "./pos/pos_item.html";
-import "./pos/pos_tax_row.html";
-import "./pos/pos_invoice_list.html";
-import "./pos/customer_toolbar.html";
-import "./payment/pos_payment.html";
-import "./payment/payment_details.html";
 
 // Dynamic Bundling
 import "./utils/bundling.js";

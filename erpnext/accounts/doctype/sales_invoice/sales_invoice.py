@@ -19,7 +19,6 @@ from erpnext.accounts.doctype.loyalty_program.loyalty_program import (
 	validate_loyalty_points,
 )
 from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, set_account_for_mode_of_payment
-from erpnext.accounts.doctype.sales_invoice.pos import update_multi_mode_option
 from erpnext.accounts.party import get_due_date, get_goodwill_account_details
 from erpnext.accounts.utils import get_account_currency, get_balance_on_voucher
 from erpnext.assets.doctype.asset.depreciation import (
@@ -765,7 +764,7 @@ class SalesInvoice(SellingController):
 
 	@frappe.whitelist()
 	def set_missing_values(self, for_validate: bool | None = False):
-		pos = self.set_pos_fields(for_validate)
+		self.set_pos_fields(for_validate)
 		set_account_for_mode_of_payment(self, force=True)
 
 		if self.bill_multiple_projects:
@@ -791,18 +790,6 @@ class SalesInvoice(SellingController):
 		super().set_missing_values(for_validate)
 		self.set_skip_delivery_note_for_transaction()
 		self.set_goodwill_invoicing_details()
-
-		print_format = pos.get("print_format_for_online") if pos else None
-		if not print_format and not cint(frappe.db.get_value("Print Format", "POS Invoice", "disabled")):
-			print_format = "POS Invoice"
-
-		if pos:
-			return {
-				"print_format": print_format,
-				"allow_edit_rate": pos.get("allow_user_to_edit_rate"),
-				"allow_edit_discount": pos.get("allow_user_to_edit_discount"),
-				"campaign": pos.get("campaign"),
-			}
 
 	def set_missing_item_details_for_row(self, item, for_validate=False, skip_pricing_rules=False, parent_dict=None):
 		super().set_missing_item_details_for_row(
@@ -925,8 +912,6 @@ class SalesInvoice(SellingController):
 			# fetch charges
 			if self.taxes_and_charges and not len(self.get("taxes")):
 				self.set_taxes_and_charges()
-
-		return pos
 
 	def get_company_abbr(self):
 		return frappe.db.sql("select abbr from tabCompany where name=%s", self.company)[0][0]
@@ -1844,6 +1829,43 @@ class SalesInvoice(SellingController):
 			return
 		else:
 			frappe.throw(_("Sales Invoice Grand Total cannot be 0"))
+
+
+def update_multi_mode_option(doc, pos_profile):
+	from frappe.model import default_fields
+
+	doc.payments = []
+
+	if not pos_profile or not pos_profile.get("payments"):
+		for payment in get_mode_of_payment(doc):
+			payments = doc.append("payments", {})
+			payments.mode_of_payment = payment.parent
+			payments.account = payment.default_account
+			payments.type = payment.type
+
+		return
+
+	for payment_mode in pos_profile.payments:
+		payment_mode = payment_mode.as_dict()
+		payment_mode.default_account = pos_profile.till_account or payment_mode.default_account
+
+		for fieldname in default_fields:
+			if fieldname in payment_mode:
+				del payment_mode[fieldname]
+
+		doc.append("payments", payment_mode)
+
+
+def get_mode_of_payment(doc):
+	return frappe.db.sql("""
+		select mpa.default_account, mpa.parent, mp.type as type
+		from `tabMode of Payment Account` mpa,`tabMode of Payment` mp
+		where mpa.parent = mp.name
+			and mpa.company = %(company)s
+			and mp.enabled = 1
+			and ifnull(mpa.default_account, '') != ''
+		order by if(mp.name = 'Cash', 0, mp.creation)""",
+	{"company": doc.company}, as_dict=1)
 
 
 def validate_inter_company_party(doctype, party, company, inter_company_reference):

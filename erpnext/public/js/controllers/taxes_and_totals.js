@@ -5,7 +5,7 @@
 
 erpnext.taxes_and_totals_hooks = [];
 
-erpnext.taxes_and_totals = class TaxesAndTotals extends erpnext.payments {
+erpnext.taxes_and_totals = class TaxesAndTotals extends erpnext.stock.StockController {
 	setup() {
 		super.setup();
 		this.debounced_calculate_taxes_and_totals = frappe.utils.debounce(() => {
