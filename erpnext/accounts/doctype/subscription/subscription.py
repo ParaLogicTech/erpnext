@@ -522,7 +522,7 @@ def restart_subscription(name: str):
 	subscription.restart_subscription()
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_subscription_updates(name: str):
 	"""
 	Use this to get the latest state of the given `Subscription`

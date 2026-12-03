@@ -159,7 +159,7 @@ class PayrollEntry(Document):
 			if not self.get(fieldname):
 				frappe.throw(_("Please set {0}").format(self.meta.get_label(fieldname)))
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def create_salary_slips(self):
 		"""
 			Creates salary slip for selected employees if already not created
@@ -215,7 +215,7 @@ class PayrollEntry(Document):
 		self.db_set("salary_slips_created", 1)
 		self.notify_update()
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def update_salary_slips(self):
 		"""
 			Creates salary slip for selected employees if already not created
@@ -239,7 +239,7 @@ class PayrollEntry(Document):
 			if publish_progress:
 				frappe.publish_progress((count + 1) * 100 / len(salary_slips), title=_("Updating Salary Slips..."))
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def submit_salary_slips(self):
 		self.check_permission("write")
 		salary_slips = self.get_salary_slips(docstatus=0)

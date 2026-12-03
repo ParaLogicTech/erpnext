@@ -1602,7 +1602,7 @@ def create_work_order(
 	return work_order
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None = None):
 	if work_orders and isinstance(work_orders, str):
 		work_orders = json.loads(work_orders)
