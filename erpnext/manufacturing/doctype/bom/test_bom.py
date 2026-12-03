@@ -165,4 +165,7 @@ def reset_item_valuation_rate(item_code, warehouse_list=None, qty=None, rate=Non
 			warehouse_list.append("_Test Warehouse - _TC")
 
 	for warehouse in warehouse_list:
-		create_stock_reconciliation(item_code=item_code, warehouse=warehouse, qty=qty, rate=rate)
+		# Earlier tests may leave stock in another test company's warehouse, reconcile it in that company
+		company = frappe.get_cached_value("Warehouse", warehouse, "company")
+		create_stock_reconciliation(item_code=item_code, warehouse=warehouse, qty=qty, rate=rate, company=company,
+			expense_account=frappe.get_cached_value("Company", company, "stock_adjustment_account"))
