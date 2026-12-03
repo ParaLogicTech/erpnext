@@ -218,21 +218,48 @@ def apply_pricing_rule(args: str | dict, doc: str | dict | Document | None = Non
 		data = get_pricing_rule_for_item(args_copy, item.get("price_list_rate"), doc=doc)
 		out.append(data)
 		if not item.get("serial_no") and set_serial_nos_based_on_fifo and not args.get("is_return"):
-			data.update(get_serial_no_for_item(args_copy))
+			data.update(get_serial_no_for_item(
+				doctype=args_copy.doctype,
+				name=args_copy.name,
+				parenttype=args_copy.parenttype,
+				item_code=args_copy.item_code,
+				warehouse=args_copy.warehouse,
+				stock_qty=args_copy.stock_qty,
+				batch_no=args_copy.batch_no,
+				serial_no=args_copy.serial_no,
+				update_stock=args_copy.update_stock,
+			))
 
 	return out
 
 
-def get_serial_no_for_item(args):
+def get_serial_no_for_item(
+	doctype,
+	name,
+	parenttype,
+	item_code,
+	warehouse,
+	stock_qty,
+	batch_no=None,
+	serial_no=None,
+	update_stock=None,
+):
 	from erpnext.stock.get_item_details import get_serial_no
 
 	item_details = frappe._dict({
-		"doctype": args.doctype,
-		"name": args.name,
-		"serial_no": args.serial_no,
+		"doctype": doctype,
+		"name": name,
+		"serial_no": serial_no,
 	})
-	if args.get("parenttype") in ("Sales Invoice", "Delivery Note") and flt(args.stock_qty) > 0:
-		item_details.serial_no = get_serial_no(args, ignore_permissions=True)
+	if parenttype in ("Sales Invoice", "Delivery Note") and flt(stock_qty) > 0:
+		item_details.serial_no = get_serial_no(frappe._dict({
+			"doctype": doctype,
+			"update_stock": update_stock,
+			"item_code": item_code,
+			"warehouse": warehouse,
+			"stock_qty": stock_qty,
+			"batch_no": batch_no,
+		}), ignore_permissions=True)
 	return item_details
 
 
