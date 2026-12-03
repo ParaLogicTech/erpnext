@@ -7,8 +7,10 @@ from frappe.test_runner import make_test_records
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cstr, flt
 
+from erpnext.manufacturing.doctype.bom.bom import get_bom_items
 from erpnext.manufacturing.doctype.bom_update_tool.bom_update_tool import update_cost
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
+from erpnext.tests.utils import get_user_without_roles
 
 test_records = frappe.get_test_records("BOM")
 # BOM links to Project, whose own links lead back to Work Order, whose test records need these BOMs
@@ -145,6 +147,14 @@ class TestBOM(FrappeTestCase):
 		# Valuation rate 200 per stock UOM, in the BOM's currency (1 USD = 60)
 		self.assertEqual(bom.items[0].conversion_factor, 10)
 		self.assertEqual(flt(bom.items[0].rate, 9), flt(200 * 10 / 60, 9))
+
+	def test_get_bom_items_permission(self):
+		bom = frappe.db.get_value("BOM", {"docstatus": 1}, "name")
+		self.assertTrue(get_bom_items(bom, "_Test Company"))
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_bom_items, bom, "_Test Company")
 
 
 def get_default_bom(item_code="_Test FG Item 2"):
