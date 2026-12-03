@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, nowdate, nowtime
 
-from erpnext.permissions import check_is_system_user
+from erpnext.permissions import check_is_system_user, is_system_user
 
 
 class InvalidWarehouseCompany(frappe.ValidationError):
@@ -442,6 +442,10 @@ def update_included_uom_in_dict_report(columns, result, include_uom, conversion_
 
 
 def has_valuation_read_permission():
+	# Stock valuation is cost data: never for portal (website) users
+	if not is_system_user():
+		return False
+
 	show_amounts_role = frappe.db.get_single_value("Stock Settings", "restrict_stock_valuation_to_role")
 	show_amounts = not show_amounts_role or show_amounts_role in frappe.get_roles()
 	return show_amounts
