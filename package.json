@@ -3,13 +3,13 @@
   "description": "Open Source ERP System powered by the Frappe Framework",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/frappe/erpnext.git"
+    "url": "git+https://github.com/ParaLogicTech/erpnext.git"
   },
-  "homepage": "https://erpnext.com",
+  "homepage": "https://github.com/ParaLogicTech/erpnext",
   "author": "Frappe Technologies Pvt. Ltd.",
   "license": "GPL-3.0",
   "bugs": {
-    "url": "https://github.com/frappe/erpnext/issues"
+    "url": "https://github.com/ParaLogicTech/erpnext/issues"
   },
   "dependencies": {
     "html2canvas": "^1.4.1"
