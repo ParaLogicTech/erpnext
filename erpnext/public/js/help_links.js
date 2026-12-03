@@ -34,11 +34,6 @@ frappe.help.help_links["module_setup"] = [
 	{label: "Role Permissions Manager", url: docsUrl + "user/manual/en/setting-up/users-and-permissions/role-based-permissions"},
 ];
 
-frappe.help.help_links["Form/Naming Series"] = [
-	{label: "Naming Series", url: docsUrl + "user/manual/en/setting-up/settings/naming-series"},
-	{label: "Setting the Current Value for Naming Series", url: docsUrl + "user/manual/en/setting-up/articles/naming-series-current-value"},
-];
-
 frappe.help.help_links["Form/Global Defaults"] = [
 	{label: "Global Settings", url: docsUrl + "user/manual/en/setting-up/settings/global-defaults"},
 ];

@@ -16,7 +16,7 @@ class HRSettings(Document):
 		self.validate_password_policy()
 
 	def set_naming_series(self):
-		from erpnext.setup.doctype.naming_series.naming_series import set_by_naming_series
+		from erpnext.utilities.naming import set_by_naming_series
 		set_by_naming_series("Employee", "employee_number",
 			self.get("emp_created_by") == "Naming Series", hide_name_field=True)
 
@@ -30,6 +30,6 @@ class HRSettings(Document):
 		frappe.clear_cache()
 
 	def toggle_rounded_total(self):
-		self.disable_rounded_total = cint(self.disable_rounded_total)
-		make_property_setter("Salary Slip", "rounded_total", "hidden", self.disable_rounded_total, "Check")
-		make_property_setter("Salary Slip", "rounded_total", "print_hide", self.disable_rounded_total, "Check")
+		disable_rounded_total = cint(self.disable_rounded_total)
+		make_property_setter("Salary Slip", "rounded_total", "hidden", disable_rounded_total, "Check")
+		make_property_setter("Salary Slip", "rounded_total", "print_hide", disable_rounded_total, "Check")

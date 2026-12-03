@@ -255,16 +255,6 @@ class Account(NestedSet):
 			throw(_("Report Type is mandatory"))
 
 
-@frappe.whitelist()
-@frappe.validate_and_sanitize_search_inputs
-def get_parent_account(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
-	return frappe.db.sql("""select name from tabAccount
-		where is_group = 1 and docstatus != 2 and company = %s
-		and %s like %s order by name limit %s, %s""" %
-		("%s", searchfield, "%s", "%s", "%s"),
-		(filters["company"], "%%%s%%" % txt, start, page_len), as_list=1)
-
-
 def get_account_currency(account):
 	"""Helper function to get account currency"""
 	if not account:

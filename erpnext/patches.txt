@@ -452,3 +452,4 @@ execute:frappe.delete_doc_if_exists("Report", "IRS 1099")
 erpnext.patches.v15_0.remove_stock_uom_global_default
 erpnext.patches.v15_0.set_status_of_cancelled_timesheets
 erpnext.patches.v15_0.remove_pos_pages
+erpnext.patches.v15_0.remove_naming_series
