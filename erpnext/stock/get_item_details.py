@@ -465,12 +465,27 @@ def get_global_default_warehouse(company, warehouse_field="default_warehouse"):
 
 
 def update_barcode_value(out):
-	from erpnext.accounts.doctype.sales_invoice.pos import get_barcode_data
 	barcode_data = get_barcode_data([out])
 
 	# If item has one barcode then update the value of the barcode field
 	if barcode_data and len(barcode_data.get(out.item_code)) == 1:
 		out["barcode"] = barcode_data.get(out.item_code)[0]
+
+
+def get_barcode_data(items_list):
+	# example: {'LED-GRE': ['8901234567890', '8901234567891']}
+	itemwise_barcode = {}
+	for item in items_list:
+		barcodes = frappe.db.sql("""
+			select barcode from `tabItem Barcode` where parent = %s
+		""", item.item_code, as_dict=1)
+
+		for barcode in barcodes:
+			if item.item_code not in itemwise_barcode:
+				itemwise_barcode.setdefault(item.item_code, [])
+			itemwise_barcode[item.item_code].append(barcode.get("barcode"))
+
+	return itemwise_barcode
 
 
 def get_item_tax_template(args, item):

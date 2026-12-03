@@ -29,7 +29,6 @@
   "is_pos",
   "pos_profile",
   "cashier",
-  "offline_pos_name",
   "column_break1",
   "company",
   "branch",
@@ -376,14 +375,6 @@
    "mandatory_depends_on": "is_pos",
    "options": "POS Profile",
    "print_hide": 1
-  },
-  {
-   "fieldname": "offline_pos_name",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Offline POS Name",
-   "print_hide": 1,
-   "read_only": 1
   },
   {
    "default": "0",
@@ -2427,7 +2418,7 @@
  "idx": 181,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-09 15:57:53.472415",
+ "modified": "2026-12-03 08:36:37.495123",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice",

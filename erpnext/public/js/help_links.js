@@ -278,10 +278,6 @@ frappe.help.help_links["List/Sales Invoice"] = [
 	{label: "Recurring Sales Invoice", url: docsUrl + "user/manual/en/accounts/recurring-orders-and-invoices"},
 ];
 
-frappe.help.help_links["pos"] = [
-	{label: "Point of Sale Invoice", url: docsUrl + "user/manual/en/accounts/point-of-sale-pos-invoice"},
-];
-
 frappe.help.help_links["List/POS Profile"] = [
 	{label: "Point of Sale Profile", url: docsUrl + "user/manual/en/setting-up/pos-setting"},
 ];

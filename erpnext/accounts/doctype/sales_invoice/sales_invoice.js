@@ -75,7 +75,6 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 	refresh() {
 		super.refresh();
 		this.setup_buttons();
-		this.set_default_print_format();
 		this.setup_indicators();
 	}
 
@@ -157,7 +156,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		}
 
 		// Get Items From Buttons
-		if (doc.docstatus == 0 && this.frm.page.current_view_name != "pos") {
+		if (doc.docstatus == 0) {
 			if (frappe.model.can_read("Delivery Note")) {
 				this.frm.add_custom_button(__("Delivery Note"), () => {
 					this.get_items_from_delivery_note();
@@ -260,24 +259,6 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		$.each(doc["items"], function(i, row) {
 			if (row.delivery_note) frappe.model.clear_doc("Delivery Note", row.delivery_note);
 		});
-	}
-
-	set_default_print_format() {
-		// set default print format to POS type or Credit Note
-		if (this.frm.doc.is_pos) {
-			if (this.frm.pos_print_format) {
-				this.frm.meta._default_print_format = this.frm.meta.default_print_format;
-				this.frm.meta.default_print_format = this.frm.pos_print_format;
-			}
-		} else {
-			if (this.frm.meta._default_print_format) {
-				this.frm.meta.default_print_format = this.frm.meta._default_print_format;
-				this.frm.meta._default_print_format = null;
-			} else if ([this.frm.pos_print_format].includes(this.frm.meta.default_print_format)) {
-				this.frm.meta.default_print_format = null;
-				this.frm.meta._default_print_format = null;
-			}
-		}
 	}
 
 	get_items_from_quotation() {
