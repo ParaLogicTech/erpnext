@@ -3,6 +3,7 @@
 
 
 import frappe
+from frappe.permissions import add_user_permission
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, cint, flt, now, time_diff_in_hours
 
@@ -144,6 +145,21 @@ class TestWorkOrder(FrappeTestCase):
 		wo_order = make_wo_order_test_record(item="_Test Variant Item", qty=1, do_not_save=True)
 		# Template items are rejected by validate_is_not_template_item
 		self.assertRaises(frappe.ValidationError, wo_order.save)
+
+	def test_stop_needs_permission_on_the_order(self):
+		wo_order = make_wo_order_test_record()
+
+		# Can write Work Orders, but only for another company
+		user = "test_wo_other_company@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc({"doctype": "User", "email": user, "first_name": "Test WO", "send_welcome_email": 0}).insert()
+		frappe.get_doc("User", user).add_roles("Manufacturing User")
+		add_user_permission("Company", "_Test Company 1", user)
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(user)
+		self.assertTrue(frappe.has_permission("Work Order", "write"))
+		self.assertRaises(frappe.PermissionError, stop_unstop, wo_order.name, "Stopped")
 
 	def test_reserved_qty_for_production_submit(self):
 		self.bin1_at_start = get_bin(self.item, self.warehouse)

@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, get_link_to_form
 
 from erpnext.accounts.party import render_address
+from erpnext.permissions import check_form_permission
 
 
 class DeliveryTrip(Document):
@@ -89,7 +90,7 @@ class DeliveryTrip(Document):
 		delivery_notes = [get_link_to_form("Delivery Note", note) for note in delivery_notes]
 		frappe.msgprint(_("Delivery Notes {0} updated".format(", ".join(delivery_notes))))
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def process_route(self, optimize: bool):
 		"""
 		Estimate the arrival times for each stop in the Delivery Trip.
@@ -245,6 +246,8 @@ class DeliveryTrip(Document):
 
 @frappe.whitelist()
 def get_contact_and_address(name: str):
+	check_form_permission("Delivery Trip")
+
 	out = frappe._dict()
 
 	get_default_contact(out, name)
@@ -301,6 +304,8 @@ def get_default_address(out, name):
 
 @frappe.whitelist()
 def get_contact_display(contact: str):
+	check_form_permission("Delivery Trip")
+
 	contact_info = frappe.db.get_value(
 		"Contact", contact,
 		["first_name", "last_name", "phone", "mobile_no"],

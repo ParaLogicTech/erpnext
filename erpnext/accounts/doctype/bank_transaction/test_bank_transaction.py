@@ -7,10 +7,18 @@ from frappe.utils import nowdate
 
 from erpnext.accounts.doctype.bank_reconciliation.test_bank_reconciliation import make_bank_account
 from erpnext.accounts.doctype.bank_transaction.bank_transaction import unclear_reference_payment
+from erpnext.accounts.doctype.bank_transaction.bank_transaction_upload import create_bank_entries, upload_bank_statement
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestBankTransaction(FrappeTestCase):
+	def test_statement_import_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, upload_bank_statement)
+		self.assertRaises(frappe.PermissionError, create_bank_entries, "[]", "[]", "_Test Bank Account")
+
 	def test_unallocated_amount_saved(self):
 		bank_account = frappe.db.get_value("Bank Account", {"account_name": "_Test Transaction Bank"})
 		if not bank_account:

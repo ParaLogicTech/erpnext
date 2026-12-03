@@ -13,7 +13,13 @@ from erpnext.hr.doctype.salary_structure.test_salary_structure import (
 	create_salary_structure_assignment,
 	make_salary_structure,
 )
-from erpnext.projects.doctype.timesheet.timesheet import OverlapError, make_salary_slip, make_sales_invoice
+from erpnext.projects.doctype.timesheet.timesheet import (
+	OverlapError,
+	get_activity_cost,
+	make_salary_slip,
+	make_sales_invoice,
+)
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestTimesheet(FrappeTestCase):
@@ -133,6 +139,11 @@ class TestTimesheet(FrappeTestCase):
 
 		settings.ignore_employee_time_overlap = initial_setting
 		settings.save()
+
+	def test_activity_cost_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_activity_cost, activity_type="_Test Activity Type")
 
 
 def make_salary_structure_for_timesheet(employee):

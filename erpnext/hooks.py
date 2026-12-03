@@ -16,6 +16,9 @@ required_apps = [
 ]
 develop_version = "15.x.x-develop"
 
+# Whitelisted methods are for desk users; mark any a website user needs with @frappe.whitelist(allow_website=True)
+desk_only_whitelist = True
+
 app_include_js = "erpnext.bundle.js"
 app_include_css = "erpnext.bundle.css"
 

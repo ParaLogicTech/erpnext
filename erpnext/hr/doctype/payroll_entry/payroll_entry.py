@@ -6,6 +6,7 @@ import datetime
 import frappe
 from dateutil.relativedelta import relativedelta
 from frappe import _, scrub
+from frappe.desk.reportview import get_match_cond
 from frappe.model.document import Document
 from frappe.utils import DATE_FORMAT, add_days, add_to_date, cint, date_diff, flt, formatdate, getdate
 
@@ -158,7 +159,7 @@ class PayrollEntry(Document):
 			if not self.get(fieldname):
 				frappe.throw(_("Please set {0}").format(self.meta.get_label(fieldname)))
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def create_salary_slips(self):
 		"""
 			Creates salary slip for selected employees if already not created
@@ -214,7 +215,7 @@ class PayrollEntry(Document):
 		self.db_set("salary_slips_created", 1)
 		self.notify_update()
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def update_salary_slips(self):
 		"""
 			Creates salary slip for selected employees if already not created
@@ -238,7 +239,7 @@ class PayrollEntry(Document):
 			if publish_progress:
 				frappe.publish_progress((count + 1) * 100 / len(salary_slips), title=_("Updating Salary Slips..."))
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def submit_salary_slips(self):
 		self.check_permission("write")
 		salary_slips = self.get_salary_slips(docstatus=0)
@@ -808,9 +809,10 @@ def get_payroll_entries_for_jv(doctype: str, txt: str, searchfield: str, start: 
 		from `tabPayroll Entry`
 		where `{key}` LIKE %(txt)s
 			and name not in (select reference_name from `tabJournal Entry Account` where reference_type='Payroll Entry')
+			{mcond}
 		order by name limit %(start)s, %(page_len)s
-	""".format(key=searchfield), {
-		"txt": "%%%s%%" % frappe.db.escape(txt),
+	""".format(key=searchfield, mcond=get_match_cond("Payroll Entry").replace("%", "%%")), {
+		"txt": "%%%s%%" % txt,
 		"start": start,
 		"page_len": page_len,
 	})

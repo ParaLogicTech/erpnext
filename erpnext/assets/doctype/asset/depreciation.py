@@ -213,7 +213,6 @@ def restore_asset(asset_name: str):
 	asset.set_status()
 
 
-@frappe.whitelist()
 def get_gl_entries_on_asset_disposal(asset: Document, selling_amount: float = 0, finance_book: str | None = None):
 	fixed_asset_account, accumulated_depr_account, _depr_expense_account = get_depreciation_accounts(asset)
 	disposal_account, depreciation_cost_center = get_disposal_account_and_cost_center(asset.company)

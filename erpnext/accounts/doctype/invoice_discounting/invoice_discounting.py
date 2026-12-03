@@ -11,6 +11,7 @@ import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
+from erpnext.permissions import check_form_permission
 
 
 class InvoiceDiscounting(AccountsController):
@@ -226,6 +227,8 @@ class InvoiceDiscounting(AccountsController):
 
 @frappe.whitelist()
 def get_invoices(filters: str):
+	check_form_permission("Invoice Discounting")
+
 	filters = frappe._dict(json.loads(filters))
 	cond = []
 	if filters.customer:

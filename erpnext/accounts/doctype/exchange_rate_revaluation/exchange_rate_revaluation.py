@@ -11,6 +11,7 @@ from frappe.utils import flt
 
 import erpnext
 from erpnext.accounts.doctype.journal_entry.journal_entry import get_balance_on
+from erpnext.permissions import check_form_permission
 from erpnext.setup.utils import get_exchange_rate
 
 
@@ -171,6 +172,8 @@ def get_account_details(
 	party_type: str | None = None,
 	party: str | None = None,
 ):
+	check_form_permission("Exchange Rate Revaluation")
+
 	account_currency, account_type = frappe.db.get_value("Account", account,
 		["account_currency", "account_type"])
 	if account_type in ["Receivable", "Payable"] and not (party_type and party):

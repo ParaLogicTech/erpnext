@@ -394,11 +394,17 @@ class TestDeliveryNote(FrappeTestCase):
 
 	def test_closed_delivery_note(self):
 		from erpnext.stock.doctype.delivery_note.delivery_note import update_delivery_note_status
+		from erpnext.tests.utils import get_user_without_roles
 
 		make_stock_entry(target="Stores - TCP1", qty=1, basic_rate=100)
 		dn = create_delivery_note(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1", cost_center="Main - TCP1", expense_account="Cost of Goods Sold - TCP1", do_not_submit=True)
 
 		dn.submit()
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, update_delivery_note_status, dn.name, "Closed")
+		frappe.set_user("Administrator")
 
 		update_delivery_note_status(dn.name, "Closed")
 		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "Status"), "Closed")

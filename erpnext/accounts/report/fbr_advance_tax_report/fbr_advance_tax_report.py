@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.desk.reportview import get_match_cond
 from frappe.utils import cint, flt, getdate, nowdate
 
 from erpnext import get_default_company
@@ -253,12 +254,13 @@ def advance_tax_account_query(
 				and `tabAdvance Tax Account`.parenttype = 'Company'
 				and `tabAdvance Tax Account`.parent = %(company)s)
 			AND `{searchfield}` LIKE %(txt)s
+			{mcond}
 		ORDER BY
 			if(locate(%(txt)s, name), locate(%(txt)s, name), 99999),
 			idx DESC,
 			name
 		LIMIT %(offset)s, %(limit)s
-	""".format(searchfield=searchfield), {
+	""".format(searchfield=searchfield, mcond=get_match_cond("Account").replace("%", "%%")), {
 		"account_types": filters.get("account_type"),
 		"company": filters.get("company"),
 		"txt": "%{}%".format(txt),

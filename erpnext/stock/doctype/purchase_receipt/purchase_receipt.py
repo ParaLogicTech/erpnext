@@ -634,6 +634,7 @@ def make_purchase_return(source_name: str, target_doc: str | Document | None = N
 @frappe.whitelist()
 def update_purchase_receipt_status(docname: str, status: str):
 	pr = frappe.get_doc("Purchase Receipt", docname)
+	pr.check_permission("submit")
 	pr.run_method("update_status", status)
 
 

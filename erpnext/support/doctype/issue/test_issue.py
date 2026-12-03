@@ -98,6 +98,12 @@ class TestIssue(FrappeTestCase):
 		communication.load_from_db()
 		self.assertEqual((communication.reference_doctype, communication.reference_name), ("Issue", issue))
 
+	def test_split_issue_permission(self):
+		issue = make_issue(index=8)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, issue.split_issue, "_Test Split", "_Test Communication")
+
 
 def make_issue(creation=None, customer=None, index=0):
 

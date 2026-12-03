@@ -135,6 +135,8 @@ class Issue(Document):
 
 	@frappe.whitelist()
 	def split_issue(self, subject: str, communication_id: str):
+		self.check_permission("write")
+
 		# Bug: Pressing enter doesn't send subject
 		from copy import deepcopy
 

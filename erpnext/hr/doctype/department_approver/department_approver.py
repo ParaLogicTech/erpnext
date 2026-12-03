@@ -17,6 +17,8 @@ def get_approvers(doctype: str, txt: str, searchfield: str, start: int, page_len
 	if not filters.get("employee"):
 		frappe.throw(_("Please select Employee first."))
 
+	frappe.has_permission("Employee", "read", filters.get("employee"), throw=True)
+
 	approvers = []
 	department_details = {}
 	department_list = []

@@ -10,6 +10,8 @@ from frappe.utils.dateutils import parse_date
 
 @frappe.whitelist()
 def upload_bank_statement():
+	frappe.has_permission("Bank Transaction", "create", throw=True)
+
 	if getattr(frappe, "uploaded_file", None):
 		with open(frappe.uploaded_file, "rb") as upfile:
 			fcontent = upfile.read()
@@ -33,6 +35,10 @@ def upload_bank_statement():
 
 @frappe.whitelist()
 def create_bank_entries(columns: str, data: str, bank_account: str):
+	# Checked once here: each row's insert checks it too, but only after logging an error for every row
+	frappe.has_permission("Bank Transaction", "create", throw=True)
+	frappe.has_permission("Bank Account", "read", bank_account, throw=True)
+
 	header_map = get_header_mapping(columns, bank_account)
 
 	success = 0

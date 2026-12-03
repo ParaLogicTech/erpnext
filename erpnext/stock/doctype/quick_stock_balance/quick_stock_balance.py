@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from erpnext.stock.utils import get_stock_balance
+from erpnext.stock.utils import get_stock_balance, has_valuation_read_permission
 
 
 class QuickStockBalance(Document):
@@ -14,6 +14,8 @@ class QuickStockBalance(Document):
 
 @frappe.whitelist()
 def get_stock_item_details(warehouse: str, date: str, item: str | None = None, barcode: str | None = None):
+	frappe.has_permission("Quick Stock Balance", "read", throw=True)
+
 	out = {}
 	if barcode:
 		out["item"] = frappe.db.get_value("Item Barcode", filters={"barcode": barcode}, fieldname=["parent"])
@@ -29,6 +31,13 @@ def get_stock_item_details(warehouse: str, date: str, item: str | None = None, b
 
 	out["barcodes"] = [x[0] for x in barcodes]
 	out["qty"] = stock_balance.qty_after_transaction
-	out["value"] = stock_balance.stock_value
+	if can_see_stock_value():
+		out["value"] = stock_balance.stock_value
 	out["image"] = frappe.db.get_value("Item", filters={"name": out["item"]}, fieldname=["image"])
 	return out
+
+
+def can_see_stock_value():
+	# The Value field has its own permission level, and Stock Settings may restrict valuation to a role
+	doc = frappe.get_doc("Quick Stock Balance")
+	return doc.has_permlevel_access_to("value", permission_type="read") and has_valuation_read_permission()

@@ -15,6 +15,7 @@ import erpnext
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def employee_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Employee"
 	conditions = []
 	fields = get_fields("Employee", ["name", "employee_name"])
 
@@ -51,6 +52,7 @@ def employee_query(doctype: str, txt: str, searchfield: str, start: int, page_le
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def customer_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Customer"
 	conditions = []
 	cust_master_name = frappe.defaults.get_user_default("cust_master_name")
 
@@ -92,6 +94,7 @@ def customer_query(doctype: str, txt: str, searchfield: str, start: int, page_le
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def supplier_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Supplier"
 	conditions = []
 	supp_master_name = frappe.defaults.get_user_default("supp_master_name")
 
@@ -194,6 +197,7 @@ def subcontracted_item_query(doctype: str, txt: str, searchfield: str, start: in
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def item_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None, as_dict: bool = False):
+	doctype = "Item"
 	conditions = []
 
 	# Get searchfields from meta and use in Item Link field query
@@ -323,6 +327,7 @@ def item_query(doctype: str, txt: str, searchfield: str, start: int, page_len: i
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def service_template_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Service Template"
 	conditions = []
 	fields = get_fields("Service Template", ["name", "service_template_name"])
 
@@ -394,6 +399,7 @@ def service_template_query(doctype: str, txt: str, searchfield: str, start: int,
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def applicable_item_group(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Item Group"
 	conditions = []
 	fields = get_fields("Item Group", ["name"])
 
@@ -426,6 +432,7 @@ def applicable_item_group(doctype: str, txt: str, searchfield: str, start: int, 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def bom(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "BOM"
 	conditions = []
 	fields = get_fields("BOM", ["name", "item"])
 
@@ -455,6 +462,7 @@ def bom(doctype: str, txt: str, searchfield: str, start: int, page_len: int, fil
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def workstation_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	doctype = "Workstation"
 	fields = get_fields("Workstation", ["name"])
 
 	searchfields = frappe.get_meta("Workstation").get_search_fields()
@@ -499,6 +507,7 @@ def workstation_query(doctype: str, txt: str, searchfield: str, start: int, page
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_project_name(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	doctype = "Project"
 	cond = ""
 	if filters.get("customer"):
 		cond = """(`tabProject`.customer = %s or
@@ -527,6 +536,7 @@ def get_project_name(doctype: str, txt: str, searchfield: str, start: int, page_
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_delivery_notes_to_be_billed(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None, as_dict: bool):
+	doctype = "Delivery Note"
 	return _get_delivery_notes_to_be_billed(doctype, txt, searchfield, start, page_len, filters, as_dict)
 
 
@@ -579,6 +589,7 @@ def _get_delivery_notes_to_be_billed(doctype="Delivery Note", txt="", searchfiel
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_sales_orders_to_be_billed(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None, as_dict: bool):
+	doctype = "Sales Order"
 	return _get_sales_orders_to_be_billed(doctype, txt, searchfield, start, page_len, filters, as_dict)
 
 
@@ -629,6 +640,7 @@ def _get_sales_orders_to_be_billed(doctype="Sales Order", txt="", searchfield="n
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_proforma_invoices_to_be_billed(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None, as_dict: bool):
+	doctype = "Proforma Invoice"
 	return _get_proforma_invoices_to_be_billed(doctype, txt, searchfield, start, page_len, filters, as_dict)
 
 
@@ -682,6 +694,7 @@ def get_projects_to_be_billed(
 ):
 
 	# Build Filters
+	doctype = "Project"
 	allowed_transaction_filters = ["claim_billing"]
 	exluded_custom_filters = ["name", "project",
 		"transaction_date", "posting_date", "project_date", "customer"]
@@ -847,15 +860,16 @@ def get_account_list(doctype: str, txt: str, searchfield: str, start: int, page_
 @frappe.validate_and_sanitize_search_inputs
 def get_blanket_orders(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	return frappe.db.sql("""
-		select distinct bo.name, bo.blanket_order_type, bo.to_date
-		from `tabBlanket Order` bo, `tabBlanket Order Item` boi
+		select distinct `tabBlanket Order`.name, `tabBlanket Order`.blanket_order_type, `tabBlanket Order`.to_date
+		from `tabBlanket Order`
+		inner join `tabBlanket Order Item` on `tabBlanket Order Item`.parent = `tabBlanket Order`.name
 		where
-			boi.parent = bo.name
-			and boi.item_code = %(item_code)s
-			and bo.blanket_order_type = %(blanket_order_type)s
-			and bo.company = %(company)s
-			and bo.docstatus = 1
-	""", {
+			`tabBlanket Order Item`.item_code = %(item_code)s
+			and `tabBlanket Order`.blanket_order_type = %(blanket_order_type)s
+			and `tabBlanket Order`.company = %(company)s
+			and `tabBlanket Order`.docstatus = 1
+			{mcond}
+	""".format(mcond=get_match_cond("Blanket Order").replace("%", "%%")), {
 		"item_code": filters.get("item"),
 		"blanket_order_type": filters.get("blanket_order_type"),
 		"company": filters.get("company"),
@@ -865,6 +879,7 @@ def get_blanket_orders(doctype: str, txt: str, searchfield: str, start: int, pag
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_income_account(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	doctype = "Account"
 	from erpnext.controllers.queries import get_match_cond
 
 	# income account can be any Credit account,
@@ -893,6 +908,7 @@ def get_income_account(doctype: str, txt: str, searchfield: str, start: int, pag
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_expense_account(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	doctype = "Account"
 	from erpnext.controllers.queries import get_match_cond
 
 	if not filters:
@@ -919,6 +935,7 @@ def get_expense_account(doctype: str, txt: str, searchfield: str, start: int, pa
 @frappe.validate_and_sanitize_search_inputs
 def warehouse_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
 	# Should be used when item code is passed in filters.
+	doctype = "Warehouse"
 	conditions, bin_conditions = [], []
 	filter_dict = get_doctype_wise_filters(filters)
 
@@ -1056,36 +1073,47 @@ def item_manufacturer_query(doctype: str, txt: str, searchfield: str, start: int
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_purchase_receipts(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
-	query = """
-		select pr.name
-		from `tabPurchase Receipt` pr, `tabPurchase Receipt Item` pritem
-		where pr.docstatus = 1 and pritem.parent = pr.name
-		and pr.name like {txt}""".format(txt=frappe.db.escape("%{0}%".format(txt)))
+	item_code = filters.get("item_code") if filters else None
+	item_condition = "and `tabPurchase Receipt Item`.item_code = %(item_code)s" if item_code else ""
 
-	if filters and filters.get("item_code"):
-		query += " and pritem.item_code = {item_code}".format(item_code=frappe.db.escape(filters.get("item_code")))
-
-	return frappe.db.sql(query, filters)
+	return frappe.db.sql("""
+		select distinct `tabPurchase Receipt`.name
+		from `tabPurchase Receipt`
+		inner join `tabPurchase Receipt Item` on `tabPurchase Receipt Item`.parent = `tabPurchase Receipt`.name
+		where `tabPurchase Receipt`.docstatus = 1
+			and `tabPurchase Receipt`.name like %(txt)s
+			{item_condition}
+			{mcond}
+	""".format(item_condition=item_condition, mcond=get_match_cond("Purchase Receipt").replace("%", "%%")), {
+		"txt": f"%{txt}%",
+		"item_code": item_code,
+	})
 
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_purchase_invoices(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
-	query = """
-		select pi.name
-		from `tabPurchase Invoice` pi, `tabPurchase Invoice Item` piitem
-		where pi.docstatus = 1 and piitem.parent = pi.name
-		and pi.name like {txt}""".format(txt=frappe.db.escape("%{0}%".format(txt)))
+	item_code = filters.get("item_code") if filters else None
+	item_condition = "and `tabPurchase Invoice Item`.item_code = %(item_code)s" if item_code else ""
 
-	if filters and filters.get("item_code"):
-		query += " and piitem.item_code = {item_code}".format(item_code=frappe.db.escape(filters.get("item_code")))
-
-	return frappe.db.sql(query, filters)
+	return frappe.db.sql("""
+		select distinct `tabPurchase Invoice`.name
+		from `tabPurchase Invoice`
+		inner join `tabPurchase Invoice Item` on `tabPurchase Invoice Item`.parent = `tabPurchase Invoice`.name
+		where `tabPurchase Invoice`.docstatus = 1
+			and `tabPurchase Invoice`.name like %(txt)s
+			{item_condition}
+			{mcond}
+	""".format(item_condition=item_condition, mcond=get_match_cond("Purchase Invoice").replace("%", "%%")), {
+		"txt": f"%{txt}%",
+		"item_code": item_code,
+	})
 
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def vehicle_brand_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Brand"
 	fields = get_fields("Brand", ["name"])
 	searchfields = frappe.get_meta("Brand").get_search_fields()
 	searchfields = " or ".join([field + " like %(txt)s" for field in searchfields])
@@ -1120,6 +1148,7 @@ def vehicle_brand_query(doctype: str, txt: str, searchfield: str, start: int, pa
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def vehicle_color_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Vehicle Color"
 	conditions = []
 
 	fields = get_fields("Vehicle Color", ["name", "color_code"])
@@ -1170,6 +1199,7 @@ def vehicle_color_query(doctype: str, txt: str, searchfield: str, start: int, pa
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def vehicle_interior_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | list | None):
+	doctype = "Vehicle Interior"
 	conditions = []
 
 	fields = get_fields("Vehicle Interior", ["name", "interior_code"])
@@ -1220,6 +1250,7 @@ def vehicle_interior_query(doctype: str, txt: str, searchfield: str, start: int,
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def carton_type_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None, as_dict: bool = False):
+	doctype = "Package Type"
 	conditions = []
 
 	fields = get_fields("Package Type")

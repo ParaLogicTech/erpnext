@@ -238,9 +238,9 @@ frappe.ui.form.on("Stock Entry", {
 
 			if (item.item_code || item.serial_no) {
 				frappe.call({
-					method: "erpnext.stock.utils.get_incoming_rate",
+					method: "erpnext.stock.doctype.stock_entry.stock_entry.get_item_incoming_rate",
 					args: {
-						args: args,
+						rate_args: args,
 					},
 					callback: function(r) {
 						frappe.model.set_value(cdt, cdn, "basic_rate", (r.message || 0.0));

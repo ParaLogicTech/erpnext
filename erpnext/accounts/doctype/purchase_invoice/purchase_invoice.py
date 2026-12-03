@@ -203,7 +203,7 @@ class PurchaseInvoice(BuyingController):
 		super().before_calculate_taxes_and_totals()
 
 		if cint(self.allocate_advances_automatically) and not self.is_paid:
-			self.set_advances()
+			self.set_advances(ignore_permissions=True)
 
 		self.clear_unallocated_advances()
 

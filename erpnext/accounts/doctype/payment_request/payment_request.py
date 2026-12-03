@@ -47,6 +47,7 @@ class PaymentRequest(AccountsController):
 		self.validate_payment_gateway()
 		self.validate_payment_account()
 		self.validate_party()
+		self.validate_bank_account()
 		self.validate_amount()
 		self.validate_contact()
 		self.validate_expiry_date()
@@ -407,6 +408,24 @@ class PaymentRequest(AccountsController):
 			if self.currency != payment_account_currency:
 				frappe.throw(_("Payment Account Currency must be the same as Transaction Currency"))
 
+	def validate_bank_account(self):
+		# Its details (account number, IBAN, SWIFT) are copied into the request
+		if not self.bank_account:
+			return
+
+		bank_account = frappe.db.get_value("Bank Account", self.bank_account,
+			["is_company_account", "company", "party_type", "party"], as_dict=True)
+		is_company_account = bank_account.is_company_account and bank_account.company == self.company
+		is_party_account = (
+			bank_account.party
+			and bank_account.party_type == self.party_type
+			and bank_account.party == self.party
+		)
+		if not is_company_account and not is_party_account:
+			frappe.throw(_("Bank Account {0} is neither a bank account of {1} nor of {2} {3}").format(
+				frappe.bold(self.bank_account), frappe.bold(self.company), _(self.party_type), frappe.bold(self.party),
+			))
+
 	def request_payment_gateway_url(self):
 		if self.payment_request_type != "Inward":
 			return
@@ -582,7 +601,7 @@ class PaymentRequest(AccountsController):
 			return
 
 		sales_invoice.flags.ignore_permissions = True
-		sales_invoice.set_advances(include_unallocated=False)
+		sales_invoice.set_advances(include_unallocated=False, ignore_permissions=True)
 		sales_invoice.insert()
 		sales_invoice.submit()
 

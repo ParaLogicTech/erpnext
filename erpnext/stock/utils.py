@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, nowdate, nowtime
 
+from erpnext.permissions import is_system_user
+
 
 class InvalidWarehouseCompany(frappe.ValidationError):
 	pass
@@ -226,7 +228,6 @@ def update_bin(args, allow_negative_stock=False, via_landed_cost_voucher=False):
 		frappe.msgprint(_("Item {0} ignored since it is not a stock item").format(args.get("item_code")))
 
 
-@frappe.whitelist()
 def get_incoming_rate(args: str | dict, raise_error_if_no_rate: bool = False):
 	"""Get Incoming Rate based on valuation method"""
 	from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
@@ -438,6 +439,10 @@ def update_included_uom_in_dict_report(columns, result, include_uom, conversion_
 
 
 def has_valuation_read_permission():
+	# Stock valuation is cost data: never for portal (website) users
+	if not is_system_user():
+		return False
+
 	show_amounts_role = frappe.db.get_single_value("Stock Settings", "restrict_stock_valuation_to_role")
 	show_amounts = not show_amounts_role or show_amounts_role in frappe.get_roles()
 	return show_amounts

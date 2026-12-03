@@ -17,6 +17,7 @@ from erpnext.accounts.party import render_address
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
+from erpnext.permissions import check_form_permission
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batch_no
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
@@ -1085,7 +1086,7 @@ class StockEntry(TransactionController):
 		args["posting_date"] = self.posting_date
 		args["posting_time"] = self.posting_time
 
-		stock_and_rate = get_warehouse_details(args) if args.get("warehouse") else {}
+		stock_and_rate = get_warehouse_details(args, ignore_permissions=True) if args.get("warehouse") else {}
 		out.update(stock_and_rate)
 
 		# Contents UOM
@@ -1939,8 +1940,7 @@ def make_stock_in_entry(source_name: str, target_doc: str | Document | None = No
 @frappe.whitelist()
 def get_work_order_details(work_order: str, purpose: str | None = None):
 	# The Stock Entry form fills in these details for Work Orders its users may not open
-	if not frappe.has_permission("Stock Entry", "create") and not frappe.has_permission("Stock Entry", "write"):
-		raise frappe.PermissionError
+	check_form_permission("Stock Entry")
 
 	work_order = frappe.get_doc("Work Order", work_order)
 
@@ -2015,7 +2015,10 @@ def get_expired_batch_items():
 
 
 @frappe.whitelist()
-def get_warehouse_details(warehouse_args: str | dict):
+def get_warehouse_details(warehouse_args: str | dict, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Stock Entry")
+
 	args = frappe.parse_json(warehouse_args)
 
 	ret = {}
@@ -2029,6 +2032,12 @@ def get_warehouse_details(warehouse_args: str | dict):
 			"basic_rate": get_incoming_rate(args) if not args.get("customer_provided") else 0,
 		}
 	return ret
+
+
+@frappe.whitelist()
+def get_item_incoming_rate(rate_args: str | dict):
+	check_form_permission("Stock Entry")
+	return get_incoming_rate(rate_args)
 
 
 @frappe.whitelist()

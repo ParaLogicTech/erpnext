@@ -82,6 +82,8 @@ class PaymentReconciliation(Document):
 
 	@frappe.whitelist()
 	def reconcile(self):
+		self.check_permission("write")
+
 		self.validate_mandatory_fields()
 		self.validate_allocation()
 		self.reconcile_allocations()

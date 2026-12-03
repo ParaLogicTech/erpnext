@@ -265,9 +265,15 @@ class TestPurchaseReceipt(FrappeTestCase):
 
 	def test_closed_purchase_receipt(self):
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import update_purchase_receipt_status
+		from erpnext.tests.utils import get_user_without_roles
 
 		pr = make_purchase_receipt(do_not_submit=True)
 		pr.submit()
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, update_purchase_receipt_status, pr.name, "Closed")
+		frappe.set_user("Administrator")
 
 		update_purchase_receipt_status(pr.name, "Closed")
 		self.assertEqual(frappe.db.get_value("Purchase Receipt", pr.name, "status"), "Closed")

@@ -22,6 +22,7 @@ from erpnext.accounts.utils import (
 	get_stock_and_account_balance,
 )
 from erpnext.controllers.accounts_controller import AccountsController, has_advance_entry_reference_to_unlink
+from erpnext.permissions import check_form_permission
 
 
 class JournalEntry(AccountsController):
@@ -1125,6 +1126,8 @@ def get_payment_journal_entry(ref_doc, args):
 @frappe.whitelist()
 def get_opening_accounts(company: str):
 	"""get all balance sheet accounts for opening entry"""
+	check_form_permission("Journal Entry")
+
 	accounts = frappe.db.sql_list("""select
 			name from tabAccount
 		where
@@ -1182,6 +1185,8 @@ def get_outstanding_journal_entries(party_account, party_type, party, txt, start
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_against_jv(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	check_form_permission("Journal Entry", "Payment Entry")
+
 	if filters.get("account") and filters.get("party_type") and filters.get("party"):
 		res = get_outstanding_journal_entries(filters.get("account"), filters.get("party_type"), filters.get("party"), txt, start, page_len)
 		return [[jv.name, jv.posting_date, _("Balance: {0}").format(jv.balance), jv.user_remark] for jv in res]

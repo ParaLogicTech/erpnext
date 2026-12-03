@@ -13,6 +13,7 @@ from erpnext.accounts.dashboard_chart_source.account_balance_timeline.account_ba
 	get_dates_from_timegrain,
 )
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+from erpnext.tests.utils import get_user_without_roles
 
 # No other GL Entries are this far ahead
 ASSET = "_Test ABT Asset - _TC"
@@ -107,6 +108,11 @@ class TestAccountBalanceTimeline(FrappeTestCase):
 		# Without the cache, through the whitelisted method
 		chart = make_chart(account=ASSET, timespan="Select Date Range", from_date="2033-01-01", to_date="2033-01-31")
 		self.assertEqual(get(chart=chart, no_cache=1)["datasets"][0]["values"], [100])
+
+	def test_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get, chart=make_chart(account=ASSET), no_cache=1)
 
 
 def post(debit_account, credit_account, amount, posting_date):

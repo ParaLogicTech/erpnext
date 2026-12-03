@@ -1,0 +1,36 @@
+import frappe
+from frappe import _
+from frappe.permissions import is_system_user
+from frappe.utils import comma_or
+
+
+def check_form_permission(*doctypes):
+	if not has_form_permission(*doctypes):
+		frappe.throw(_("You need permission to create or edit {0}").format(
+			comma_or([_(doctype) for doctype in doctypes], add_quotes=False),
+		), exc=frappe.PermissionError)
+
+
+def has_form_permission(*doctypes):
+	# Lookups that fill in a form: the user must be able to create or edit one of the forms that use them
+	return any(
+		frappe.has_permission(doctype, "create") or frappe.has_permission(doctype, "write")
+		for doctype in doctypes
+	)
+
+
+def check_page_permission(page):
+	if not has_page_permission(page):
+		page_title = frappe.db.get_value("Page", page, "title") or page
+		frappe.throw(_("You are not permitted to open {0}").format(_(page_title)), exc=frappe.PermissionError)
+
+
+def has_page_permission(page):
+	# Methods behind a desk page: the user must be allowed to open the page
+	return bool(frappe.get_doc("Page", page).is_permitted())
+
+
+def check_is_system_user(user=None):
+	# e.g. desk form lookups that return stock or prices: portal (website) users have their own APIs
+	if not is_system_user(user):
+		frappe.throw(_("Not permitted"), exc=frappe.PermissionError)

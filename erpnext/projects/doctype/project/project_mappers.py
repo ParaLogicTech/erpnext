@@ -999,7 +999,7 @@ def set_invoice_remarks(target_doc, project):
 
 
 def set_advances(target_doc, project):
-	target_doc.set_advances(against_project=project.name)
+	target_doc.set_advances(against_project=project.name, ignore_permissions=True)
 	if target_doc.advances:
 		target_doc.run_method("calculate_taxes_and_totals")
 

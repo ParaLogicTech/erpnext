@@ -13,6 +13,7 @@ from erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation import (
 )
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+from erpnext.tests.utils import get_user_without_roles
 
 COMPANY = "_Test Company"
 BANK_GL_ACCOUNT = "_Test Bank - _TC"
@@ -173,6 +174,12 @@ class TestBankReconciliation(FrappeTestCase):
 		# Without a suspense account, the opening balance is the sum of cleared entries: in 500 + 300, out 100
 		self.assertEqual(get_opening_balance(self.bank_account, tomorrow) - opening_before, 700)
 		self.assertEqual(get_opening_balance(None, tomorrow), 0)
+
+	def test_update_clearance_permission(self):
+		bank_reconciliation = frappe.get_doc("Bank Reconciliation")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, bank_reconciliation.update_clearance)
 
 
 def make_bank_account(gl_account, suspense_account=None, account_name="_Test Reconciliation Bank"):

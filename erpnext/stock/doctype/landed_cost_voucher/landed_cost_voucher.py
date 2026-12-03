@@ -18,6 +18,7 @@ from erpnext.accounts.party import (
 )
 from erpnext.controllers.accounts_controller import AccountsController, validate_conversion_rate
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
+from erpnext.permissions import check_form_permission
 
 
 class LandedCostVoucher(AccountsController):
@@ -42,7 +43,7 @@ class LandedCostVoucher(AccountsController):
 		self.set_purchase_receipt_details()
 
 		if self.allocate_advances_automatically and self.is_payable:
-			self.set_advances()
+			self.set_advances(ignore_permissions=True)
 		self.clear_advances_table_if_not_payable()
 		self.clear_unallocated_advances()
 
@@ -160,7 +161,7 @@ class LandedCostVoucher(AccountsController):
 	def set_purchase_receipt_details(self):
 		for row in self.get("purchase_receipts"):
 			if row.receipt_document_type and row.receipt_document:
-				details = get_receipt_details(row.receipt_document_type, row.receipt_document)
+				details = get_receipt_details(row.receipt_document_type, row.receipt_document, ignore_permissions=True)
 				row.update(details)
 			else:
 				row.posting_date = None
@@ -632,6 +633,8 @@ def get_landed_cost_voucher(dt: str, dn: str):
 
 @frappe.whitelist()
 def get_party_details(party_type: str, party: str, company: str | None):
+	check_form_permission("Landed Cost Voucher")
+
 	out = frappe._dict()
 
 	out.party_name = get_party_name(party_type, party)
@@ -642,7 +645,10 @@ def get_party_details(party_type: str, party: str, company: str | None):
 
 
 @frappe.whitelist()
-def get_receipt_details(doctype: str, docname: str):
+def get_receipt_details(doctype: str, docname: str, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Landed Cost Voucher")
+
 	if doctype not in ("Purchase Receipt", "Purchase Invoice"):
 		return frappe._dict()
 

@@ -63,6 +63,8 @@ class LeaveAllocation(Document):
 
 	def on_submit(self):
 		self.create_leave_ledger_entry()
+		if self.carry_forward:
+			self.set_carry_forwarded_leaves_in_previous_allocation()
 
 		# expire all unused leaves in the ledger on creation of carry forward allocation
 		allocation = get_previous_allocation(self.from_date, self.leave_type, self.employee)
@@ -124,9 +126,6 @@ class LeaveAllocation(Document):
 
 		self.limit_carry_forward_based_on_max_allowed_leaves()
 
-		if self.carry_forward:
-			self.set_carry_forwarded_leaves_in_previous_allocation()
-
 		if not self.total_leaves_allocated \
 			and not frappe.db.get_value("Leave Type", self.leave_type, "is_earned_leave") \
 			and not frappe.db.get_value("Leave Type", self.leave_type, "is_compensatory"):
@@ -142,11 +141,9 @@ class LeaveAllocation(Document):
 	def set_carry_forwarded_leaves_in_previous_allocation(self, on_cancel=False):
 		""" Set carry forwarded leaves in previous allocation """
 		previous_allocation = get_previous_allocation(self.from_date, self.leave_type, self.employee)
-		if on_cancel:
-			self.unused_leaves = 0.0
 		if previous_allocation:
 			frappe.db.set_value("Leave Allocation", previous_allocation.name,
-				"carry_forwarded_leaves_count", self.unused_leaves)
+				"carry_forwarded_leaves_count", 0 if on_cancel else self.unused_leaves)
 
 	def validate_total_leaves_allocated(self):
 		# Adding a day to include To Date in the difference
@@ -212,7 +209,6 @@ def get_leave_allocation_for_period(employee, leave_type, from_date, to_date):
 	return leave_allocated
 
 
-@frappe.whitelist()
 def get_carry_forwarded_leaves(employee: str, leave_type: str, date: str | datetime.date, carry_forward: bool | None = None):
 	""" Returns carry forwarded leaves for the given employee """
 	unused_leaves = 0.0
