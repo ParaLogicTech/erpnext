@@ -9,6 +9,7 @@ from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.hr.doctype.employee_advance.employee_advance import get_unclaimed_advances
 from erpnext.hr.utils import set_employee_name
+from erpnext.utilities import check_form_permission
 
 
 class InvalidExpenseApproverError(frappe.ValidationError):
@@ -346,7 +347,7 @@ class ExpenseClaim(AccountsController):
 					frappe.throw(_("Row #{0}: Purchase Invoice must be selected for Expense Claim Type {1}")
 						.format(expense.idx, expense.expense_type))
 
-				details = get_purchase_invoice_details(expense.purchase_invoice)
+				details = get_purchase_invoice_details(expense.purchase_invoice, ignore_permissions=True)
 				expense.expense_account = details.account
 				expense.party_type = details.party_type
 				expense.party = details.party
@@ -435,7 +436,10 @@ def get_expense_claim_account(expense_claim_type: str, company: str):
 
 
 @frappe.whitelist()
-def get_purchase_invoice_details(purchase_invoice: str):
+def get_purchase_invoice_details(purchase_invoice: str, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Expense Claim")
+
 	details = frappe.db.get_value("Purchase Invoice", purchase_invoice,
 		["supplier", "credit_to", "letter_of_credit", "project"], as_dict=1)
 	if not details:

@@ -389,7 +389,7 @@ erpnext.utils.make_customer_from_lead = function(frm, lead) {
 erpnext.utils.get_party_name = function(party_type, party, callback) {
 	if (party_type && party) {
 		return frappe.call({
-			method: "erpnext.accounts.party.get_party_name",
+			method: "erpnext.accounts.party.get_party_name_for_party_type",
 			args: {
 				party_type: party_type,
 				party: party,

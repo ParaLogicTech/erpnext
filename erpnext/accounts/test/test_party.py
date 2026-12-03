@@ -18,6 +18,7 @@ from erpnext.accounts.party import (
 	get_party_account_details,
 	get_party_cost_center,
 	get_party_name,
+	get_party_name_for_party_type,
 	get_payment_terms_template,
 	get_timeline_data,
 	set_party_name_in_list,
@@ -41,6 +42,10 @@ class TestParty(FrappeTestCase):
 		self.customer = frappe.get_doc({
 			"doctype": "Customer", "customer_name": CUSTOMER, "customer_group": CUSTOMER_GROUP, "territory": "_Test Territory",
 		}).insert()
+
+	def test_party_name_for_party_type(self):
+		self.assertEqual(get_party_name_for_party_type("Customer", CUSTOMER), CUSTOMER)
+		self.assertRaises(frappe.ValidationError, get_party_name_for_party_type, "Item", "_Test Item")
 
 	def test_party_account(self):
 		# Company default, or the company's account for the currency

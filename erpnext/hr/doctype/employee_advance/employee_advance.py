@@ -148,13 +148,14 @@ class EmployeeAdvance(AccountsController):
 
 @frappe.whitelist()
 def get_due_advance_amount(employee: str, posting_date: str):
+	frappe.has_permission("Employee", "read", employee, throw=True)
+
 	employee_due_amount = frappe.get_all("Employee Advance",
 		filters={"employee": employee, "docstatus": 1, "posting_date": ("<=", posting_date)},
 		fields=["advance_amount", "paid_amount"])
 	return sum([(emp.advance_amount - emp.paid_amount) for emp in employee_due_amount])
 
 
-@frappe.whitelist()
 def get_unclaimed_advances(employee: str, advance_account: str | None):
 	return frappe.db.sql("""
 		select 'Employee Advance' as reference_type, name as reference_name, posting_date, paid_amount,
@@ -165,7 +166,6 @@ def get_unclaimed_advances(employee: str, advance_account: str | None):
 	""", [employee, advance_account], as_dict=1)
 
 
-@frappe.whitelist()
 def get_advance_details(employee_advance: str):
 	details = frappe.db.sql("""
 		select name as employee_advance, posting_date, advance_account, paid_amount as advance_paid,

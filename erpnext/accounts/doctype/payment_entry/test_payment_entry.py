@@ -132,6 +132,24 @@ class TestPaymentEntry(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, get_payment_entry, "Item", "_Test Item")
 		frappe.set_user("Administrator")
 
+	def test_payment_lookups_need_payment_entry_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		filters = {
+			"party_type": "Customer",
+			"party": "_Test Customer",
+			"party_account": "Debtors - _TC",
+			"company": "_Test Company",
+		}
+		payments_user = get_payments_user()
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_outstanding_reference_documents, filters)
+
+		# Users who make payments see what a party owes without reading the party's invoices
+		frappe.set_user(payments_user)
+		self.assertFalse(frappe.has_permission("Sales Invoice", "read"))
+		get_outstanding_reference_documents(filters)
+
 	def test_payment_entry_against_si_usd_to_usd(self):
 		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
 			currency="USD", conversion_rate=50)

@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, get_link_to_form
 
 from erpnext.accounts.party import render_address
+from erpnext.utilities import check_form_permission
 
 
 class DeliveryTrip(Document):
@@ -301,6 +302,8 @@ def get_default_address(out, name):
 
 @frappe.whitelist()
 def get_contact_display(contact: str):
+	check_form_permission("Delivery Trip")
+
 	contact_info = frappe.db.get_value(
 		"Contact", contact,
 		["first_name", "last_name", "phone", "mobile_no"],

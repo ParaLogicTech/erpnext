@@ -1091,6 +1091,14 @@ def validate_party_frozen_disabled(party_type, party):
 
 
 @frappe.whitelist()
+def get_party_name_for_party_type(party_type: str | None, party: str | None):
+	# Other DocTypes would let callers read their "<doctype>_name" field
+	if party_type and party_type not in erpnext.get_all_party_types():
+		frappe.throw(_("Invalid Party Type {0}").format(party_type))
+
+	return get_party_name(party_type, party)
+
+
 def get_party_name(party_type: str | None, party: str | None):
 	if not party_type or not party:
 		return None

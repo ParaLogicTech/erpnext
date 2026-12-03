@@ -17,6 +17,7 @@ from frappe.utils import add_days, cint, combine_datetime, date_diff, flt, get_t
 
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.overrides.lead.lead_hooks import get_customer_from_lead
+from erpnext.utilities import check_form_permission
 
 form_grid_templates = {
 	"items": "templates/form_grid/item_grid.html",
@@ -115,7 +116,7 @@ class Quotation(SellingController):
 
 	def set_previous_order_values(self):
 		for d in self.get("previous_orders"):
-			d.update(get_previous_order_details(d.previous_sales_order))
+			d.update(get_previous_order_details(d.previous_sales_order, ignore_permissions=True))
 
 	def validate_previous_orders(self):
 		visited = set()
@@ -529,7 +530,10 @@ def _make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def get_previous_order_details(sales_order: str | None):
+def get_previous_order_details(sales_order: str | None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Quotation")
+
 	out = frappe._dict({"previous_grand_total": 0, "previous_quotation": ""})
 	if not sales_order:
 		return out

@@ -158,8 +158,8 @@ def get_events(start: str, end: str, filters: str | list | None = None):
 	if not employee:
 		return events
 
-	from frappe.desk.reportview import get_filters_cond
-	conditions = get_filters_cond("Attendance", filters, [])
+	from frappe.desk.calendar import get_event_conditions
+	conditions = get_event_conditions("Attendance", filters)
 	add_attendance(events, start, end, conditions=conditions)
 	return events
 

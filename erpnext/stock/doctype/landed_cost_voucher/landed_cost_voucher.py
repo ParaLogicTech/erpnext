@@ -18,6 +18,7 @@ from erpnext.accounts.party import (
 )
 from erpnext.controllers.accounts_controller import AccountsController, validate_conversion_rate
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
+from erpnext.utilities import check_form_permission
 
 
 class LandedCostVoucher(AccountsController):
@@ -160,7 +161,7 @@ class LandedCostVoucher(AccountsController):
 	def set_purchase_receipt_details(self):
 		for row in self.get("purchase_receipts"):
 			if row.receipt_document_type and row.receipt_document:
-				details = get_receipt_details(row.receipt_document_type, row.receipt_document)
+				details = get_receipt_details(row.receipt_document_type, row.receipt_document, ignore_permissions=True)
 				row.update(details)
 			else:
 				row.posting_date = None
@@ -642,7 +643,10 @@ def get_party_details(party_type: str, party: str, company: str | None):
 
 
 @frappe.whitelist()
-def get_receipt_details(doctype: str, docname: str):
+def get_receipt_details(doctype: str, docname: str, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Landed Cost Voucher")
+
 	if doctype not in ("Purchase Receipt", "Purchase Invoice"):
 		return frappe._dict()
 

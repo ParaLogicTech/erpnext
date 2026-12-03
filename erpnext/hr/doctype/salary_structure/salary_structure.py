@@ -157,6 +157,10 @@ def make_salary_slip(
 	for_preview: bool = False,
 	ignore_permissions: bool = False,
 ):
+	# The slip is worked out from the employee's own salary assignment
+	if employee and not ignore_permissions:
+		frappe.has_permission("Employee", "read", employee, throw=True)
+
 	def postprocess(source, target):
 		if employee:
 			employee_details = frappe.db.get_value("Employee", employee,

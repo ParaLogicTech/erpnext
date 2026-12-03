@@ -14,6 +14,7 @@ from erpnext.stock.doctype.batch.batch import get_batch_received_date, get_batch
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos, validate_serial_no_ledger
 from erpnext.stock.get_item_details import get_conversion_factor, get_default_cost_center, get_default_warehouse
 from erpnext.stock.utils import get_incoming_rate, get_stock_balance, get_unpacked_balance_qty
+from erpnext.utilities import check_form_permission
 
 
 class OpeningEntryAccountError(frappe.ValidationError):
@@ -372,6 +373,8 @@ class StockReconciliation(StockController):
 
 @frappe.whitelist()
 def get_items(filters: str | dict):
+	check_form_permission("Stock Reconciliation")
+
 	filters = frappe.parse_json(filters)
 
 	# if not filters.warehouse:
@@ -450,7 +453,7 @@ def get_items(filters: str | dict):
 		for b in batch_list:
 			args_copy = item_details_args.copy()
 			args_copy.update(b)
-			item_details = get_item_details(args_copy)
+			item_details = get_item_details(args_copy, ignore_permissions=True)
 			res.append(item_details)
 
 	def sort_by(d):
@@ -467,7 +470,10 @@ def get_items(filters: str | dict):
 
 
 @frappe.whitelist()
-def get_item_details(item_args: str | dict):
+def get_item_details(item_args: str | dict, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Stock Reconciliation")
+
 	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 

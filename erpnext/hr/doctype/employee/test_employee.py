@@ -8,6 +8,8 @@ from frappe.tests.utils import FrappeTestCase
 
 import erpnext
 from erpnext.hr.doctype.employee.employee import EmployeeLeftValidationError
+from erpnext.hr.doctype.leave_application.leave_application import get_leave_details
+from erpnext.hr.utils import get_employee_field_property
 
 test_records = frappe.get_test_records("Employee")
 
@@ -34,6 +36,20 @@ class TestEmployee(FrappeTestCase):
 		employee1_doc.reload()
 		employee1_doc.status = "Left"
 		self.assertRaises(EmployeeLeftValidationError, employee1_doc.save)
+
+	def test_employee_data_needs_employee_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		user = "test_employee_self@company.com"
+		own = make_employee(user)
+		other = make_employee("test_employee_other@company.com")
+		frappe.get_doc("User", user).add_roles("Employee")
+
+		# The user permission made for the employee limits them to their own record
+		frappe.set_user(user)
+		self.assertEqual(get_employee_field_property(own, "first_name")["value"], user)
+		get_leave_details(own, frappe.utils.nowdate())
+		self.assertRaises(frappe.PermissionError, get_employee_field_property, other, "first_name")
+		self.assertRaises(frappe.PermissionError, get_leave_details, other, frappe.utils.nowdate())
 
 
 def make_employee(user, company=None):

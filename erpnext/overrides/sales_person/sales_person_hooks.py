@@ -5,6 +5,7 @@ from frappe.utils import flt
 
 from erpnext import get_default_currency
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
+from erpnext.utilities import check_form_permission
 
 
 class SalesPersonERP(SalesPerson):
@@ -22,7 +23,7 @@ class SalesPersonERP(SalesPerson):
 			self.employee_name = None
 			return
 
-		employee_details = get_employee_details(self.employee)
+		employee_details = get_employee_details(self.employee, ignore_permissions=True)
 
 		self.update(employee_details)
 		if update:
@@ -130,7 +131,10 @@ def get_sales_person_commission_details(sales_person: str | None = None):
 
 
 @frappe.whitelist()
-def get_employee_details(employee: str | None):
+def get_employee_details(employee: str | None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Sales Person")
+
 	employee_details = frappe.db.get_value("Employee", employee, [
 		"employee_name", "branch", "department", "designation", "user_id",
 		"cell_number", "prefered_email", "company_email", "personal_email",

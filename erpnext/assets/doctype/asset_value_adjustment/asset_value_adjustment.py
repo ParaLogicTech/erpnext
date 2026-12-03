@@ -7,6 +7,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, date_diff, flt, formatdate, getdate
 
 from erpnext.assets.doctype.asset.depreciation import get_depreciation_accounts
+from erpnext.utilities import check_form_permission
 
 
 class AssetValueAdjustment(Document):
@@ -36,7 +37,7 @@ class AssetValueAdjustment(Document):
 
 	def set_current_asset_value(self):
 		if not self.current_asset_value and self.asset:
-			self.current_asset_value = get_current_asset_value(self.asset, self.finance_book)
+			self.current_asset_value = get_current_asset_value(self.asset, self.finance_book, ignore_permissions=True)
 
 	def make_depreciation_entry(self):
 		asset = frappe.get_doc("Asset", self.asset)
@@ -110,7 +111,10 @@ class AssetValueAdjustment(Document):
 
 
 @frappe.whitelist()
-def get_current_asset_value(asset: str, finance_book: str | None = None):
+def get_current_asset_value(asset: str, finance_book: str | None = None, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Asset Value Adjustment")
+
 	cond = {"parent": asset, "parenttype": "Asset"}
 	if finance_book:
 		cond.update({"finance_book": finance_book})

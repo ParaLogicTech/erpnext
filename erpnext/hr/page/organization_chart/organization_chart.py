@@ -1,9 +1,13 @@
 import frappe
 from frappe.query_builder.functions import Count
 
+from erpnext.utilities import check_page_permission
+
 
 @frappe.whitelist()
 def get_children(parent: str | None = None, company: str | None = None, exclude_node: str | None = None):
+	check_page_permission("organization-chart")
+
 	filters = [["status", "=", "Active"]]
 	if company and company != "All Companies":
 		filters.append(["company", "=", company])

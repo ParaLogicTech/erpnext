@@ -31,6 +31,7 @@ from erpnext.controllers.accounts_controller import (
 )
 from erpnext.controllers.transaction_controller import validate_taxes_and_charges
 from erpnext.setup.utils import get_exchange_rate
+from erpnext.utilities import check_form_permission
 
 
 class InvalidPaymentEntry(frappe.ValidationError):
@@ -212,8 +213,8 @@ class PaymentEntry(AccountsController):
 
 			field = "paid_from" if self.payment_type == "Pay" else "paid_to"
 
-			self.bank = bank_data.bank
-			self.bank_account_no = bank_data.bank_account_no
+			self.bank, self.bank_account_no = frappe.db.get_value("Bank Account", self.bank_account,
+				["bank", "bank_account_no"])
 
 			if not self.get(field):
 				self.set(field, bank_data.account)
@@ -1357,6 +1358,8 @@ def validate_inclusive_tax(tax, doc):
 
 @frappe.whitelist()
 def get_outstanding_reference_documents(filters: str | dict):
+	check_form_permission("Payment Entry")
+
 	filters = frappe.parse_json(filters)
 
 	party_type = filters.get("party_type")
@@ -1588,6 +1591,8 @@ def get_party_details(
 	date: str | datetime.date | None,
 	cost_center: str | None = None,
 ):
+	check_form_permission("Payment Entry")
+
 	bank_account = ""
 	if not frappe.db.exists(party_type, party):
 		frappe.throw(_("Invalid {0}: {1}").format(party_type, party))
@@ -1913,6 +1918,8 @@ def get_party_and_account_balance(
 	pty: str | None = None,
 	cost_center: str | None = None,
 ):
+	check_form_permission("Payment Entry")
+
 	return frappe._dict({
 		"party_balance": get_balance_on(party_type=ptype, party=pty, date=date, cost_center=cost_center, company=company),
 		"paid_from_account_balance": get_balance_on(paid_from, date=date, cost_center=cost_center),

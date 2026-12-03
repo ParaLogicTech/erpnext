@@ -30,6 +30,7 @@ from erpnext.projects.doctype.project_status.project_status import (
 from erpnext.projects.doctype.project_type.project_type import get_project_type_defaults
 from erpnext.stock.doctype.item.item import convert_item_uom_for
 from erpnext.stock.get_item_details import get_applies_to_details, get_force_applies_to_fields
+from erpnext.utilities import check_form_permission
 
 
 class Project(StatusUpdaterERP):
@@ -2870,8 +2871,7 @@ def get_project_details(project: str | Document, doctype: str, purpose: str | No
 		# Forms fill in these details for projects their users may not open, so check the form instead of the Project
 		if not frappe.get_meta(doctype).has_field("project"):
 			frappe.throw(_("{0} has no Project field").format(_(doctype)))
-		if not frappe.has_permission(doctype, "create") and not frappe.has_permission(doctype, "write"):
-			raise frappe.PermissionError
+		check_form_permission(doctype)
 
 		project = frappe.get_doc("Project", project)
 
