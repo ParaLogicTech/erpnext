@@ -17,6 +17,9 @@ inputs:
   github_token:
     description: "Token to read this PR's description and the PRs it depends on"
     required: true
+  app_path:
+    description: "erpnext checkout to install (default: this workflow's checkout)"
+    default: ""
 
 runs:
   using: composite
@@ -138,7 +141,7 @@ runs:
       run: |
         bench get-app --skip-assets --branch version-15 https://github.com/frappe/payments
         bench get-app --skip-assets --branch "${CRM_BRANCH}" "https://github.com/${CRM_REPO}"
-        bench get-app --skip-assets erpnext "${GITHUB_WORKSPACE}"
+        bench get-app --skip-assets erpnext "${APP_PATH:-${GITHUB_WORKSPACE}}"
         bench setup requirements --dev
 
         sed -i 's/^watch:/# watch:/g' Procfile
@@ -157,6 +160,7 @@ runs:
         CI: "Yes"
         CRM_REPO: ${{ steps.branches.outputs.crm_repo }}
         CRM_BRANCH: ${{ steps.branches.outputs.crm_branch }}
+        APP_PATH: ${{ inputs.app_path }}
 
     # The setup every test run needs: setup wizard (company, chart of accounts, fiscal year), roles and domains
     - name: Setup for Tests
