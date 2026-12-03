@@ -9,7 +9,7 @@ from .operations import company_setup
 from .operations import install_fixtures as fixtures
 
 
-def get_setup_stages(args=None):
+def get_setup_stages(setup_args=None):
 	if frappe.db.sql("select name from tabCompany"):
 		stages = [
 			{
@@ -18,7 +18,7 @@ def get_setup_stages(args=None):
 				"tasks": [
 					{
 						"fn": fin,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to login"),
 					},
 				],
@@ -32,7 +32,7 @@ def get_setup_stages(args=None):
 				"tasks": [
 					{
 						"fn": stage_fixtures,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to install presets"),
 					},
 				],
@@ -43,7 +43,7 @@ def get_setup_stages(args=None):
 				"tasks": [
 					{
 						"fn": setup_company,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to setup company"),
 					},
 				],
@@ -54,17 +54,17 @@ def get_setup_stages(args=None):
 				"tasks": [
 					{
 						"fn": setup_defaults,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to setup defaults"),
 					},
 					{
 						"fn": stage_four,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to create website"),
 					},
 					{
 						"fn": set_active_domains,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to add Domain"),
 					},
 				],
@@ -75,7 +75,7 @@ def get_setup_stages(args=None):
 				"tasks": [
 					{
 						"fn": fin,
-						"args": args,
+						"args": setup_args,
 						"fail_msg": _("Failed to login"),
 					},
 				],
@@ -85,43 +85,43 @@ def get_setup_stages(args=None):
 	return stages
 
 
-def stage_fixtures(args):
-	fixtures.install(args.get("country"))
+def stage_fixtures(setup_args):
+	fixtures.install(setup_args.get("country"))
 
 
-def setup_company(args):
-	fixtures.install_company(args)
+def setup_company(setup_args):
+	fixtures.install_company(setup_args)
 
 
-def setup_defaults(args):
-	fixtures.install_defaults(frappe._dict(args))
+def setup_defaults(setup_args):
+	fixtures.install_defaults(frappe._dict(setup_args))
 
 
-def stage_four(args):
-	company_setup.create_website(args)
+def stage_four(setup_args):
+	company_setup.create_website(setup_args)
 	company_setup.create_email_digest()
-	company_setup.create_logo(args)
+	company_setup.create_logo(setup_args)
 
 
-def fin(args):
+def fin(setup_args):
 	frappe.local.message_log = []
-	login_as_first_user(args)
+	login_as_first_user(setup_args)
 
 
-def login_as_first_user(args):
-	if args.get("email") and hasattr(frappe.local, "login_manager"):
-		frappe.local.login_manager.login_as(args.get("email"))
+def login_as_first_user(setup_args):
+	if setup_args.get("email") and hasattr(frappe.local, "login_manager"):
+		frappe.local.login_manager.login_as(setup_args.get("email"))
 
 
 # Only for programmatical use
-def setup_complete(args=None):
-	stage_fixtures(args)
-	setup_company(args)
-	setup_defaults(args)
-	stage_four(args)
-	fin(args)
+def setup_complete(setup_args=None):
+	stage_fixtures(setup_args)
+	setup_company(setup_args)
+	setup_defaults(setup_args)
+	stage_four(setup_args)
+	fin(setup_args)
 
 
-def set_active_domains(args):
+def set_active_domains(setup_args):
 	domain_settings = frappe.get_single("Domain Settings")
-	domain_settings.set_active_domains(args.get("domains"))
+	domain_settings.set_active_domains(setup_args.get("domains"))
