@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.desk.reportview import get_match_cond
 
 
 def execute(filters=None):
@@ -108,8 +109,8 @@ def get_work_orders(doctype: str, txt: str, searchfield: str, start: int, page_l
 		cond += " and bom_no = %(bom_no)s"
 
 	return frappe.db.sql("""select name from `tabWork Order`
-		where name like %(name)s and {0} and completed_qty > qty and docstatus = 1
-		order by name limit {1}, {2}""".format(cond, start, page_len), {
+		where name like %(name)s and {0} and completed_qty > qty and docstatus = 1 {1}
+		order by name limit {2}, {3}""".format(cond, get_match_cond("Work Order").replace("%", "%%"), start, page_len), {
 			"name": "%%%s%%" % txt,
 			"bom_no": filters.get("bom_no"),
 		}, as_list=1)

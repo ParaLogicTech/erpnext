@@ -1815,6 +1815,8 @@ def make_purchase_order(source_name: str, target_doc: str | Document | None = No
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_supplier(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	frappe.has_permission("Sales Order", "read", filters.get("parent"), throw=True)
+
 	supp_master_name = frappe.defaults.get_user_default("supp_master_name")
 	if supp_master_name == "Supplier Name":
 		fields = ["name", "supplier_group"]

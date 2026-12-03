@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _, msgprint
+from frappe.desk.reportview import get_match_cond
 from frappe.model.document import Document
 from frappe.utils import getdate
 
@@ -59,6 +60,7 @@ def pos_profile_query(doctype: str, txt: str, searchfield: str, start: int, page
 	company = filters.get("company") or frappe.defaults.get_user_default("company")
 	branch = filters.get("branch") or frappe.defaults.get_user_default("branch")
 
+	mcond = get_match_cond("POS Profile").replace("%", "%%")
 	args = {
 		"user": user,
 		"start": start,
@@ -76,37 +78,40 @@ def pos_profile_query(doctype: str, txt: str, searchfield: str, start: int, page
 			branch_condition = " and branch = %(branch)s"
 
 		pos_profile = frappe.db.sql(f"""
-			select pf.name
-			from `tabPOS Profile` pf
-			inner join `tabPOS Profile User` pfu on pfu.parent = pf.name
-			where pfu.user = %(user)s
-				and pf.company = %(company)s
-				and (pf.name like %(txt)s)
-				and pf.disabled = 0
+			select `tabPOS Profile`.name
+			from `tabPOS Profile`
+			inner join `tabPOS Profile User` on `tabPOS Profile User`.parent = `tabPOS Profile`.name
+			where `tabPOS Profile User`.user = %(user)s
+				and `tabPOS Profile`.company = %(company)s
+				and (`tabPOS Profile`.name like %(txt)s)
+				and `tabPOS Profile`.disabled = 0
+				{mcond}
 				{branch_condition}
 			limit %(start)s, %(page_len)s
 		""", args)
 
 	if not pos_profile and branch and company:
-		pos_profile = frappe.db.sql("""
-			select pf.name
-			from `tabPOS Profile` pf
+		pos_profile = frappe.db.sql(f"""
+			select `tabPOS Profile`.name
+			from `tabPOS Profile`
 			where
-				pf.company = %(company)s
-				and pf.branch = %(branch)s
-				and pf.name like %(txt)s
-				and pf.disabled = 0
+				`tabPOS Profile`.company = %(company)s
+				and `tabPOS Profile`.branch = %(branch)s
+				and `tabPOS Profile`.name like %(txt)s
+				and `tabPOS Profile`.disabled = 0
+				{mcond}
 		""", args)
 
 	if not pos_profile and company:
-		pos_profile = frappe.db.sql("""
-			select pf.name
-			from `tabPOS Profile` pf
+		pos_profile = frappe.db.sql(f"""
+			select `tabPOS Profile`.name
+			from `tabPOS Profile`
 			where
-				pf.company = %(company)s
-				and ifnull(pf.branch, '') = ''
-				and pf.name like %(txt)s
-				and pf.disabled = 0
+				`tabPOS Profile`.company = %(company)s
+				and ifnull(`tabPOS Profile`.branch, '') = ''
+				and `tabPOS Profile`.name like %(txt)s
+				and `tabPOS Profile`.disabled = 0
+				{mcond}
 		""", args)
 
 	return pos_profile

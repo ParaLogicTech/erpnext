@@ -57,3 +57,42 @@ class TestPermissions(FrappeTestCase):
 		self.assertRaises(frappe.PermissionError, get_contact_and_address, "_Test Customer")
 		self.assertRaises(frappe.PermissionError, get_doctypes)
 		self.assertRaises(frappe.PermissionError, get_activity_cost, activity_type="_Test Activity Type")
+
+	def test_dropdown_queries(self):
+		from erpnext.accounts.doctype.account_group.account_group import account_group_query
+		from erpnext.accounts.doctype.payment_order.payment_order import get_mop_query, get_supplier_query
+		from erpnext.accounts.doctype.pos_profile.pos_profile import pos_profile_query
+		from erpnext.accounts.report.fbr_advance_tax_report.fbr_advance_tax_report import advance_tax_account_query
+		from erpnext.buying.doctype.request_for_quotation.request_for_quotation import get_supplier_contacts
+		from erpnext.hr.doctype.department_approver.department_approver import get_approvers
+		from erpnext.hr.doctype.payroll_entry.payroll_entry import get_payroll_entries_for_jv
+		from erpnext.manufacturing.report.bom_variance_report.bom_variance_report import get_work_orders
+		from erpnext.projects.doctype.task.task import get_project
+		from erpnext.selling.doctype.sales_order.sales_order import get_supplier
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		employee = frappe.db.get_value("Employee", {}, "name")
+		sales_order = make_sales_order().name
+		payment_order = frappe.get_doc({
+			"doctype": "Payment Order",
+			"company": "_Test Company",
+			"payment_order_type": "Payment Entry",
+		}).insert(ignore_mandatory=True).name
+
+		frappe.set_user(get_user_without_roles())
+		company = {"company": "_Test Company"}
+		for query, filters in (
+			(get_project, {}),
+			(account_group_query, {}),
+			(get_approvers, {"employee": employee, "doctype": "Leave Application"}),
+			(get_supplier_contacts, {"supplier": "_Test Supplier"}),
+			(get_mop_query, {"parent": payment_order}),
+			(get_supplier_query, {"parent": payment_order}),
+			(get_supplier, {"parent": sales_order}),
+			(get_work_orders, {}),
+			(get_payroll_entries_for_jv, {}),
+			(pos_profile_query, company),
+			(advance_tax_account_query, company),
+		):
+			# The doctype argument comes from the caller: the check must not depend on it
+			self.assertRaises(frappe.PermissionError, query, "ToDo", "", "name", 0, 20, filters)

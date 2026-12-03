@@ -569,6 +569,8 @@ def check_if_child_exists(name: str):
 @frappe.validate_and_sanitize_search_inputs
 def get_project(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from erpnext.controllers.queries import get_match_cond
+
+	doctype = "Project"
 	return frappe.db.sql(""" select name from `tabProject`
 			where %(key)s like %(txt)s
 				%(mcond)s
