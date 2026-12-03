@@ -36,7 +36,7 @@ Dependencies point downward:
 - **Patches** go in `erpnext/patches.txt` and must be idempotent. Keep old patches: they are migration history. CI
   migrates a site from the base commit to check new ones.
 - **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them),
-  and check permissions.
+  and check permissions as described in [Permission checks](#permission-checks-in-whitelisted-methods).
 - **SQL**: pass values as query parameters, never formatted into the query. Semgrep and CodeQL check pull requests.
 - **DocType changes**: save through the Desk or `bench console` in developer mode, which exports the JSON. Don't
   hand-edit DocType JSON.
@@ -47,3 +47,30 @@ Dependencies point downward:
 - **Commit messages** follow Conventional Commits (`fix: …`, `feat: …`, `docs: …`), one subject line.
 - **No customer details**: don't name clients or quote client data in code, comments, commits or pull requests.
   Describe cases generically.
+
+## Permission checks in whitelisted methods
+
+frappe only blocks Guest: any logged-in user, including portal (website) users, can call any whitelisted method, and
+frappe checks only read on the document before a doc method runs. So each method checks what it returns or changes:
+
+- **Returns a document's data:** read on that document. A mapper (`get_mapped_doc`) checks read on the source itself.
+- **Changes a document:** write (or submit/cancel) on it, unless all it does is `save()`/`insert()`/`submit()`, which
+  check by themselves. A doc method that writes calls `self.check_permission("write")`.
+- **Data about an employee:** read on that Employee.
+- **Lookups that fill in a form:** `check_form_permission(<the forms that use it>)` (create or write on one of them).
+- **Methods behind a desk page:** `check_page_permission(<page>)`.
+- **Stock, price and party name lookups:** `check_is_system_user()`. Portal pages use their own APIs.
+- **Dropdown queries** (`doctype, txt, searchfield, start, page_len, filters`): set `doctype` to the table the query
+  reads before calling `get_match_cond`/`get_filters_cond`, because the caller chooses that argument. Raw SQL adds
+  `get_match_cond(<doctype>)`.
+- **Settings with nothing sensitive** (account names, party types, company defaults) need no check. Say so in the
+  pull request.
+
+The helpers are in `erpnext/permissions.py`: a `has_…`/`is_…` check and a `check_…` that throws. Apps above erpnext
+use them too.
+
+A method that checks takes `ignore_permissions: bool = False`. frappe strips that argument from requests, so only
+Python can set it, and Python callers in every app pass `ignore_permissions=True`. Don't read other flags from
+`frappe.local.form_dict` or the arguments: the client controls them. Throw with `frappe.throw(_("…"),
+exc=frappe.PermissionError)` for custom rules and `frappe.has_permission(…, throw=True)` for doctypes. Methods that
+only Python calls aren't whitelisted.
