@@ -1,0 +1,188 @@
+# How this fork differs from upstream ERPNext
+
+This fork split from ERPNext's `develop` branch at the end of 2019, between v12 and v13, and upstream hasn't been
+merged in since. It runs on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v15), which is
+why the branch is called `version-15`, but its code is not upstream ERPNext v15. Most files differ, so this file
+doesn't list every change: it describes the differences by area. When it doesn't cover something, read the code
+here rather than ERPNext's documentation.
+
+To compare a file or folder with upstream:
+
+```bash
+git fetch https://github.com/frappe/erpnext version-15
+git diff FETCH_HEAD version-15 -- <path>
+```
+
+## Features
+
+What the fork adds over stock ERPNext, by area. Its hooks for other apps are listed
+under [Hooks for other apps](#hooks-for-other-apps).
+
+### Financial reporting
+- **Account Groups** are a report designer for financial statements, inspired by Microsoft Dynamics' Management
+  Reporter: rows of accounts, sub-groups, formulas with variables, section totals and formatting.
+- Summarized Balance Sheet, Profit and Loss, Cash Flow and Statement of Changes in Equity, Fixed Assets Statement and
+  Financial Ratios are built from them; the General Ledger can be filtered by Account Group.
+- Up to three **Group By** levels in about twenty reports, including General Ledger, Accounts Receivable and
+  Payable, Gross Profit, Sales and Purchase Details, Stock Ledger, Stock Projected Qty, Salary Register and
+  Production Register.
+- Further reports: customer and supplier payment ageing, sales, purchase and claim items to be billed, Unbilled
+  Stock Balance, Monthly Trial Balance, Sales Tax Summary, and Pakistan's FBR sales tax, FBR advance tax and SRB
+  service tax reports.
+
+### Accounts and payments
+- **Bank Deposit Tool**, inspired by QuickBooks: deposit undeposited receipts together, with adjustments and deposit
+  voucher numbers; and **Bank Reconciliation**, kept from older ERPNext and reworked here.
+- **POS**: cashiers, cash denominations at opening and closing, a closing entry that transfers the till balance to
+  each mode of payment's account, and POS payments recorded when the cashier's POS wasn't open (deferred POS
+  closing).
+- **Expense Entry**: record many expense bills in one document, with tax, project and cost centre per bill, and
+  post and pay them in one go.
+- **Proforma Invoice**: made from Sales Orders, Delivery Notes or Projects, and turned into a Sales Invoice later.
+- **Letter of Credit**, advances on Landed Cost Vouchers, goodwill customers and accounts, and card types on
+  payments.
+- **Sales commissions**: commission categories, commission withheld while an invoice is unpaid, and deductions for
+  late payment.
+
+### Pricing and taxes
+- **Price List Editor** (the Item Prices report): edit item prices across price lists and print them as price
+  lists, comparing price lists (with ratios) and showing BOM rates and pricing rules alongside; **Bulk Price Update**
+  to edit prices in bulk.
+- **Cost-based pricing rules**: the selling rate from the valuation rate, the last purchase rate, or the higher of the
+  two, plus a margin.
+- **Discount Rules**: maximum discount by role, user, item, item group, brand or customer.
+- Pricing rules with mix and match, recursive free quantity, and rules that can't be ignored; Price List
+  Settings.
+- Item-level tax breakdowns (tax-exclusive and tax-inclusive rates and amounts, totals before and after discount),
+  retail price lists and tax on the retail price.
+- Pakistan tax fields: STRN and CNIC on parties and transactions, sales tax invoice numbers, income tax status.
+
+### Stock
+- Global UOM-aware conversions: a conversion graph between units on the item, and an alternative unit of measure
+  on every transaction.
+- Automatic batch selection on deliveries, stock entries and packing.
+- Warehouse users and roles.
+- **Cost dependency chain** (stock ledger dependencies): the cost of manufactured, repacked and packed goods is
+  worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
+- Customer-provided materials and consumed-materials tracking on Stock Entry.
+
+### Orders
+- % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
+- Customer credit balance, limit and outstanding amount on the Sales Order; a return can reopen the order's quantity
+  so it is delivered again.
+
+### Defaults and controls
+- **Transaction Types**: per-type defaults and controls (accounts, required and disallowed documents, billing).
+- **Item Default Rules**: default warehouse, price list, cost centre, supplier and terms by item group, brand, source
+  or transaction, instead of per item.
+- **Item Source** and naming formats for variant item codes and names.
+
+### Manufacturing
+- **Carton and package integration**: Work Orders pack their output into cartons and pallets (see Packing and
+  traceability), producing into the work-in-progress warehouse and packing into the finished-goods warehouse.
+- **Stock rejection**: rejected quantities are moved to a rejected warehouse and tracked on the Work Order, alongside
+  reconciled quantities.
+- Process loss against operations.
+- Subcontracting from the Work Order.
+- Operating, packaging and additional costs per unit in the BOM and Work Order; production warehouses and settings
+  from Item Default Rules.
+
+### Packing and traceability
+Inspired by SAP's handling units.
+
+- **Packing Slips are stock documents**: packed goods move into a package, packaging material is consumed from stock,
+  and each package carries its net, tare and gross weight.
+- **Cartons and pallets**: cartons are packed into pallets, with **Package Types** defining packaging materials.
+  Packages can be unpacked, or reassigned to another customer.
+- Work Orders and Sales Orders pack straight into cartons and pallets (including bulk carton packing), and Delivery
+  Notes and Sales Invoices are made from packages.
+
+### HR and payroll
+- Employees, attendance, check-ins (with device location), shifts, leave, payroll, salary structures, loans, expense
+  claims, appraisals and training, with reports such as the Employee Checkin Sheet and employee receivables.
+
+### Projects and service
+- **Service Templates** with categories, items, consumables and tasks; Project Statuses with allowed transitions.
+- Billing and delivery status, warranty claims and Service Warranty, and insurance details (company, surveyor,
+  policy and loss numbers) on projects.
+
+### Billing
+- **Bill To**: a Quotation, Sales Order or Sales Invoice can be billed to a different party than the customer.
+- **Insurance split billing** on Projects: the customer pays the co-pay (depreciation on replaced parts, either the
+  depreciation amount only or the amount after it, and any underinsurance) and the insurance excess on their own
+  invoices; the insurer pays the rest.
+- **Claim billing**: claimed rows go to whoever pays for them, such as the manufacturer for warranty claims, through
+  the Claim Items to be Billed report. Claim customers can come from pricing rules or the project.
+- One invoice can bill several projects.
+- **Cash billing** customers, and options to allow invoices without a Sales Order or Delivery Note per customer.
+
+## Modules
+
+- **HR** stays in ERPNext: employees, attendance and check-ins, leave, shifts, payroll, salary structures, loans,
+  expense claims, appraisals and training. Upstream moved HR to the separate HRMS app, which doesn't work with this
+  fork.
+- **Vehicles**: vehicle masters (Vehicle, colours, interiors, model years, plate regions, vehicle log) that ParaLogic's
+  automotive app builds on.
+- **CRM** isn't here: Lead, Opportunity, Campaign, Appointment, Contract, Territory, Sales Person, Call Log and SMS
+  Center live in [ParaLogic CRM](https://github.com/ParaLogicTech/crm), which ERPNext requires and imports from
+  (`crm.crm.*`).
+
+## Added by ParaLogic
+
+The main DocTypes this fork adds (child tables left out):
+
+- **Accounts**: Proforma Invoice, Expense Entry, Letter of Credit, Bank Deposit Tool, Transaction Type, Discount
+  Rule, Account Group (the financial statement designer), Account Type and Subtype, Payment Card Type.
+- **Selling**: Sales Commission Category, Insurance Surveyor and Insurance Surveyor Company.
+- **Stock**: Package Type, Bulk Price Update, Price List Settings; packages, packaging materials and unpacking on
+  Packing Slip.
+- **Setup**: Item Default Rule, Item Source, Order Picker, Transporter.
+- **Projects**: Service Template and its categories, Project Status, Service Warranty, Claim Billing Type.
+
+Core documents also carry many fork-only fields, for example on Sales Invoice: *Bill To*, claim billing,
+depreciation and underinsurance, insurance details, item-level tax breakdowns and retail price totals, transaction
+type and branch.
+
+## Kept from older ERPNext
+
+Some DocTypes that upstream has since removed or replaced are still here, for example C-Form, Bank Statement
+Transaction Entry, the Cash Flow Mapper, Naming Series, and India's GST settings and GSTR-3B report.
+
+## Upstream v15 features not in this fork
+
+Upstream added these after the split; they aren't here, or the fork does the same job its own way:
+
+- **Accounts**: Payment Ledger, Repost Accounting Ledger, POS Invoice (POS sales are Sales Invoices here), Dunning,
+  Process Statement of Accounts, Cost Center Allocation, Ledger Merge, deferred accounting and subscription
+  processing.
+- **Stock**: Serial and Batch Bundle, Stock Reservation, Inventory Dimension, Putaway Rule, Shipment, Repost Item
+  Valuation.
+- **Manufacturing**: the Subcontracting module (Subcontracting Order and Receipt; this fork subcontracts from the
+  Work Order), BOM Creator, Plant Floor, Downtime Entry.
+- **Assets**: Asset Capitalization and Asset Depreciation Schedule.
+- **Other**: Telephony, EDI, Bulk Transaction, and upstream's CRM module (see above).
+
+## Hooks for other apps
+
+Apps above ERPNext (textile, automotive, client apps) change its behaviour through hooks it calls, instead of
+patching it. The main ones:
+
+- **Document mapping**: `update_<target>_from_<source>_mapper` (for example
+  `update_delivery_note_from_sales_order_mapper`, `update_sales_invoice_from_delivery_note_mapper`), plus
+  `postprocess_*` hooks for packing.
+- **Item details and pricing**: `get_item_details`, `get_item_details_process_args`, `stock_entry_get_item_details`,
+  `packing_slip_get_item_details`, `get_price_list_rate`, `get_force_applies_to_fields`.
+- **Item, customer and default rules**: `update_item_override_fields`, `update_customer_override_fields`,
+  `update_item_default_rule_item_filter_fields`, `update_item_default_rule_transaction_filter_fields`,
+  `item_cant_change_fields_based_on_*`.
+- **Manufacturing**: `update_work_order_default_settings`, `update_work_order_on_create`, `update_job_card_on_create`,
+  `update_stock_entry_from_work_order`.
+- **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
+  `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`.
+
+Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
+
+## Keeping this file current
+
+Update this file in the same pull request when a change adds a module or a main DocType, removes one, or adds or
+changes a hook other apps use. Don't add version numbers or counts that change with every merge.

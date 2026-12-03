@@ -1,94 +1,137 @@
 <div align="center">
-    <img src="https://raw.githubusercontent.com/frappe/erpnext/develop/erpnext/public/images/erpnext-logo.png" height="128">
-    <h2>ERPNext</h2>
-    <p align="center">
-        <p>ERP made simple</p>
-    </p>
-
-[![Build Status](https://travis-ci.com/frappe/erpnext.svg)](https://travis-ci.com/frappe/erpnext)
-[![Open Source Helpers](https://www.codetriage.com/frappe/erpnext/badges/users.svg)](https://www.codetriage.com/frappe/erpnext)
-[![Coverage Status](https://coveralls.io/repos/github/frappe/erpnext/badge.svg?branch=develop)](https://coveralls.io/github/frappe/erpnext?branch=develop)
-
-[https://erpnext.com](https://erpnext.com)
-
+	<img src="erpnext/public/images/erpnext-logo.svg" height="80">
+	<h2>ERPNext</h2>
+	<p>ERP made simple</p>
 </div>
 
-Includes: Accounting, Inventory, Manufacturing, CRM, Sales, Purchase, Project Management, HRMS. Requires MariaDB.
+<div align="center">
+	<a target="_blank" href="#license" title="License: GPL v3"><img src="https://img.shields.io/badge/License-GPLv3-success.svg"></a>
+	<a target="_blank" href="https://www.python.org/downloads/" title="Python version"><img src="https://img.shields.io/badge/python-%3E=_3.11-success.svg"></a>
+	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml/badge.svg?branch=version-15"></a>
+	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml/badge.svg?branch=version-15"></a>
+	<a href="https://codecov.io/gh/ParaLogicTech/erpnext"><img src="https://codecov.io/gh/ParaLogicTech/erpnext/branch/version-15/graph/badge.svg"></a>
+</div>
 
-ERPNext is built on the [Frappe](https://github.com/frappe/frappe) Framework, a full-stack web app framework in Python & JavaScript.
+> [!NOTE]
+> **This is ParaLogic's fork of ERPNext.**
+> ERPNext is built by [Frappe Technologies](https://frappe.io) and its community; the original repository is
+> [frappe/erpnext](https://github.com/frappe/erpnext). This fork split from ERPNext's development branch at the end of
+> 2019 and has been developed separately since. It is not an official ERPNext release and is not supported by Frappe
+> Technologies.
 
-- [User Guide](https://erpnext.com/docs/user)
-- [Discussion Forum](https://discuss.erpnext.com/)
+ERPNext covers accounting, inventory, manufacturing, sales, purchasing, projects, and HR and payroll. This fork runs
+on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v15) and is the base of ParaLogic's
+industry and client apps.
 
----
+## Why a fork?
 
-### Full Install
+ParaLogic started building on ERPNext in 2018 and sent dozens of pull requests upstream. Frappe couldn't review them
+as fast as our clients needed the changes, so at the end of 2019 we began developing ERPNext on our own branch, and it
+has grown in its own direction since.
 
-The Easy Way: our install script for bench will install all dependencies (e.g. MariaDB). See https://github.com/frappe/bench for more details.
+Having our own fork lets us build ways to customise into ERPNext itself. Client and industry apps (textile,
+automotive, …) extend it through hooks and controller subclasses made for them, instead of patching around it, so
+their customisations are cleaner, more stable, and keep working as the fork evolves.
 
-New passwords will be created for the ERPNext "Administrator" user, the MariaDB root user, and the frappe user (the script displays the passwords and saves them to ~/frappe_passwords.txt).
+We keep adopting good ideas, from upstream ERPNext and from other software such as Microsoft Dynamics, SAP and
+QuickBooks, and reimplement them in our own way, to fit how our clients work.
 
-### Virtual Image
+## Highlights
 
-You can download a virtual image to run ERPNext in a virtual machine on your local system.
+What this fork adds over stock ERPNext, in brief ([FORK.md](FORK.md#features) has the details):
 
-- [ERPNext Download](http://erpnext.com/download)
+- **Built to be extended**: hooks that let industry and client apps change behaviour without patching.
+- **Reports** with up to three grouping levels, and many reports stock ERPNext doesn't have. Automated customer
+  statements (receivables and ledger) are coming soon.
+- **Financial statement designer**, inspired by Microsoft Dynamics' Management Reporter: build your own statements
+  and management reports.
+- **Accounts**: Bank Deposit Tool (inspired by QuickBooks), Bank Reconciliation, POS till transfers, Expense Entry,
+  Proforma Invoice and Letter of Credit.
+- **Tax detail**: item-level tax breakdowns, tax on retail price, Pakistan sales tax fields and FBR/SRB reports.
+- **Stock**: global UOM-aware conversions, automatic batch selection, and a cost dependency chain that keeps costing
+  consistent when earlier entries change.
+- **Transaction Types** and **Item Default Rules** for defaults and controls without per-item setup.
+- **Pricing**: a Price List Editor to edit prices across price lists and print them as price lists, a bulk price
+  editing tool, cost-based pricing rules (markup on valuation or last purchase rate) and Discount Rules.
+- **Manufacturing**: packing into cartons and pallets straight from the Work Order, process loss, stock rejection,
+  subcontracting from the Work Order, operating and packaging costs.
+- **Carton and pallet traceability**, inspired by SAP's handling units, with packages kept in stock.
+- **POS**: cashiers, cash denominations and deferred POS closing.
+- **Sales commissions** with late-payment deductions.
+- **HR and payroll built in**, instead of the separate HRMS app.
+- **Projects as service jobs**: service templates, statuses with transitions, warranty and insurance claims.
+- **Split billing** for insurance and other claims: Bill To, co-pay, insurance excess and claim billing.
 
-System and user credentials are listed on the download page.
+**[FORK.md](FORK.md)** describes how the fork differs from upstream: its features, modules and DocTypes, upstream
+features that aren't here, and the hooks it offers other apps.
 
----
+## Apps built on this fork
 
-## License
+- [ParaLogic CRM](https://github.com/ParaLogicTech/crm): leads, opportunities, territories and sales persons.
+  ERPNext requires it.
+- [Sales Portal](https://github.com/ParaLogicTech/portal): sales persons and customers browse items with their
+  prices and place orders online, in an interface made for mobiles and tablets.
+- [Textile](https://github.com/ParaLogicTech/textile): digital printing, coating and pre-treatment of fabric.
+- [FBR Integration](https://github.com/ParaLogicTech/fbr_integration): Pakistan FBR POS and digital invoicing.
+- ParaLogic also builds private industry apps, such as automotive (vehicle sales and workshops), and client apps on
+  this fork.
 
-GNU/General Public License (see [license.txt](license.txt))
+## Installation
 
-The ERPNext code is licensed as GNU General Public License (v3) and the Documentation is licensed as Creative Commons (CC-BY-SA-3.0) and the copyright is owned by Frappe Technologies Pvt Ltd (Frappe) and Contributors.
+Install [bench](https://github.com/frappe/bench), create a bench from ParaLogic's Frappe fork as described in
+[its README](https://github.com/ParaLogicTech/frappe), then:
 
----
+```bash
+bench get-app https://github.com/frappe/payments --branch version-15
+bench get-app https://github.com/ParaLogicTech/crm --branch version-15
+bench get-app https://github.com/ParaLogicTech/erpnext --branch version-15
+bench --site <site> install-app erpnext
+```
+
+ERPNext requires Payments and [ParaLogic CRM](https://github.com/ParaLogicTech/crm), which holds Lead, Opportunity,
+Territory and Sales Person. `version-15` is the only maintained branch; the name means it runs on Frappe v15.
+
+## Compatibility
+
+- This fork is not upstream ERPNext v15. Apps written for stock ERPNext, including HRMS, won't work on it, and
+  ERPNext's documentation and forum answers often don't match it. Check [FORK.md](FORK.md) and the code.
+- Python 3.11+.
+
+## Support
+
+For support, implementation or other inquiries, contact ParaLogic through [paralogic.io](https://paralogic.io).
+
+## Reporting issues
+
+- **Bugs**: open an issue on [ParaLogicTech/erpnext](https://github.com/ParaLogicTech/erpnext/issues).
+- **Security issues**: don't open a public issue. Report them privately through
+  [GitHub's private vulnerability reporting](https://github.com/ParaLogicTech/erpnext/security/advisories/new).
+  See [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
-1. [Issue Guidelines](https://github.com/frappe/erpnext/wiki/Issue-Guidelines)
-1. [Report Security Vulnerabilities](https://erpnext.com/security)
-1. [Pull Request Requirements](https://github.com/frappe/erpnext/wiki/Contribution-Guidelines)
-1. [Translations](https://translate.erpnext.com)
-1. [Chart of Accounts](https://charts.erpnext.com)
+1. Branch from `version-15` and open a pull request against `version-15` on this repository.
+2. Run `pre-commit install` once in your checkout. ruff and ESLint fix what they can and keep the layout you write;
+   there is no formatter.
+3. Add or update tests: the test suite is maintained and must pass in CI. Run the affected modules on a test site
+   with frappe, payments, crm and erpnext installed: `bench --site <site> run-tests --module <dotted.module>`.
+4. CI runs the tests in parallel, migrates a site from the base commit to check new patches, and runs Semgrep and
+   CodeQL.
+5. A pull request that needs an unmerged frappe or crm change names it in its description, on a line of its own:
+   "Depends on" followed by the pull request (`ParaLogicTech/frappe` or `ParaLogicTech/crm` and its number, joined
+   by `#`). CI then tests against that branch.
+6. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`fix: …`, `feat: …`).
 
----
+ERPNext's [Code of Conduct](CODE_OF_CONDUCT.md) applies here too.
 
-## Logo and Trademark
+## License
 
-The brand name ERPNext and the logo are trademarks of Frappe Technologies Pvt. Ltd.
+GNU General Public License v3, see [license.txt](license.txt). Copyright for ERPNext remains with Frappe Technologies
+Pvt. Ltd. and its contributors; ParaLogic's changes are released under the same license. Third-party code is listed
+in [attributions.md](attributions.md).
 
-### Introduction
+## Trademark
 
-Frappe Technologies Pvt. Ltd. (Frappe) owns and oversees the trademarks for the ERPNext name and logos. We have developed this trademark usage policy with the following goals in mind:
-
-- We’d like to make it easy for anyone to use the ERPNext name or logo for community-oriented efforts that help spread and improve ERPNext.
-- We’d like to make it clear how ERPNext-related businesses and projects can (and cannot) use the ERPNext name and logo.
-- We’d like to make it hard for anyone to use the ERPNext name and logo to unfairly profit from, trick or confuse people who are looking for official ERPNext resources.
-
-### Frappe Trademark Usage Policy
-
-Permission from Frappe is required to use the ERPNext name or logo as part of any project, product, service, domain or company name.
-
-We will grant permission to use the ERPNext name and logo for projects that meet the following criteria:
-
-- The primary purpose of your project is to promote the spread and improvement of the ERPNext software.
-- Your project is non-commercial in nature (it can make money to cover its costs or contribute to non-profit entities, but it cannot be run as a for-profit project or business).
-Your project neither promotes nor is associated with entities that currently fail to comply with the GPL license under which ERPNext is distributed.
-- If your project meets these criteria, you will be permitted to use the ERPNext name and logo to promote your project in any way you see fit with one exception: Please do not use ERPNext as part of a domain name.
-
-Use of the ERPNext name and logo is additionally allowed in the following situations:
-
-All other ERPNext-related businesses or projects can use the ERPNext name and logo to refer to and explain their services, but they cannot use them as part of a product, project, service, domain, or company name and they cannot use them in any way that suggests an affiliation with or endorsement by ERPNext or Frappe Technologies or the ERPNext open source project. For example, a consulting company can describe its business as “123 Web Services, offering ERPNext consulting for small businesses,” but cannot call its business “The ERPNext Consulting Company.”
-
-Similarly, it’s OK to use the ERPNext logo as part of a page that describes your products or services, but it is not OK to use it as part of your company or product logo or branding itself. Under no circumstances is it permitted to use ERPNext as part of a top-level domain name.
-
-We do not allow the use of the trademark in advertising, including AdSense/AdWords.
-
-Please note that it is not the goal of this policy to limit commercial activity around ERPNext. We encourage ERPNext-based businesses, and we would love to see hundreds of them.
-
-When in doubt about your use of the ERPNext name or logo, please contact Frappe Technologies for clarification.
-
-(inspired by WordPress)
+ERPNext and the ERPNext logo are trademarks of Frappe Technologies Pvt. Ltd., used here to identify the software this
+fork is based on. This fork is not affiliated with or endorsed by Frappe Technologies. See Frappe's
+[Logo and Trademark Policy](https://github.com/frappe/erpnext/blob/version-15/TRADEMARK_POLICY.md).
