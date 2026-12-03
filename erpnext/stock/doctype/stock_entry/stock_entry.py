@@ -2035,9 +2035,9 @@ def get_warehouse_details(warehouse_args: str | dict, ignore_permissions: bool =
 
 
 @frappe.whitelist()
-def get_item_incoming_rate(args: str | dict):
+def get_item_incoming_rate(rate_args: str | dict):
 	check_form_permission("Stock Entry")
-	return get_incoming_rate(args)
+	return get_incoming_rate(rate_args)
 
 
 @frappe.whitelist()
