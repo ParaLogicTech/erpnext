@@ -89,6 +89,8 @@ class SalaryStructure(Document):
 	def assign_salary_structure(self, company: str | None = None, grade: str | None = None, department: str | None = None,
 			designation: str | None = None, employee: str | None = None, from_date: str | None = None, base: float | None = None,
 			variable: float | None = None, income_tax_slab: str | None = None):
+		frappe.has_permission("Salary Structure Assignment", "create", throw=True)
+
 		employees = self.get_employees(company=company, grade=grade, department=department, designation=designation, name=employee)
 
 		if employees:

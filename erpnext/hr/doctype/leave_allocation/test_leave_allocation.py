@@ -95,7 +95,12 @@ class TestLeaveAllocation(FrappeTestCase):
 		leave_allocation_1 = create_leave_allocation(
 			leave_type="_Test_CF_leave",
 			carry_forward=1)
+
+		# The form's calculation leaves the previous allocation alone; submitting updates it
+		leave_allocation_1.set_total_leaves_allocated()
+		self.assertFalse(frappe.db.get_value("Leave Allocation", leave_allocation.name, "carry_forwarded_leaves_count"))
 		leave_allocation_1.submit()
+		self.assertEqual(frappe.db.get_value("Leave Allocation", leave_allocation.name, "carry_forwarded_leaves_count"), 10)
 
 		self.assertEqual(leave_allocation_1.unused_leaves, 10)
 

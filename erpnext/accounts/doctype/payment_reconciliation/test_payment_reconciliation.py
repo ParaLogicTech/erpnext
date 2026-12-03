@@ -14,6 +14,7 @@ from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation impo
 )
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.utils import get_balance_on_voucher
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestPaymentReconciliation(FrappeTestCase):
@@ -312,6 +313,12 @@ class TestPaymentReconciliation(FrappeTestCase):
 		self.assertFalse(advance_vouchers.get(pe_unallocated.name))
 		self.assertEqual(len(advance_vouchers[pe_against_so.name]), 1)
 		self.assertEqual(advance_vouchers[pe_against_so.name][0].amount, 100)
+
+	def test_reconcile_permission(self):
+		payment_reconciliation = frappe.get_doc("Payment Reconciliation")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, payment_reconciliation.reconcile)
 
 
 def make_payment_entry(party, unallocated_amount, against_dt=None, against_dn=None, against_amount=None):

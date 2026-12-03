@@ -19,6 +19,7 @@ from erpnext.hr.doctype.salary_slip.test_salary_slip import (
 	make_employee_salary_slip,
 )
 from erpnext.hr.doctype.salary_structure.salary_structure import make_salary_slip
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Fiscal Year"]
 
@@ -113,6 +114,12 @@ class TestSalaryStructure(FrappeTestCase):
 		self.assertEqual(salary_structure_assignment.docstatus, 1)
 		self.assertEqual(salary_structure_assignment.base, 5000)
 		self.assertEqual(salary_structure_assignment.variable, 200)
+
+	def test_assign_salary_structure_permission(self):
+		salary_structure = make_salary_structure("Salary Structure Sample", "Monthly")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, salary_structure.assign_salary_structure)
 
 
 def make_salary_structure(salary_structure, payroll_frequency, employee=None, dont_submit=False, other_details=None, test_tax=False):

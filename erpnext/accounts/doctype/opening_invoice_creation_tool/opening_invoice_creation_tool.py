@@ -63,6 +63,8 @@ class OpeningInvoiceCreationTool(Document):
 
 	@frappe.whitelist()
 	def make_invoices(self):
+		self.check_permission("write")
+
 		names = []
 		mandatory_error_msg = _("Row {0}: {1} is required to create the Opening {2} Invoices")
 		if not self.company:
