@@ -133,6 +133,69 @@ jobs:
             cat "$f"
           done
 
+  # Updates a site from the code before the change to the code after it, as a deploy does: a site installed from
+  # the base commit, then migrated on this commit. This runs the new patches and syncs changed DocTypes over an
+  # existing schema, which the install job can't check (a fresh install marks every patch as done).
+  # The site only has before_tests' records, so patches that depend on client data still need a migrate on a site copy.
+  patch:
+    name: Patch
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    services:
+      mariadb:
+        image: mariadb:10.6.24
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Setup Bench installs erpnext from this checkout, so it's switched to the base commit first. The commit
+      # under test is kept as a branch to fetch later
+      - name: Check Out Base Commit
+        run: |
+          git branch patch-test-head "${GITHUB_SHA}"
+          git checkout -q --detach "${BASE_SHA}"
+          git log -1 --format="Installing from %h %s"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+      - name: Setup Bench
+        uses: ./.github/actions/setup-bench
+        with:
+          github_token: ${{ github.token }}
+
+      - name: Update to This Commit
+        working-directory: /home/runner/frappe-bench
+        run: |
+          git -C apps/erpnext fetch -q "${GITHUB_WORKSPACE}" patch-test-head
+          git -C apps/erpnext checkout -q --detach FETCH_HEAD
+          git -C apps/erpnext log -1 --format="Migrating to %h %s"
+          bench setup requirements --python
+
+      - name: Migrate
+        working-directory: /home/runner/frappe-bench
+        run: bench --site test_site migrate
+
+      - name: Show bench output
+        if: ${{ always() }}
+        run: |
+          # an earlier failure has no bench output to show
+          cd /home/runner/frappe-bench 2>/dev/null || exit 0
+          cat bench_start.log || true
+          for f in logs/*.log*; do
+            echo "Printing log: $f"
+            cat "$f"
+          done
+
   # The test builds split the test files by each file's time in earlier runs, kept in the Actions cache by the
   # save-timings job. This job picks the latest timings once, so every build splits by the same ones (a build that
   # picked newer timings than the others would skip or repeat files). PRs read the timings saved on version-15.
