@@ -6,10 +6,13 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import cint, flt, getdate, today
 
-from erpnext.accounts.doctype.loyalty_program.loyalty_program import get_loyalty_program_details_with_points
+from erpnext.accounts.doctype.loyalty_program.loyalty_program import (
+	get_loyalty_program_details,
+	get_loyalty_program_details_with_points,
+)
 from erpnext.accounts.party import get_dashboard_info
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_perpetual_inventory
-from erpnext.tests.utils import set_return_against_row_references
+from erpnext.tests.utils import get_user_without_roles, set_return_against_row_references
 
 
 class TestLoyaltyProgram(FrappeTestCase):
@@ -169,6 +172,12 @@ class TestLoyaltyProgram(FrappeTestCase):
 				d.cancel()
 			except frappe.TimestampMismatchError:
 				frappe.get_doc("Sales Invoice", d.name).cancel()
+
+	def test_customer_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_loyalty_program_details, "Test Loyalty Customer")
+		self.assertRaises(frappe.PermissionError, get_loyalty_program_details_with_points, "Test Loyalty Customer")
 
 	def test_loyalty_points_for_dashboard(self):
 		frappe.db.set_value("Customer", "Test Loyalty Customer", "loyalty_program", "Test Single Loyalty")

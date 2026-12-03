@@ -13,6 +13,7 @@ from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_orde
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Project"]
 
@@ -381,6 +382,27 @@ class TestQueries(FrappeTestCase):
 
 		results = search(queries.get_blanket_orders, "", {"item": ITEM, "blanket_order_type": "Selling", "company": COMPANY}, doctype="Blanket Order")
 		self.assertEqual(names(results), [blanket_order.name])
+
+	def test_permissions(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+
+		# Checked on the doctype the query reads, whatever doctype the caller sends
+		for query in (
+			queries.employee_query,
+			queries.customer_query,
+			queries.supplier_query,
+			queries.item_query,
+			queries.bom,
+			queries.get_project_name,
+		):
+			self.assertRaises(frappe.PermissionError, search, query, "", {}, doctype="ToDo")
+
+		self.assertRaises(frappe.PermissionError, search, queries.get_purchase_receipts, "", {"item_code": ITEM})
+		self.assertRaises(frappe.PermissionError, search, queries.get_purchase_invoices, "", {"item_code": ITEM})
+		self.assertRaises(frappe.PermissionError, search, queries.get_blanket_orders, "", {
+			"item": ITEM, "blanket_order_type": "Selling", "company": COMPANY,
+		})
 
 
 def search(query, txt="", filters=None, doctype=None, searchfield="name", start=0, page_len=20, **kwargs):

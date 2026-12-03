@@ -14,6 +14,8 @@ from erpnext.controllers.item_variant import (
 	InvalidItemAttributeValueError,
 	ItemVariantExistsError,
 	create_variant,
+	create_variant_doc_for_quick_entry,
+	enqueue_multiple_variant_creation,
 	get_variant,
 )
 from erpnext.stock.doctype.item.item import (
@@ -35,6 +37,7 @@ from erpnext.stock.doctype.item.item import (
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import get_item_details
 from erpnext.stock.utils import get_bin
+from erpnext.tests.utils import get_user_without_roles
 
 test_ignore = ["BOM"]
 test_dependencies = ["Warehouse", "Item Group", "Item Tax Template", "Brand"]
@@ -381,6 +384,27 @@ class TestItem(FrappeTestCase):
 		template = frappe.get_doc("Item", "_Test Variant Item")
 		template.item_group = "_Test Item Group Desktops"
 		template.save()
+
+	def test_variant_permissions(self):
+		mfg_template = "_Test Variant Mfg Permissions"
+		if not frappe.db.exists("Item", mfg_template):
+			frappe.get_doc({
+				"doctype": "Item",
+				"item_code": mfg_template,
+				"item_group": "Products",
+				"has_variants": 1,
+				"variant_based_on": "Manufacturer",
+			}).insert()
+
+		args = frappe.as_json({"Test Size": "Large"})
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, create_variant, "_Test Variant Item", args)
+		self.assertRaises(frappe.PermissionError, get_variant, "_Test Variant Item", args)
+		self.assertRaises(frappe.PermissionError, enqueue_multiple_variant_creation, "_Test Variant Item", args)
+		# Request arguments can't turn off get_variant's check
+		args = frappe.as_json({"manufacturer": "_Test Manufacturer", "ignore_permissions": 1})
+		self.assertRaises(frappe.PermissionError, create_variant_doc_for_quick_entry, mfg_template, args)
 
 	def test_make_item_variant_with_numeric_values(self):
 		# cleanup

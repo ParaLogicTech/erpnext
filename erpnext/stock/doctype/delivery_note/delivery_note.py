@@ -1110,4 +1110,5 @@ def make_sales_return(source_name: str, target_doc: str | Document | None = None
 @frappe.whitelist()
 def update_delivery_note_status(docname: str, status: str):
 	dn = frappe.get_doc("Delivery Note", docname)
+	dn.check_permission("submit")
 	dn.run_method("update_status", status)

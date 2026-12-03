@@ -6,6 +6,7 @@ from collections import OrderedDict
 
 import frappe
 from frappe import _
+from frappe.desk.reportview import get_match_cond
 from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc, map_child_doc
 from frappe.utils import cint, floor, flt, today
@@ -319,6 +320,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 @frappe.whitelist()
 def create_stock_entry(pick_list: str):
 	pick_list = frappe.get_doc(json.loads(pick_list))
+	pick_list.check_permission("read")
 	validate_item_locations(pick_list)
 
 	if stock_entry_exists(pick_list.get("name")):
@@ -361,10 +363,11 @@ def get_pending_work_orders(
 			AND `docstatus` = 1
 			AND `company` = %(company)s
 			AND `name` like %(txt)s
+			{mcond}
 		ORDER BY
 			if(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999), name
 		LIMIT
-			%(start)s, %(page_length)s""",
+			%(start)s, %(page_length)s""".format(mcond=get_match_cond("Work Order").replace("%", "%%")),
 		{
 			"txt": "%%%s%%" % txt,
 			"_txt": txt.replace("%", ""),

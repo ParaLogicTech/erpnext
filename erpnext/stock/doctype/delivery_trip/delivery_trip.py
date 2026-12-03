@@ -246,6 +246,8 @@ class DeliveryTrip(Document):
 
 @frappe.whitelist()
 def get_contact_and_address(name: str):
+	check_form_permission("Delivery Trip")
+
 	out = frappe._dict()
 
 	get_default_contact(out, name)

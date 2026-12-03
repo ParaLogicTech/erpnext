@@ -1727,7 +1727,7 @@ class SalesInvoice(SellingController):
 		eligible_amount = current_amount - returned_amount
 		lp_details = get_loyalty_program_details_with_points(self.customer, company=self.company,
 			current_transaction_amount=current_amount, loyalty_program=self.loyalty_program,
-			expiry_date=self.posting_date, include_expired_entry=True)
+			expiry_date=self.posting_date, include_expired_entry=True, ignore_permissions=True)
 		if lp_details and getdate(lp_details.from_date) <= getdate(self.posting_date) and \
 			(not lp_details.to_date or getdate(lp_details.to_date) >= getdate(self.posting_date)):
 
@@ -1770,7 +1770,7 @@ class SalesInvoice(SellingController):
 
 	def set_loyalty_program_tier(self):
 		lp_details = get_loyalty_program_details_with_points(self.customer, company=self.company,
-				loyalty_program=self.loyalty_program, include_expired_entry=True)
+				loyalty_program=self.loyalty_program, include_expired_entry=True, ignore_permissions=True)
 		frappe.db.set_value("Customer", self.customer, "loyalty_program_tier", lp_details.tier_name)
 
 	def get_returned_amount(self):
