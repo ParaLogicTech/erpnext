@@ -1911,7 +1911,6 @@ def make_delivery_note(
 		for d in packing_slip_doc.get("items"):
 			if d.get("sales_order") and not sales_order_docs.get(d.sales_order):
 				sales_order_docs[d.sales_order] = frappe.get_doc("Sales Order", d.sales_order)
-				sales_order_docs[d.sales_order].check_permission("read")
 
 	# Map Sales Order fields without items
 	for sales_order_doc in sales_order_docs.values():
@@ -1987,7 +1986,6 @@ def make_sales_invoice(
 		for d in packing_slip_doc.get("items"):
 			if d.get("sales_order") and not sales_order_docs.get(d.sales_order):
 				sales_order_docs[d.sales_order] = frappe.get_doc("Sales Order", d.sales_order)
-				sales_order_docs[d.sales_order].check_permission("read")
 				sales_order_mappers[d.sales_order] = get_item_mapper_for_invoice(d.sales_order, allow_duplicate=True)
 				frappe.utils.call_hook_method(
 					"update_sales_invoice_from_packing_slip_mapper",

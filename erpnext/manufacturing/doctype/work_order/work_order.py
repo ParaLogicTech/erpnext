@@ -1989,7 +1989,6 @@ def make_packing_slip(work_orders: str | list, package_type: str | None = None, 
 	# Map from Sales Orders first
 	for sales_order, wo_docs_against_so in pack_from_sales_orders.items():
 		so_doc = frappe.get_doc("Sales Order", sales_order)
-		so_doc.check_permission("read")
 		for wo_doc in wo_docs_against_so:
 			target_doc = make_packing_slip_from_so(
 				so_doc,
