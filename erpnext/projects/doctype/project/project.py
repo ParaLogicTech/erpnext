@@ -2868,6 +2868,7 @@ def get_project_details(project: str | Document, doctype: str, purpose: str | No
 
 	if isinstance(project, str):
 		project = frappe.get_doc("Project", project)
+		project.check_permission("read")
 
 	include_sales_team = cint(include_sales_team)
 	is_sales_doctype = is_doctype_selling_or_buying(doctype) == "selling"

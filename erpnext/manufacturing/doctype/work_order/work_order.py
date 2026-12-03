@@ -1658,6 +1658,7 @@ def make_stock_entry(
 	)
 
 	work_order = frappe.get_doc("Work Order", work_order_id, for_update=for_submit)
+	work_order.check_permission("read")
 	if not work_order.skip_transfer and not frappe.db.get_value("Warehouse", work_order.wip_warehouse, "is_group", cache=1):
 		wip_warehouse = work_order.wip_warehouse
 	else:
@@ -1792,6 +1793,7 @@ def make_job_card(
 	for_submit = auto_submit or frappe.db.get_single_value("Manufacturing Settings", "auto_submit_job_card")
 
 	pro_doc = frappe.get_doc("Work Order", work_order, for_update=for_submit)
+	pro_doc.check_permission("read")
 	qty = flt(qty)
 	process_loss_qty = flt(process_loss_qty)
 
@@ -1958,6 +1960,8 @@ def make_packing_slip(work_orders: str | list, package_type: str | None = None, 
 		else:
 			wo_doc = frappe.get_doc("Work Order", wo_details)
 
+		wo_doc.check_permission("read")
+
 		if not wo_doc or wo_doc.docstatus != 1:
 			continue
 		if wo_doc.packed_qty >= wo_doc.completed_qty:
@@ -1985,6 +1989,7 @@ def make_packing_slip(work_orders: str | list, package_type: str | None = None, 
 	# Map from Sales Orders first
 	for sales_order, wo_docs_against_so in pack_from_sales_orders.items():
 		so_doc = frappe.get_doc("Sales Order", sales_order)
+		so_doc.check_permission("read")
 		for wo_doc in wo_docs_against_so:
 			target_doc = make_packing_slip_from_so(
 				so_doc,
@@ -2051,6 +2056,7 @@ def make_purchase_order(work_orders: str | list, target_doc: str | Document | No
 
 	for name in work_orders:
 		wo = frappe.get_doc("Work Order", name)
+		wo.check_permission("read")
 		if wo.docstatus != 1:
 			continue
 		if wo.get_subcontractable_qty() <= 0:

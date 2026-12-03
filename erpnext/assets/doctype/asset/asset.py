@@ -785,6 +785,7 @@ def get_asset_account(account_name, asset=None, asset_category=None, company=Non
 @frappe.whitelist()
 def make_journal_entry(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
+	asset.check_permission("read")
 	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
 		get_depreciation_accounts(asset)
 
@@ -835,6 +836,7 @@ def make_asset_movement(assets: str | list, purpose: str | None = None):
 	asset_movement.quantity = len(assets)
 	for asset in assets:
 		asset = frappe.get_doc("Asset", asset.get("name"))
+		asset.check_permission("read")
 		asset_movement.company = asset.get("company")
 		asset_movement.append("assets", {
 			"asset": asset.get("name"),

@@ -959,6 +959,11 @@ def get_payment_entry_against_order(
 	journal_entry: bool = False,
 	bank_account: str | None = None,
 ):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import validate_payment_reference_doctype
+
+	validate_payment_reference_doctype(dt)
+	frappe.has_permission("Journal Entry", "create", throw=True)
+
 	ref_doc = frappe.get_doc(dt, dn)
 
 	if flt(ref_doc.per_billed, 2) > 0:
@@ -1004,6 +1009,11 @@ def get_payment_entry_against_invoice(
 	journal_entry: bool = False,
 	bank_account: str | None = None,
 ):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import validate_payment_reference_doctype
+
+	validate_payment_reference_doctype(dt)
+	frappe.has_permission("Journal Entry", "create", throw=True)
+
 	ref_doc = frappe.get_doc(dt, dn)
 
 	party_type, party, _party_name = ref_doc.get_billing_party()

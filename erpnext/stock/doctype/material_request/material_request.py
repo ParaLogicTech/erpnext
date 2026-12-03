@@ -759,6 +759,7 @@ def make_stock_entry(source_name: str, target_doc: str | Document | None = None)
 @frappe.whitelist()
 def raise_work_orders(material_request: str):
 	mreq = frappe.get_doc("Material Request", material_request)
+	mreq.check_permission("read")
 	errors = []
 	work_orders = []
 

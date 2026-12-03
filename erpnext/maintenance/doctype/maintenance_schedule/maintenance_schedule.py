@@ -367,6 +367,7 @@ def make_maintenance_opportunity(maintenance_schedule: str | Document, row: str)
 		schedule_doc = maintenance_schedule
 	else:
 		schedule_doc = frappe.get_doc("Maintenance Schedule", maintenance_schedule)
+		schedule_doc.check_permission("read")
 
 	schedule = schedule_doc.getone("schedules", {"name": row})
 	if not schedule:

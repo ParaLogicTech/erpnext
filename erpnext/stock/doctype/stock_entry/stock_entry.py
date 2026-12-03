@@ -1939,6 +1939,7 @@ def make_stock_in_entry(source_name: str, target_doc: str | Document | None = No
 @frappe.whitelist()
 def get_work_order_details(work_order: str, purpose: str | None = None):
 	work_order = frappe.get_doc("Work Order", work_order)
+	work_order.check_permission("read")
 
 	return {
 		"from_bom": 1,

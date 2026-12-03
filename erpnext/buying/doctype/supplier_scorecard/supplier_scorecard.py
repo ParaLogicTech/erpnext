@@ -104,6 +104,7 @@ class SupplierScorecard(Document):
 def get_timeline_data(doctype: str, name: str):
 	# Get a list of all the associated scorecards
 	scs = frappe.get_doc(doctype, name)
+	scs.check_permission("read")
 	out = {}
 	timeline_data = {}
 	scorecards = frappe.db.sql("""

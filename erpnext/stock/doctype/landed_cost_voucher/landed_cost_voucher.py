@@ -605,6 +605,7 @@ def get_purchase_landed_cost_gl_details(doc, item):
 @frappe.whitelist()
 def get_landed_cost_voucher(dt: str, dn: str):
 	doc = frappe.get_doc(dt, dn)
+	doc.check_permission("read")
 
 	lcv = frappe.new_doc("Landed Cost Voucher")
 	lcv.company = doc.company

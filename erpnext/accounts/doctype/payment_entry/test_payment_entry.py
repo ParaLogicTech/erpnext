@@ -6,6 +6,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, nowdate
 
+from erpnext.accounts.doctype.journal_entry.journal_entry import get_payment_entry_against_order
 from erpnext.accounts.doctype.payment_entry.payment_entry import (
 	InvalidPaymentEntry,
 	get_outstanding_reference_documents,
@@ -22,6 +23,7 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import (
 )
 from erpnext.hr.doctype.expense_claim.test_expense_claim import make_expense_claim
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Item"]
 
@@ -113,6 +115,22 @@ class TestPaymentEntry(FrappeTestCase):
 				pass
 			else:
 				raise Exception
+
+	def test_payment_entry_builder_permissions(self):
+		so = make_sales_order()
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_payment_entry, "Sales Order", so.name)
+		self.assertRaises(frappe.PermissionError, get_payment_entry_against_order, "Sales Order", so.name)
+		frappe.set_user("Administrator")
+
+		# Users who make payments can pay an order they can't open, but only a DocType that can be paid
+		frappe.set_user(get_payments_user())
+		self.assertFalse(frappe.has_permission("Sales Order", "read"))
+		pe = get_payment_entry("Sales Order", so.name, bank_account="_Test Cash - _TC")
+		self.assertEqual(pe.references[0].reference_name, so.name)
+		self.assertRaises(frappe.ValidationError, get_payment_entry, "Item", "_Test Item")
+		frappe.set_user("Administrator")
 
 	def test_payment_entry_against_si_usd_to_usd(self):
 		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
@@ -872,3 +890,18 @@ def create_payment_term(name, credit_days=0, invoice_portion=0, payment_amount_t
 			"payment_term_name": name,
 			**values,
 		}).insert()
+
+
+def get_payments_user():
+	email = "test_payments_user@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": "Test Payments User",
+			"send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+
+	# Purchase User can read Accounts (needed by any Payment Entry) but not Sales Orders
+	frappe.get_doc("User", email).add_roles("Payments User", "Purchase User")
+	return email

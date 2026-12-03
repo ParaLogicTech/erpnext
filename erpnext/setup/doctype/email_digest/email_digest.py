@@ -819,7 +819,9 @@ def send():
 
 @frappe.whitelist()
 def get_digest_msg(name: str):
-	return frappe.get_doc("Email Digest", name).get_msg_html()
+	doc = frappe.get_doc("Email Digest", name)
+	doc.check_permission("read")
+	return doc.get_msg_html()
 
 
 def get_incomes_expenses_for_period(account, from_date, to_date):
