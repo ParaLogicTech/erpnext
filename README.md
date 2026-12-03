@@ -72,7 +72,8 @@ features that aren't here, and the hooks it offers other apps.
 - [Sales Portal](https://github.com/ParaLogicTech/portal): sales persons and customers browse items with their
   prices and place orders online, in an interface made for mobiles and tablets.
 - [Textile](https://github.com/ParaLogicTech/textile): digital printing, coating and pre-treatment of fabric.
-- [FBR Integration](https://github.com/ParaLogicTech/fbr_integration): Pakistan FBR POS and digital invoicing.
+- [FBR Integration](https://github.com/ParaLogicTech/fbr_integration): reports tax invoices to Pakistan's Federal Board
+  of Revenue through FBR POS and Digital Invoicing.
 - ParaLogic also builds private industry apps, such as automotive (vehicle sales and workshops), and client apps on
   this fork.
 
