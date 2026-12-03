@@ -175,6 +175,7 @@ def make_proforma_invoice(
 	bill_to_filter: str | None = None,
 ):
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Proforma Invoice")
 
 	# Make Proforma Invoice Target Document
@@ -424,6 +425,7 @@ def update_ignore_depreciation(project, source, target, source_parent):
 @frappe.whitelist()
 def get_billable_customers(project_name: str):
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 
 	sales_order_bill_to = dict(frappe.db.sql("""
 		select bill_to, bill_to_name
@@ -505,6 +507,7 @@ def make_delivery_note(project_name: str):
 	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Delivery Note")
 
 	# Create Delivery Note
@@ -551,6 +554,7 @@ def make_sales_order(
 	skip_postprocess: bool = False,
 ):
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Sales Order")
 
 	# Create Sales Order
@@ -605,6 +609,7 @@ def make_quotation(
 	skip_item_mapping: bool = False,
 ):
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Quotation")
 
 	# Create Sales Order
@@ -662,6 +667,7 @@ def make_material_request(project_name: str):
 	from erpnext.projects.doctype.service_template.service_template import add_service_template_items
 
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Material Request")
 
 	# Create Material Request
@@ -713,6 +719,7 @@ def make_stock_entry(project_name: str, purpose: str | None):
 		frappe.throw(_("Invalid Purpose {0}").format(purpose))
 
 	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
 	project_details = get_project_details(project, "Stock Entry", purpose=purpose)
 
 	# Create Stock Entry
@@ -770,7 +777,11 @@ def make_payment_entry(
 	is_pos: bool = False,
 	pos_profile: str | None = None,
 	is_refund: bool = False,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		frappe.has_permission("Payment Entry", "create", throw=True)
+
 	project = frappe.get_doc("Project", project_name)
 
 	is_pos = cint(is_pos)

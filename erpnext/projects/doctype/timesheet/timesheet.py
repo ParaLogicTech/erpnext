@@ -256,6 +256,7 @@ class Timesheet(Document):
 @frappe.whitelist()
 def make_sales_invoice(source_name: str, item_code: str | None = None, customer: str | None = None):
 	ts_doc = frappe.get_doc("Timesheet", source_name)
+	ts_doc.check_permission("read")
 
 	if not ts_doc.total_billable_hours:
 		frappe.throw(_("Invoice can't be made for zero billing hour"))
@@ -294,6 +295,7 @@ def make_sales_invoice(source_name: str, item_code: str | None = None, customer:
 @frappe.whitelist()
 def make_salary_slip(source_name: str, target_doc: str | Document | None = None):
 	doc = frappe.get_doc("Timesheet", source_name)
+	doc.check_permission("read")
 
 	if not target_doc:
 		target_doc = frappe.new_doc("Salary Slip")

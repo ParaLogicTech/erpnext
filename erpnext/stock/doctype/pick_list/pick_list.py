@@ -257,6 +257,7 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses, requ
 @frappe.whitelist()
 def create_delivery_note(source_name: str, target_doc: str | Document | None = None):
 	pick_list = frappe.get_doc("Pick List", source_name)
+	pick_list.check_permission("read")
 	validate_item_locations(pick_list)
 
 	sales_orders = [d.sales_order for d in pick_list.locations if d.sales_order]

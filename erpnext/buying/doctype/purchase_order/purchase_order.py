@@ -899,6 +899,7 @@ def get_unbilled_pr_qty_map(purchase_order):
 @frappe.whitelist()
 def make_rm_stock_entry(purchase_order: str, packing_slips: str | list | None = None):
 	purchase_order = frappe.get_doc("Purchase Order", purchase_order)
+	purchase_order.check_permission("read")
 	supplied_items = get_pending_raw_materials_to_transfer(purchase_order)
 
 	ste = frappe.new_doc("Stock Entry")
@@ -928,6 +929,7 @@ def make_rm_stock_entry(purchase_order: str, packing_slips: str | list | None = 
 		from erpnext.stock.doctype.packing_slip.packing_slip import map_stock_entry_items
 		for name in packing_slips:
 			ps = frappe.get_doc("Packing Slip", name)
+			ps.check_permission("read")
 			map_stock_entry_items(ps, ste, target_warehouse=purchase_order.supplier_warehouse)
 	else:
 		for d in supplied_items:
@@ -950,6 +952,7 @@ def make_rm_stock_entry(purchase_order: str, packing_slips: str | list | None = 
 @frappe.whitelist()
 def make_packing_slip(purchase_order: str):
 	purchase_order = frappe.get_doc("Purchase Order", purchase_order)
+	purchase_order.check_permission("read")
 	supplied_items = get_pending_raw_materials_to_transfer(purchase_order)
 
 	doc = frappe.new_doc("Packing Slip")

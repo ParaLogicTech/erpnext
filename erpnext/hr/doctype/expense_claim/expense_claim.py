@@ -390,6 +390,11 @@ def update_reimbursed_amount(doc):
 def make_bank_entry(dt: str, dn: str):
 	from erpnext.accounts.doctype.journal_entry.journal_entry import get_default_bank_cash_account
 
+	if dt != "Expense Claim":
+		frappe.throw(_("Bank Entry can only be made against an Expense Claim"))
+
+	frappe.has_permission("Journal Entry", "create", throw=True)
+
 	expense_claim = frappe.get_doc(dt, dn)
 	default_bank_cash_account = get_default_bank_cash_account(expense_claim.company, "Bank", direction="outgoing")
 	if not default_bank_cash_account:
@@ -447,6 +452,7 @@ def get_purchase_invoice_details(purchase_invoice: str):
 @frappe.whitelist()
 def get_expense_claim(dt: str, dn: str):
 	doc = frappe.get_doc(dt, dn)
+	doc.check_permission("read")
 	default_payable_account = frappe.get_cached_value("Company", doc.company, "default_expense_claim_payable_account")
 
 	expense_claim = frappe.new_doc("Expense Claim")

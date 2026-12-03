@@ -1106,7 +1106,9 @@ def get_bom_diff(bom1: str, bom2: str):
 			.format(frappe.bold(bom1), frappe.bold(bom2)))
 
 	doc1 = frappe.get_doc("BOM", bom1)
+	doc1.check_permission("read")
 	doc2 = frappe.get_doc("BOM", bom2)
+	doc2.check_permission("read")
 
 	out = get_diff(doc1, doc2)
 	out.row_changed = []

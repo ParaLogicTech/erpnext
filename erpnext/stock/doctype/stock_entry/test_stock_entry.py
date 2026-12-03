@@ -15,13 +15,17 @@ from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant, set_item_variant_settings
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
-from erpnext.stock.doctype.stock_entry.stock_entry import make_stock_in_entry, move_sample_to_retention_warehouse
+from erpnext.stock.doctype.stock_entry.stock_entry import (
+	get_work_order_details,
+	make_stock_in_entry,
+	move_sample_to_retention_warehouse,
+)
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_ledger_entry.stock_ledger_entry import StockFreezeError
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import OpeningEntryAccountError
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 from erpnext.stock.stock_ledger import get_previous_sle
-from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles, rollback_to_savepoint
 
 
 def get_sle(**args):
@@ -1279,6 +1283,11 @@ class TestStockEntryForkCode(FrappeTestCase):
 		se.append("items", {"item_code": "_Test Item 2", "t_warehouse": "_Test Warehouse - _TC", "qty": 1})
 		se.before_print()
 		self.assertEqual([d.item_code for d in se.fg_items], ["_Test Item 2"])
+
+	def test_work_order_details_need_stock_entry_permission(self):
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_work_order_details, "_Test Work Order")
+		frappe.set_user("Administrator")
 
 	def test_work_order_rows_for_rejected_and_reconciled_qty(self):
 		from erpnext.manufacturing.doctype.work_order.test_work_order import (

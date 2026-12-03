@@ -6,7 +6,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
-from erpnext.projects.doctype.project.project import set_project_ready_to_close
+from erpnext.projects.doctype.project.project import get_project_details, set_project_ready_to_close
 from erpnext.projects.doctype.project.project_mappers import (
 	get_billable_customers,
 	make_delivery_note,
@@ -19,7 +19,7 @@ from erpnext.projects.doctype.task.test_task import create_task
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order as make_test_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
-from erpnext.tests.utils import assert_raises_and_rollback
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
 
 test_records = frappe.get_test_records("Project")
 test_ignore = ["Sales Order"]
@@ -369,6 +369,35 @@ class TestProject(FrappeTestCase):
 		project.warranty_claim_denied = 1
 		project.warranty_claim_denied_reason = "Not covered"
 		project.save()
+
+	def test_project_details_for_forms(self):
+		project = create_project()
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_project_details, project.name, "Sales Invoice")
+		frappe.set_user("Administrator")
+
+		self.assertRaises(frappe.ValidationError, get_project_details, project.name, "Item")
+
+		# Users who make invoices get the details their form needs, even for a Project they can't open
+		frappe.set_user(get_invoice_user())
+		self.assertFalse(frappe.has_permission("Project", "read"))
+		self.assertEqual(get_project_details(project.name, "Sales Invoice").customer, CUSTOMER)
+		frappe.set_user("Administrator")
+
+
+def get_invoice_user():
+	email = "test_invoice_user@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": "Test Invoice User",
+			"send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+
+	frappe.get_doc("User", email).add_roles("Invoice User")
+	return email
 
 
 def make_project(project_details):

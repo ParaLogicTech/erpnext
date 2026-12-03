@@ -541,6 +541,7 @@ def get_opening_balance(bank_account: str | None, from_date: str | datetime.date
 		return 0
 
 	bank_account_doc = frappe.get_cached_doc("Bank Account", bank_account)
+	bank_account_doc.check_permission("read")
 	account = bank_account_doc.account
 	suspense_account = bank_account_doc.suspense_account
 
@@ -562,6 +563,7 @@ def get_last_clearance_date(bank_account: str | None):
 		return None
 
 	bank_account_doc = frappe.get_cached_doc("Bank Account", bank_account)
+	bank_account_doc.check_permission("read")
 	account = bank_account_doc.account
 	suspense_account = bank_account_doc.suspense_account
 	if not account and not suspense_account:

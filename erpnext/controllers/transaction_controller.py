@@ -36,6 +36,8 @@ from erpnext.stock.get_item_details import (
 	get_item_details,
 )
 
+tax_master_doctypes = ["Sales Taxes and Charges Template", "Purchase Taxes and Charges Template"]
+
 
 class TransactionController(StockController):
 	selling_or_buying = None
@@ -1390,6 +1392,9 @@ def get_taxes_and_charges(master_doctype: str, master_name: str | None, for_paym
 	if not master_name:
 		return
 	from frappe.model import child_table_fields, default_fields
+
+	if master_doctype not in tax_master_doctypes:
+		frappe.throw(_("Invalid Taxes and Charges Template DocType {0}").format(master_doctype))
 
 	tax_master = frappe.get_doc(master_doctype, master_name)
 

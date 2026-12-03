@@ -1764,6 +1764,7 @@ def make_target_packing_slip(source_name: str | list, target_doc: str | Document
 
 	for ps_name in packing_slip_names:
 		source_packing_slip = frappe.get_doc("Packing Slip", ps_name)
+		source_packing_slip.check_permission("read")
 		if source_packing_slip.get("target_warehouse"):
 			target_warehouses.add(source_packing_slip.target_warehouse)
 
@@ -1905,6 +1906,7 @@ def make_delivery_note(
 	sales_order_docs = {}
 	for ps_name in packing_slip_names:
 		packing_slip_doc = packing_slip_docs[ps_name] = frappe.get_doc("Packing Slip", ps_name)
+		packing_slip_doc.check_permission("read")
 		target_doc = map_target_document("Delivery Note", target_doc, packing_slip_doc)
 		for d in packing_slip_doc.get("items"):
 			if d.get("sales_order") and not sales_order_docs.get(d.sales_order):
@@ -1979,6 +1981,7 @@ def make_sales_invoice(
 	sales_order_mappers = {}
 	for ps_name in packing_slip_names:
 		packing_slip_doc = packing_slip_docs[ps_name] = frappe.get_doc("Packing Slip", ps_name)
+		packing_slip_doc.check_permission("read")
 		target_doc = map_target_document("Sales Invoice", target_doc, packing_slip_doc)
 		for d in packing_slip_doc.get("items"):
 			if d.get("sales_order") and not sales_order_docs.get(d.sales_order):
@@ -2045,6 +2048,7 @@ def make_stock_entry(source_name: str | list, target_doc: str | Document | None 
 
 	for ps_name in packing_slip_names:
 		packing_slip_doc = frappe.get_doc("Packing Slip", ps_name)
+		packing_slip_doc.check_permission("read")
 		target_doc = map_target_document("Stock Entry", target_doc, packing_slip_doc)
 		map_stock_entry_items(packing_slip_doc, target_doc)
 

@@ -12,6 +12,8 @@ from erpnext.accounts.doctype.tax_rule.tax_rule import (
 	get_party_details,
 	get_tax_template,
 )
+from erpnext.accounts.party import set_taxes
+from erpnext.tests.utils import get_user_without_roles
 
 test_records = frappe.get_test_records("Tax Rule")
 
@@ -185,6 +187,34 @@ class TestTaxRule(FrappeTestCase):
 		details = get_party_details("_Test Supplier", "Supplier")
 		self.assertEqual(details.billing_city, "_Test Tax Rule City")
 		self.assertEqual(details.shipping_city, "_Test Tax Rule City")
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_party_details, "_Test Supplier", "Supplier")
+		frappe.set_user("Administrator")
+
+	def test_set_taxes_for_users_who_cant_edit_tax_rules(self):
+		make_tax_rule(customer="_Test Customer", sales_tax_template="_Test Sales Taxes and Charges Template - _TC",
+			save=1)
+
+		frappe.set_user(get_sales_user())
+		self.assertFalse(frappe.has_permission("Tax Rule", "write"))
+		self.assertEqual(set_taxes("_Test Company", "_Test Customer", "Customer", "2015-01-01"),
+			"_Test Sales Taxes and Charges Template - _TC")
+		frappe.set_user("Administrator")
+
+
+def get_sales_user():
+	email = "test_tax_rule_sales_user@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": "Test Tax Rule Sales User",
+			"send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+
+	frappe.get_doc("User", email).add_roles("Sales User")
+	return email
 
 
 def make_tax_rule(**args):

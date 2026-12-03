@@ -2867,6 +2867,12 @@ def get_project_details(project: str | Document, doctype: str, purpose: str | No
 	from erpnext.controllers.transaction_controller import is_doctype_selling_or_buying
 
 	if isinstance(project, str):
+		# Forms fill in these details for projects their users may not open, so check the form instead of the Project
+		if not frappe.get_meta(doctype).has_field("project"):
+			frappe.throw(_("{0} has no Project field").format(_(doctype)))
+		if not frappe.has_permission(doctype, "create") and not frappe.has_permission(doctype, "write"):
+			raise frappe.PermissionError
+
 		project = frappe.get_doc("Project", project)
 
 	include_sales_team = cint(include_sales_team)

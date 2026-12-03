@@ -493,6 +493,7 @@ def get_tax_details(invoices, payment_entries):
 @frappe.whitelist()
 def make_head_cashier_voucher(pos_closing_entry: str):
 	pce = frappe.get_doc("POS Closing Entry", pos_closing_entry)
+	pce.check_permission("read")
 	if not pce.head_cashier_account:
 		frappe.throw(_("Head Cashier Account not configured"))
 
@@ -508,6 +509,7 @@ def make_head_cashier_voucher(pos_closing_entry: str):
 @frappe.whitelist()
 def make_deposit_voucher(pos_closing_entry: str):
 	pce = frappe.get_doc("POS Closing Entry", pos_closing_entry)
+	pce.check_permission("read")
 
 	je = make_journal_entry(pce, is_deposit=True)
 	append_debit_accounts(pce, je)

@@ -4,7 +4,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt
 
-from erpnext.controllers.transaction_controller import add_multiple_items
+from erpnext.controllers.transaction_controller import add_multiple_items, get_taxes_and_charges
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
@@ -168,6 +168,10 @@ class TestTransactionController(FrappeTestCase):
 		self.assertEqual(box_group.total_qty, 5)
 		self.assertEqual(box_group.total_gross_weight, ps1.total_gross_weight)
 		self.assertEqual([d.parent_idx_list for d in box_group.leaf_items], [[1, 1]])
+
+	def test_get_taxes_and_charges_only_from_tax_templates(self):
+		so = make_sales_order()
+		self.assertRaises(frappe.ValidationError, get_taxes_and_charges, "Sales Order", so.name)
 
 	def test_add_multiple_items(self):
 		so = make_test_sales_order([(ITEM, 100, 1)], save=False)

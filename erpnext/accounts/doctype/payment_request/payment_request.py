@@ -519,6 +519,7 @@ class PaymentRequest(AccountsController):
 				mode_of_payment=self.mode_of_payment,
 				is_pos=self.is_pos,
 				pos_profile=self.pos_profile,
+				ignore_permissions=True,
 			)
 		else:
 			from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -531,6 +532,7 @@ class PaymentRequest(AccountsController):
 				is_advance=self.is_advance_payment(self.reference_doctype),
 				is_pos=self.is_pos,
 				pos_profile=self.pos_profile,
+				ignore_permissions=True,
 			)
 
 		if not reference_no and submit:
@@ -847,6 +849,8 @@ def make_payment_request(**args):
 	if reference_doctype not in PaymentRequest.get_valid_reference_doctypes():
 		frappe.throw(_("Reference Document Type {0} is not allowed").format(reference_doctype))
 
+	frappe.has_permission("Payment Request", "create", throw=True)
+
 	reference_doc = frappe.get_doc(reference_doctype, reference_name)
 
 	payment_request_type = args.get("payment_request_type")
@@ -941,6 +945,11 @@ def get_payment_gateway_account_details(payment_gateway_account: str | None):
 
 @frappe.whitelist()
 def get_reference_document_details(reference_doctype: str, reference_name: str, exclude: str | None = None):
+	if reference_doctype not in PaymentRequest.get_valid_reference_doctypes():
+		frappe.throw(_("Reference Document Type {0} is not allowed").format(reference_doctype))
+
+	frappe.has_permission("Payment Request", "write", throw=True)
+
 	reference_doc = frappe.get_doc(reference_doctype, reference_name)
 	return PaymentRequest.get_reference_document_details(reference_doc, exclude=exclude)
 
@@ -959,6 +968,8 @@ def trigger_payment_request_notification(payment_request: str):
 
 @frappe.whitelist()
 def make_payment_entry(payment_request: str):
+	frappe.has_permission("Payment Entry", "create", throw=True)
+
 	doc = frappe.get_doc("Payment Request", payment_request)
 	return doc.create_payment_entry(submit=False)
 

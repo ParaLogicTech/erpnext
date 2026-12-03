@@ -405,6 +405,7 @@ class PaymentEntry(AccountsController):
 			self.party,
 			self.paid_from if self.payment_type == "Receive" else self.paid_to,
 			self.payment_type,
+			ignore_permissions=True,
 		)
 
 		for field, value in ref_details.items():
@@ -1661,7 +1662,12 @@ def get_reference_details(
 	party: str | None,
 	account: str | None,
 	payment_type: str | None,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		validate_payment_reference_doctype(reference_doctype)
+		frappe.has_permission("Payment Entry", "write", throw=True)
+
 	ref_doc = frappe.get_doc(reference_doctype, reference_name)
 	return _get_reference_details(ref_doc, party_account_currency, party_type, party, account, payment_type)
 
@@ -1694,7 +1700,12 @@ def get_payment_entry(
 	mode_of_payment: str | None = None,
 	is_pos: bool = False,
 	pos_profile: str | None = None,
+	ignore_permissions: bool = False,
 ):
+	if not ignore_permissions:
+		validate_payment_reference_doctype(dt)
+		frappe.has_permission("Payment Entry", "create", throw=True)
+
 	doc = frappe.get_doc(dt, dn)
 	if dt in ("Sales Order", "Purchase Order", "Proforma Invoice") and flt(doc.per_billed, 2) > 0:
 		frappe.throw(_("Can only make payment against unbilled {0}").format(dt))
@@ -1916,6 +1927,12 @@ def get_all_payment_reference_doctypes():
 
 	valid_reference_doctypes = set(valid_reference_doctypes)
 	return valid_reference_doctypes
+
+
+def validate_payment_reference_doctype(doctype):
+	# Users who can make payments may pay documents they can't open, so builders check the DocType, not read
+	if doctype not in get_all_payment_reference_doctypes():
+		frappe.throw(_("Payment against {0} is not allowed").format(_(doctype)))
 
 
 def get_valid_payment_reference_doctypes(party_type):

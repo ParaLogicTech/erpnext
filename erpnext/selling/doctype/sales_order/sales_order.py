@@ -1246,6 +1246,7 @@ def make_delivery_note_from_packing_slips(
 		target_doc = make_delivery_note(source_name, target_doc, warehouse=warehouse, allow_duplicate=True)
 	elif target_doc:
 		source_doc = frappe.get_doc("Sales Order", source_name)
+		source_doc.check_permission("read")
 		postprocess_delivery_note(source_doc, target_doc, set_warehouse=warehouse)
 	else:
 		target_doc = make_delivery_note(source_name, target_doc, skip_item_mapping=True)

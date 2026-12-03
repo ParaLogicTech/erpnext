@@ -255,6 +255,7 @@ def get_monthly_repayment_amount(repayment_method, loan_amount, rate_of_interest
 @frappe.whitelist()
 def get_loan_application(loan_application: str):
 	loan = frappe.get_doc("Loan Application", loan_application)
+	loan.check_permission("read")
 	if loan:
 		return loan.as_dict()
 

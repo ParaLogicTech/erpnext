@@ -31,4 +31,6 @@ class TrainingResult(Document):
 
 @frappe.whitelist()
 def get_employees(training_event: str):
-	return frappe.get_doc("Training Event", training_event).employees
+	doc = frappe.get_doc("Training Event", training_event)
+	doc.check_permission("read")
+	return doc.employees
