@@ -98,7 +98,6 @@ def check_duplicate_fiscal_year(doc: Document):
 			frappe.throw(_("Fiscal Year Start Date and Fiscal Year End Date are already set in Fiscal Year {0}").format(fiscal_year))
 
 
-@frappe.whitelist()
 def auto_create_fiscal_year():
 	for d in frappe.db.sql("""select name from `tabFiscal Year` where year_end_date = date_add(current_date, interval 3 day)"""):
 		try:

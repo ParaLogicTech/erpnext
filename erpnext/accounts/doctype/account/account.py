@@ -312,10 +312,9 @@ def update_account_number(
 	account_number: str | None = None,
 	from_descendant: bool = False,
 ):
+	account = frappe.get_doc("Account", name)
+	account.check_permission("write")
 	_ensure_idle_system()
-	account = frappe.get_cached_doc("Account", name)
-	if not account:
-		return
 
 	old_acc_name, old_acc_number = account.account_name, account.account_number
 
@@ -374,6 +373,7 @@ def update_account_number(
 
 @frappe.whitelist()
 def merge_account(old: str, new: str, is_group: bool, root_type: str, company: str):
+	frappe.get_doc("Account", old).check_permission("write")
 	# Validate properties before merging
 	if not frappe.db.exists("Account", new):
 		throw(_("Account {0} does not exist").format(new))
