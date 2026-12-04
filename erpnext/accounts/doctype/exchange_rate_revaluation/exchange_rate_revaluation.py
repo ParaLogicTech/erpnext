@@ -85,11 +85,11 @@ class ExchangeRateRevaluation(Document):
 					sum(debit_in_account_currency) - sum(credit_in_account_currency) as balance_in_account_currency,
 					sum(debit) - sum(credit) as balance
 				from `tabGL Entry`
-				where account in (%s)
+				where account in (%s) and posting_date <= %%s
 				group by account, party_type, party
 				having sum(debit) != sum(credit)
 				order by account
-			""" % ", ".join(["%s"] * len(accounts)), tuple(accounts), as_dict=1)
+			""" % ", ".join(["%s"] * len(accounts)), (*accounts, self.posting_date), as_dict=1)
 
 		return account_details
 
@@ -150,7 +150,7 @@ class ExchangeRateRevaluation(Document):
 
 		journal_entry_accounts.append({
 			"account": unrealized_exchange_gain_loss_account,
-			"balance": get_balance_on(unrealized_exchange_gain_loss_account),
+			"balance": get_balance_on(unrealized_exchange_gain_loss_account, date=self.posting_date, company=self.company),
 			"debit_in_account_currency": abs(self.total_gain_loss) if self.total_gain_loss < 0 else 0,
 			"credit_in_account_currency": self.total_gain_loss if self.total_gain_loss > 0 else 0,
 			"exchange_rate": 1,
@@ -181,9 +181,9 @@ def get_account_details(
 
 	account_details = {}
 	company_currency = erpnext.get_company_currency(company)
-	balance = get_balance_on(account, party_type=party_type, party=party, in_account_currency=False)
+	balance = get_balance_on(account, date=posting_date, party_type=party_type, party=party, company=company, in_account_currency=False)
 	if balance:
-		balance_in_account_currency = get_balance_on(account, party_type=party_type, party=party)
+		balance_in_account_currency = get_balance_on(account, date=posting_date, party_type=party_type, party=party, company=company)
 		current_exchange_rate = balance / balance_in_account_currency if balance_in_account_currency else 0
 		new_exchange_rate = get_exchange_rate(account_currency, company_currency, posting_date)
 		new_balance_in_base_currency = balance_in_account_currency * new_exchange_rate

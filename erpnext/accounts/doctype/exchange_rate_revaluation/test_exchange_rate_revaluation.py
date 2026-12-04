@@ -51,6 +51,19 @@ class TestExchangeRateRevaluation(FrappeTestCase):
 		revaluation.company = None
 		self.assertRaisesRegex(frappe.ValidationError, "Please select Company and Posting Date", revaluation.get_accounts_data)
 
+	def test_balances_up_to_posting_date(self):
+		posting_date = add_days(nowdate(), -5)
+		self.make_entry(self.receivable, 100, 1.1, "Customer", self.customer, posting_date=add_days(nowdate(), -10))
+		self.make_entry(self.receivable, 300, 1.15, "Customer", self.customer, posting_date=add_days(nowdate(), -2))
+		set_exchange_rate(self.currency, self.company_currency, 1.2, posting_date)
+
+		revaluation = self.new_revaluation(posting_date)
+		row = next(d for d in revaluation.get_accounts_data() if d["account"] == self.receivable)
+		self.assertEqual((row["balance_in_account_currency"], row["balance_in_base_currency"]), (100, 110))
+
+		details = get_account_details(self.receivable, self.company, posting_date, "Customer", self.customer)
+		self.assertEqual((details["balance_in_account_currency"], details["balance_in_base_currency"]), (100, 110))
+
 	def test_journal_entry(self):
 		self.make_entry(self.receivable, 100, 1.1, "Customer", self.customer)
 		self.make_entry(self.payable, -50, 1.1, "Supplier", self.supplier)
