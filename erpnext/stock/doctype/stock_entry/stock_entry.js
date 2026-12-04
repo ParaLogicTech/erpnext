@@ -221,7 +221,7 @@ frappe.ui.form.on("Stock Entry", {
 		if (cint(frm.doc.customer_provided)) {
 			frappe.model.set_value(cdt, cdn, "basic_rate", 0.0);
 			frm.events.calculate_basic_amount(frm, item);
-		} else if (item.s_warehouse) {
+		} else if (item.s_warehouse && erpnext.utils.has_valuation_read_permission()) {
 			const args = {
 				"item_code": item.item_code,
 				"posting_date": frm.doc.posting_date,
@@ -476,7 +476,7 @@ frappe.ui.form.on("Stock Entry Detail", {
 
 			return frappe.call({
 				doc: frm.doc,
-				method: "get_item_details",
+				method: "get_item_details_for_form",
 				args: args,
 				callback: function(r) {
 					if (r.message) {

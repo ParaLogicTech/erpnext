@@ -11,6 +11,7 @@ from frappe.utils import add_days, add_months, add_years, cint, cstr, flt, getda
 
 from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_item_default_values
 from erpnext.setup.utils import get_exchange_rate
@@ -19,11 +20,16 @@ from erpnext.stock.doctype.item_manufacturer.item_manufacturer import get_item_m
 
 
 @frappe.whitelist()
+def get_item_details_for_form(args: str | dict, doc: str | dict | None = None):
+	return get_item_details(args, doc=doc, check_cost_permission=True)
+
+
 def get_item_details(
 	args: str | dict,
 	doc: str | dict | Document | None = None,
 	for_validate: bool = False,
 	overwrite_warehouse: bool = True,
+	check_cost_permission: bool = False,
 ):
 	"""
 		args = {
@@ -104,7 +110,11 @@ def get_item_details(
 	child_doctype = args.doctype + " Item"
 	child_meta = frappe.get_meta(child_doctype)
 
-	if child_meta.has_field("valuation_rate") and args.get("selling_or_buying") == "selling":
+	if (
+		child_meta.has_field("valuation_rate")
+		and args.get("selling_or_buying") == "selling"
+		and (not check_cost_permission or has_valuation_read_permission())
+	):
 		set_valuation_rate(out, args, doc=doc)
 
 	if (

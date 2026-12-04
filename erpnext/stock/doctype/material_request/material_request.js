@@ -461,7 +461,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 		}
 
 		return this.frm.call({
-			method: "erpnext.stock.get_item_details.get_item_details",
+			method: "erpnext.stock.get_item_details.get_item_details_for_form",
 			child: item,
 			args: {
 				args: {

@@ -40,6 +40,21 @@ def is_system_user(user=None):
 	return frappe.permissions.is_system_user(user)
 
 
+def check_valuation_read_permission():
+	if not has_valuation_read_permission():
+		frappe.throw(_("You do not have permission to view stock valuation"), exc=frappe.PermissionError)
+
+
+def has_valuation_read_permission():
+	# Stock valuation is cost data: never for portal (website) users
+	if not is_system_user():
+		return False
+
+	show_amounts_role = frappe.db.get_single_value("Stock Settings", "restrict_stock_valuation_to_role")
+	show_amounts = not show_amounts_role or show_amounts_role in frappe.get_roles()
+	return show_amounts
+
+
 def check_website_user_fields(values, allowed_fields, user=None):
 	"""Methods that copy values from the request into a document: website users may only set the fields
 	listed for them; desk users and integrations may set any."""

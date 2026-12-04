@@ -3,6 +3,8 @@ from frappe import _
 from frappe.model.db_query import DatabaseQuery
 from frappe.utils import cstr, flt
 
+from erpnext.permissions import has_valuation_read_permission
+
 
 @frappe.whitelist()
 def get_data(
@@ -20,6 +22,10 @@ def get_data(
 		frappe.throw(_("Invalid sort order: {0}").format(sort_order))
 
 	if sort_by not in frappe.get_meta("Bin").get_valid_columns():
+		frappe.throw(_("Invalid sort field: {0}").format(sort_by))
+
+	show_valuation = has_valuation_read_permission()
+	if sort_by in ("valuation_rate", "stock_value") and not show_valuation:
 		frappe.throw(_("Invalid sort field: {0}").format(sort_by))
 
 	filters = []
@@ -79,5 +85,8 @@ def get_data(
 			"reserved_qty_for_sub_contract": flt(item.reserved_qty_for_sub_contract, 6),
 			"valuation_rate": flt(item.valuation_rate, 6),
 		})
+
+		if not show_valuation:
+			item.pop("valuation_rate")
 
 	return items

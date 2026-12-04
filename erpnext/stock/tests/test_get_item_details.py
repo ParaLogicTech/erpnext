@@ -20,6 +20,8 @@ from erpnext.stock.get_item_details import (
 	get_in_transit_qty,
 	get_item_code,
 	get_item_defaults_info,
+	get_item_details,
+	get_item_details_for_form,
 	get_item_packaging_details,
 	get_item_price,
 	get_last_billed_rate,
@@ -34,6 +36,7 @@ from erpnext.stock.get_item_details import (
 	process_args,
 	scan_barcode,
 )
+from erpnext.tests.utils import get_user_with_roles
 
 test_dependencies = ["Project"]
 
@@ -414,6 +417,31 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual((out.applies_to_variant_of, out.applies_to_variant_of_name, out.applies_to_item_brand), (ITEM, ITEM, "_Test Brand"))
 
 		self.assertEqual(get_applies_to_details({}).applies_to_variant_of, None)
+
+	def test_item_details_for_form_hides_valuation_rate(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=100)
+		args = {
+			"item_code": ITEM,
+			"warehouse": WAREHOUSE,
+			"company": COMPANY,
+			"price_list": PRICE_LIST,
+			"currency": "_Test Currency",
+			"doctype": "Sales Order",
+			"conversion_rate": 1,
+			"price_list_currency": "_Test Currency",
+			"plc_conversion_rate": 1,
+			"customer": "_Test Customer",
+		}
+		self.assertTrue(get_item_details_for_form(args).get("valuation_rate"))
+
+		sales_user = get_user_with_roles("test_item_details_sales_user@example.com", "Sales User")
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
+			frappe.set_user(sales_user)
+			self.assertNotIn("valuation_rate", get_item_details_for_form(args))
+			# Saving a Sales Order fills valuation_rate through the plain function
+			self.assertTrue(get_item_details(args).get("valuation_rate"))
+			frappe.set_user("Administrator")
 
 
 def make_serial_no_item(qty=1):

@@ -8,8 +8,9 @@ from frappe.desk.reportview import build_match_conditions
 from frappe.utils import cint, flt
 
 from erpnext.accounts.party import set_party_name_in_list
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.stock.report.stock_balance.stock_balance import get_items_for_stock_report
-from erpnext.stock.utils import has_valuation_read_permission, update_included_uom_in_dict_report
+from erpnext.stock.utils import update_included_uom_in_dict_report
 
 
 def execute(filters=None):

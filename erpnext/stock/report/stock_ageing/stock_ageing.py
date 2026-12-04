@@ -5,6 +5,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, date_diff, flt, getdate, today
 
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.report.stock_balance.stock_balance import (
 	get_items_for_stock_report,
@@ -15,7 +16,6 @@ from erpnext.stock.report.stock_balance.stock_balance import (
 	is_package_included,
 	is_warehouse_included,
 )
-from erpnext.stock.utils import has_valuation_read_permission
 
 
 def execute(filters=None):

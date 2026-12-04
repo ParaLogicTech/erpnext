@@ -7,7 +7,7 @@ from frappe.utils import nowdate
 
 from erpnext.stock.doctype.quick_stock_balance.quick_stock_balance import get_stock_item_details
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.tests.utils import get_user_without_roles
+from erpnext.tests.utils import get_user_with_roles, get_user_without_roles
 
 
 class TestQuickStockBalance(FrappeTestCase):
@@ -35,16 +35,3 @@ class TestQuickStockBalance(FrappeTestCase):
 			frappe.set_user(accounts_manager)
 			self.assertNotIn("value", get_stock_item_details(**args))
 			frappe.set_user("Administrator")
-
-
-def get_user_with_roles(email, *roles):
-	if not frappe.db.exists("User", email):
-		frappe.get_doc({
-			"doctype": "User",
-			"email": email,
-			"first_name": email,
-			"send_welcome_email": 0,
-		}).insert(ignore_permissions=True)
-
-	frappe.get_doc("User", email).add_roles(*roles)
-	return email
