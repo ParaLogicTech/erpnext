@@ -149,15 +149,21 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		self.assertNotIn("territory", fieldnames)
 
 	def test_user_permissions(self):
-		make_advance(300, "2026-11-12")
-		self.assertEqual(len(run_report()[1]), 1)
+		# Party entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(1000, "2026-09-01", cost_center="_Test Cost Center 2 - _TC")
+		# Both from the other cost center: the payment goes by its invoice, the advance by itself
+		payment = make_payment(si, 1000, "2026-11-10", cost_center="_Test Cost Center - _TC")
+		make_advance(300, "2026-11-12", cost_center="_Test Cost Center - _TC")
+		# A Sales Order has no entries, so an advance against one goes by itself
+		order_advance = make_order_advance(200, "2026-11-15", cost_center="_Test Cost Center 2 - _TC")
+		self.assertEqual(len(run_report()[1]), 3)
 
-		# The payments are in _Test Company
-		make_restricted_user(self, ["Accounts User"], "Company", "_Test Company 1")
-		self.assertEqual(run_report()[1], [])
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertCountEqual([d.voucher_no for d in run_report()[1]], [payment.name, order_advance.name])
 
 
-def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=None):
+def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=None, cost_center=None):
 	from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
 	si = create_sales_invoice(customer=CUSTOMER, rate=rate, qty=1, posting_date=posting_date, do_not_save=1)
@@ -167,6 +173,8 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 	if project:
 		si.project = project
 		si.cost_center = "_Test Cost Center - _TC"
+	if cost_center:
+		si.cost_center = cost_center
 	for sales_person, percentage in (sales_team or {}).items():
 		si.append("sales_team", {"sales_person": sales_person, "allocated_percentage": percentage})
 	si.insert()
@@ -174,7 +182,7 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 	return si
 
 
-def make_payment(si, amount, posting_date, deduction=0):
+def make_payment(si, amount, posting_date, deduction=0, cost_center=None):
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
 	pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank - _TC")
@@ -182,6 +190,8 @@ def make_payment(si, amount, posting_date, deduction=0):
 	pe.reference_no = f"_TEST-PA-{si.name}"
 	pe.reference_date = posting_date
 	pe.paid_amount = pe.received_amount = amount
+	if cost_center:
+		pe.cost_center = cost_center
 	if deduction:
 		pe.append("deductions", {"account": "_Test Write Off - _TC", "cost_center": "_Test Cost Center - _TC", "amount": deduction})
 	pe.insert()
@@ -189,7 +199,21 @@ def make_payment(si, amount, posting_date, deduction=0):
 	return pe
 
 
-def make_advance(amount, posting_date):
+def make_order_advance(amount, posting_date, cost_center):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+	from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+	so = make_sales_order(customer=CUSTOMER, rate=amount, qty=1)
+	pe = get_payment_entry("Sales Order", so.name, bank_account="_Test Bank - _TC")
+	pe.posting_date = pe.reference_date = posting_date
+	pe.reference_no = "_TEST-PA-ORDER-ADVANCE"
+	pe.cost_center = cost_center
+	pe.insert()
+	pe.submit()
+	return pe
+
+
+def make_advance(amount, posting_date, cost_center=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -203,6 +227,7 @@ def make_advance(amount, posting_date):
 		"received_amount": amount,
 		"reference_no": "_TEST-PA-ADVANCE",
 		"reference_date": posting_date,
+		"cost_center": cost_center,
 	})
 	pe.insert()
 	pe.submit()
