@@ -73,9 +73,13 @@ class ExchangeRateRevaluation(Document):
 				and report_type = 'Balance Sheet'
 				and root_type in ('Asset', 'Liability', 'Equity')
 				and account_type != 'Stock'
-				and company=%s
-				and account_currency != %s
-			order by name""", (self.company, company_currency))
+				and company = %(company)s
+				and account_currency != %(company_currency)s
+			order by name
+		""", {
+			"company": self.company,
+			"company_currency": company_currency,
+		})
 
 		account_details = []
 		if accounts:
@@ -85,11 +89,14 @@ class ExchangeRateRevaluation(Document):
 					sum(debit_in_account_currency) - sum(credit_in_account_currency) as balance_in_account_currency,
 					sum(debit) - sum(credit) as balance
 				from `tabGL Entry`
-				where account in (%s) and posting_date <= %%s
+				where account in %(accounts)s and posting_date <= %(posting_date)s
 				group by account, party_type, party
 				having sum(debit) != sum(credit)
 				order by account
-			""" % ", ".join(["%s"] * len(accounts)), (*accounts, self.posting_date), as_dict=1)
+			""", {
+				"accounts": tuple(accounts),
+				"posting_date": self.posting_date,
+			}, as_dict=1)
 
 		return account_details
 
