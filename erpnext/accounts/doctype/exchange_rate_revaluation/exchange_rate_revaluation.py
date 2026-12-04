@@ -116,6 +116,8 @@ class ExchangeRateRevaluation(Document):
 		journal_entry.company = self.company
 		journal_entry.posting_date = self.posting_date
 		journal_entry.multi_currency = 1
+		# For the gain or loss row; the user can change it before saving
+		journal_entry.cost_center = erpnext.get_default_cost_center(self.company)
 
 		journal_entry_accounts = []
 		for d in self.accounts:

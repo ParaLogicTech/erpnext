@@ -93,8 +93,7 @@ class TestExchangeRateRevaluation(FrappeTestCase):
 		]))
 		self.assertTrue(all(d.reference_name == revaluation.name for d in journal_entry.accounts))
 
-		# The entry is returned unsaved for the user to finish, and the gain or loss row needs a cost center
-		journal_entry.cost_center = frappe.get_cached_value("Company", self.company, "cost_center")
+		self.assertEqual(journal_entry.cost_center, frappe.get_cached_value("Company", self.company, "cost_center"))
 		journal_entry.submit()
 		self.assertEqual(get_balance_on(self.receivable, party_type="Customer", party=self.customer, in_account_currency=False), 120)
 		self.assertEqual(get_balance_on(self.payable, party_type="Supplier", party=self.supplier, in_account_currency=False), -60)
@@ -119,7 +118,6 @@ class TestExchangeRateRevaluation(FrappeTestCase):
 		revaluation.submit()
 
 		journal_entry = frappe.get_doc(revaluation.make_jv_entry())
-		journal_entry.cost_center = frappe.get_cached_value("Company", self.company, "cost_center")
 		journal_entry.submit()
 		self.assertEqual(sorted(
 			(d.account, d.debit_in_account_currency, d.credit_in_account_currency, d.debit, d.credit)
