@@ -1608,6 +1608,11 @@ def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None
 	if not work_orders:
 		frappe.throw(_("Work Orders not selected"))
 
+	# Same rule as the Finish buttons (write on Stock Entry), checked here rather than in the background job
+	frappe.has_permission("Stock Entry", "write", throw=True)
+	for d in work_orders:
+		frappe.has_permission("Work Order", "read", d.get("work_order"), throw=True)
+
 	_finish_multiple_work_orders.enqueue(work_orders=work_orders, args=args)
 	frappe.msgprint(_("Processing Work Orders in background..."), alert=True)
 
@@ -1632,7 +1637,7 @@ def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
 		work_order = d.get("work_order")
 		qty = flt(d.get("finished_qty"))
 
-		make_stock_entry_for_form(work_order, "Manufacture", qty, args=args, auto_submit=True)
+		make_stock_entry(work_order, "Manufacture", qty, args=args, auto_submit=True)
 
 		frappe.publish_progress(
 			(i + 1) * 100 / len(work_orders),
