@@ -5,7 +5,7 @@ from erpnext.crm.crm_api import find_customer_or_lead
 from erpnext.overrides.opportunity.opportunity_hooks import create_quotation
 from erpnext.permissions import check_page_permission, check_website_user_fields, has_valuation_read_permission
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
-from erpnext.stock.get_item_details import get_bin_details, get_item_details
+from erpnext.stock.get_item_details import get_bin_details, get_item_details_for_form
 from erpnext.tests.utils import get_user_without_roles
 
 
@@ -26,7 +26,7 @@ class TestPermissions(FrappeTestCase):
 
 		frappe.set_user(website_user)
 		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_bin_details)
-		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_item_details)
+		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_item_details_for_form)
 		# allow_website: the customer app calls these as website users, and they check permissions themselves
 		frappe.is_whitelisted(find_customer_or_lead)
 		frappe.is_whitelisted(create_quotation)
