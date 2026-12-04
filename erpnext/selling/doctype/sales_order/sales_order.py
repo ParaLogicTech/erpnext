@@ -927,9 +927,14 @@ class SalesOrder(SellingController):
 
 
 @frappe.whitelist()
+def update_status_for_form(status: str, name: str):
+	frappe.get_doc("Sales Order", name).check_permission("submit")
+
+	update_status(status, name)
+
+
 def update_status(status: str, name: str):
 	so = frappe.get_doc("Sales Order", name)
-	so.check_permission("submit")
 	so.run_method("update_status", status)
 
 	frappe.msgprint(_("{0} is {1}").format(frappe.get_desk_link("Sales Order", name), status))

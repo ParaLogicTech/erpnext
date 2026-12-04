@@ -1771,14 +1771,14 @@ def make_stock_entry(
 
 
 @frappe.whitelist()
+def stop_unstop_for_form(work_order: str, status: str):
+	frappe.get_doc("Work Order", work_order).check_permission("write")
+
+	return stop_unstop(work_order, status)
+
+
 def stop_unstop(work_order: str, status: str):
-	""" Called from client side on Stop/Unstop event"""
-
-	if not frappe.has_permission("Work Order", "write"):
-		frappe.throw(_("Not permitted"), frappe.PermissionError)
-
 	pro_order = frappe.get_doc("Work Order", work_order, for_update=True)
-	pro_order.check_permission("write")
 	pro_order.run_method("update_status", status)
 	pro_order.notify_update()
 

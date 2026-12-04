@@ -30,9 +30,11 @@ from erpnext.selling.doctype.sales_order.sales_order import (
 	make_raw_material_request,
 	make_sales_invoice,
 	update_status,
+	update_status_for_form,
 )
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestSalesOrder(FrappeTestCase):
@@ -1001,6 +1003,17 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		frappe.get_doc("Sales Order", so.name).cancel()
 		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "Cancelled")
 		self.assertEqual(frappe.db.get_value("Coupon Code", coupon, "used"), 0)
+
+	def test_update_status_permission(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, update_status_for_form, "Closed", so.name)
+
+		# Another document's action closing its Sales Orders doesn't need the user's Sales Order permission
+		update_status("Closed", so.name)
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "status"), "Closed")
 
 	def test_close_skips_completed_orders(self):
 		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)

@@ -19,6 +19,7 @@ from erpnext.manufacturing.doctype.work_order.work_order import (
 	make_stock_entry,
 	make_work_order,
 	stop_unstop,
+	stop_unstop_for_form,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
@@ -159,7 +160,10 @@ class TestWorkOrder(FrappeTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(user)
 		self.assertTrue(frappe.has_permission("Work Order", "write"))
-		self.assertRaises(frappe.PermissionError, stop_unstop, wo_order.name, "Stopped")
+		self.assertRaises(frappe.PermissionError, stop_unstop_for_form, wo_order.name, "Stopped")
+
+		# Another document's action stopping its Work Orders doesn't need the user's Work Order permission
+		self.assertEqual(stop_unstop(wo_order.name, "Stopped"), "Stopped")
 
 	def test_reserved_qty_for_production_submit(self):
 		self.bin1_at_start = get_bin(self.item, self.warehouse)
