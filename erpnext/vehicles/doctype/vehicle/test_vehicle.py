@@ -10,13 +10,14 @@ from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delive
 from erpnext.stock.doctype.item.test_item import make_item, make_item_variant
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.vehicles.doctype.vehicle.vehicle import (
+	get_vehicle_image,
 	get_vehicle_make_model,
 	validate_duplicate_vehicle,
 	warn_vehicle_reserved,
 	warn_vehicle_reserved_by_sales_person,
 )
 from erpnext.vehicles.doctype.vehicle_plate_region.test_vehicle_plate_region import make_plate_region
-from erpnext.vehicles.utils import format_vehicle_id, get_vehicle_identifier
+from erpnext.vehicles.utils import format_vehicle_fields, format_vehicle_id, get_vehicle_identifier
 
 VEHICLE_ITEM = "_Test Vehicle Item"
 WAREHOUSE = "_Test Warehouse - _TC"
@@ -173,6 +174,27 @@ class TestVehicle(FrappeTestCase):
 		details = get_vehicle_make_model(VEHICLE_ITEM)
 		self.assertEqual((details.variant_of, details.brand), (VEHICLE_ITEM, "_Test Brand"))
 		self.assertEqual(get_vehicle_make_model(None), {"item_name": None, "variant_of": None, "variant_of_name": None, "brand": None})
+
+	def test_vehicle_image(self):
+		item_image = frappe.db.get_value("Item", VEHICLE_ITEM, "image")
+		vehicle = make_vehicle(image="/files/_test_vehicle.png")
+		self.assertEqual(get_vehicle_image(vehicle.name), "/files/_test_vehicle.png")
+		self.assertEqual(get_vehicle_image(item_code=VEHICLE_ITEM), item_image)
+		self.assertEqual(get_vehicle_image("_Test Missing Vehicle", VEHICLE_ITEM), item_image)
+		self.assertIsNone(get_vehicle_image())
+
+	def test_format_vehicle_fields(self):
+		log = frappe.new_doc("Vehicle Log")
+		log.update({"vehicle_chassis_no": " ab c1 ", "vehicle_engine_no": "en 1", "vehicle_license_plate": "x 12"})
+		format_vehicle_fields(log)
+		self.assertEqual((log.vehicle_chassis_no, log.vehicle_engine_no, log.vehicle_license_plate), ("ABC1", "EN1", "X12"))
+
+		# Apps above erpnext add an unregistered flag to their documents
+		doc = frappe._dict({"vehicle_unregistered": 1, "vehicle_license_plate": "x 12", "vehicle_chassis_no": "ab 1"})
+		doc.meta = frappe._dict({"has_field": lambda fieldname: fieldname != "vehicle_engine_no"})
+		format_vehicle_fields(doc)
+		self.assertEqual((doc.vehicle_license_plate, doc.vehicle_chassis_no), ("", "AB1"))
+		self.assertNotIn("vehicle_engine_no", doc)
 
 	def test_vehicle_identifier(self):
 		self.assertEqual(format_vehicle_id(" ab 1\t2 "), "AB12")
