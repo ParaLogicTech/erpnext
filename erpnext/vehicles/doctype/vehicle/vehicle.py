@@ -124,8 +124,9 @@ class Vehicle(Document):
 
 		serial_no_doc.flags.allow_change_item_code = True
 
+		# A new Vehicle made from a Serial No takes its values from it
 		before_values_sync = frappe.db.get_value(self.doctype, self.name, self._sync_fields, as_dict=1)
-		to_sync = any([before_values_sync.get(key) != self.get(key) for key in before_values_sync])
+		to_sync = before_values_sync and any(before_values_sync.get(key) != self.get(key) for key in before_values_sync)
 
 		if to_sync:
 			for key in self._sync_fields:
