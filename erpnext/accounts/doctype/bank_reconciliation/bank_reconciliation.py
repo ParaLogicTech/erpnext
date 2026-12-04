@@ -65,6 +65,9 @@ class BankReconciliation(Document):
 	@frappe.whitelist()
 	def set_payment_entries(self):
 		self.validate_reconciliation()
+		# frappe only checks read before a doc method, and an unsaved form can name any bank account
+		frappe.has_permission("Bank Account", "read", self.bank_account, throw=True)
+
 		self.set_summary_values()
 
 		entries = self.get_entries()
@@ -538,12 +541,18 @@ class BankReconciliation(Document):
 
 
 @frappe.whitelist()
+def get_opening_balance_for_form(bank_account: str | None, from_date: str | datetime.date | None):
+	if bank_account:
+		frappe.has_permission("Bank Account", "read", bank_account, throw=True)
+
+	return get_opening_balance(bank_account, from_date)
+
+
 def get_opening_balance(bank_account: str | None, from_date: str | datetime.date | None):
 	if not bank_account or not from_date:
 		return 0
 
 	bank_account_doc = frappe.get_cached_doc("Bank Account", bank_account)
-	bank_account_doc.check_permission("read")
 	account = bank_account_doc.account
 	suspense_account = bank_account_doc.suspense_account
 
@@ -560,12 +569,18 @@ def get_opening_balance(bank_account: str | None, from_date: str | datetime.date
 
 
 @frappe.whitelist()
+def get_last_clearance_date_for_form(bank_account: str | None):
+	if bank_account:
+		frappe.has_permission("Bank Account", "read", bank_account, throw=True)
+
+	return get_last_clearance_date(bank_account)
+
+
 def get_last_clearance_date(bank_account: str | None):
 	if not bank_account:
 		return None
 
 	bank_account_doc = frappe.get_cached_doc("Bank Account", bank_account)
-	bank_account_doc.check_permission("read")
 	account = bank_account_doc.account
 	suspense_account = bank_account_doc.suspense_account
 	if not account and not suspense_account:

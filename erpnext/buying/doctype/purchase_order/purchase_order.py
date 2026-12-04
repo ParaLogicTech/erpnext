@@ -833,7 +833,7 @@ def get_mapped_purchase_invoice(source_name, target_doc=None):
 		set_missing_values(source, target)
 
 		if target.get("allocate_advances_automatically"):
-			target.set_advances(ignore_permissions=True)
+			target.set_advances()
 
 	mapper = {
 		"Purchase Order": {

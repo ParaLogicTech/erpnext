@@ -104,10 +104,13 @@ class EmployeeBenefitApplication(Document):
 
 
 @frappe.whitelist()
-def get_max_benefits(employee: str, on_date: str | datetime.date, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
+def get_max_benefits_for_form(employee: str, on_date: str | datetime.date):
+	frappe.has_permission("Employee", "read", employee, throw=True)
 
+	return get_max_benefits(employee=employee, on_date=on_date)
+
+
+def get_max_benefits(employee: str, on_date: str | datetime.date):
 	sal_struct = get_assigned_salary_structure(employee, on_date)
 	if sal_struct:
 		max_benefits = frappe.db.get_value("Salary Structure", sal_struct, "max_benefits")
@@ -117,10 +120,14 @@ def get_max_benefits(employee: str, on_date: str | datetime.date, ignore_permiss
 
 
 @frappe.whitelist()
-def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payroll_period: str):
+def get_max_benefits_remaining_for_form(employee: str, on_date: str | datetime.date, payroll_period: str):
 	frappe.get_doc("Employee", employee).check_permission("read")
 
-	max_benefits = get_max_benefits(employee, on_date, ignore_permissions=True)
+	return get_max_benefits_remaining(employee, on_date, payroll_period)
+
+
+def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payroll_period: str):
+	max_benefits = get_max_benefits(employee, on_date)
 	if max_benefits and max_benefits > 0:
 		have_depends_on_payment_days = False
 		per_day_amount_total = 0

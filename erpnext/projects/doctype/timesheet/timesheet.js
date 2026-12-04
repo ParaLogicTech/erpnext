@@ -118,7 +118,7 @@ erpnext.projects.Timesheet = class Timesheet extends frappe.ui.form.Controller {
 		let me = this;
 		let row = frappe.get_doc(cdt, cdn);
 		frappe.call({
-			method: "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost",
+			method: "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost_for_form",
 			args: {
 				employee: me.frm.doc.employee,
 				activity_type: row.activity_type,

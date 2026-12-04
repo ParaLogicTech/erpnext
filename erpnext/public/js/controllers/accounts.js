@@ -75,7 +75,7 @@ frappe.ui.form.on(cur_frm.doctype, {
 		if (frm.doc.allocate_advances_automatically) {
 			frappe.call({
 				doc: frm.doc,
-				method: "set_advances",
+				method: "set_advances_for_form",
 				callback: function(r, rt) {
 					refresh_field("advances");
 					frm.cscript.calculate_taxes_and_totals && frm.cscript.calculate_taxes_and_totals();

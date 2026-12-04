@@ -1990,8 +1990,18 @@ class TestSalesInvoice(FrappeTestCase):
 
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, si.set_advances)
-		self.assertRaises(frappe.PermissionError, si.add_timesheet_data)
+		self.assertRaises(frappe.PermissionError, si.set_advances_for_form)
+		self.assertRaises(frappe.PermissionError, si.add_timesheet_data_for_form)
+
+	def test_advances_set_on_save_without_form_permission(self):
+		# Code that saves an invoice for the user (e.g. from another document) skips the form permission check
+		si = create_sales_invoice(do_not_save=True)
+		si.allocate_advances_automatically = 1
+		si.flags.ignore_permissions = True
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		si.insert()
 
 
 class TestSalesInvoiceForkCode(FrappeTestCase):

@@ -221,7 +221,7 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 			frappe.model.set_value(cdt, cdn, "purchase_invoice", "");
 		} else if (d.purchase_invoice) {
 			return frappe.call({
-				method: "erpnext.hr.doctype.expense_claim.expense_claim.get_purchase_invoice_details",
+				method: "erpnext.hr.doctype.expense_claim.expense_claim.get_purchase_invoice_details_for_form",
 				args: {
 					"purchase_invoice": d.purchase_invoice,
 				},
@@ -275,7 +275,7 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 	get_advances() {
 		var me = this;
 		return me.frm.call({
-			method: "set_advances",
+			method: "set_advances_for_form",
 			doc: me.frm.doc,
 			callback: function(r, rt) {
 				refresh_field("advances");
@@ -288,7 +288,7 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 	make_payment_entry() {
 		var me = this;
 
-		var method = "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry";
+		var method = "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry_for_form";
 		if (me.frm.doc.__onload && me.frm.doc.__onload.make_payment_via_journal_entry) {
 			method = "erpnext.hr.doctype.expense_claim.expense_claim.make_bank_entry";
 		}

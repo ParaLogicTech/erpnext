@@ -60,7 +60,7 @@ frappe.ui.form.on("Employee Advance", {
 	},
 
 	make_payment_entry: function(frm, is_return) {
-		var method = "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry";
+		var method = "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry_for_form";
 		if (frm.doc.__onload && frm.doc.__onload.make_payment_via_journal_entry) {
 			method = "erpnext.hr.doctype.employee_advance.employee_advance.make_bank_entry";
 		}

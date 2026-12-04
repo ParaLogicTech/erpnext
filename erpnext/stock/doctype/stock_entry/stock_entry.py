@@ -1086,7 +1086,7 @@ class StockEntry(TransactionController):
 		args["posting_date"] = self.posting_date
 		args["posting_time"] = self.posting_time
 
-		stock_and_rate = get_warehouse_details(args, ignore_permissions=True) if args.get("warehouse") else {}
+		stock_and_rate = get_warehouse_details(args) if args.get("warehouse") else {}
 		out.update(stock_and_rate)
 
 		# Contents UOM
@@ -2015,10 +2015,13 @@ def get_expired_batch_items():
 
 
 @frappe.whitelist()
-def get_warehouse_details(warehouse_args: str | dict, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Stock Entry")
+def get_warehouse_details_for_form(warehouse_args: str | dict):
+	check_form_permission("Stock Entry")
 
+	return get_warehouse_details(warehouse_args=warehouse_args)
+
+
+def get_warehouse_details(warehouse_args: str | dict):
 	args = frappe.parse_json(warehouse_args)
 
 	ret = {}

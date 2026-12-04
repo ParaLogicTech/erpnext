@@ -1608,6 +1608,11 @@ def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None
 	if not work_orders:
 		frappe.throw(_("Work Orders not selected"))
 
+	# Same rule as the Finish buttons (write on Stock Entry), checked here rather than in the background job
+	frappe.has_permission("Stock Entry", "write", throw=True)
+	for d in work_orders:
+		frappe.has_permission("Work Order", "read", d.get("work_order"), throw=True)
+
 	_finish_multiple_work_orders.enqueue(work_orders=work_orders, args=args)
 	frappe.msgprint(_("Processing Work Orders in background..."), alert=True)
 
@@ -1642,6 +1647,30 @@ def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
 
 
 @frappe.whitelist()
+def make_stock_entry_for_form(
+	work_order_id: str,
+	purpose: str,
+	qty: float | None = None,
+	process_loss_qty: float = 0,
+	use_alternative_item: bool = False,
+	job_card: str | None = None,
+	auto_submit: bool = False,
+	args: str | dict | None = None,
+):
+	frappe.has_permission("Work Order", "read", work_order_id, throw=True)
+
+	return make_stock_entry(
+		work_order_id,
+		purpose,
+		qty=qty,
+		process_loss_qty=process_loss_qty,
+		use_alternative_item=use_alternative_item,
+		job_card=job_card,
+		auto_submit=auto_submit,
+		args=args,
+	)
+
+
 def make_stock_entry(
 	work_order_id: str,
 	purpose: str,
@@ -1666,7 +1695,6 @@ def make_stock_entry(
 	)
 
 	work_order = frappe.get_doc("Work Order", work_order_id, for_update=for_submit)
-	work_order.check_permission("read")
 	if not work_order.skip_transfer and not frappe.db.get_value("Warehouse", work_order.wip_warehouse, "is_group", cache=1):
 		wip_warehouse = work_order.wip_warehouse
 	else:
@@ -1748,14 +1776,14 @@ def make_stock_entry(
 
 
 @frappe.whitelist()
+def stop_unstop_for_form(work_order: str, status: str):
+	frappe.get_doc("Work Order", work_order).check_permission("write")
+
+	return stop_unstop(work_order, status)
+
+
 def stop_unstop(work_order: str, status: str):
-	""" Called from client side on Stop/Unstop event"""
-
-	if not frappe.has_permission("Work Order", "write"):
-		frappe.throw(_("Not permitted"), frappe.PermissionError)
-
 	pro_order = frappe.get_doc("Work Order", work_order, for_update=True)
-	pro_order.check_permission("write")
 	pro_order.run_method("update_status", status)
 	pro_order.notify_update()
 

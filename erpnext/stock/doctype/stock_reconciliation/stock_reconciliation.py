@@ -352,11 +352,6 @@ class StockReconciliation(StockController):
 			d.amount_difference = flt(d.amount) - flt(d.current_amount)
 			self.difference_amount += d.amount_difference
 
-	def get_items_for(self, warehouse):
-		self.items = []
-		for item in get_items(warehouse, self.posting_date, self.posting_time, self.company):
-			self.append("items", item)
-
 	def submit(self):
 		if len(self.items) > 100:
 			msgprint(_("The task has been enqueued as a background job. In case there is any issue on processing in background, the system will add a comment about the error on this Stock Reconciliation and revert to the Draft stage"))
@@ -453,7 +448,7 @@ def get_items(filters: str | dict):
 		for b in batch_list:
 			args_copy = item_details_args.copy()
 			args_copy.update(b)
-			item_details = get_item_details(args_copy, ignore_permissions=True)
+			item_details = get_item_details(args_copy)
 			res.append(item_details)
 
 	def sort_by(d):
@@ -470,10 +465,13 @@ def get_items(filters: str | dict):
 
 
 @frappe.whitelist()
-def get_item_details(item_args: str | dict, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Stock Reconciliation")
+def get_item_details_for_form(item_args: str | dict):
+	check_form_permission("Stock Reconciliation")
 
+	return get_item_details(item_args=item_args)
+
+
+def get_item_details(item_args: str | dict):
 	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 

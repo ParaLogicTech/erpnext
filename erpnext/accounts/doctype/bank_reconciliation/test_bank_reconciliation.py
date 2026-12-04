@@ -9,7 +9,9 @@ from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation import (
 	get_last_clearance_date,
+	get_last_clearance_date_for_form,
 	get_opening_balance,
+	get_opening_balance_for_form,
 )
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -180,6 +182,14 @@ class TestBankReconciliation(FrappeTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, bank_reconciliation.update_clearance)
+
+	def test_bank_account_permission(self):
+		tool = make_reconciliation_tool(self.bank_account)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, tool.set_payment_entries)
+		self.assertRaises(frappe.PermissionError, get_opening_balance_for_form, self.bank_account, nowdate())
+		self.assertRaises(frappe.PermissionError, get_last_clearance_date_for_form, self.bank_account)
 
 
 def make_bank_account(gl_account, suspense_account=None, account_name="_Test Reconciliation Bank"):

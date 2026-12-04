@@ -43,7 +43,7 @@ class LandedCostVoucher(AccountsController):
 		self.set_purchase_receipt_details()
 
 		if self.allocate_advances_automatically and self.is_payable:
-			self.set_advances(ignore_permissions=True)
+			self.set_advances()
 		self.clear_advances_table_if_not_payable()
 		self.clear_unallocated_advances()
 
@@ -161,7 +161,7 @@ class LandedCostVoucher(AccountsController):
 	def set_purchase_receipt_details(self):
 		for row in self.get("purchase_receipts"):
 			if row.receipt_document_type and row.receipt_document:
-				details = get_receipt_details(row.receipt_document_type, row.receipt_document, ignore_permissions=True)
+				details = get_receipt_details(row.receipt_document_type, row.receipt_document)
 				row.update(details)
 			else:
 				row.posting_date = None
@@ -645,10 +645,13 @@ def get_party_details(party_type: str, party: str, company: str | None):
 
 
 @frappe.whitelist()
-def get_receipt_details(doctype: str, docname: str, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Landed Cost Voucher")
+def get_receipt_details_for_form(doctype: str, docname: str):
+	check_form_permission("Landed Cost Voucher")
 
+	return get_receipt_details(doctype=doctype, docname=docname)
+
+
+def get_receipt_details(doctype: str, docname: str):
 	if doctype not in ("Purchase Receipt", "Purchase Invoice"):
 		return frappe._dict()
 

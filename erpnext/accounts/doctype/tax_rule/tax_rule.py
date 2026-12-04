@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cstr, getdate
 from frappe.utils.nestedset import get_root_of
 
+from erpnext.permissions import check_form_permission
 from erpnext.setup.doctype.customer_group.customer_group import get_parent_customer_groups
 
 
@@ -123,21 +124,19 @@ class TaxRule(Document):
 
 
 @frappe.whitelist()
-def get_party_details(
+def get_party_details_for_form(
 	party: str | None,
 	party_type: str | None,
 	args: dict | None = None,
-	ignore_permissions: bool = False,
 ):
-	from crm.crm.utils import get_primary_address
-
 	# The Tax Rule form fills in a party's address area and tax status, which other users shouldn't look up
-	if (
-		not ignore_permissions
-		and not frappe.has_permission("Tax Rule", "create")
-		and not frappe.has_permission("Tax Rule", "write")
-	):
-		raise frappe.PermissionError
+	check_form_permission("Tax Rule")
+
+	return get_party_details(party=party, party_type=party_type, args=args)
+
+
+def get_party_details(party: str | None, party_type: str | None, args: dict | None = None):
+	from crm.crm.utils import get_primary_address
 
 	out = frappe._dict()
 	billing_address, shipping_address = None, None

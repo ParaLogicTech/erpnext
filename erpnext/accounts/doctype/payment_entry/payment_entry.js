@@ -696,7 +696,7 @@ frappe.ui.form.on("Payment Entry", {
 		balance_field, callback_function) {
 		if (frm.doc.posting_date && account) {
 			frappe.call({
-				method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_account_details",
+				method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_account_details_for_form",
 				args: {
 					"account": account,
 					"date": frm.doc.posting_date,
@@ -1264,7 +1264,7 @@ frappe.ui.form.on("Payment Entry", {
 		const field = frm.doc.payment_type == "Pay" ? "paid_from" : "paid_to";
 		if (frm.doc.bank_account && in_list(["Pay", "Receive"], frm.doc.payment_type)) {
 			frappe.call({
-				method: "erpnext.accounts.doctype.bank_account.bank_account.get_bank_account_details",
+				method: "erpnext.accounts.doctype.bank_account.bank_account.get_bank_account_details_for_form",
 				args: {
 					bank_account: frm.doc.bank_account,
 				},
@@ -1646,7 +1646,7 @@ frappe.ui.form.on("Payment Entry Reference", {
 		var row = locals[cdt][cdn];
 		if (row.reference_name && row.reference_doctype) {
 			return frappe.call({
-				method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_reference_details",
+				method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_reference_details_for_form",
 				args: {
 					reference_doctype: row.reference_doctype,
 					reference_name: row.reference_name,

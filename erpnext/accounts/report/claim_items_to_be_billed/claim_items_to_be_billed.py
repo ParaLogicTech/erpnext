@@ -110,7 +110,7 @@ def execute(filters=None):
 
 @frappe.whitelist()
 def make_claim_sales_invoice(data: str | list, customer: str):
-	from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as invoice_from_sales_order
+	from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice_for_form as invoice_from_sales_order
 	from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as invoice_from_delivery_note
 
 	if isinstance(data, str):

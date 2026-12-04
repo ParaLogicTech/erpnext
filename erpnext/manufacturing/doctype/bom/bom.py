@@ -929,17 +929,12 @@ def get_bom_items_as_dict(
 	return items_dict
 
 
-@frappe.whitelist()
 def get_bom_items(
 	bom: str,
 	company: str,
 	qty: float = 1,
 	fetch_exploded: bool = True,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		frappe.has_permission("BOM", "read", bom, throw=True)
-
 	items = get_bom_items_as_dict(bom, company, qty, fetch_exploded, include_non_stock_items=True).values()
 	items = list(items)
 	items.sort(key=functools.cmp_to_key(lambda a, b: (a.item_code > b.item_code and 1) or -1))

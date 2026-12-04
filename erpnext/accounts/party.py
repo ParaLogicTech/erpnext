@@ -1036,9 +1036,9 @@ def set_taxes(
 			args.update(get_party_details(party, party_type, {
 				"billing_address": billing_address,
 				"shipping_address": shipping_address,
-			}, ignore_permissions=True))
+			}))
 		elif party_type and party:
-			args.update(get_party_details(party, party_type, ignore_permissions=True))
+			args.update(get_party_details(party, party_type))
 
 		tax_template = get_tax_template(posting_date, args)
 

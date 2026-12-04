@@ -116,7 +116,7 @@ class Quotation(SellingController):
 
 	def set_previous_order_values(self):
 		for d in self.get("previous_orders"):
-			d.update(get_previous_order_details(d.previous_sales_order, ignore_permissions=True))
+			d.update(get_previous_order_details(d.previous_sales_order))
 
 	def validate_previous_orders(self):
 		visited = set()
@@ -530,10 +530,13 @@ def _make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 
 
 @frappe.whitelist()
-def get_previous_order_details(sales_order: str | None, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Quotation")
+def get_previous_order_details_for_form(sales_order: str | None):
+	check_form_permission("Quotation")
 
+	return get_previous_order_details(sales_order=sales_order)
+
+
+def get_previous_order_details(sales_order: str | None):
 	out = frappe._dict({"previous_grand_total": 0, "previous_quotation": ""})
 	if not sales_order:
 		return out

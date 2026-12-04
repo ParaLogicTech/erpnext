@@ -8,6 +8,7 @@ from frappe.utils import cint, flt, getdate, today
 
 from erpnext.accounts.doctype.loyalty_program.loyalty_program import (
 	get_loyalty_program_details,
+	get_loyalty_program_details_for_form,
 	get_loyalty_program_details_with_points,
 )
 from erpnext.accounts.party import get_dashboard_info
@@ -176,8 +177,7 @@ class TestLoyaltyProgram(FrappeTestCase):
 	def test_customer_permission(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, get_loyalty_program_details, "Test Loyalty Customer")
-		self.assertRaises(frappe.PermissionError, get_loyalty_program_details_with_points, "Test Loyalty Customer")
+		self.assertRaises(frappe.PermissionError, get_loyalty_program_details_for_form, "Test Loyalty Customer")
 
 	def test_loyalty_points_for_dashboard(self):
 		frappe.db.set_value("Customer", "Test Loyalty Customer", "loyalty_program", "Test Single Loyalty")

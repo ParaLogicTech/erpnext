@@ -24,6 +24,7 @@ from erpnext.hr.doctype.payroll_entry.payroll_entry import get_start_end_dates
 from erpnext.hr.doctype.payroll_period.payroll_period import get_payroll_period, get_period_factor
 from erpnext.hr.doctype.salary_structure_assignment.salary_structure_assignment import get_salary_structure_assignment
 from erpnext.hr.utils import get_employee_leave_policy
+from erpnext.permissions import check_form_permission
 from erpnext.utilities.transaction_base import TransactionBase
 
 
@@ -146,6 +147,14 @@ class SalarySlip(TransactionBase):
 			self.end_date = date_details.end_date
 
 	@frappe.whitelist()
+	def get_emp_and_leave_details_for_form(self):
+		# frappe only checks read before a doc method, and an unsaved form can name any employee
+		check_form_permission(self.doctype)
+		if self.employee:
+			frappe.has_permission("Employee", "read", self.employee, throw=True)
+
+		self.get_emp_and_leave_details()
+
 	def get_emp_and_leave_details(self):
 		"""First time, load all the components from salary structure"""
 		if self.employee:

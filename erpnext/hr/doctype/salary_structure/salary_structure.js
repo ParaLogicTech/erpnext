@@ -144,7 +144,7 @@ frappe.ui.form.on("Salary Structure", {
 					}
 
 					frappe.call({
-						method: "erpnext.hr.doctype.salary_structure.salary_structure.make_salary_slip",
+						method: "erpnext.hr.doctype.salary_structure.salary_structure.make_salary_slip_for_form",
 						args: {
 							source_name: frm.doc.name,
 							employee: values.employee,

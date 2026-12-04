@@ -441,17 +441,22 @@ class AccountsController(TransactionBase):
 		unlink_voucher_from_payments(self.doctype, self.name, validate_permission="Order")
 
 	@frappe.whitelist()
+	def set_advances_for_form(
+		self,
+		include_unallocated: bool = True,
+		against_project: str | None = None,
+	):
+		# frappe only checks read before a doc method, and an unsaved form can name any party
+		check_form_permission(self.doctype)
+
+		return self.set_advances(include_unallocated=include_unallocated, against_project=against_project)
+
 	def set_advances(
 		self,
 		include_unallocated: bool = True,
 		against_project: str | None = None,
-		ignore_permissions: bool = False,
 	):
 		"""Returns list of advances against Account, Party, Reference"""
-		# frappe only checks read before a doc method, and an unsaved form can name any party
-		if not ignore_permissions:
-			check_form_permission(self.doctype)
-
 		self.set("advances", [])
 		if self.get("is_return"):
 			return

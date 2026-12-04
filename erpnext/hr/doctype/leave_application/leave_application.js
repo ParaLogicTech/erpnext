@@ -166,7 +166,7 @@ frappe.ui.form.on("Leave Application", {
 	get_leave_balance: function(frm) {
 		if (frm.doc.docstatus == 0 && frm.doc.employee && frm.doc.leave_type && frm.doc.from_date && frm.doc.to_date) {
 			return frappe.call({
-				method: "erpnext.hr.doctype.leave_application.leave_application.get_leave_balance_on",
+				method: "erpnext.hr.doctype.leave_application.leave_application.get_leave_balance_on_for_form",
 				args: {
 					employee: frm.doc.employee,
 					date: frm.doc.from_date,
@@ -199,7 +199,7 @@ frappe.ui.form.on("Leave Application", {
 			}
 			// server call is done to include holidays in leave days calculations
 			return frappe.call({
-				method: "erpnext.hr.doctype.leave_application.leave_application.get_number_of_leave_days",
+				method: "erpnext.hr.doctype.leave_application.leave_application.get_number_of_leave_days_for_form",
 				args: {
 					"employee": frm.doc.employee,
 					"leave_type": frm.doc.leave_type,
@@ -227,7 +227,7 @@ frappe.ui.form.on("Leave Application", {
 	get_number_of_late_days: function(frm) {
 		if (frm.doc.late_deduction && frm.doc.from_date && frm.doc.to_date && frm.doc.employee) {
 			return frappe.call({
-				method: "erpnext.hr.doctype.leave_application.leave_application.get_number_of_late_days",
+				method: "erpnext.hr.doctype.leave_application.leave_application.get_number_of_late_days_for_form",
 				args: {
 					"employee": frm.doc.employee,
 					"from_date": frm.doc.from_date,

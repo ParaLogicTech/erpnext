@@ -210,7 +210,7 @@ class PaymentEntry(AccountsController):
 
 	def set_bank_account_data(self):
 		if self.bank_account:
-			bank_data = get_bank_account_details(self.bank_account, ignore_permissions=True)
+			bank_data = get_bank_account_details(self.bank_account)
 
 			field = "paid_from" if self.payment_type == "Pay" else "paid_to"
 
@@ -407,7 +407,6 @@ class PaymentEntry(AccountsController):
 			self.party,
 			self.paid_from if self.payment_type == "Receive" else self.paid_to,
 			self.payment_type,
-			ignore_permissions=True,
 		)
 
 		for field, value in ref_details.items():
@@ -1640,7 +1639,7 @@ def get_party_details(
 
 
 @frappe.whitelist()
-def get_account_details(account: str, date: str | datetime.date | None, cost_center: str | None = None):
+def get_account_details_for_form(account: str, date: str | datetime.date | None, cost_center: str | None = None):
 	frappe.has_permission("Payment Entry", throw=True)
 
 	# to check if the passed account is accessible under reference doctype Payment Entry
@@ -1653,6 +1652,10 @@ def get_account_details(account: str, date: str | datetime.date | None, cost_cen
 	if not account_list:
 		frappe.throw(_("Account: {0} is not permitted under Payment Entry").format(account))
 
+	return get_account_details(account, date, cost_center=cost_center)
+
+
+def get_account_details(account: str, date: str | datetime.date | None, cost_center: str | None = None):
 	account_balance = get_balance_on(account, date, cost_center=cost_center,
 		ignore_account_permission=True)
 
@@ -1677,6 +1680,29 @@ def get_company_defaults(company: str):
 
 
 @frappe.whitelist()
+def get_reference_details_for_form(
+	reference_doctype: str,
+	reference_name: str,
+	party_account_currency: str | None,
+	party_type: str | None,
+	party: str | None,
+	account: str | None,
+	payment_type: str | None,
+):
+	validate_payment_reference_doctype(reference_doctype)
+	frappe.has_permission("Payment Entry", "write", throw=True)
+
+	return get_reference_details(
+		reference_doctype,
+		reference_name,
+		party_account_currency,
+		party_type,
+		party,
+		account,
+		payment_type,
+	)
+
+
 def get_reference_details(
 	reference_doctype: str,
 	reference_name: str,
@@ -1685,12 +1711,7 @@ def get_reference_details(
 	party: str | None,
 	account: str | None,
 	payment_type: str | None,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		validate_payment_reference_doctype(reference_doctype)
-		frappe.has_permission("Payment Entry", "write", throw=True)
-
 	ref_doc = frappe.get_doc(reference_doctype, reference_name)
 	return _get_reference_details(ref_doc, party_account_currency, party_type, party, account, payment_type)
 
@@ -1712,6 +1733,35 @@ def _get_reference_details(ref_doc, party_account_currency, party_type, party, a
 
 
 @frappe.whitelist()
+def get_payment_entry_for_form(
+	dt: str,
+	dn: str,
+	bank_account: str | None = None,
+	bank_amount: float | None = None,
+	is_advance: bool = False,
+	is_advance_return: bool = False,
+	party_type: str | None = None,
+	mode_of_payment: str | None = None,
+	is_pos: bool = False,
+	pos_profile: str | None = None,
+):
+	validate_payment_reference_doctype(dt)
+	frappe.has_permission("Payment Entry", "create", throw=True)
+
+	return get_payment_entry(
+		dt=dt,
+		dn=dn,
+		bank_account=bank_account,
+		bank_amount=bank_amount,
+		is_advance=is_advance,
+		is_advance_return=is_advance_return,
+		party_type=party_type,
+		mode_of_payment=mode_of_payment,
+		is_pos=is_pos,
+		pos_profile=pos_profile,
+	)
+
+
 def get_payment_entry(
 	dt: str,
 	dn: str,
@@ -1723,12 +1773,7 @@ def get_payment_entry(
 	mode_of_payment: str | None = None,
 	is_pos: bool = False,
 	pos_profile: str | None = None,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		validate_payment_reference_doctype(dt)
-		frappe.has_permission("Payment Entry", "create", throw=True)
-
 	doc = frappe.get_doc(dt, dn)
 	if dt in ("Sales Order", "Purchase Order", "Proforma Invoice") and flt(doc.per_billed, 2) > 0:
 		frappe.throw(_("Can only make payment against unbilled {0}").format(dt))

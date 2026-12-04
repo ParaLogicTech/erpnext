@@ -23,7 +23,7 @@ class SalesPersonERP(SalesPerson):
 			self.employee_name = None
 			return
 
-		employee_details = get_employee_details(self.employee, ignore_permissions=True)
+		employee_details = get_employee_details(self.employee)
 
 		self.update(employee_details)
 		if update:
@@ -131,10 +131,13 @@ def get_sales_person_commission_details(sales_person: str | None = None):
 
 
 @frappe.whitelist()
-def get_employee_details(employee: str | None, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Sales Person")
+def get_employee_details_for_form(employee: str | None):
+	check_form_permission("Sales Person")
 
+	return get_employee_details(employee=employee)
+
+
+def get_employee_details(employee: str | None):
 	employee_details = frappe.db.get_value("Employee", employee, [
 		"employee_name", "branch", "department", "designation", "user_id",
 		"cell_number", "prefered_email", "company_email", "personal_email",

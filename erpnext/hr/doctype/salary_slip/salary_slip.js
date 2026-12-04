@@ -167,7 +167,7 @@ frappe.ui.form.on("Salary Slip", {
 
 	get_emp_and_leave_details: function(frm) {
 		return frappe.call({
-			method: "get_emp_and_leave_details",
+			method: "get_emp_and_leave_details_for_form",
 			doc: frm.doc,
 			callback: function(r, rt) {
 				frm.dirty();

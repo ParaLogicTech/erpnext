@@ -41,7 +41,6 @@ class TestBOM(FrappeTestCase):
 		self.assertEqual(len(items_dict.values()), 3)
 
 	def test_get_items_list(self):
-		from erpnext.manufacturing.doctype.bom.bom import get_bom_items
 		self.assertEqual(len(get_bom_items(bom=get_default_bom(), company="_Test Company")), 3)
 
 	def test_default_bom(self):
@@ -147,14 +146,6 @@ class TestBOM(FrappeTestCase):
 		# Valuation rate 200 per stock UOM, in the BOM's currency (1 USD = 60)
 		self.assertEqual(bom.items[0].conversion_factor, 10)
 		self.assertEqual(flt(bom.items[0].rate, 9), flt(200 * 10 / 60, 9))
-
-	def test_get_bom_items_permission(self):
-		bom = frappe.db.get_value("BOM", {"docstatus": 1}, "name")
-		self.assertTrue(get_bom_items(bom, "_Test Company"))
-
-		self.addCleanup(frappe.set_user, "Administrator")
-		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, get_bom_items, bom, "_Test Company")
 
 
 def get_default_bom(item_code="_Test FG Item 2"):

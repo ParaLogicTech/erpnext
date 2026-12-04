@@ -651,7 +651,7 @@ class Item(Document):
 				d.idx = i + 1
 				args[d.attribute] = d.attribute_value
 
-			variant = get_variant(self.variant_of, args, self.name, ignore_permissions=True)
+			variant = get_variant(self.variant_of, args, self.name)
 			if variant:
 				frappe.throw(_("Item variant {0} exists with same attributes")
 					.format(variant), ItemVariantExistsError)

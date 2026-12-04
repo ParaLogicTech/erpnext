@@ -182,7 +182,7 @@ erpnext.accounts.ProformaInvoiceController = class ProformaInvoiceController ext
 
 	make_sales_invoice() {
 		frappe.model.open_mapped_doc({
-			method: "erpnext.accounts.doctype.proforma_invoice.proforma_invoice.make_sales_invoice",
+			method: "erpnext.accounts.doctype.proforma_invoice.proforma_invoice.make_sales_invoice_for_form",
 			frm: this.frm,
 		});
 	}

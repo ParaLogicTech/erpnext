@@ -18,6 +18,7 @@ from erpnext.hr.doctype.employee_tax_exemption_declaration.test_employee_tax_exe
 )
 from erpnext.hr.doctype.payroll_entry.payroll_entry import get_month_details
 from erpnext.hr.doctype.salary_structure.salary_structure import make_salary_slip
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestSalarySlip(FrappeTestCase):
@@ -125,6 +126,21 @@ class TestSalarySlip(FrappeTestCase):
 		salary_slip_test_employee = make_employee_salary_slip("test_employee@salary.com", "Monthly")
 		frappe.set_user("test_employee@salary.com")
 		self.assertTrue(salary_slip_test_employee.has_permission("read"))
+
+	def test_salary_details_permission(self):
+		make_employee("test_employee@salary.com")
+		salary_slip = make_employee_salary_slip("test_employee@salary.com", "Monthly")
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, salary_slip.get_emp_and_leave_details_for_form)
+
+		# Saving the slip for the user still pulls in the salary structure
+		salary_slip.set("earnings", [])
+		salary_slip.set("deductions", [])
+		salary_slip.flags.ignore_permissions = True
+		salary_slip.save()
+		self.assertTrue(salary_slip.earnings)
 
 	@change_settings("HR Settings", {"email_salary_slip_to_employee": 1})
 	def test_email_salary_slip(self):

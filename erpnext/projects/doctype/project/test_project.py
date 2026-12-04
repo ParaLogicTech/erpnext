@@ -6,7 +6,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
-from erpnext.projects.doctype.project.project import get_project_details, set_project_ready_to_close
+from erpnext.projects.doctype.project.project import get_project_details_for_form, set_project_ready_to_close
 from erpnext.projects.doctype.project.project_mappers import (
 	get_billable_customers,
 	make_delivery_note,
@@ -374,15 +374,15 @@ class TestProject(FrappeTestCase):
 		project = create_project()
 
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, get_project_details, project.name, "Sales Invoice")
+		self.assertRaises(frappe.PermissionError, get_project_details_for_form, project.name, "Sales Invoice")
 		frappe.set_user("Administrator")
 
-		self.assertRaises(frappe.ValidationError, get_project_details, project.name, "Item")
+		self.assertRaises(frappe.ValidationError, get_project_details_for_form, project.name, "Item")
 
 		# Users who make invoices get the details their form needs, even for a Project they can't open
 		frappe.set_user(get_invoice_user())
 		self.assertFalse(frappe.has_permission("Project", "read"))
-		self.assertEqual(get_project_details(project.name, "Sales Invoice").customer, CUSTOMER)
+		self.assertEqual(get_project_details_for_form(project.name, "Sales Invoice").customer, CUSTOMER)
 		frappe.set_user("Administrator")
 
 

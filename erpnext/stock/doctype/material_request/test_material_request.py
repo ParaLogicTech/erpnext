@@ -18,12 +18,23 @@ from erpnext.stock.doctype.material_request.material_request import (
 	raise_work_orders,
 )
 from erpnext.stock.stock_balance import get_indented_qty, update_bin_qty
-from erpnext.tests.utils import assert_raises_and_rollback
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
 
 
 class TestMaterialRequest(FrappeTestCase):
 	def setUp(self):
 		erpnext.set_perpetual_inventory(0)
+
+	def test_bom_items_permission(self):
+		bom = frappe.db.get_value("BOM", {"docstatus": 1}, "name")
+		mr = frappe.new_doc("Material Request")
+		mr.get_bom_items(bom, "_Test Company")
+		self.assertTrue(mr.items)
+
+		mr.set("items", [])
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, mr.get_bom_items, bom, "_Test Company")
 
 	def test_make_purchase_order(self):
 		mr = frappe.copy_doc(test_records[0]).insert()

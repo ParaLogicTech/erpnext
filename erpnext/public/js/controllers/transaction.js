@@ -735,7 +735,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 	get_project_details() {
 		if (this.frm.doc.project) {
 			return frappe.call({
-				method: "erpnext.projects.doctype.project.project.get_project_details",
+				method: "erpnext.projects.doctype.project.project.get_project_details_for_form",
 				args: {
 					project: this.frm.doc.project,
 					doctype: this.frm.doc.doctype,
@@ -2413,7 +2413,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 	get_advances() {
 		if (!this.frm.is_return) {
 			return this.frm.call({
-				method: "set_advances",
+				method: "set_advances_for_form",
 				doc: this.frm.doc,
 				args: {
 					include_unallocated: 1,
@@ -2432,7 +2432,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 		}
 
 		return frappe.call({
-			method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry",
+			method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry_for_form",
 			args: {
 				dt: this.frm.doc.doctype,
 				dn: this.frm.doc.name,

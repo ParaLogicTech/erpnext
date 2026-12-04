@@ -87,7 +87,7 @@ def calculate_leaves_details(filters, leave_type, employee):
 	# removing expired leaves
 	leaves_taken = leaves_deducted - remove_expired_leave(ledger_entries)
 
-	opening = get_leave_balance_on(employee.name, leave_type, add_days(filters.from_date, -1), ignore_permissions=True)
+	opening = get_leave_balance_on(employee.name, leave_type, add_days(filters.from_date, -1))
 
 	new_allocation, expired_allocation = get_allocated_and_expired_leaves(ledger_entries, filters.from_date, filters.to_date)
 

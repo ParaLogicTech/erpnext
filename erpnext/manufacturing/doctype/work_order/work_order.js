@@ -761,7 +761,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 
 	stop_work_order(status) {
 		return frappe.call({
-			method: "erpnext.manufacturing.doctype.work_order.work_order.stop_unstop",
+			method: "erpnext.manufacturing.doctype.work_order.work_order.stop_unstop_for_form",
 			args: {
 				work_order: this.frm.doc.name,
 				status: status,

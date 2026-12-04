@@ -21,6 +21,7 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sal
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.setup.utils import get_exchange_rate
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Currency Exchange", "Journal Entry", "Contact", "Address"]
 
@@ -436,6 +437,24 @@ class TestPaymentRequestValidations(FrappeTestCase):
 		# Cancelling a request that isn't paid
 		pr.cancel()
 		self.assertEqual(frappe.db.get_value("Payment Request", pr.name, "status"), "Cancelled")
+
+	def test_payment_authorized_without_permissions(self):
+		# A payment gateway confirms the payment as a user who can't open the order, payments or invoices
+		so = make_sales_order(qty=1, rate=100)
+		pr = make_test_payment_request("Sales Order", so.name)
+		pr.mode_of_payment = "Cash"
+		pr.make_sales_invoice = 1
+		pr.insert()
+		pr.submit()
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		with patch.object(frappe.db, "commit"), patch.object(PaymentRequest, "run_method"):
+			pr.on_payment_authorized("Completed", reference_no="GATEWAY-1", amount=100)
+
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Payment Entry", {"payment_request": pr.name}, "docstatus"), 1)
+		self.assertTrue(frappe.db.exists("Sales Invoice Item", {"sales_order": so.name, "docstatus": 1}))
 
 
 def make_test_payment_request(reference_doctype, reference_name):

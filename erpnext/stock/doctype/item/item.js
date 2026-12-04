@@ -409,7 +409,7 @@ $.extend(erpnext.item, {
 			// call the server to make the variant
 			data.template = frm.doc.name;
 			frappe.call({
-				method: "erpnext.controllers.item_variant.get_variant",
+				method: "erpnext.controllers.item_variant.get_variant_for_form",
 				args: data,
 				callback: function(r) {
 					var doclist = frappe.model.sync(r.message);
@@ -627,7 +627,7 @@ $.extend(erpnext.item, {
 			var args = d.get_values();
 			if (!args) return;
 			frappe.call({
-				method: "erpnext.controllers.item_variant.get_variant",
+				method: "erpnext.controllers.item_variant.get_variant_for_form",
 				btn: d.get_primary_btn(),
 				args: {
 					"template": frm.doc.name,
@@ -650,7 +650,7 @@ $.extend(erpnext.item, {
 					} else {
 						d.hide();
 						frappe.call({
-							method: "erpnext.controllers.item_variant.create_variant",
+							method: "erpnext.controllers.item_variant.create_variant_for_form",
 							args: {
 								"item": frm.doc.name,
 								"args": d.get_values(),

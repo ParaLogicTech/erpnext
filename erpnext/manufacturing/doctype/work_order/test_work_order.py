@@ -14,11 +14,13 @@ from erpnext.manufacturing.doctype.work_order.work_order import (
 	create_bulk_packing_slips,
 	create_pick_list,
 	create_work_orders,
+	finish_multiple_work_orders,
 	make_packing_slip,
 	make_purchase_order,
 	make_stock_entry,
 	make_work_order,
 	stop_unstop,
+	stop_unstop_for_form,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
@@ -26,6 +28,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_per
 from erpnext.stock.doctype.stock_entry import test_stock_entry
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.utils import get_bin
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestWorkOrder(FrappeTestCase):
@@ -159,7 +162,16 @@ class TestWorkOrder(FrappeTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(user)
 		self.assertTrue(frappe.has_permission("Work Order", "write"))
-		self.assertRaises(frappe.PermissionError, stop_unstop, wo_order.name, "Stopped")
+		self.assertRaises(frappe.PermissionError, stop_unstop_for_form, wo_order.name, "Stopped")
+
+		# Another document's action stopping its Work Orders doesn't need the user's Work Order permission
+		self.assertEqual(stop_unstop(wo_order.name, "Stopped"), "Stopped")
+
+	def test_finish_multiple_work_orders_permission(self):
+		wo_order = make_wo_order_test_record()
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, finish_multiple_work_orders, [{"work_order": wo_order.name, "finished_qty": 1}])
 
 	def test_reserved_qty_for_production_submit(self):
 		self.bin1_at_start = get_bin(self.item, self.warehouse)

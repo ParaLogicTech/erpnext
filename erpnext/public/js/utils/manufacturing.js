@@ -329,7 +329,7 @@ $.extend(erpnext.manufacturing, {
 	make_stock_entry_from_work_order: function(doc, purpose) {
 		return erpnext.manufacturing.show_qty_prompt_for_stock_entry(doc, purpose).then(r => {
 			return frappe.call({
-				method: "erpnext.manufacturing.doctype.work_order.work_order.make_stock_entry",
+				method: "erpnext.manufacturing.doctype.work_order.work_order.make_stock_entry_for_form",
 				args: {
 					"work_order_id": doc.name,
 					"purpose": purpose,

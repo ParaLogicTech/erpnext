@@ -13,8 +13,10 @@ from erpnext.hr.doctype.leave_application.leave_application import (
 	NotAnOptionalHoliday,
 	OverlapError,
 	get_leave_balance_on,
+	get_leave_balance_on_for_form,
 )
 from erpnext.hr.doctype.leave_type.test_leave_type import create_leave_type
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Leave Allocation", "Leave Block List"]
 
@@ -593,6 +595,31 @@ class TestLeaveApplication(FrappeTestCase):
 		create_carry_forwarded_allocation(employee, leave_type)
 
 		self.assertEqual(get_leave_balance_on(employee.name, leave_type.name, add_days(nowdate(), -85), add_days(nowdate(), -84)), 0)
+
+	def test_leave_days_without_employee_permission(self):
+		employee = get_employee()
+		leave_type = create_leave_type(leave_type_name="Test Leave Type 1")
+		leave_type.save()
+		create_leave_allocation(employee=employee.name, employee_name=employee.employee_name,
+			leave_type=leave_type.name).submit()
+
+		leave_application = frappe.get_doc({
+			"doctype": "Leave Application",
+			"employee": employee.name,
+			"leave_type": leave_type.name,
+			"from_date": add_days(nowdate(), 1),
+			"to_date": add_days(nowdate(), 4),
+			"company": "_Test Company",
+		})
+		leave_application.flags.ignore_permissions = True
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_leave_balance_on_for_form, employee.name, leave_type.name, nowdate())
+
+		# Saving the application works out the leave days and balance without the user's Employee permission
+		leave_application.insert()
+		self.assertEqual(leave_application.total_leave_days, 4)
 
 
 def create_carry_forwarded_allocation(employee, leave_type):

@@ -927,9 +927,14 @@ class SalesOrder(SellingController):
 
 
 @frappe.whitelist()
+def update_status_for_form(status: str, name: str):
+	frappe.get_doc("Sales Order", name).check_permission("submit")
+
+	update_status(status, name)
+
+
 def update_status(status: str, name: str):
 	so = frappe.get_doc("Sales Order", name)
-	so.check_permission("submit")
 	so.run_method("update_status", status)
 
 	frappe.msgprint(_("{0} is {1}").format(frappe.get_desk_link("Sales Order", name), status))
@@ -1450,22 +1455,42 @@ def postprocess_packing_slip_from_sales_order(source, target):
 
 
 @frappe.whitelist()
-def make_sales_invoice(
+def make_sales_invoice_for_form(
 	source_name: str | Document,
 	target_doc: str | Document | None = None,
-	ignore_permissions: bool = False,
 	only_items: bool | None = None,
 	skip_item_mapping: bool = False,
 	skip_postprocess: bool = False,
 	item_condition: Callable | None = None,
 	update_item: Callable | None = None,
 ):
+	return make_sales_invoice(
+		source_name,
+		target_doc=target_doc,
+		only_items=only_items,
+		skip_item_mapping=skip_item_mapping,
+		skip_postprocess=skip_postprocess,
+		item_condition=item_condition,
+		update_item=update_item,
+		ignore_permissions=False,
+	)
+
+
+def make_sales_invoice(
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	only_items: bool | None = None,
+	skip_item_mapping: bool = False,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
+	ignore_permissions: bool = True,
+):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
 
 	def postprocess(source, target):
 		target.ignore_pricing_rule = 1
-		target.flags.ignore_permissions = ignore_permissions
 		target.run_method("postprocess_after_mapping", reset_taxes=True)
 		target.run_method("auto_select_batches_based_on_purchase_and_production")
 
@@ -1474,7 +1499,7 @@ def make_sales_invoice(
 			target.redeem_loyalty_points = 1
 
 		if target.get("allocate_advances_automatically"):
-			target.set_advances(ignore_permissions=True)
+			target.set_advances()
 
 	mapping = {
 		"Sales Order": {
@@ -1531,7 +1556,6 @@ def make_sales_invoice(
 def make_proforma_invoice(
 	source_name: str | Document,
 	target_doc: str | Document | None = None,
-	ignore_permissions: bool = False,
 	only_items: bool | None = None,
 	skip_item_mapping: bool = False,
 	skip_postprocess: bool = False,
@@ -1543,7 +1567,6 @@ def make_proforma_invoice(
 
 	def postprocess(source, target):
 		target.ignore_pricing_rule = 1
-		target.flags.ignore_permissions = ignore_permissions
 		target.run_method("postprocess_after_mapping", reset_taxes=True)
 
 	mapping = {
@@ -1589,7 +1612,6 @@ def make_proforma_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=ignore_permissions,
 		explicit_child_tables=only_items,
 	)
 

@@ -150,6 +150,29 @@ def get_existing_assignments(employees, salary_structure, from_date):
 
 
 @frappe.whitelist()
+def make_salary_slip_for_form(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	employee: str | None = None,
+	as_print: bool = False,
+	print_format: str | None = None,
+	for_preview: bool = False,
+):
+	# The slip is worked out from the employee's own salary assignment
+	if employee:
+		frappe.has_permission("Employee", "read", employee, throw=True)
+
+	return make_salary_slip(
+		source_name,
+		target_doc=target_doc,
+		employee=employee,
+		as_print=as_print,
+		print_format=print_format,
+		for_preview=for_preview,
+		ignore_permissions=False,
+	)
+
+
 def make_salary_slip(
 	source_name: str,
 	target_doc: str | Document | None = None,
@@ -157,12 +180,8 @@ def make_salary_slip(
 	as_print: bool = False,
 	print_format: str | None = None,
 	for_preview: bool = False,
-	ignore_permissions: bool = False,
+	ignore_permissions: bool = True,
 ):
-	# The slip is worked out from the employee's own salary assignment
-	if employee and not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
-
 	def postprocess(source, target):
 		if employee:
 			employee_details = frappe.db.get_value("Employee", employee,
