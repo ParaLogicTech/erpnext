@@ -161,10 +161,10 @@ class BuyingController(TransactionController):
 
 		# set contact and address details for supplier, if they are not mentioned
 		if self.get("supplier"):
-			from erpnext.accounts.party import _get_party_details
+			from erpnext.accounts.party import get_party_details
 			self.update(get_fetch_values(self.doctype, "supplier", self.supplier))
 
-			party_details = _get_party_details(
+			party_details = get_party_details(
 				party_type="Supplier",
 				party=self.supplier,
 				letter_of_credit=self.get("letter_of_credit"),

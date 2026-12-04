@@ -173,12 +173,12 @@ class SellingController(TransactionController):
 			party = self.party_name
 
 		if party_type and party:
-			from erpnext.accounts.party import _get_party_details
+			from erpnext.accounts.party import get_party_details
 
 			if self.meta.has_field("customer") and self.get("customer"):
 				self.update(get_fetch_values(self.doctype, "customer", self.customer))
 
-			party_details = _get_party_details(
+			party_details = get_party_details(
 				party_type=party_type,
 				party=party,
 				bill_to=self.get("bill_to"),

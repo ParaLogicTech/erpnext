@@ -23,20 +23,47 @@ class DuplicatePartyAccountError(frappe.ValidationError):
 
 
 @frappe.whitelist()
-def get_party_details(party_type: str | None = "Customer", party: str | None = None, **kwargs):
+def get_party_details_for_form(party_type: str | None = "Customer", party: str | None = None, **kwargs):
 	if not party_type or not party:
 		return {}
 
-	kwargs["ignore_permissions"] = False
+	check_party_details_permission(party_type, party, kwargs.get("bill_to"))
+	remove_unlinked_address_and_contact(party_type, party, kwargs)
 
-	return _get_party_details(
+	return get_party_details(
 		party_type=party_type,
 		party=party,
 		**kwargs,
 	)
 
 
-def _get_party_details(
+def check_party_details_permission(party_type, party, bill_to=None):
+	# The details include the bill-to party's balances and tax IDs. Not checked: the project, whose details forms get
+	# through get_project_details_for_form for projects their users may not open.
+	frappe.has_permission(party_type, "read", party, throw=True)
+
+	if bill_to and bill_to != party:
+		frappe.has_permission(party_type, "read", bill_to, throw=True)
+
+
+def remove_unlinked_address_and_contact(party_type, party, args):
+	# An address or contact of someone else would be returned with the details, so it's left out and the party's
+	# default is used instead. The company's own addresses aren't the party's and are kept.
+	parties = [party, args.get("bill_to")] if args.get("bill_to") else [party]
+	fieldnames = ["party_address", "contact_person"]
+	if party_type in ("Customer", "Lead"):
+		fieldnames.append("shipping_address")
+
+	for fieldname in fieldnames:
+		name = args.get(fieldname)
+		doctype = "Contact" if fieldname == "contact_person" else "Address"
+		if name and not frappe.db.exists("Dynamic Link", {
+			"parenttype": doctype, "parent": name, "link_doctype": party_type, "link_name": ["in", parties],
+		}):
+			args.pop(fieldname)
+
+
+def get_party_details(
 	party_type="Customer",
 	party=None,
 	bill_to=None,
@@ -61,7 +88,6 @@ def _get_party_details(
 	has_stin=None,
 	set_warehouse=None,
 	pos_profile=None,
-	ignore_permissions=True,
 	**kwargs,
 ):
 	party_details = frappe._dict({
@@ -77,9 +103,6 @@ def _get_party_details(
 
 	party_doc = frappe.get_cached_doc(party_type, party)
 	billing_party_doc = frappe.get_cached_doc(billing_party_type, billing_party) if billing_party_type == party_type else party_doc
-
-	if not ignore_permissions:
-		party_doc.check_permission()
 
 	set_basic_values(party_details, party_doc, billing_party_doc)
 

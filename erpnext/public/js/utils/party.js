@@ -31,7 +31,7 @@ erpnext.utils.get_party_details = function(frm, args, callback) {
 	}
 
 	return frappe.call({
-		method: "erpnext.accounts.party.get_party_details",
+		method: "erpnext.accounts.party.get_party_details_for_form",
 		args: args,
 		callback: (r) => {
 			if (r.message) {
