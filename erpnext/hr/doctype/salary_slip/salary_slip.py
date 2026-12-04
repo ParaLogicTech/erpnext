@@ -1237,7 +1237,7 @@ class SalarySlip(TransactionBase):
 		# round values according to net pay precision
 		fieldnames = ["bank_amount", "cheque_amount", "cash_amount", "no_mode_amount"]
 		for f in fieldnames:
-			self.set(f, flt(self.get(f)), self.precision("net_pay"))
+			self.set(f, flt(self.get(f), self.precision("net_pay")))
 
 		# calculate non standard amount
 		non_standard_amount = 0
