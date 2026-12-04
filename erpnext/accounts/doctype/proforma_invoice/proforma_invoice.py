@@ -9,7 +9,6 @@ from frappe.utils import cint, flt
 
 from erpnext.accounts.utils import get_balance_on_voucher
 from erpnext.controllers.selling_controller import SellingController
-from erpnext.permissions import check_mapper_permission
 
 
 class ProformaInvoice(SellingController):
@@ -275,8 +274,6 @@ def make_sales_invoice_for_form(
 	do_not_map_bill_to: bool = False,
 	set_advances: bool = True,
 ):
-	check_mapper_permission("Proforma Invoice", source_name, "Sales Invoice")
-
 	return make_sales_invoice(
 		source_name,
 		target_doc=target_doc,
@@ -284,6 +281,7 @@ def make_sales_invoice_for_form(
 		skip_postprocess=skip_postprocess,
 		do_not_map_bill_to=do_not_map_bill_to,
 		set_advances=set_advances,
+		ignore_permissions=False,
 	)
 
 
@@ -294,6 +292,7 @@ def make_sales_invoice(
 	skip_postprocess: bool = False,
 	do_not_map_bill_to: bool = False,
 	set_advances: bool = True,
+	ignore_permissions: bool = True,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -352,7 +351,7 @@ def make_sales_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=True,
+		ignore_permissions=ignore_permissions,
 		postprocess=postprocess if not skip_postprocess else None,
 		explicit_child_tables=only_items,
 	)

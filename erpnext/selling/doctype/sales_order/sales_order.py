@@ -16,7 +16,6 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import update_linked_d
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.transaction_controller import get_default_taxes_and_charges
 from erpnext.manufacturing.doctype.production_plan.production_plan import get_items_for_material_requests
-from erpnext.permissions import check_mapper_permission
 from erpnext.selling.doctype.customer.customer import check_credit_limit
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
@@ -1460,8 +1459,6 @@ def make_sales_invoice_for_form(
 	item_condition: Callable | None = None,
 	update_item: Callable | None = None,
 ):
-	check_mapper_permission("Sales Order", source_name, "Sales Invoice")
-
 	return make_sales_invoice(
 		source_name,
 		target_doc=target_doc,
@@ -1470,6 +1467,7 @@ def make_sales_invoice_for_form(
 		skip_postprocess=skip_postprocess,
 		item_condition=item_condition,
 		update_item=update_item,
+		ignore_permissions=False,
 	)
 
 
@@ -1481,6 +1479,7 @@ def make_sales_invoice(
 	skip_postprocess: bool = False,
 	item_condition: Callable | None = None,
 	update_item: Callable | None = None,
+	ignore_permissions: bool = True,
 ):
 	if frappe.flags.args and only_items is None:
 		only_items = cint(frappe.flags.args.only_items)
@@ -1541,7 +1540,7 @@ def make_sales_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=True,
+		ignore_permissions=ignore_permissions,
 		explicit_child_tables=only_items,
 	)
 
