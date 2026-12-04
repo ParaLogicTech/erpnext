@@ -52,3 +52,12 @@ class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
 
 		data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "brand": "_Test Reorder Level Brand"})[1]
 		self.assertEqual([d[0] for d in data], [ITEM])
+
+	def test_delivered_by_delivery_note_and_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		create_sales_invoice(item_code=ITEM, qty=3, update_stock=1, posting_date="2026-11-07")
+
+		row = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "item_group": ITEM_GROUP})[1][0]
+		consumed, delivered, total_outgoing = row[7:10]
+		self.assertEqual((consumed, delivered, total_outgoing), (10, 7, 17))
