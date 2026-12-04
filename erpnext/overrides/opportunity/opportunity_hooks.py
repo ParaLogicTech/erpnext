@@ -156,7 +156,8 @@ def get_item_details(item_code: str | None):
 	}
 
 
-@frappe.whitelist()
+# Called by the customer app's website users
+@frappe.whitelist(allow_website=True)
 def create_quotation(
 	opportunity: str,
 	data: str | dict | None = None,
