@@ -129,6 +129,13 @@ class TestLoan(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "Cannot change repayment schedule for loan with interest",
 			loan.update_repayment_schedule)
 
+	def test_cancel(self):
+		loan = make_loan(self.other_applicant, "Personal Loan", 1000, "Repay Over Number of Periods", repayment_periods=2, submit=True)
+		loan.cancel()
+
+		self.assertEqual(frappe.db.get_value("Loan", loan.name, "status"), "Cancelled")
+		self.assertIn("Cancelled", loan.meta.get_options("status").split("\n"))
+
 	def test_disbursement(self):
 		loan = make_loan(self.other_applicant, "Personal Loan", 1000, "Repay Over Number of Periods", repayment_periods=2, submit=True)
 		self.assertEqual(loan.status, "Sanctioned")
