@@ -37,7 +37,7 @@ class LoanApplication(Document):
 				self.repayment_periods = math.ceil((math.log(self.repayment_amount) -
 					math.log(self.repayment_amount - min_repayment_amount)) / (math.log(1 + monthly_interest_rate)))
 			else:
-				self.repayment_periods = self.loan_amount / self.repayment_amount
+				self.repayment_periods = math.ceil(self.loan_amount / self.repayment_amount)
 
 		self.calculate_payable_amount()
 

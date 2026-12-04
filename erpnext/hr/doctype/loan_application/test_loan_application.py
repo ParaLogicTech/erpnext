@@ -5,6 +5,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from erpnext.hr.doctype.loan.test_loan import create_loan_type
 from erpnext.hr.doctype.loan_application.loan_application import make_loan
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 
@@ -58,6 +59,23 @@ class TestLoanApplication(FrappeTestCase):
 	def test_maximum_loan_amount(self):
 		self.assertRaisesRegex(frappe.ValidationError, "cannot exceed Maximum Loan Amount",
 			make_loan_application, self.other_applicant, "Home Loan", 500001, "Repay Over Number of Periods", repayment_periods=12)
+
+	def test_fixed_amount_repayment_periods(self):
+		create_loan_type("_Test 12% Loan", 500000, 12)
+		self.assertRaisesRegex(frappe.ValidationError, "Repayment Amount must be greater than 1000",
+			make_loan_application, self.other_applicant, "_Test 12% Loan", 100000, "Repay Fixed Amount per Period",
+			repayment_amount=1000)
+
+		loan_application = make_loan_application(self.other_applicant, "_Test 12% Loan", 100000, "Repay Fixed Amount per Period",
+			repayment_amount=10000)
+		self.assertEqual(loan_application.repayment_periods, 11)
+
+		create_loan_type("_Test Interest Free Loan", 500000, 0)
+		loan_application = make_loan_application(self.other_applicant, "_Test Interest Free Loan", 1000, "Repay Fixed Amount per Period",
+			repayment_amount=300)
+		loan_application.reload()
+		self.assertEqual(loan_application.repayment_periods, 4)
+		self.assertEqual((loan_application.total_payable_interest, loan_application.total_payable_amount), (0, 1000))
 
 	def test_make_loan(self):
 		loan_application = make_loan_application(self.other_applicant, "Home Loan", 100000, "Repay Over Number of Periods",
