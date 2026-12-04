@@ -681,11 +681,25 @@ class JournalEntry(AccountsController):
 
 	def set_amounts_in_company_currency(self):
 		for d in self.get("accounts"):
+			if self.is_base_currency_only_row(d):
+				continue
+
 			d.debit_in_account_currency = flt(d.debit_in_account_currency, d.precision("debit_in_account_currency"))
 			d.credit_in_account_currency = flt(d.credit_in_account_currency, d.precision("credit_in_account_currency"))
 
 			d.debit = flt(d.debit_in_account_currency * flt(d.exchange_rate), d.precision("debit"))
 			d.credit = flt(d.credit_in_account_currency * flt(d.exchange_rate), d.precision("credit"))
+
+	def is_base_currency_only_row(self, d):
+		# Exchange Rate Revaluation clears a balance left only in base currency with a row that has no amount in
+		# the account's currency, so its base amounts can't be worked out from that amount
+		return (
+			self.voucher_type == "Exchange Rate Revaluation"
+			and d.account_currency != self.company_currency
+			and not flt(d.debit_in_account_currency)
+			and not flt(d.credit_in_account_currency)
+			and (flt(d.debit) or flt(d.credit))
+		)
 
 	def set_exchange_rate(self):
 		for d in self.get("accounts"):

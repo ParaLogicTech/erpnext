@@ -103,6 +103,33 @@ class TestExchangeRateRevaluation(FrappeTestCase):
 		frappe.clear_document_cache("Company", self.company)
 		self.assertRaisesRegex(frappe.ValidationError, "Please set Unrealized Exchange Gain/Loss Account", revaluation.make_jv_entry)
 
+	def test_balance_left_only_in_base_currency(self):
+		# Invoiced at one rate and paid at another, which leaves nothing in the account's currency
+		self.make_entry(self.receivable, 100, 1.1, "Customer", self.customer)
+		self.make_entry(self.receivable, -100, 1.2, "Customer", self.customer)
+		set_exchange_rate(self.currency, self.company_currency, 1.2, nowdate())
+
+		revaluation = self.new_revaluation(nowdate())
+		revaluation.set("accounts", [d for d in revaluation.get_accounts_data() if d["account"] == self.receivable])
+		revaluation.insert()
+		self.assertEqual(
+			[(d.balance_in_account_currency, d.balance_in_base_currency, d.gain_loss) for d in revaluation.accounts],
+			[(0, -10, 10)],
+		)
+		revaluation.submit()
+
+		journal_entry = frappe.get_doc(revaluation.make_jv_entry())
+		journal_entry.cost_center = frappe.get_cached_value("Company", self.company, "cost_center")
+		journal_entry.submit()
+		self.assertEqual(sorted(
+			(d.account, d.debit_in_account_currency, d.credit_in_account_currency, d.debit, d.credit)
+			for d in journal_entry.accounts
+		), sorted([
+			(self.receivable, 0, 0, 10, 0),
+			(self.gain_loss_account, 0, 10, 0, 10),
+		]))
+		self.assertEqual(get_balance_on(self.receivable, party_type="Customer", party=self.customer, in_account_currency=False), 0)
+
 	def test_no_gain_or_loss(self):
 		self.make_entry(self.receivable, 100, 1.2, "Customer", self.customer)
 		set_exchange_rate(self.currency, self.company_currency, 1.2, nowdate())
