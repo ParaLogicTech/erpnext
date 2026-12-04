@@ -34,3 +34,14 @@ def check_is_system_user(user=None):
 	# e.g. desk form lookups that return stock or prices: portal (website) users have their own APIs
 	if not is_system_user(user):
 		frappe.throw(_("Not permitted"), exc=frappe.PermissionError)
+
+
+def check_website_user_fields(values, allowed_fields, user=None):
+	"""Methods that copy values from the request into a document: website users may only set the fields
+	listed for them; desk users and integrations may set any."""
+	if is_system_user(user):
+		return
+
+	not_allowed = sorted(set(values or {}) - set(allowed_fields))
+	if not_allowed:
+		frappe.throw(_("You are not permitted to set {0}").format(", ".join(not_allowed)), exc=frappe.PermissionError)

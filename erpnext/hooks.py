@@ -370,6 +370,9 @@ accounting_dimension_doctypes = [
 	"Subscription", "Subscription Plan",
 ]
 
+# Fields website users may set through create_quotation
+website_user_quotation_fields = ["transaction_type", "branch", "applies_to_item", "applies_to_serial_no"]
+
 # ERPNext doctypes for Global Search
 global_search_doctypes = {
 	"Default": [

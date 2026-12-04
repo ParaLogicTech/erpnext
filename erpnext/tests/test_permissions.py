@@ -3,7 +3,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.crm.crm_api import find_customer_or_lead
 from erpnext.overrides.opportunity.opportunity_hooks import create_quotation
-from erpnext.permissions import check_page_permission
+from erpnext.permissions import check_page_permission, check_website_user_fields
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.get_item_details import get_bin_details, get_item_details
 from erpnext.tests.utils import get_user_without_roles
@@ -38,3 +38,14 @@ class TestPermissions(FrappeTestCase):
 		frappe.set_user(website_user)
 		so.insert(ignore_permissions=True)
 		self.assertEqual(so.items[0].item_name, frappe.db.get_value("Item", so.items[0].item_code, "item_name"))
+
+	def test_website_user_fields(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		check_website_user_fields({"rate": 1}, ["branch"])
+
+		frappe.set_user(get_user_without_roles())
+		check_website_user_fields({"branch": "x"}, ["branch"])
+		self.assertRaises(frappe.PermissionError, check_website_user_fields, {"branch": "x", "rate": 1}, ["branch"])
+
+		# create_quotation refuses prices from website users before reading anything
+		self.assertRaises(frappe.PermissionError, create_quotation, "_Test Opportunity", {"discount_amount": 100})
