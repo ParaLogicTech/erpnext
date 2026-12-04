@@ -14,7 +14,7 @@ from erpnext.accounts.party import set_party_name_in_list
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
 from erpnext.accounts.utils import get_account_currency, get_additional_sales_invoice_no_fields
-from erpnext.permissions import check_gl_report_permission
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
@@ -413,11 +413,7 @@ def get_conditions(filters, accounting_dimensions):
 		else:
 			conditions.append("gle.finance_book in (%(finance_book)s)")
 
-	from frappe.desk.reportview import build_match_conditions
-	match_conditions = build_match_conditions("GL Entry")
-
-	if match_conditions:
-		match_conditions = match_conditions.replace("`tabGL Entry`", "gle")
+	if match_conditions := get_report_match_conditions("GL Entry", alias="gle"):
 		conditions.append(match_conditions)
 
 	if accounting_dimensions:
