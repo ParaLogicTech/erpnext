@@ -115,7 +115,7 @@
    "in_standard_filter": 1,
    "label": "Status",
    "no_copy": 1,
-   "options": "Draft\nSanctioned\nDisbursed\nRepaid/Closed",
+   "options": "Draft\nSanctioned\nDisbursed\nRepaid/Closed\nCancelled",
    "read_only": 1
   },
   {
@@ -302,7 +302,7 @@
  "grid_page_length": 500,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-21 03:21:04.671253",
+ "modified": "2026-12-04 06:46:16.582243",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Loan",

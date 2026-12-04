@@ -50,9 +50,10 @@ class Loan(AccountsController):
 
 	def make_repayment_schedule(self):
 		self.repayment_schedule = []
-		payment_date = self.repayment_start_date
 		balance_amount = self.loan_amount
 		while balance_amount > 0:
+			# From the start date, so a date at the end of a month doesn't drift after a shorter month
+			payment_date = add_months(self.repayment_start_date, len(self.repayment_schedule))
 			interest_amount = rounded(balance_amount * flt(self.rate_of_interest) / (12 * 100))
 			principal_amount = self.monthly_repayment_amount - interest_amount
 			balance_amount = rounded(balance_amount + interest_amount - self.monthly_repayment_amount)
@@ -69,8 +70,6 @@ class Loan(AccountsController):
 				"total_payment": total_payment,
 				"balance_loan_amount": balance_amount,
 			})
-			next_payment_date = add_months(payment_date, 1)
-			payment_date = next_payment_date
 
 	def set_repayment_period(self):
 		if self.repayment_method == "Repay Fixed Amount per Period":
@@ -201,33 +200,6 @@ class Loan(AccountsController):
 			from `tabGL Entry`
 			where account = %s and against_voucher_type = 'Loan' and against_voucher = %s and debit-credit > 0
 		""", (self.loan_account, self.name), as_dict=1)[0]
-
-	def make_jv_entry(self):
-		self.check_permission("write")
-		journal_entry = frappe.new_doc("Journal Entry")
-		journal_entry.voucher_type = "Bank Entry"
-		journal_entry.user_remark = _("Against Loan: {0}").format(self.name)
-		journal_entry.company = self.company
-		journal_entry.posting_date = nowdate()
-
-		account_amt_list = []
-
-		account_amt_list.append({
-			"account": self.loan_account,
-			"party_type": self.applicant_type,
-			"party": self.applicant,
-			"debit_in_account_currency": self.loan_amount,
-			"reference_type": "Loan",
-			"reference_name": self.name,
-			})
-		account_amt_list.append({
-			"account": self.payment_account,
-			"credit_in_account_currency": self.loan_amount,
-			"reference_type": "Loan",
-			"reference_name": self.name,
-			})
-		journal_entry.set("accounts", account_amt_list)
-		return journal_entry.as_dict()
 
 
 def validate_repayment_method(repayment_method, loan_amount, monthly_repayment_amount, repayment_periods):
