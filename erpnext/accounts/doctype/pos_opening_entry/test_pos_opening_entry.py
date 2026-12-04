@@ -80,14 +80,10 @@ class TestPOSOpeningEntry(FrappeTestCase):
 		self.assertEqual(details.balance_details, [{"mode_of_payment": "Cash", "type": "Cash"}])
 
 	def test_cashier(self):
-		user = frappe.get_doc({
-			"doctype": "User",
-			"email": "test_pos_opening_disabled@example.com",
-			"first_name": "_Test POS Opening",
-			"enabled": 0,
-		}).insert()
+		# Inserting a User can commit in CI, which ends the test's savepoint, so an existing one is disabled
+		frappe.db.set_value("User", "test1@example.com", "enabled", 0)
 		self.assertRaisesRegex(frappe.ValidationError, "is disabled",
-			make_opening_entry, self.profile, 0, user=user.name)
+			make_opening_entry, self.profile, 0, user="test1@example.com")
 
 		make_opening_entry(self.profile, 0)
 		self.assertRaisesRegex(frappe.ValidationError, "already Open for Cashier",
