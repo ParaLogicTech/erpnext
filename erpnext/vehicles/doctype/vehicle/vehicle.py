@@ -25,7 +25,7 @@ class Vehicle(Document):
 		"supplier", "supplier_name",
 		"purchase_document_type", "purchase_document_no", "purchase_date", "purchase_time", "purchase_rate",
 		"delivery_document_type", "delivery_document_no", "delivery_date", "delivery_time", "sales_invoice",
-		"warranty_status",
+		"warranty_status", "warranty_expiry_date",
 	]
 
 	_sync_fields: ClassVar[list[str]] = [
