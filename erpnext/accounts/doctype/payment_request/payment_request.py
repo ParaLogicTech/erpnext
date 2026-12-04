@@ -538,7 +538,6 @@ class PaymentRequest(AccountsController):
 				mode_of_payment=self.mode_of_payment,
 				is_pos=self.is_pos,
 				pos_profile=self.pos_profile,
-				ignore_permissions=True,
 			)
 		else:
 			from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -551,7 +550,6 @@ class PaymentRequest(AccountsController):
 				is_advance=self.is_advance_payment(self.reference_doctype),
 				is_pos=self.is_pos,
 				pos_profile=self.pos_profile,
-				ignore_permissions=True,
 			)
 
 		if not reference_no and submit:
@@ -593,15 +591,15 @@ class PaymentRequest(AccountsController):
 
 		if self.reference_doctype == "Sales Order":
 			from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
-			sales_invoice = make_sales_invoice(self.reference_name, ignore_permissions=True)
+			sales_invoice = make_sales_invoice(self.reference_name)
 		elif self.reference_doctype == "Proforma Invoice":
 			from erpnext.accounts.doctype.proforma_invoice.proforma_invoice import make_sales_invoice
-			sales_invoice = make_sales_invoice(self.reference_name, ignore_permissions=True)
+			sales_invoice = make_sales_invoice(self.reference_name)
 		else:
 			return
 
 		sales_invoice.flags.ignore_permissions = True
-		sales_invoice.set_advances(include_unallocated=False, ignore_permissions=True)
+		sales_invoice.set_advances(include_unallocated=False)
 		sales_invoice.insert()
 		sales_invoice.submit()
 

@@ -460,6 +460,7 @@ class MaterialRequest(BuyingController):
 	):
 		from erpnext.manufacturing.doctype.bom.bom import get_bom_items
 
+		frappe.has_permission("BOM", "read", bom, throw=True)
 		items = get_bom_items(bom, company, qty=qty, fetch_exploded=fetch_exploded)
 		for d in items:
 			d.warehouse = warehouse or self.set_warehouse or d.source_warehouse

@@ -292,7 +292,7 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 		let row = frappe.get_doc(cdt, cdn);
 		if (row.previous_sales_order) {
 			frappe.call({
-				method: "erpnext.selling.doctype.quotation.quotation.get_previous_order_details",
+				method: "erpnext.selling.doctype.quotation.quotation.get_previous_order_details_for_form",
 				args: {
 					sales_order: row.previous_sales_order,
 				},

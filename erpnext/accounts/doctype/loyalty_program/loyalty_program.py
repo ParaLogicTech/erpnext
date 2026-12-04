@@ -40,7 +40,6 @@ def get_loyalty_details(customer, loyalty_program, expiry_date=None, company=Non
 		return {"loyalty_points": 0, "total_spent": 0}
 
 
-@frappe.whitelist()
 def get_loyalty_program_details_with_points(
 	customer: str,
 	loyalty_program: str | None = None,
@@ -49,12 +48,8 @@ def get_loyalty_program_details_with_points(
 	silent: bool = False,
 	include_expired_entry: bool = False,
 	current_transaction_amount: float = 0,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		frappe.has_permission("Customer", "read", customer, throw=True)
-
-	lp_details = get_loyalty_program_details(customer, loyalty_program, silent=silent, ignore_permissions=True)
+	lp_details = get_loyalty_program_details(customer, loyalty_program, silent=silent)
 	loyalty_program_name = loyalty_program or lp_details.loyalty_program
 	if not loyalty_program_name:
 		return
@@ -81,15 +76,21 @@ def get_loyalty_program_details_with_points(
 
 
 @frappe.whitelist()
+def get_loyalty_program_details_for_form(
+	customer: str,
+	loyalty_program: str | None = None,
+	silent: bool = False,
+):
+	frappe.has_permission("Customer", "read", customer, throw=True)
+
+	return get_loyalty_program_details(customer=customer, loyalty_program=loyalty_program, silent=silent)
+
+
 def get_loyalty_program_details(
 	customer: str,
 	loyalty_program: str | None = None,
 	silent: bool = False,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		frappe.has_permission("Customer", "read", customer, throw=True)
-
 	lp_details = frappe._dict()
 
 	if not loyalty_program:
@@ -138,7 +139,7 @@ def validate_loyalty_points(ref_doc, points_to_redeem):
 
 	if loyalty_program and points_to_redeem:
 		loyalty_program_details = get_loyalty_program_details_with_points(ref_doc.customer, loyalty_program,
-			posting_date, ref_doc.company, ignore_permissions=True)
+			posting_date, ref_doc.company)
 
 		if points_to_redeem > loyalty_program_details.loyalty_points:
 			frappe.throw(_("You don't have enought Loyalty Points to redeem"))

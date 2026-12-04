@@ -18,7 +18,7 @@ frappe.ui.form.on("Tax Rule", "refresh", function(frm) {
 frappe.ui.form.on("Tax Rule", "customer", function(frm) {
 	if (frm.doc.customer) {
 		frappe.call({
-			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details",
+			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details_for_form",
 			args: {
 				"party": frm.doc.customer,
 				"party_type": "Customer",
@@ -37,7 +37,7 @@ frappe.ui.form.on("Tax Rule", "customer", function(frm) {
 frappe.ui.form.on("Tax Rule", "supplier", function(frm) {
 	if (frm.doc.supplier) {
 		frappe.call({
-			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details",
+			method: "erpnext.accounts.doctype.tax_rule.tax_rule.get_party_details_for_form",
 			args: {
 				"party": frm.doc.supplier,
 				"party_type": "Supplier",

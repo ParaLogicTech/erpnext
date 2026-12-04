@@ -106,6 +106,14 @@ class ExpenseClaim(AccountsController):
 		}
 
 	@frappe.whitelist()
+	def set_advances_for_form(self, include_unallocated: bool = True):
+		# frappe only checks read before a doc method, and an unsaved form can name any employee
+		check_form_permission(self.doctype)
+		if self.employee:
+			frappe.has_permission("Employee", "read", self.employee, throw=True)
+
+		return self.set_advances(include_unallocated)
+
 	def set_advances(self, include_unallocated: bool = True):
 		include_unallocated = cint(include_unallocated)
 
@@ -347,7 +355,7 @@ class ExpenseClaim(AccountsController):
 					frappe.throw(_("Row #{0}: Purchase Invoice must be selected for Expense Claim Type {1}")
 						.format(expense.idx, expense.expense_type))
 
-				details = get_purchase_invoice_details(expense.purchase_invoice, ignore_permissions=True)
+				details = get_purchase_invoice_details(expense.purchase_invoice)
 				expense.expense_account = details.account
 				expense.party_type = details.party_type
 				expense.party = details.party
@@ -436,10 +444,13 @@ def get_expense_claim_account(expense_claim_type: str, company: str):
 
 
 @frappe.whitelist()
-def get_purchase_invoice_details(purchase_invoice: str, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Expense Claim")
+def get_purchase_invoice_details_for_form(purchase_invoice: str):
+	check_form_permission("Expense Claim")
 
+	return get_purchase_invoice_details(purchase_invoice=purchase_invoice)
+
+
+def get_purchase_invoice_details(purchase_invoice: str):
 	details = frappe.db.get_value("Purchase Invoice", purchase_invoice,
 		["supplier", "credit_to", "letter_of_credit", "project"], as_dict=1)
 	if not details:

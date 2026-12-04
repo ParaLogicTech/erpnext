@@ -92,9 +92,12 @@ def get_party_bank_account(party_type: str, party: str, company: str):
 
 
 @frappe.whitelist()
-def get_bank_account_details(bank_account: str, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Payment Entry", "Bank Deposit Tool")
+def get_bank_account_details_for_form(bank_account: str):
+	check_form_permission("Payment Entry", "Bank Deposit Tool")
 
+	return get_bank_account_details(bank_account=bank_account)
+
+
+def get_bank_account_details(bank_account: str):
 	return frappe.db.get_value("Bank Account", bank_account,
 		["account", "suspense_account", "bank", "bank_account_no"], as_dict=1)

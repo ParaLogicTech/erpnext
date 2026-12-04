@@ -166,7 +166,7 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 		}
 
 		return frappe.call({
-			method: "erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher.get_receipt_details",
+			method: "erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher.get_receipt_details_for_form",
 			args: {
 				doctype: row.receipt_document_type,
 				docname: row.receipt_document,
@@ -188,7 +188,7 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 	get_advances() {
 		let me = this;
 		return me.frm.call({
-			method: "set_advances",
+			method: "set_advances_for_form",
 			doc: me.frm.doc,
 			callback: function(r, rt) {
 				refresh_field("advances");
@@ -200,7 +200,7 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 
 	make_payment_entry() {
 		return frappe.call({
-			method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry",
+			method: "erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry_for_form",
 			args: {
 				"dt": this.frm.doc.doctype,
 				"dn": this.frm.doc.name,

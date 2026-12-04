@@ -14,6 +14,7 @@ from erpnext.accounts.doctype.payment_entry.payment_entry import (
 	get_outstanding_reference_documents,
 	get_party_details,
 	get_payment_entry,
+	get_payment_entry_for_form,
 )
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 	make_purchase_invoice,
@@ -122,7 +123,7 @@ class TestPaymentEntry(FrappeTestCase):
 		so = make_sales_order()
 
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, get_payment_entry, "Sales Order", so.name)
+		self.assertRaises(frappe.PermissionError, get_payment_entry_for_form, "Sales Order", so.name)
 		self.assertRaises(frappe.PermissionError, get_payment_entry_against_order, "Sales Order", so.name)
 		frappe.set_user("Administrator")
 

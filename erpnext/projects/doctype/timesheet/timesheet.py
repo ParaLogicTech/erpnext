@@ -68,7 +68,7 @@ class Timesheet(Document):
 
 	def set_activity_cost(self, force=False):
 		for d in self.time_logs:
-			activity_cost = get_activity_cost(employee=self.employee, activity_type=d.activity_type, ignore_permissions=True)
+			activity_cost = get_activity_cost(employee=self.employee, activity_type=d.activity_type)
 			if not activity_cost:
 				continue
 
@@ -107,7 +107,6 @@ class Timesheet(Document):
 				employee=self.employee,
 				activity_type=d.activity_type,
 				fallback_to_default_cost=False,
-				ignore_permissions=True,
 			)
 			costing_rate = flt(activity_cost.get("costing_rate"))
 			if not costing_rate:
@@ -315,20 +314,30 @@ def make_salary_slip(source_name: str, target_doc: str | Document | None = None)
 		"working_hours": doc.total_hours,
 	})
 
-	target_doc.run_method("get_emp_and_leave_details")
+	target_doc.run_method("get_emp_and_leave_details_for_form")
 	return target_doc
 
 
 @frappe.whitelist()
+def get_activity_cost_for_form(
+	employee: str | None = None,
+	activity_type: str | None = None,
+	fallback_to_default_cost: bool = True,
+):
+	check_form_permission("Timesheet")
+
+	return get_activity_cost(
+		employee=employee,
+		activity_type=activity_type,
+		fallback_to_default_cost=fallback_to_default_cost,
+	)
+
+
 def get_activity_cost(
 	employee: str | None = None,
 	activity_type: str | None = None,
 	fallback_to_default_cost: bool = True,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		check_form_permission("Timesheet")
-
 	activity_cost = None
 
 	if employee and activity_type:

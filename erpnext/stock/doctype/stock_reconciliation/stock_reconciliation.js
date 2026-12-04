@@ -116,7 +116,7 @@ frappe.ui.form.on("Stock Reconciliation", {
 		var d = frappe.model.get_doc(cdt, cdn);
 		if (d.item_code) {
 			frappe.call({
-				method: "erpnext.stock.doctype.stock_reconciliation.stock_reconciliation.get_item_details",
+				method: "erpnext.stock.doctype.stock_reconciliation.stock_reconciliation.get_item_details_for_form",
 				args: {
 					item_args: {
 						name: frm.doc.name,

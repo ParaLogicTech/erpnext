@@ -315,7 +315,7 @@ class Task(NestedSet):
 			return
 
 		from erpnext.projects.doctype.timesheet.timesheet import get_activity_cost
-		activity_cost = get_activity_cost(employee=self.assigned_to, fallback_to_default_cost=False, ignore_permissions=True)
+		activity_cost = get_activity_cost(employee=self.assigned_to, fallback_to_default_cost=False)
 		costing_rate = flt(activity_cost.get("costing_rate"))
 		if not costing_rate:
 			frappe.throw(_("Cannot assign to {0} because Activity Cost is not assigned for this Employee yet").format(
@@ -596,7 +596,7 @@ def set_tasks_as_overdue():
 
 
 @frappe.whitelist()
-def make_timesheet(source_name: str, target_doc: str | Document | None = None, ignore_permissions: bool = False):
+def make_timesheet(source_name: str, target_doc: str | Document | None = None):
 	def set_missing_values(source, target):
 		target.append("time_logs", {
 			"hours": source.actual_time,
@@ -609,7 +609,7 @@ def make_timesheet(source_name: str, target_doc: str | Document | None = None, i
 		"Task": {
 			"doctype": "Timesheet",
 		},
-	}, target_doc, postprocess=set_missing_values, ignore_permissions=ignore_permissions)
+	}, target_doc, postprocess=set_missing_values)
 
 	return doclist
 

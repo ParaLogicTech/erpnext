@@ -37,7 +37,7 @@ class AssetValueAdjustment(Document):
 
 	def set_current_asset_value(self):
 		if not self.current_asset_value and self.asset:
-			self.current_asset_value = get_current_asset_value(self.asset, self.finance_book, ignore_permissions=True)
+			self.current_asset_value = get_current_asset_value(self.asset, self.finance_book)
 
 	def make_depreciation_entry(self):
 		asset = frappe.get_doc("Asset", self.asset)
@@ -111,10 +111,13 @@ class AssetValueAdjustment(Document):
 
 
 @frappe.whitelist()
-def get_current_asset_value(asset: str, finance_book: str | None = None, ignore_permissions: bool = False):
-	if not ignore_permissions:
-		check_form_permission("Asset Value Adjustment")
+def get_current_asset_value_for_form(asset: str, finance_book: str | None = None):
+	check_form_permission("Asset Value Adjustment")
 
+	return get_current_asset_value(asset=asset, finance_book=finance_book)
+
+
+def get_current_asset_value(asset: str, finance_book: str | None = None):
 	cond = {"parent": asset, "parenttype": "Asset"}
 	if finance_book:
 		cond.update({"finance_book": finance_book})

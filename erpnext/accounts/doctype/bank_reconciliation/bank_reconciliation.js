@@ -254,7 +254,7 @@ frappe.ui.form.on("Bank Reconciliation", {
 	get_opening_balance(frm) {
 		if (frm.doc.bank_account && frm.doc.from_date) {
 			return frappe.call({
-				method: "erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation.get_opening_balance",
+				method: "erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation.get_opening_balance_for_form",
 				args: {
 					bank_account: frm.doc.bank_account,
 					from_date: frm.doc.from_date,

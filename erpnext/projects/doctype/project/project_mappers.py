@@ -66,7 +66,7 @@ def make_sales_invoice_from_proforma(
 	bill_multiple_projects=None,
 ):
 	from erpnext.accounts.doctype.proforma_invoice.proforma_invoice import (
-		make_sales_invoice as invoice_from_proforma_invoice,
+		make_sales_invoice_for_form as invoice_from_proforma_invoice,
 	)
 
 	project = frappe.get_doc("Project", project_name)
@@ -328,7 +328,7 @@ def map_delivery_notes(target, project, only_items=False, skip_postprocess=False
 
 def map_sales_orders(target, project, only_items=False, skip_postprocess=False, bill_to_filter=None):
 	from erpnext.controllers.queries import _get_sales_orders_to_be_billed
-	from erpnext.selling.doctype.sales_order.sales_order import make_proforma_invoice, make_sales_invoice
+	from erpnext.selling.doctype.sales_order.sales_order import make_proforma_invoice, make_sales_invoice_for_form
 
 	filters = {"project": project.name}
 	if project.company:
@@ -370,7 +370,7 @@ def map_sales_orders(target, project, only_items=False, skip_postprocess=False, 
 				),
 			)
 		else:
-			target = make_sales_invoice(d.name,
+			target = make_sales_invoice_for_form(d.name,
 				target_doc=target,
 				only_items=d.only_items or only_items,
 				skip_postprocess=skip_postprocess,
@@ -768,6 +768,30 @@ def make_stock_entry(project_name: str, purpose: str | None):
 
 
 @frappe.whitelist()
+def make_payment_entry_for_form(
+	project_name: str,
+	customer: str | None = None,
+	bank_account: str | None = None,
+	bank_amount: float | None = None,
+	mode_of_payment: str | None = None,
+	is_pos: bool = False,
+	pos_profile: str | None = None,
+	is_refund: bool = False,
+):
+	frappe.has_permission("Payment Entry", "create", throw=True)
+
+	return make_payment_entry(
+		project_name=project_name,
+		customer=customer,
+		bank_account=bank_account,
+		bank_amount=bank_amount,
+		mode_of_payment=mode_of_payment,
+		is_pos=is_pos,
+		pos_profile=pos_profile,
+		is_refund=is_refund,
+	)
+
+
 def make_payment_entry(
 	project_name: str,
 	customer: str | None = None,
@@ -777,11 +801,7 @@ def make_payment_entry(
 	is_pos: bool = False,
 	pos_profile: str | None = None,
 	is_refund: bool = False,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		frappe.has_permission("Payment Entry", "create", throw=True)
-
 	project = frappe.get_doc("Project", project_name)
 
 	is_pos = cint(is_pos)
@@ -999,7 +1019,7 @@ def set_invoice_remarks(target_doc, project):
 
 
 def set_advances(target_doc, project):
-	target_doc.set_advances(against_project=project.name, ignore_permissions=True)
+	target_doc.set_advances(against_project=project.name)
 	if target_doc.advances:
 		target_doc.run_method("calculate_taxes_and_totals")
 

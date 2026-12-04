@@ -10,6 +10,7 @@ from erpnext.accounts.doctype.tax_rule.tax_rule import (
 	IncorrectCustomerGroup,
 	IncorrectSupplierType,
 	get_party_details,
+	get_party_details_for_form,
 	get_tax_template,
 )
 from erpnext.accounts.party import set_taxes
@@ -189,7 +190,7 @@ class TestTaxRule(FrappeTestCase):
 		self.assertEqual(details.shipping_city, "_Test Tax Rule City")
 
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, get_party_details, "_Test Supplier", "Supplier")
+		self.assertRaises(frappe.PermissionError, get_party_details_for_form, "_Test Supplier", "Supplier")
 		frappe.set_user("Administrator")
 
 	def test_set_taxes_for_users_who_cant_edit_tax_rules(self):

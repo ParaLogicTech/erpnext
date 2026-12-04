@@ -26,6 +26,7 @@ from erpnext.projects.doctype.task.task import (
 	start_task,
 )
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.tests.utils import get_user_without_roles
 
 EMPLOYEE = "_T-Employee-00001"
 OTHER_EMPLOYEE = "_T-Employee-00002"
@@ -206,6 +207,17 @@ class TestTask(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError) as cm:
 			reopen_task(task.name)
 		self.assertIn("Cannot reopen", str(cm.exception))
+
+	def test_assign_without_timesheet_permission(self):
+		# Assigning a task looks up the employee's activity cost, which the user's Timesheet permission doesn't limit
+		task = make_project_task(create_project(), assigned_to=None)
+		task.assigned_to = EMPLOYEE
+		task.flags.ignore_permissions = True
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		task.save()
+		self.assertEqual(task.assigned_to_name, "_Test Employee")
 
 	def test_cancel_and_reopen_task(self):
 		project = create_project()

@@ -19,6 +19,12 @@ def has_form_permission(*doctypes):
 	)
 
 
+def check_mapper_permission(source_doctype, source_name, target_doctype):
+	# What get_mapped_doc checks unless it's told to ignore permissions
+	frappe.has_permission(source_doctype, "read", source_name, throw=True)
+	frappe.has_permission(target_doctype, "create", throw=True)
+
+
 def check_page_permission(page):
 	if not has_page_permission(page):
 		page_title = frappe.db.get_value("Page", page, "title") or page

@@ -286,7 +286,7 @@ frappe.ui.form.on("Bank Deposit Tool", {
 	get_bank_account_details(frm) {
 		if (frm.events.bank_account) {
 			return frappe.call({
-				method: "erpnext.accounts.doctype.bank_account.bank_account.get_bank_account_details",
+				method: "erpnext.accounts.doctype.bank_account.bank_account.get_bank_account_details_for_form",
 				args: {
 					bank_account: frm.doc.bank_account,
 				},

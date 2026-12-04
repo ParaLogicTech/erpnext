@@ -1967,7 +1967,7 @@ def make_sales_invoice(
 		get_item_mapper_for_invoice,
 	)
 	from erpnext.selling.doctype.sales_order.sales_order import (
-		make_sales_invoice as make_sales_invoice_from_sales_order,
+		make_sales_invoice_for_form as make_sales_invoice_from_sales_order,
 	)
 
 	if isinstance(source_name, str):

@@ -1632,7 +1632,7 @@ def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
 		work_order = d.get("work_order")
 		qty = flt(d.get("finished_qty"))
 
-		make_stock_entry(work_order, "Manufacture", qty, args=args, auto_submit=True)
+		make_stock_entry_for_form(work_order, "Manufacture", qty, args=args, auto_submit=True)
 
 		frappe.publish_progress(
 			(i + 1) * 100 / len(work_orders),
@@ -1642,6 +1642,30 @@ def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
 
 
 @frappe.whitelist()
+def make_stock_entry_for_form(
+	work_order_id: str,
+	purpose: str,
+	qty: float | None = None,
+	process_loss_qty: float = 0,
+	use_alternative_item: bool = False,
+	job_card: str | None = None,
+	auto_submit: bool = False,
+	args: str | dict | None = None,
+):
+	frappe.has_permission("Work Order", "read", work_order_id, throw=True)
+
+	return make_stock_entry(
+		work_order_id,
+		purpose,
+		qty=qty,
+		process_loss_qty=process_loss_qty,
+		use_alternative_item=use_alternative_item,
+		job_card=job_card,
+		auto_submit=auto_submit,
+		args=args,
+	)
+
+
 def make_stock_entry(
 	work_order_id: str,
 	purpose: str,
@@ -1666,7 +1690,6 @@ def make_stock_entry(
 	)
 
 	work_order = frappe.get_doc("Work Order", work_order_id, for_update=for_submit)
-	work_order.check_permission("read")
 	if not work_order.skip_transfer and not frappe.db.get_value("Warehouse", work_order.wip_warehouse, "is_group", cache=1):
 		wip_warehouse = work_order.wip_warehouse
 	else:

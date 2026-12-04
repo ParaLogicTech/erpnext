@@ -22,13 +22,30 @@ class ItemTemplateCannotHaveStock(frappe.ValidationError):
 
 
 @frappe.whitelist()
+def get_variant_for_form(
+	template: str,
+	args: str | dict | None = None,
+	variant: str | None = None,
+	manufacturer: str | None = None,
+	manufacturer_part_no: str | None = None,
+):
+	frappe.has_permission("Item", "read", template, throw=True)
+
+	return get_variant(
+		template=template,
+		args=args,
+		variant=variant,
+		manufacturer=manufacturer,
+		manufacturer_part_no=manufacturer_part_no,
+	)
+
+
 def get_variant(
 	template: str,
 	args: str | dict | None = None,
 	variant: str | None = None,
 	manufacturer: str | None = None,
 	manufacturer_part_no: str | None = None,
-	ignore_permissions: bool = False,
 ):
 	"""Validates Attributes and their Values, then looks for an exactly
 		matching Item Variant
@@ -37,8 +54,6 @@ def get_variant(
 		:param args: A dictionary with "Attribute" as key and "Attribute Value" as value
 	"""
 	item_template = frappe.get_doc("Item", template)
-	if not ignore_permissions:
-		item_template.check_permission("read")
 
 	if item_template.variant_based_on == "Manufacturer" and manufacturer:
 		return make_variant_based_on_manufacturer(item_template, manufacturer,
@@ -175,13 +190,17 @@ def find_variant(template, args, variant_item_code=None):
 
 
 @frappe.whitelist()
-def create_variant(item: str, args: str | dict, ignore_permissions: bool = False):
+def create_variant_for_form(item: str, args: str | dict):
+	frappe.has_permission("Item", "read", item, throw=True)
+
+	return create_variant(item=item, args=args)
+
+
+def create_variant(item: str, args: str | dict):
 	if isinstance(args, str):
 		args = json.loads(args)
 
 	template = frappe.get_doc("Item", item)
-	if not ignore_permissions:
-		template.check_permission("read")
 	variant = frappe.new_doc("Item")
 	variant.variant_based_on = "Item Attribute"
 	variant_attributes = []
@@ -228,8 +247,8 @@ def create_multiple_variants(item, args):
 	args_set = generate_keyed_value_combinations(args)
 
 	for attribute_values in args_set:
-		if not get_variant(item, args=attribute_values, ignore_permissions=True):
-			variant = create_variant(item, attribute_values, ignore_permissions=True)
+		if not get_variant(item, args=attribute_values):
+			variant = create_variant(item, attribute_values)
 			variant.save()
 			count += 1
 
@@ -385,15 +404,13 @@ def create_variant_doc_for_quick_entry(template: str, args: str):
 	variant_based_on = frappe.db.get_value("Item", template, "variant_based_on")
 	args = json.loads(args)
 	if variant_based_on == "Manufacturer":
-		# args come from the request: don't let them turn off get_variant's check
-		args.pop("ignore_permissions", None)
-		variant = get_variant(template, **args)
+		variant = get_variant_for_form(template, **args)
 	else:
-		existing_variant = get_variant(template, args)
+		existing_variant = get_variant_for_form(template, args)
 		if existing_variant:
 			return existing_variant
 		else:
-			variant = create_variant(template, args=args)
+			variant = create_variant_for_form(template, args=args)
 			variant.name = variant.item_code
 			validate_item_variant_attributes(variant, args)
 	return variant.as_dict()

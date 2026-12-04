@@ -9,6 +9,7 @@ from frappe.utils import cint, flt
 
 from erpnext.accounts.utils import get_balance_on_voucher
 from erpnext.controllers.selling_controller import SellingController
+from erpnext.permissions import check_mapper_permission
 
 
 class ProformaInvoice(SellingController):
@@ -266,10 +267,29 @@ class ProformaInvoice(SellingController):
 
 
 @frappe.whitelist()
+def make_sales_invoice_for_form(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	only_items: bool | None = None,
+	skip_postprocess: bool = False,
+	do_not_map_bill_to: bool = False,
+	set_advances: bool = True,
+):
+	check_mapper_permission("Proforma Invoice", source_name, "Sales Invoice")
+
+	return make_sales_invoice(
+		source_name,
+		target_doc=target_doc,
+		only_items=only_items,
+		skip_postprocess=skip_postprocess,
+		do_not_map_bill_to=do_not_map_bill_to,
+		set_advances=set_advances,
+	)
+
+
 def make_sales_invoice(
 	source_name: str,
 	target_doc: str | Document | None = None,
-	ignore_permissions: bool = False,
 	only_items: bool | None = None,
 	skip_postprocess: bool = False,
 	do_not_map_bill_to: bool = False,
@@ -282,7 +302,6 @@ def make_sales_invoice(
 	set_advances = cint(set_advances)
 
 	def postprocess(source, target):
-		target.flags.ignore_permissions = ignore_permissions
 		target.ignore_pricing_rule = 1
 		target.update_stock = 0
 		target.run_method("postprocess_after_mapping")
@@ -291,7 +310,6 @@ def make_sales_invoice(
 			target.set_advances(
 				include_unallocated=True if target.project else False,
 				against_project=target.project,
-				ignore_permissions=True,
 			)
 			if target.advances:
 				target.run_method("calculate_taxes_and_totals")
@@ -334,7 +352,7 @@ def make_sales_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=ignore_permissions,
+		ignore_permissions=True,
 		postprocess=postprocess if not skip_postprocess else None,
 		explicit_child_tables=only_items,
 	)

@@ -1158,7 +1158,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 	make_payment_entry(customer, is_refund) {
 		this.frm.check_if_unsaved();
 		return frappe.call({
-			method: "erpnext.projects.doctype.project.project_mappers.make_payment_entry",
+			method: "erpnext.projects.doctype.project.project_mappers.make_payment_entry_for_form",
 			args: {
 				"project_name": this.frm.doc.name,
 				"customer": customer,

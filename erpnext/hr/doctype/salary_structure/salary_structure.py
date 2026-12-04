@@ -7,6 +7,8 @@ from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, cstr, flt
 
+from erpnext.permissions import check_mapper_permission
+
 
 class SalaryStructure(Document):
 	def validate(self):
@@ -150,6 +152,29 @@ def get_existing_assignments(employees, salary_structure, from_date):
 
 
 @frappe.whitelist()
+def make_salary_slip_for_form(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	employee: str | None = None,
+	as_print: bool = False,
+	print_format: str | None = None,
+	for_preview: bool = False,
+):
+	# The slip is worked out from the employee's own salary assignment
+	if employee:
+		frappe.has_permission("Employee", "read", employee, throw=True)
+	check_mapper_permission("Salary Structure", source_name, "Salary Slip")
+
+	return make_salary_slip(
+		source_name,
+		target_doc=target_doc,
+		employee=employee,
+		as_print=as_print,
+		print_format=print_format,
+		for_preview=for_preview,
+	)
+
+
 def make_salary_slip(
 	source_name: str,
 	target_doc: str | Document | None = None,
@@ -157,12 +182,7 @@ def make_salary_slip(
 	as_print: bool = False,
 	print_format: str | None = None,
 	for_preview: bool = False,
-	ignore_permissions: bool = False,
 ):
-	# The slip is worked out from the employee's own salary assignment
-	if employee and not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
-
 	def postprocess(source, target):
 		if employee:
 			employee_details = frappe.db.get_value("Employee", employee,
@@ -182,7 +202,7 @@ def make_salary_slip(
 				"name": "salary_structure",
 			},
 		},
-	}, target_doc, postprocess, ignore_child_tables=True, ignore_permissions=ignore_permissions)
+	}, target_doc, postprocess, ignore_child_tables=True, ignore_permissions=True)
 
 	if cint(as_print):
 		doc.name = "Preview for {0}".format(employee)

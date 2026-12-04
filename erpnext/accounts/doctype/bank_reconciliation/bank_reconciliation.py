@@ -80,7 +80,7 @@ class BankReconciliation(Document):
 			self.append("payment_entries", row)
 
 	def set_summary_values(self):
-		self.opening_balance = get_opening_balance(self.bank_account, self.from_date)
+		self.opening_balance = get_opening_balance_for_form(self.bank_account, self.from_date)
 		self.last_clearance_date = get_last_clearance_date(self.bank_account)
 
 		cleared_entries = []
@@ -538,12 +538,18 @@ class BankReconciliation(Document):
 
 
 @frappe.whitelist()
+def get_opening_balance_for_form(bank_account: str | None, from_date: str | datetime.date | None):
+	if bank_account:
+		frappe.has_permission("Bank Account", "read", bank_account, throw=True)
+
+	return get_opening_balance(bank_account, from_date)
+
+
 def get_opening_balance(bank_account: str | None, from_date: str | datetime.date | None):
 	if not bank_account or not from_date:
 		return 0
 
 	bank_account_doc = frappe.get_cached_doc("Bank Account", bank_account)
-	bank_account_doc.check_permission("read")
 	account = bank_account_doc.account
 	suspense_account = bank_account_doc.suspense_account
 

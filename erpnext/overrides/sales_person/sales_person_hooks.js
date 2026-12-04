@@ -41,7 +41,7 @@ frappe.ui.form.on("Sales Person", {
 	employee: function(frm) {
 		frm.events.set_employee_fields_read_only(frm);
 		return frappe.call({
-			method: "erpnext.overrides.sales_person.sales_person_hooks.get_employee_details",
+			method: "erpnext.overrides.sales_person.sales_person_hooks.get_employee_details_for_form",
 			args: {
 				employee: frm.doc.employee,
 			},

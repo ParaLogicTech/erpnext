@@ -16,6 +16,7 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import update_linked_d
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.transaction_controller import get_default_taxes_and_charges
 from erpnext.manufacturing.doctype.production_plan.production_plan import get_items_for_material_requests
+from erpnext.permissions import check_mapper_permission
 from erpnext.selling.doctype.customer.customer import check_credit_limit
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
@@ -1450,10 +1451,31 @@ def postprocess_packing_slip_from_sales_order(source, target):
 
 
 @frappe.whitelist()
+def make_sales_invoice_for_form(
+	source_name: str | Document,
+	target_doc: str | Document | None = None,
+	only_items: bool | None = None,
+	skip_item_mapping: bool = False,
+	skip_postprocess: bool = False,
+	item_condition: Callable | None = None,
+	update_item: Callable | None = None,
+):
+	check_mapper_permission("Sales Order", source_name, "Sales Invoice")
+
+	return make_sales_invoice(
+		source_name,
+		target_doc=target_doc,
+		only_items=only_items,
+		skip_item_mapping=skip_item_mapping,
+		skip_postprocess=skip_postprocess,
+		item_condition=item_condition,
+		update_item=update_item,
+	)
+
+
 def make_sales_invoice(
 	source_name: str | Document,
 	target_doc: str | Document | None = None,
-	ignore_permissions: bool = False,
 	only_items: bool | None = None,
 	skip_item_mapping: bool = False,
 	skip_postprocess: bool = False,
@@ -1465,7 +1487,6 @@ def make_sales_invoice(
 
 	def postprocess(source, target):
 		target.ignore_pricing_rule = 1
-		target.flags.ignore_permissions = ignore_permissions
 		target.run_method("postprocess_after_mapping", reset_taxes=True)
 		target.run_method("auto_select_batches_based_on_purchase_and_production")
 
@@ -1474,7 +1495,7 @@ def make_sales_invoice(
 			target.redeem_loyalty_points = 1
 
 		if target.get("allocate_advances_automatically"):
-			target.set_advances(ignore_permissions=True)
+			target.set_advances()
 
 	mapping = {
 		"Sales Order": {
@@ -1520,7 +1541,7 @@ def make_sales_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=ignore_permissions,
+		ignore_permissions=True,
 		explicit_child_tables=only_items,
 	)
 
@@ -1531,7 +1552,6 @@ def make_sales_invoice(
 def make_proforma_invoice(
 	source_name: str | Document,
 	target_doc: str | Document | None = None,
-	ignore_permissions: bool = False,
 	only_items: bool | None = None,
 	skip_item_mapping: bool = False,
 	skip_postprocess: bool = False,
@@ -1543,7 +1563,6 @@ def make_proforma_invoice(
 
 	def postprocess(source, target):
 		target.ignore_pricing_rule = 1
-		target.flags.ignore_permissions = ignore_permissions
 		target.run_method("postprocess_after_mapping", reset_taxes=True)
 
 	mapping = {
@@ -1589,7 +1608,6 @@ def make_proforma_invoice(
 		source_name,
 		mapping,
 		target_doc=target_doc,
-		ignore_permissions=ignore_permissions,
 		explicit_child_tables=only_items,
 	)
 

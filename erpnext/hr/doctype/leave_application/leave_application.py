@@ -263,10 +263,9 @@ class LeaveApplication(Document):
 			self.half_day = 0
 			self.half_day_date = None
 
-			self.total_late_days = get_number_of_late_days(self.employee, self.from_date, self.to_date,
-				ignore_permissions=True)
+			self.total_late_days = get_number_of_late_days(self.employee, self.from_date, self.to_date)
 			self.total_late_deduction = get_number_of_leave_days(self.employee, self.leave_type,
-				self.from_date, self.to_date, self.half_day, self.half_day_date, late_deduction=1, ignore_permissions=True)
+				self.from_date, self.to_date, self.half_day, self.half_day_date, late_deduction=1)
 
 			if not self.total_leave_days:
 				self.total_leave_days = self.total_late_deduction
@@ -279,7 +278,7 @@ class LeaveApplication(Document):
 
 		if not is_lwp(self.leave_type):
 			self.leave_balance = get_leave_balance_on(self.employee, self.leave_type, self.from_date, self.to_date,
-				consider_all_leaves_in_the_allocation_period=True, ignore_permissions=True)
+				consider_all_leaves_in_the_allocation_period=True)
 
 	def validate_leave_overlap(self):
 		if not self.name:
@@ -499,6 +498,30 @@ def get_allocation_expiry(employee, leave_type, to_date, from_date):
 
 
 @frappe.whitelist()
+def get_number_of_leave_days_for_form(
+	employee: str,
+	leave_type: str,
+	from_date: str | datetime.date,
+	to_date: str | datetime.date,
+	half_day: bool | None = None,
+	half_day_date: str | datetime.date | None = None,
+	late_deduction: bool | None = None,
+	holiday_list: str | None = None,
+):
+	frappe.has_permission("Employee", "read", employee, throw=True)
+
+	return get_number_of_leave_days(
+		employee=employee,
+		leave_type=leave_type,
+		from_date=from_date,
+		to_date=to_date,
+		half_day=half_day,
+		half_day_date=half_day_date,
+		late_deduction=late_deduction,
+		holiday_list=holiday_list,
+	)
+
+
 def get_number_of_leave_days(
 	employee: str,
 	leave_type: str,
@@ -508,7 +531,6 @@ def get_number_of_leave_days(
 	half_day_date: str | datetime.date | None = None,
 	late_deduction: bool | None = None,
 	holiday_list: str | None = None,
-	ignore_permissions: bool = False,
 ):
 	half_day = cint(half_day)
 	late_deduction = cint(late_deduction)
@@ -516,7 +538,7 @@ def get_number_of_leave_days(
 	number_of_days = 0
 
 	if cint(late_deduction):
-		late_days = get_number_of_late_days(employee, from_date, to_date, ignore_permissions=ignore_permissions)
+		late_days = get_number_of_late_days(employee, from_date, to_date)
 		leave_policy = get_employee_leave_policy(employee)
 		late_lwp = leave_policy.get_lwp_from_late_days(late_days) if leave_policy else 0
 		number_of_days = late_lwp
@@ -538,15 +560,21 @@ def get_number_of_leave_days(
 
 
 @frappe.whitelist()
+def get_number_of_late_days_for_form(
+	employee: str,
+	from_date: str | datetime.date,
+	to_date: str | datetime.date,
+):
+	frappe.has_permission("Employee", "read", employee, throw=True)
+
+	return get_number_of_late_days(employee=employee, from_date=from_date, to_date=to_date)
+
+
 def get_number_of_late_days(
 	employee: str,
 	from_date: str | datetime.date,
 	to_date: str | datetime.date,
-	ignore_permissions: bool = False,
 ):
-	if not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
-
 	late_days = frappe.db.sql("""
 		SELECT count(name)
 		FROM `tabAttendance`
@@ -580,7 +608,7 @@ def get_leave_details(employee: str, date: str | datetime.date):
 		}, "SUM(total_leaves_allocated)") or 0
 
 		remaining_leaves = get_leave_balance_on(employee, d, date, to_date=allocation.to_date,
-			consider_all_leaves_in_the_allocation_period=True, ignore_permissions=True)
+			consider_all_leaves_in_the_allocation_period=True)
 
 		end_date = allocation.to_date
 		leaves_taken = get_leaves_for_period(employee, d, allocation.from_date, end_date) * -1
@@ -602,13 +630,30 @@ def get_leave_details(employee: str, date: str | datetime.date):
 
 
 @frappe.whitelist()
+def get_leave_balance_on_for_form(
+	employee: str,
+	leave_type: str,
+	date: str | datetime.date,
+	to_date: str | datetime.date | None = None,
+	consider_all_leaves_in_the_allocation_period: bool = False,
+):
+	frappe.has_permission("Employee", "read", employee, throw=True)
+
+	return get_leave_balance_on(
+		employee=employee,
+		leave_type=leave_type,
+		date=date,
+		to_date=to_date,
+		consider_all_leaves_in_the_allocation_period=consider_all_leaves_in_the_allocation_period,
+	)
+
+
 def get_leave_balance_on(
 	employee: str,
 	leave_type: str,
 	date: str | datetime.date,
 	to_date: str | datetime.date | None = None,
 	consider_all_leaves_in_the_allocation_period: bool = False,
-	ignore_permissions: bool = False,
 ):
 	"""
 		Returns leave balance till date
@@ -618,9 +663,6 @@ def get_leave_balance_on(
 		:param to_date: future date to check for allocation expiry
 		:param consider_all_leaves_in_the_allocation_period: consider all leaves taken till the allocation end date
 	"""
-	if not ignore_permissions:
-		frappe.has_permission("Employee", "read", employee, throw=True)
-
 	if not to_date:
 		to_date = nowdate()
 
@@ -738,7 +780,7 @@ def get_leaves_for_period(employee, leave_type, from_date, to_date, do_not_skip_
 
 			leave_days += get_number_of_leave_days(employee, leave_type,
 				leave_entry.from_date, leave_entry.to_date, half_day, half_day_date,
-				late_deduction=leave_entry.is_late_deduction, holiday_list=leave_entry.holiday_list, ignore_permissions=True) * -1
+				late_deduction=leave_entry.is_late_deduction, holiday_list=leave_entry.holiday_list) * -1
 
 	return leave_days
 

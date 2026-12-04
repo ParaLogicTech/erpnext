@@ -288,7 +288,7 @@ frappe.ui.form.on("Stock Entry", {
 		var child = locals[cdt][cdn];
 		if (!child.bom_no) {
 			frappe.call({
-				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
+				method: "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details_for_form",
 				args: {
 					"warehouse_args": {
 						"item_code": child.item_code,

@@ -72,9 +72,17 @@ runs. So each method checks what it returns or changes:
 The helpers are in `erpnext/permissions.py`: a `has_…`/`is_…` check and a `check_…` that throws. Apps above erpnext
 use them too.
 
-A method that checks takes `ignore_permissions: bool = False`. frappe strips that argument from requests, so only
-Python can set it, and Python callers in every app pass `ignore_permissions=True`. This holds for doc methods too:
-the fork's frappe strips the argument from doc method requests as well (upstream frappe doesn't). Don't read other flags from
-`frappe.local.form_dict` or the arguments: the client controls them. Throw with `frappe.throw(_("…"),
-exc=frappe.PermissionError)` for custom rules and `frappe.has_permission(…, throw=True)` for doctypes. Methods that
-only Python calls aren't whitelisted.
+Python code calls plain functions, and clients call APIs. A whitelisted method that only clients call keeps its name
+and checks for itself. When Python also needs what it does, the work goes into a plain function that isn't
+whitelisted, so Python callers (other methods, a document's own save, background jobs, other apps) never run checks
+meant for requests, and the API becomes a wrapper next to it that checks, then calls the plain function. The wrapper
+is named for its caller: `<name>_for_form` (a form script, its buttons and doc methods), `<name>_for_page` (a desk
+page), `<name>_for_portal` (website users, with `allow_website=True`), `<name>_for_report` (a report's buttons or
+filters) or `<name>_api` (external integrations). Python calls a wrapper only when it acts for the user and wants
+their check, e.g. Project billing several Sales Orders through `make_sales_invoice_for_form`. A mapper's plain
+function passes `ignore_permissions=True` to `get_mapped_doc`, and its wrapper calls `check_mapper_permission` (read
+on the source, create on the target).
+
+Don't take an `ignore_permissions` argument, and don't read other flags from `frappe.local.form_dict` or the
+arguments: the client controls them. Throw with `frappe.throw(_("…"), exc=frappe.PermissionError)` for custom rules
+and `frappe.has_permission(…, throw=True)` for doctypes.

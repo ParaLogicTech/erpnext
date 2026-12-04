@@ -310,7 +310,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		var me = this;
 
 		erpnext.utils.map_current_doc({
-			method: "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice",
+			method: "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice_for_form",
 			source_doctype: "Sales Order",
 			target: me.frm,
 			setters: [
@@ -423,7 +423,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		let me = this;
 
 		erpnext.utils.map_current_doc({
-			method: "erpnext.accounts.doctype.proforma_invoice.proforma_invoice.make_sales_invoice",
+			method: "erpnext.accounts.doctype.proforma_invoice.proforma_invoice.make_sales_invoice_for_form",
 			source_doctype: "Proforma Invoice",
 			target: me.frm,
 			setters: [
@@ -995,7 +995,7 @@ frappe.ui.form.on("Sales Invoice", {
 
 	project: function(frm) {
 		frm.call({
-			method: "add_timesheet_data",
+			method: "add_timesheet_data_for_form",
 			doc: frm.doc,
 			callback: function(r, rt) {
 				refresh_field(["timesheets"]);
@@ -1033,7 +1033,7 @@ frappe.ui.form.on("Sales Invoice", {
 	get_loyalty_details: function(frm) {
 		if (frm.doc.customer && frm.doc.redeem_loyalty_points) {
 			frappe.call({
-				method: "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details",
+				method: "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_for_form",
 				args: {
 					"customer": frm.doc.customer,
 					"loyalty_program": frm.doc.loyalty_program,

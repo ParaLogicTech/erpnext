@@ -690,7 +690,6 @@ def get_projects_to_be_billed(
 	page_len: int = 0,
 	filters: dict | None = None,
 	as_dict: bool = True,
-	ignore_permissions: bool = False,
 ):
 
 	# Build Filters
@@ -760,8 +759,8 @@ def get_projects_to_be_billed(
 	""".format(
 		fields=select_fields,
 		key=searchfield,
-		fcond=get_filters_cond(doctype, project_filters, [], ignore_permissions=ignore_permissions),
-		mcond="" if ignore_permissions else get_match_cond(doctype),
+		fcond=get_filters_cond(doctype, project_filters, []),
+		mcond=get_match_cond(doctype),
 		limit=limit,
 		txt="%(txt)s",
 	), {"txt": ("%%%s%%" % txt), "project_names": project_names}, as_dict=as_dict)
