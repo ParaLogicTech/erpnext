@@ -149,6 +149,56 @@ class TestSalarySlip(FrappeTestCase):
 		self.assertEqual(ss.total_loan_repayment, 582)
 		self.assertEqual(ss.net_pay, (flt(ss.gross_pay) - (flt(ss.total_deduction) + flt(ss.total_loan_repayment))))
 
+		loan.reload()
+		self.assertEqual([d.paid for d in loan.repayment_schedule[:2]], [1, 0])
+		self.assertEqual(loan.total_amount_paid, 582)
+
+		ss.cancel()
+		loan.reload()
+		self.assertEqual(loan.repayment_schedule[0].paid, 0)
+		self.assertEqual(loan.total_amount_paid, 0)
+
+	@change_settings("HR Settings", {"show_upcoming_loans_in_salary_slips": 1})
+	def test_upcoming_loan_repayment(self):
+		from erpnext.hr.doctype.loan.test_loan import create_loan_type, make_loan
+		applicant = make_employee("test_upcoming_loan@salary.com")
+		create_loan_type("Car Loan", 500000, 6.4)
+		loan = make_loan(applicant, "Car Loan", 11000, "Repay Over Number of Periods", repayment_periods=20,
+			repayment_start_date=add_months(nowdate(), 2))
+		loan.repay_from_salary = 1
+		loan.submit()
+		first_row = loan.repayment_schedule[0]
+
+		# The next repayment is shown, but not deducted
+		ss = make_employee_salary_slip("test_upcoming_loan@salary.com", "Monthly")
+		self.assertEqual(
+			[(d.loan, d.repayment_amount, d.principal_amount, d.loan_repayment_date) for d in ss.loans],
+			[(loan.name, 0, first_row.principal_amount, getdate(first_row.payment_date))],
+		)
+		self.assertEqual(ss.total_loan_repayment, 0)
+
+		ss.submit()
+		self.assertEqual(frappe.db.get_value("Repayment Schedule", first_row.name, "paid"), 0)
+
+		ss.cancel()
+		ss.delete()
+		frappe.db.set_single_value("HR Settings", "show_upcoming_loans_in_salary_slips", 0)
+		ss = make_employee_salary_slip("test_upcoming_loan@salary.com", "Monthly")
+		self.assertEqual(ss.loans, [])
+
+	def test_additional_salary_link(self):
+		from erpnext.hr.doctype.additional_salary.test_additional_salary import make_additional_salary
+		employee = make_employee("test_additional_salary_link@salary.com")
+		frappe.db.delete("Additional Salary", {"employee": employee})
+		additional_salary = make_additional_salary(employee, "Basic Salary", 100, nowdate())
+
+		ss = make_employee_salary_slip("test_additional_salary_link@salary.com", "Monthly")
+		ss.submit()
+		self.assertEqual(frappe.db.get_value("Additional Salary", additional_salary.name, "salary_slip"), ss.name)
+
+		ss.cancel()
+		self.assertIsNone(frappe.db.get_value("Additional Salary", additional_salary.name, "salary_slip"))
+
 	def test_payroll_frequency(self):
 		fiscal_year = get_fiscal_year(nowdate(), company=erpnext.get_default_company())[0]
 		month = "%02d" % getdate(nowdate()).month
