@@ -10,13 +10,14 @@ from erpnext.accounts.party import (
 	PartyDisabled,
 	PartyFrozen,
 	_get_contact_details,
-	_get_party_details,
 	get_dashboard_info,
 	get_default_price_list,
 	get_goodwill_account_details,
 	get_party_account,
 	get_party_account_details,
 	get_party_cost_center,
+	get_party_details,
+	get_party_details_for_form,
 	get_party_name,
 	get_payment_terms_template,
 	get_timeline_data,
@@ -24,6 +25,7 @@ from erpnext.accounts.party import (
 	set_taxes,
 	validate_party_frozen_disabled,
 )
+from erpnext.tests.utils import get_user_without_roles
 
 COMPANY = "_Test Company"
 CUSTOMER = "_Test Party Customer"
@@ -153,7 +155,7 @@ class TestParty(FrappeTestCase):
 		clear_caches()
 		self.assertEqual(get_goodwill_account_details(CUSTOMER, COMPANY), {"account": "Sales Expenses - _TC", "cost_center": "Main - _TC"})
 
-		details = _get_party_details("Customer", CUSTOMER, company=COMPANY, doctype="Sales Invoice", posting_date="2033-01-01")
+		details = get_party_details("Customer", CUSTOMER, company=COMPANY, doctype="Sales Invoice", posting_date="2033-01-01")
 		self.assertEqual((details.is_goodwill_invoice, details.write_off_account, details.write_off_cost_center), (1, "Sales Expenses - _TC", "Main - _TC"))
 
 	def test_party_details(self):
@@ -161,7 +163,7 @@ class TestParty(FrappeTestCase):
 		self.customer.db_set("payment_terms", "_Test Payment Term Template")
 		clear_caches()
 
-		details = _get_party_details("Customer", CUSTOMER, company=COMPANY, doctype="Sales Order", posting_date="2033-01-01")
+		details = get_party_details("Customer", CUSTOMER, company=COMPANY, doctype="Sales Order", posting_date="2033-01-01")
 		self.assertEqual((details.customer_name, details.debit_to, details.currency, details.selling_price_list), (CUSTOMER, "Debtors - _TC", "INR", "Standard Selling"))
 		self.assertEqual(details.payment_terms_template, "_Test Payment Term Template")
 		self.assertEqual((details.sales_person, details.sales_team[0].sales_person, details.sales_team[0].allocated_percentage), ("_Test Sales Person", "_Test Sales Person", 100))
@@ -169,8 +171,56 @@ class TestParty(FrappeTestCase):
 
 		# Billed to a Letter of Credit
 		loc = frappe.get_doc({"doctype": "Letter of Credit", "letter_of_credit_number": "_TP-LC-1"}).insert()
-		details = _get_party_details("Supplier", "_Test Supplier", company=COMPANY, letter_of_credit=loc.name, doctype="Purchase Invoice")
+		details = get_party_details("Supplier", "_Test Supplier", company=COMPANY, letter_of_credit=loc.name, doctype="Purchase Invoice")
 		self.assertEqual(details.credit_to, "Letters of Credit - _TC")
+
+	def test_party_details_permission(self):
+		def make_address_and_contact(customer):
+			links = [{"link_doctype": "Customer", "link_name": customer}]
+			address = frappe.get_doc({
+				"doctype": "Address", "address_title": customer, "address_line1": "_Test Line", "city": "Lagos", "country": "Nigeria",
+				"is_primary_address": 1, "is_shipping_address": 1, "links": links,
+			}).insert()
+			contact = frappe.get_doc({"doctype": "Contact", "first_name": customer, "is_primary_contact": 1, "links": links}).insert()
+			return {"party_address": address.name, "shipping_address": address.name, "contact_person": contact.name}
+
+		own = make_address_and_contact(CUSTOMER)
+		others = make_address_and_contact("_Test Customer")
+		project = frappe.get_doc({"doctype": "Project", "project_name": "_Test Party Project", "customer": CUSTOMER}).insert()
+
+		user = get_user_without_roles()
+		frappe.share.add("Customer", CUSTOMER, user, read=1)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(user)
+
+		# The customer with its own address and contact, which need no Address or Contact permission
+		details = get_party_details_for_form("Customer", CUSTOMER, company=COMPANY, **own)
+		self.assertEqual((details.customer_name, details.contact_person), (CUSTOMER, own["contact_person"]))
+
+		# Not another customer, as the party or the bill-to
+		self.assertRaises(frappe.PermissionError, get_party_details_for_form, "Customer", "_Test Customer", company=COMPANY)
+		self.assertRaises(frappe.PermissionError, get_party_details_for_form, "Customer", CUSTOMER, company=COMPANY, bill_to="_Test Customer")
+
+		# Another customer's address and contact are replaced with the customer's own
+		details = get_party_details_for_form("Customer", CUSTOMER, company=COMPANY, **others)
+		self.assertEqual(
+			(details.customer_address, details.shipping_address_name, details.contact_person),
+			(own["party_address"], own["shipping_address"], own["contact_person"]),
+		)
+
+		# Documents save through the plain function, which doesn't check
+		self.assertEqual(get_party_details("Customer", CUSTOMER, company=COMPANY, bill_to="_Test Customer").bill_to_name, "_Test Customer")
+
+		# A bill-to customer the user can read, with its address and contact
+		frappe.set_user("Administrator")
+		frappe.share.add("Customer", "_Test Customer", user, read=1)
+		frappe.set_user(user)
+		details = get_party_details_for_form("Customer", CUSTOMER, company=COMPANY, bill_to="_Test Customer", **others)
+		self.assertEqual(details.contact_person, others["contact_person"])
+
+		# The project goes by the form rule (get_project_details_for_form), so one the user can't open is accepted
+		self.assertFalse(frappe.has_permission("Project", "read", project.name))
+		self.assertEqual(get_party_details_for_form("Customer", CUSTOMER, company=COMPANY, project=project.name).customer_name, CUSTOMER)
 
 	def test_price_list_and_payment_terms(self):
 		self.assertEqual(get_default_price_list("Customer", CUSTOMER), "Standard Selling")

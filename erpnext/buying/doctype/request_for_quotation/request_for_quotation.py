@@ -213,9 +213,12 @@ def get_supplier_contacts(doctype: str, txt: str, searchfield: str, start: int, 
 # This method is used to make supplier quotation from material request form.
 @frappe.whitelist()
 def make_supplier_quotation(source_name: str, for_supplier: str, target_doc: str | Document | None = None):
+	# The quotation is filled in with the supplier's details
+	frappe.has_permission("Supplier", "read", for_supplier, throw=True)
+
 	def postprocess(source, target_doc):
 		target_doc.supplier = for_supplier
-		args = get_party_details(party_type="Supplier", party=for_supplier, company=source.company, ignore_permissions=True)
+		args = get_party_details(party_type="Supplier", party=for_supplier, company=source.company)
 		target_doc.currency = args.currency or get_party_account_currency("Supplier", for_supplier, source.company)
 		target_doc.buying_price_list = args.buying_price_list or frappe.db.get_value("Buying Settings", None, "buying_price_list")
 		set_missing_values(source, target_doc)
