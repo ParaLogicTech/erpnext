@@ -51,7 +51,7 @@ class ServiceWarranty(AccountsController):
 		if not self.project:
 			return
 
-		details = get_project_details(frappe.get_cached_doc("Project", self.project), self.doctype)
+		details = get_project_details(self.project, self.doctype)
 		for field, value in details.items():
 			if self.meta.has_field(field):
 				self.set(field, value)

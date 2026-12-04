@@ -735,7 +735,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 	get_project_details() {
 		if (this.frm.doc.project) {
 			return frappe.call({
-				method: "erpnext.projects.doctype.project.project.get_project_details",
+				method: "erpnext.projects.doctype.project.project.get_project_details_for_form",
 				args: {
 					project: this.frm.doc.project,
 					doctype: this.frm.doc.doctype,
