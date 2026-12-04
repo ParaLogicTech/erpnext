@@ -18,18 +18,20 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 	def test_user_permissions(self):
 		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
 		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
-		make_invoice(1000, COST_CENTER)
+		other_si = make_invoice(1000, COST_CENTER)
 		si = make_invoice(100, OTHER_COST_CENTER)
-		# A payment from the other cost center against the permitted invoice
-		jv = make_journal_entry("Debtors - _TC", "_Test Bank - _TC", -40, cost_center=COST_CENTER, posting_date="2045-06-20", save=False)
-		jv.multi_currency = 0
-		jv.accounts[0].update({"party_type": "Customer", "party": "_Test Customer", "reference_type": "Sales Invoice", "reference_name": si.name})
-		jv.submit()
+		# Payments follow their invoice, whatever their own cost center, as in Accounts Receivable
+		make_payment(si, 40, COST_CENTER)
+		make_payment(other_si, 300, OTHER_COST_CENTER)
 
-		self.assertEqual(get_totals(), (1100, 40, 1060))
+		self.assertEqual(get_totals(), (1100, 340, 760))
 
 		make_restricted_user(self, ["Accounts Manager"], "Cost Center", OTHER_COST_CENTER)
 		self.assertEqual(get_totals(), (100, 40, 60))
+
+		# The Cost Center filter does the same
+		frappe.set_user("Administrator")
+		self.assertEqual(get_totals(cost_center=OTHER_COST_CENTER), (100, 40, 60))
 
 
 def make_invoice(rate, cost_center):
@@ -40,12 +42,20 @@ def make_invoice(rate, cost_center):
 	return si
 
 
-def get_totals():
+def make_payment(si, amount, cost_center):
+	jv = make_journal_entry("Debtors - _TC", "_Test Bank - _TC", -amount, cost_center=cost_center, posting_date="2045-06-20", save=False)
+	jv.multi_currency = 0
+	jv.accounts[0].update({"party_type": "Customer", "party": "_Test Customer", "reference_type": "Sales Invoice", "reference_name": si.name})
+	jv.submit()
+
+
+def get_totals(**filters):
 	data = execute(frappe._dict({
 		"company": "_Test Company",
 		"from_date": "2045-06-01",
 		"to_date": "2045-06-30",
 		"party": "_Test Customer",
+		**filters,
 	}))[1]
 	row = data[0]
 	return row.invoiced_amount, row.paid_amount, row.closing_balance - row.opening_balance

@@ -254,8 +254,9 @@ class PartyLedgerSummaryReport:
 		""", self.filters, as_dict=True)
 
 	def filter_gl_entries(self):
-		# The Cost Center filter and User Permissions pick vouchers. Entries against those vouchers count with them,
-		# e.g. a payment from another cost center against an invoice in the filtered one.
+		# The Cost Center filter and User Permissions follow the invoice, as in Accounts Receivable: an entry against
+		# another voucher (e.g. a payment against an invoice) counts where that voucher counts, whatever its own cost
+		# center. Other entries, and entries against vouchers without entries of their own (e.g. orders), go by their own.
 		if not self.filters.cost_center and not self.match_conditions:
 			return
 
@@ -269,16 +270,26 @@ class PartyLedgerSummaryReport:
 			if d.against_voucher and d.against_voucher_type:
 				return (d.against_voucher_type, d.against_voucher, d.account, d.party_type, d.party)
 
+		def is_against_other_voucher(d):
+			against_voucher_key = get_against_voucher_key(d)
+			return against_voucher_key and against_voucher_key != get_voucher_key(d)
+
 		def is_in_scope(gle):
 			if self.filters.cost_center and not (gle.cost_center and gle.cost_center in self.filters.cost_centers):
 				return False
 			return gle.get("is_permitted", 1)
 
-		vouchers_in_scope = {get_voucher_key(gle) for gle in self.gl_entries if is_in_scope(gle)}
-		self.gl_entries = [
-			gle for gle in self.gl_entries
-			if is_in_scope(gle) or get_against_voucher_key(gle) in vouchers_in_scope
-		]
+		own_entries = [gle for gle in self.gl_entries if not is_against_other_voucher(gle)]
+		vouchers_with_entries = {get_voucher_key(gle) for gle in own_entries}
+		vouchers_in_scope = {get_voucher_key(gle) for gle in own_entries if is_in_scope(gle)}
+
+		def is_included(gle):
+			against_voucher_key = get_against_voucher_key(gle)
+			if is_against_other_voucher(gle) and against_voucher_key in vouchers_with_entries:
+				return against_voucher_key in vouchers_in_scope
+			return is_in_scope(gle)
+
+		self.gl_entries = [gle for gle in self.gl_entries if is_included(gle)]
 		self.filters.vouchers_in_scope = {(gle.voucher_type, gle.voucher_no) for gle in self.gl_entries}
 
 	def prepare_conditions(self):
