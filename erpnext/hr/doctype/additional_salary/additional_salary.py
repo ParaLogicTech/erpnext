@@ -6,7 +6,7 @@ import datetime
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import date_diff, getdate
+from frappe.utils import getdate
 
 
 class AdditionalSalary(Document):
@@ -28,18 +28,6 @@ class AdditionalSalary(Document):
 
 		if date_of_joining and getdate(self.payroll_date) < getdate(date_of_joining):
 			frappe.throw(_("Payroll date can not be less than employee's joining date"))
-
-	def get_amount(self, sal_start_date, sal_end_date):
-		start_date = getdate(sal_start_date)
-		end_date = getdate(sal_end_date)
-		total_days = date_diff(getdate(self.to_date), getdate(self.from_date)) + 1
-		amount_per_day = self.amount / total_days
-		if getdate(sal_start_date) <= getdate(self.from_date):
-			start_date = getdate(self.from_date)
-		if getdate(sal_end_date) > getdate(self.to_date):
-			end_date = getdate(self.to_date)
-		no_of_days = date_diff(getdate(end_date), getdate(start_date)) + 1
-		return amount_per_day * no_of_days
 
 
 def get_additional_salary_component(employee: str, start_date: str | datetime.date, end_date: str | datetime.date, component_type: str):
