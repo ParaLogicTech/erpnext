@@ -673,7 +673,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 
 	get_item_details(item, callback) {
 		return this.frm.call({
-			method: "erpnext.stock.get_item_details.get_item_details_for_form",
+			method: "erpnext.stock.get_item_details.get_item_details",
 			child: item,
 			args: {
 				doc: this.frm.doc,
