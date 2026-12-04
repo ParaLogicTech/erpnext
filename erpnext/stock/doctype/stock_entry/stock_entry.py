@@ -1032,13 +1032,13 @@ class StockEntry(TransactionController):
 
 	@frappe.whitelist()
 	def get_item_details_for_form(self, args: str | dict | None = None):
-		return self.get_item_details(args, check_cost_permission=True)
+		return self.get_item_details(args, check_valuation_permission=True)
 
 	def get_item_details(
 		self,
 		args: str | dict | None = None,
 		for_update: bool | None = False,
-		check_cost_permission: bool = False,
+		check_valuation_permission: bool = False,
 	):
 		if isinstance(args, str):
 			args = json.loads(args)
@@ -1093,11 +1093,11 @@ class StockEntry(TransactionController):
 		args["posting_date"] = self.posting_date
 		args["posting_time"] = self.posting_time
 
-		if not check_cost_permission or has_valuation_read_permission():
+		if not check_valuation_permission or has_valuation_read_permission():
 			out.basic_rate = 0
 
 		if args.get("warehouse"):
-			out.update(get_warehouse_details(args, check_cost_permission=check_cost_permission))
+			out.update(get_warehouse_details(args, check_valuation_permission=check_valuation_permission))
 
 		# Contents UOM
 		out.alt_uom = item.alt_uom
@@ -2028,10 +2028,10 @@ def get_expired_batch_items():
 def get_warehouse_details_for_form(warehouse_args: str | dict):
 	check_form_permission("Stock Entry")
 
-	return get_warehouse_details(warehouse_args=warehouse_args, check_cost_permission=True)
+	return get_warehouse_details(warehouse_args=warehouse_args, check_valuation_permission=True)
 
 
-def get_warehouse_details(warehouse_args: str | dict, check_cost_permission: bool = False):
+def get_warehouse_details(warehouse_args: str | dict, check_valuation_permission: bool = False):
 	args = frappe.parse_json(warehouse_args)
 
 	ret = {}
@@ -2044,7 +2044,7 @@ def get_warehouse_details(warehouse_args: str | dict, check_cost_permission: boo
 			"actual_qty": get_previous_sle(args).get("qty_after_transaction") or 0,
 		}
 
-		if not check_cost_permission or has_valuation_read_permission():
+		if not check_valuation_permission or has_valuation_read_permission():
 			ret["basic_rate"] = get_incoming_rate(args) if not args.get("customer_provided") else 0
 
 	return ret

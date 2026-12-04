@@ -126,7 +126,7 @@ class TestStockReconciliation(FrappeTestCase):
 		self.assertEqual(["_Test Stock Reco Item", "_Test Warehouse Ledger 1 - _TC", 100],
 			[items[0]["item_code"], items[0]["warehouse"], items[0]["qty"]])
 
-	def test_lookups_hide_cost_without_valuation_permission(self):
+	def test_lookups_hide_valuation_without_valuation_permission(self):
 		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 
 		self.addCleanup(frappe.set_user, "Administrator")
@@ -138,17 +138,17 @@ class TestStockReconciliation(FrappeTestCase):
 			"posting_time": nowtime(),
 			"company": "_Test Company",
 		}
-		cost_fields = ["current_valuation_rate", "current_amount", "valuation_rate", "amount", "amount_difference"]
+		valuation_fields = ["current_valuation_rate", "current_amount", "valuation_rate", "amount", "amount_difference"]
 
 		for out in (get_items(filters)[0], get_item_details_for_form(filters)):
-			self.assertTrue(set(cost_fields).issubset(out))
+			self.assertTrue(set(valuation_fields).issubset(out))
 
 		stock_manager = get_user_with_roles("test_sr_stock_manager@example.com", "Stock Manager")
 		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
 			frappe.set_user(stock_manager)
 			for out in (get_items(filters)[0], get_item_details_for_form(filters)):
 				self.assertTrue(out.get("current_qty"))
-				self.assertFalse(set(cost_fields) & set(out))
+				self.assertFalse(set(valuation_fields) & set(out))
 			frappe.set_user("Administrator")
 
 	def test_stock_reco_for_serialized_item(self):

@@ -448,7 +448,7 @@ def get_items(filters: str | dict):
 		for b in batch_list:
 			args_copy = item_details_args.copy()
 			args_copy.update(b)
-			item_details = get_item_details(args_copy, check_cost_permission=True)
+			item_details = get_item_details(args_copy, check_valuation_permission=True)
 			res.append(item_details)
 
 	def sort_by(d):
@@ -468,10 +468,10 @@ def get_items(filters: str | dict):
 def get_item_details_for_form(item_args: str | dict):
 	check_form_permission("Stock Reconciliation")
 
-	return get_item_details(item_args=item_args, check_cost_permission=True)
+	return get_item_details(item_args=item_args, check_valuation_permission=True)
 
 
-def get_item_details(item_args: str | dict, check_cost_permission: bool = False):
+def get_item_details(item_args: str | dict, check_valuation_permission: bool = False):
 	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 
@@ -548,13 +548,13 @@ def get_item_details(item_args: str | dict, check_cost_permission: bool = False)
 
 	frappe.utils.call_hook_method("stock_reconciliation_get_item_details", args, out, item)
 
-	if check_cost_permission and not has_valuation_read_permission():
-		remove_cost_fields(out)
+	if check_valuation_permission and not has_valuation_read_permission():
+		remove_valuation_fields(out)
 
 	return out
 
 
-def remove_cost_fields(item_details):
+def remove_valuation_fields(item_details):
 	for fieldname in ("current_valuation_rate", "current_amount", "valuation_rate", "amount", "amount_difference"):
 		item_details.pop(fieldname, None)
 

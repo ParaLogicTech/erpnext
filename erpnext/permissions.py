@@ -42,11 +42,11 @@ def is_system_user(user=None):
 
 def check_valuation_read_permission():
 	if not has_valuation_read_permission():
-		frappe.throw(_("You do not have permission to view stock valuation"), exc=frappe.PermissionError)
+		frappe.throw(_("You do not have permission to view valuation"), exc=frappe.PermissionError)
 
 
 def has_valuation_read_permission():
-	# Stock valuation is cost data: never for portal (website) users
+	# Valuation is cost data: never for portal (website) users
 	if not is_system_user():
 		return False
 

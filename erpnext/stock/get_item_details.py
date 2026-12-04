@@ -21,7 +21,7 @@ from erpnext.stock.doctype.item_manufacturer.item_manufacturer import get_item_m
 
 @frappe.whitelist()
 def get_item_details_for_form(args: str | dict, doc: str | dict | None = None):
-	return get_item_details(args, doc=doc, check_cost_permission=True)
+	return get_item_details(args, doc=doc, check_valuation_permission=True)
 
 
 def get_item_details(
@@ -29,7 +29,7 @@ def get_item_details(
 	doc: str | dict | Document | None = None,
 	for_validate: bool = False,
 	overwrite_warehouse: bool = True,
-	check_cost_permission: bool = False,
+	check_valuation_permission: bool = False,
 ):
 	"""
 		args = {
@@ -113,7 +113,7 @@ def get_item_details(
 	if (
 		child_meta.has_field("valuation_rate")
 		and args.get("selling_or_buying") == "selling"
-		and (not check_cost_permission or has_valuation_read_permission())
+		and (not check_valuation_permission or has_valuation_read_permission())
 	):
 		set_valuation_rate(out, args, doc=doc)
 
