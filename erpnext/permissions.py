@@ -69,10 +69,10 @@ def check_website_user_fields(values, allowed_fields, user=None):
 
 def check_gl_report_permission():
 	"""Reports built from GL Entry show accounting data only to users who can read GL Entry. Reports that read GL Entry
-	but are meant for other roles don't call this, and their report roles decide: Employee Ledger Summary, Employees
-	Receivable (+ Summary) and Unpaid Expense Claim for HR, Sales Person Commission Summary, Budget Variance Report,
-	and Sales Register (+ its regional variants), an invoice register. Stock and Account Value Comparison checks the
-	valuation role instead."""
+	but are meant for other roles don't call this, and their report roles decide: Accounts Receivable / Payable (+
+	Summary), which list invoices' outstanding amounts, Employees Receivable (+ Summary), Employee Ledger Summary and
+	Unpaid Expense Claim for HR, Sales Person Commission Summary, Budget Variance Report, and Sales Register (+ its
+	regional variants), an invoice register. Stock and Account Value Comparison checks the valuation role instead."""
 	frappe.has_permission("GL Entry", "read", throw=True)
 
 

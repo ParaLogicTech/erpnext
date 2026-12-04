@@ -7,7 +7,6 @@ from frappe import _
 from frappe.utils import flt
 
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport
-from erpnext.permissions import check_gl_report_permission
 
 
 class AccountsReceivableSummary(ReceivablePayableReport):
@@ -229,8 +228,6 @@ class AccountsReceivableSummary(ReceivablePayableReport):
 
 
 def execute(filters=None):
-	check_gl_report_permission()
-
 	args = {
 		"party_type": "Customer",
 		"naming_by": ["Selling Settings", "cust_master_name"],

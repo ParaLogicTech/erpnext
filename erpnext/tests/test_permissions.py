@@ -1,6 +1,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 
+from erpnext.accounts.report.accounts_receivable.accounts_receivable import execute as accounts_receivable
 from erpnext.accounts.report.budget_variance_report.budget_variance_report import execute as budget_variance
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import execute as profit_and_loss
 from erpnext.crm.crm_api import find_customer_or_lead
@@ -88,7 +89,7 @@ class TestPermissions(FrappeTestCase):
 			"periodicity": "Yearly",
 		}))
 
-		# Reports meant for other roles go by their report roles, e.g. HR's own ledgers and Budget Variance
+		# Reports meant for other roles go by their report roles, e.g. Budget Variance, HR's own ledgers and receivables
 		budget_variance(frappe._dict({
 			"company": "_Test Company",
 			"from_fiscal_year": "_Test Fiscal Year 2013",
@@ -98,6 +99,12 @@ class TestPermissions(FrappeTestCase):
 			"budget_against_filter": [],
 		}))
 		employees_receivable(frappe._dict({
+			"company": "_Test Company",
+			"report_date": frappe.utils.today(),
+			"ageing_range": "30, 60, 90, 120",
+			"ageing_based_on": "Posting Date",
+		}))
+		accounts_receivable(frappe._dict({
 			"company": "_Test Company",
 			"report_date": frappe.utils.today(),
 			"ageing_range": "30, 60, 90, 120",

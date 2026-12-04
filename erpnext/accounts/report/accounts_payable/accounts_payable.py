@@ -4,12 +4,9 @@
 import frappe
 
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport
-from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
-	check_gl_report_permission()
-
 	args = {
 		"party_type": "Supplier",
 		"naming_by": ["Buying Settings", "supp_master_name"],
