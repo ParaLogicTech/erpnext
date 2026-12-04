@@ -75,7 +75,7 @@ class ExchangeRateRevaluation(Document):
 				and account_type != 'Stock'
 				and company = %(company)s
 				and account_currency != %(company_currency)s
-			order by name
+			order by lft
 		""", {
 			"company": self.company,
 			"company_currency": company_currency,
@@ -85,14 +85,15 @@ class ExchangeRateRevaluation(Document):
 		if accounts:
 			account_details = frappe.db.sql("""
 				select
-					account, party_type, party, account_currency,
-					sum(debit_in_account_currency) - sum(credit_in_account_currency) as balance_in_account_currency,
-					sum(debit) - sum(credit) as balance
-				from `tabGL Entry`
-				where account in %(accounts)s and posting_date <= %(posting_date)s
-				group by account, party_type, party
-				having sum(debit) != sum(credit)
-				order by account
+					gle.account, gle.party_type, gle.party, gle.account_currency,
+					sum(gle.debit_in_account_currency) - sum(gle.credit_in_account_currency) as balance_in_account_currency,
+					sum(gle.debit) - sum(gle.credit) as balance
+				from `tabGL Entry` gle
+				inner join `tabAccount` acc on acc.name = gle.account
+				where gle.account in %(accounts)s and gle.posting_date <= %(posting_date)s
+				group by gle.account, gle.party_type, gle.party
+				having sum(gle.debit) != sum(gle.credit)
+				order by acc.lft, gle.party_type, gle.party
 			""", {
 				"accounts": tuple(accounts),
 				"posting_date": self.posting_date,
