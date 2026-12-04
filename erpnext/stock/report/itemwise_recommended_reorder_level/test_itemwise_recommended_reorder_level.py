@@ -41,3 +41,31 @@ class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
 		# 14 over 10 days, for 2 lead time days, plus the safety stock
 		self.assertEqual(avg_daily_outgoing, 1.4)
 		self.assertEqual(reorder_level, 7.8)
+
+	def test_without_item_group(self):
+		if not frappe.db.exists("Brand", "_Test Reorder Level Brand"):
+			frappe.get_doc({"doctype": "Brand", "brand": "_Test Reorder Level Brand"}).insert()
+		frappe.db.set_value("Item", ITEM, "brand", "_Test Reorder Level Brand")
+
+		data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10"})[1]
+		self.assertIn(ITEM, [d[0] for d in data])
+
+		data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "brand": "_Test Reorder Level Brand"})[1]
+		self.assertEqual([d[0] for d in data], [ITEM])
+
+	def test_delivered_by_delivery_note_and_invoice(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		create_sales_invoice(item_code=ITEM, qty=3, update_stock=1, posting_date="2026-11-07")
+
+		row = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "item_group": ITEM_GROUP})[1][0]
+		consumed, delivered, total_outgoing = row[7:10]
+		self.assertEqual((consumed, delivered, total_outgoing), (10, 7, 17))
+
+	def test_average_rounded_to_float_precision(self):
+		self.addCleanup(frappe.db.set_default, "float_precision", frappe.db.get_default("float_precision"))
+		frappe.db.set_default("float_precision", "3")
+
+		# 14 over 3 days
+		row = execute({"from_date": "2026-11-04", "to_date": "2026-11-06", "item_group": ITEM_GROUP})[1][0]
+		self.assertEqual(row[10], 4.667)

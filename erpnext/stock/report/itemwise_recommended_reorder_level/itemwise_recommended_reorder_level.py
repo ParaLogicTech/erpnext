@@ -9,7 +9,7 @@ from frappe.utils import flt, getdate
 def execute(filters=None):
 	if not filters:
 		filters = {}
-	float_preceision = frappe.db.get_default("float_preceision")
+	float_precision = frappe.db.get_default("float_precision")
 
 	condition = get_condition(filters)
 
@@ -26,7 +26,7 @@ def execute(filters=None):
 	data = []
 	for item in items:
 		total_outgoing = flt(consumed_item_map.get(item.name, 0)) + flt(delivered_item_map.get(item.name, 0))
-		avg_daily_outgoing = flt(total_outgoing / diff, float_preceision)
+		avg_daily_outgoing = flt(total_outgoing / diff, float_precision)
 		reorder_level = (avg_daily_outgoing * flt(item.lead_time_days)) + flt(item.safety_stock)
 
 		data.append([item.name, item.item_name, item.item_group, item.brand, item.description,
@@ -48,13 +48,15 @@ def get_columns():
 
 def get_item_info(filters):
 	from erpnext.stock.report.stock_ledger.stock_ledger import get_item_group_condition
-	conditions = [get_item_group_condition(filters.get("item_group"))]
+	conditions = []
+	if filters.get("item_group"):
+		conditions.append(get_item_group_condition(filters.get("item_group")))
 	if filters.get("brand"):
 		conditions.append("item.brand=%(brand)s")
 
-	return frappe.db.sql("""select name, item_name, description, brand, item_group,
-		safety_stock, lead_time_days from `tabItem` item where {}"""
-		.format(" and ".join(conditions)), filters, as_dict=1)
+	where = "where " + " and ".join(conditions) if conditions else ""
+	return frappe.db.sql(f"""select name, item_name, description, brand, item_group,
+		safety_stock, lead_time_days from `tabItem` item {where}""", filters, as_dict=1)
 
 
 def get_consumed_items(condition, filters):
@@ -91,7 +93,7 @@ def get_delivered_items(condition, filters):
 		dn_item_map.setdefault(item.item_code, item.dn_qty)
 
 	for item in si_items:
-		dn_item_map.setdefault(item.item_code, item.si_qty)
+		dn_item_map[item.item_code] = flt(dn_item_map.get(item.item_code)) + flt(item.si_qty)
 
 	return dn_item_map
 
