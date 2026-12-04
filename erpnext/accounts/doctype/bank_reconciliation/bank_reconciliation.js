@@ -271,7 +271,7 @@ frappe.ui.form.on("Bank Reconciliation", {
 	get_last_clearance_date(frm) {
 		if (frm.doc.bank_account) {
 			return frappe.call({
-				method: "erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation.get_last_clearance_date",
+				method: "erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation.get_last_clearance_date_for_form",
 				args: {
 					bank_account: frm.doc.bank_account,
 				},
