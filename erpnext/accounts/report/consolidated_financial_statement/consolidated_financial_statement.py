@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt
+from frappe.utils import flt
 
 import erpnext
 from erpnext.accounts.report.balance_sheet.balance_sheet import (
@@ -39,10 +39,6 @@ def execute(filters=None):
 	elif filters.get("report") == "Profit and Loss Statement":
 		data, message, chart = get_profit_loss_data(fiscal_year, companies, columns, filters)
 	else:
-		if cint(frappe.db.get_single_value("Accounts Settings", "use_custom_cash_flow")):
-			from erpnext.accounts.report.cash_flow.custom_cash_flow import execute as execute_custom
-			return execute_custom(filters=filters)
-
 		data = get_cash_flow_data(fiscal_year, companies, filters)
 
 	return columns, data, message, chart

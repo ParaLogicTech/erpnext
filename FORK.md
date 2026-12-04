@@ -146,7 +146,7 @@ type and branch.
 ## Kept from older ERPNext
 
 Some DocTypes that upstream has since removed or replaced are still here, for example C-Form, Bank Statement
-Transaction Entry, the Cash Flow Mapper, and India's GST settings and GSTR-3B report.
+Transaction Entry, and India's GST settings and GSTR-3B report.
 
 ## Upstream v15 features not in this fork
 
