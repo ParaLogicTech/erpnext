@@ -166,16 +166,6 @@ def get_unclaimed_advances(employee: str, advance_account: str | None):
 	""", [employee, advance_account], as_dict=1)
 
 
-def get_advance_details(employee_advance: str):
-	details = frappe.db.sql("""
-		select name as employee_advance, posting_date, advance_account, paid_amount as advance_paid,
-			balance_amount as unclaimed_amount, balance_amount as allocated_amount
-		from `tabEmployee Advance`
-		where docstatus=1 and name=%s
-	""", employee_advance, as_dict=1)
-	return details[0] if details else {}
-
-
 @frappe.whitelist()
 def make_bank_entry(dt: str, dn: str, is_advance_return: bool = False):
 	from erpnext.accounts.doctype.journal_entry.journal_entry import get_default_bank_cash_account

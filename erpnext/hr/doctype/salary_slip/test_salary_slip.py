@@ -215,6 +215,18 @@ class TestSalarySlip(FrappeTestCase):
 		ss.cancel()
 		self.assertIsNone(frappe.db.get_value("Additional Salary", additional_salary.name, "salary_slip"))
 
+	def test_mode_of_payment_amounts(self):
+		employee = make_employee("test_mode_of_payment@salary.com")
+		frappe.db.set_value("Employee", employee, "salary_mode", "Bank")
+		ss = make_employee_salary_slip("test_mode_of_payment@salary.com", "Monthly")
+		self.assertEqual((ss.bank_amount, ss.cash_amount), (ss.rounded_total, 0))
+
+		# Amounts are rounded to the net pay's precision, and the salary mode's amount takes the rest
+		ss.cash_amount = 100.004
+		ss.save()
+		self.assertEqual(ss.cash_amount, 100)
+		self.assertEqual(ss.bank_amount + ss.cash_amount, ss.rounded_total)
+
 	def test_payroll_frequency(self):
 		fiscal_year = get_fiscal_year(nowdate(), company=erpnext.get_default_company())[0]
 		month = "%02d" % getdate(nowdate()).month
