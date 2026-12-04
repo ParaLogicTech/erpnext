@@ -219,22 +219,6 @@ class Vehicle(Document):
 		return serial_no_doc.cant_change_customer() if serial_no_doc else True
 
 
-def split_vehicle_items_by_qty(doc):
-	new_rows = []
-	for d in doc.items:
-		new_rows.append(d)
-		if d.qty > 1 and d.item_code and frappe.get_cached_value("Item", d.item_code, "is_vehicle"):
-			qty = cint(d.qty)
-			d.qty = 1
-
-			for _i in range(qty - 1):
-				new_rows.append(frappe.copy_doc(d))
-
-	doc.items = new_rows
-	for i, d in enumerate(doc.items):
-		d.idx = i + 1
-
-
 @frappe.whitelist()
 def validate_duplicate_vehicle(fieldname: str, value: str | None, exclude: str | None = None, throw: bool = False):
 	if not value:
