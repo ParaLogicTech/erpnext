@@ -13,6 +13,7 @@ from erpnext.accounts.report.accounts_receivable.accounts_receivable import get_
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import get_adjustment_details
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_currency_precision
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -248,6 +249,9 @@ class PaymentAgeingReport:
 
 		if self.filters.accounts:
 			conditions.append("gle.account in %(accounts)s")
+
+		if match_conditions := get_report_match_conditions("GL Entry", alias="gle"):
+			conditions.append(match_conditions)
 
 		return conditions
 

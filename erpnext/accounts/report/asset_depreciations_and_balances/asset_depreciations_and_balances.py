@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, formatdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	filters.day_before_from_date = add_days(filters.from_date, -1)
@@ -797,6 +799,10 @@ def get_conditions(filters):
 	if filters.get("cost_center"):
 		condition += " and a.cost_center = %(cost_center)s"
 		condition_values_dict["cost_center"] = filters.get("cost_center")
+
+	if match_conditions := get_report_match_conditions("Asset", alias="a"):
+		condition += f" and {match_conditions}"
+
 	return condition_values_dict, condition, finance_book_filter
 
 

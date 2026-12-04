@@ -3,6 +3,7 @@
 
 
 import frappe
+from frappe.permissions import add_user_permission
 
 
 def create_test_contact_and_address():
@@ -87,4 +88,31 @@ def get_user_without_roles():
 			"send_welcome_email": 0,
 		}).insert(ignore_permissions=True)
 
+	return email
+
+
+def make_restricted_user(test_case, roles, allow, for_value):
+	"""Signs in as a user with only these roles, whose User Permission allows only `for_value` of `allow`,
+	until the test ends"""
+	email = "test_restricted@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": "Test Restricted",
+			"send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+
+	user = frappe.get_doc("User", email)
+	user.set("roles", [])
+	user.add_roles(*roles)
+
+	frappe.db.delete("User Permission", {"user": email})
+	add_user_permission(allow, for_value, email)
+	frappe.clear_cache(user=email)
+
+	test_case.addCleanup(frappe.clear_cache, user=email)
+	test_case.addCleanup(frappe.db.delete, "User Permission", {"user": email})
+	test_case.addCleanup(frappe.set_user, "Administrator")
+	frappe.set_user(email)
 	return email

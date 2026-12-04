@@ -12,6 +12,7 @@ from erpnext.accounts.doctype.account_group.account_group import (
 	get_accounts_in_account_group,
 )
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
+from erpnext.permissions import get_report_match_conditions
 
 PCV = "Period Closing Voucher"
 # Equity accounts not under any equity line
@@ -174,6 +175,9 @@ def get_gl_conditions(filters):
 	values = {"company": filters.company, "finance_book": finance_book or ""}
 	conditions = """gl.company = %(company)s
 		and (gl.finance_book in (%(finance_book)s, '') or gl.finance_book is null)"""
+	if match_conditions := get_report_match_conditions("GL Entry", alias="gl"):
+		conditions += f" and {match_conditions}"
+
 	return conditions, values
 
 

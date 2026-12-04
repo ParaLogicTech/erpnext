@@ -5,6 +5,7 @@ from frappe.utils import add_days, getdate, today
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport, execute
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -156,6 +157,21 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		cost_center_si = make_invoice(100, "2025-01-11", cost_center="_Test Cost Center 2 - _TC")
 		self.assertEqual(list(get_rows(cost_center="_Test Cost Center 2 - _TC")), [cost_center_si.name])
 		self.assertEqual(get_rows()[si.name].sales_person, "_Test Sales Person 1")
+
+	def test_user_permissions(self):
+		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(100, "2025-01-10", cost_center="_Test Cost Center - _TC")
+		other = make_invoice(200, "2025-01-10", cost_center="_Test Cost Center 2 - _TC")
+		self.assertCountEqual(list(get_rows()), [si.name, other.name])
+
+		# A payment from the other cost center still counts against the invoice, but isn't a row of its own
+		pay(other, 50, "2025-02-01")
+
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		rows = get_rows()
+		self.assertEqual(list(rows), [other.name])
+		self.assertEqual(rows[other.name].outstanding_amount, 150)
 
 	def test_branch_filter(self):
 		# Branch is only on GL Entries when it's an accounting dimension

@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import flt, formatdate, getdate
 
 from erpnext.accounts.doctype.budget.budget import validate_budget_against
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -142,6 +143,9 @@ def get_dimension_target_details(filters):
 		cond += """ and b.{budget_against} in (%s)""".format(
 			budget_against=budget_against) % ", ".join(["%s"] * len(filters.get("budget_against_filter")))
 
+	if match_conditions := get_report_match_conditions("Budget", alias="b"):
+		cond += f" and {match_conditions}"
+
 	return frappe.db.sql(
 		"""
 			select
@@ -215,6 +219,9 @@ def get_actual_details(name, filters):
 				and rgt <= "{rgt}"
 			""".format(lft=cc_lft, rgt=cc_rgt)
 
+	match_conditions = get_report_match_conditions("GL Entry", alias="gl")
+	match_conditions = f"and {match_conditions}" if match_conditions else ""
+
 	ac_details = frappe.db.sql(
 		"""
 			select
@@ -235,6 +242,7 @@ def get_actual_details(name, filters):
 				and b.{budget_against} = gl.{budget_against}
 				and gl.fiscal_year between %s and %s
 				and b.{budget_against} = %s
+				{match_conditions}
 				and exists(
 					select
 						name
@@ -247,7 +255,7 @@ def get_actual_details(name, filters):
 				group by
 					gl.name
 				order by gl.fiscal_year
-		""".format(tab=filters.budget_against, budget_against=budget_against, cond=cond),
+		""".format(tab=filters.budget_against, budget_against=budget_against, cond=cond, match_conditions=match_conditions),
 		(filters.from_fiscal_year, filters.to_fiscal_year, name), as_dict=1)
 
 	cc_actual_details = {}

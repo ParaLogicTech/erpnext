@@ -16,6 +16,7 @@ from erpnext.accounts.report.financial_statements import (
 	filter_out_zero_value_rows,
 	set_gl_entries_by_account,
 )
+from erpnext.permissions import get_report_match_conditions
 
 value_fields = ("opening_debit", "opening_credit", "debit", "credit", "closing_debit", "closing_credit")
 
@@ -180,6 +181,9 @@ def get_rootwise_opening_balances(filters, report_type, dimension_fields=None):
 				query_filters.update({
 					dimension.fieldname: filters.get(dimension.fieldname),
 				})
+
+	if match_conditions := get_report_match_conditions("GL Entry", alias="gle"):
+		additional_conditions.append(match_conditions)
 
 	hooks = frappe.get_hooks("set_gl_conditions")
 	for method in hooks:

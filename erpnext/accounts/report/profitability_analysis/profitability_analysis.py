@@ -8,6 +8,7 @@ from frappe.utils import cstr, flt, formatdate, getdate
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.report.financial_statements import filter_accounts, filter_out_zero_value_rows
 from erpnext.accounts.report.trial_balance.trial_balance import validate_filters
+from erpnext.permissions import get_report_match_conditions
 
 value_fields = ("income", "expense", "gross_profit_loss")
 
@@ -196,6 +197,9 @@ def set_gl_entries_by_account(company, from_date, to_date, based_on, gl_entries_
 
 	if from_date:
 		additional_conditions.append("and posting_date >= %(from_date)s")
+
+	if match_conditions := get_report_match_conditions("GL Entry"):
+		additional_conditions.append(f"and {match_conditions}")
 
 	gl_entries = frappe.db.sql("""select posting_date, {based_on} as based_on, debit, credit,
 		is_opening, (select root_type from `tabAccount` where name = account) as type

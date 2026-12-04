@@ -1,6 +1,7 @@
 import frappe
 import frappe.permissions
 from frappe import _
+from frappe.model.db_query import DatabaseQuery
 from frappe.utils import comma_or
 
 
@@ -49,3 +50,27 @@ def check_website_user_fields(values, allowed_fields, user=None):
 	not_allowed = sorted(set(values or {}) - set(allowed_fields))
 	if not_allowed:
 		frappe.throw(_("You are not permitted to set {0}").format(", ".join(not_allowed)), exc=frappe.PermissionError)
+
+
+def get_report_match_conditions(doctype, alias=None):
+	"""User Permission and permission query conditions on `doctype`, for a report's own query.
+
+	frappe filters a report's rows only by the Link columns it shows, so totals, grouped rows and charts would still
+	include other companies, cost centers, etc. Unlike frappe's build_match_conditions, this doesn't require read
+	permission on `doctype` itself: the report's roles decide who runs it (e.g. HR Users run Employees Receivable,
+	which reads GL Entry).
+
+	Returns "" or a condition to AND into the query, with % escaped for queries that take values.
+	"""
+	# The part of DatabaseQuery.build_match_conditions that applies User Permissions, without its read check
+	query = DatabaseQuery(doctype)
+	query.match_conditions, query.match_filters = [], []
+	query.add_user_permissions(frappe.permissions.get_user_permissions(query.user))
+
+	conditions = [*query.match_conditions, query.get_permission_query_conditions()]
+	conditions = " and ".join(f"({c})" for c in conditions if c)
+
+	if alias:
+		conditions = conditions.replace(f"`tab{doctype}`", alias)
+
+	return conditions.replace("%", "%%")

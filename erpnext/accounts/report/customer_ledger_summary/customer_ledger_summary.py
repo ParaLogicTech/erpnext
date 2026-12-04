@@ -8,6 +8,7 @@ from frappe.utils import cstr, getdate, nowdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_account_currency
+from erpnext.permissions import get_report_match_conditions
 
 
 class PartyLedgerSummaryReport:
@@ -232,6 +233,11 @@ class PartyLedgerSummaryReport:
 			join_fields = ", p.employee_name as party_name"
 			join_table = "left join `tabEmployee` p on gle.party = p.name"
 
+		# Filtered in filter_gl_entries, so that payments against a permitted invoice still count
+		self.match_conditions = get_report_match_conditions("GL Entry", alias="gle")
+		if self.match_conditions:
+			join_fields += f", ({self.match_conditions}) as is_permitted"
+
 		self.gl_entries = frappe.db.sql(f"""
 			select
 				gle.posting_date, gle.account, gle.party_type, gle.party, gle.cost_center,
@@ -248,6 +254,14 @@ class PartyLedgerSummaryReport:
 		""", self.filters, as_dict=True)
 
 	def filter_gl_entries(self):
+		# The Cost Center filter and User Permissions pick vouchers. Entries against those vouchers count with them,
+		# e.g. a payment from another cost center against an invoice in the filtered one.
+		if not self.filters.cost_center and not self.match_conditions:
+			return
+
+		if self.filters.cost_center and not self.filters.cost_centers:
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
+
 		def get_voucher_key(d):
 			return (d.voucher_type, d.voucher_no, d.account, d.party_type, d.party)
 
@@ -255,29 +269,17 @@ class PartyLedgerSummaryReport:
 			if d.against_voucher and d.against_voucher_type:
 				return (d.against_voucher_type, d.against_voucher, d.account, d.party_type, d.party)
 
-		out = self.gl_entries
+		def is_in_scope(gle):
+			if self.filters.cost_center and not (gle.cost_center and gle.cost_center in self.filters.cost_centers):
+				return False
+			return gle.get("is_permitted", 1)
 
-		if self.filters.cost_center:
-			if not self.filters.cost_centers:
-				self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
-
-			out = []
-
-			self.filters.vouchers_in_cost_center = set()
-			in_cost_center = set()
-
-			for gle in self.gl_entries:
-				voucher_key = get_voucher_key(gle)
-				if gle.cost_center and gle.cost_center in self.filters.cost_centers:
-					in_cost_center.add(voucher_key)
-
-			for gle in self.gl_entries:
-				against_voucher_key = get_against_voucher_key(gle)
-				if (gle.cost_center and gle.cost_center in self.filters.cost_centers) or against_voucher_key in in_cost_center:
-					self.filters.vouchers_in_cost_center.add((gle.voucher_type, gle.voucher_no))
-					out.append(gle)
-
-		self.gl_entries = out
+		vouchers_in_scope = {get_voucher_key(gle) for gle in self.gl_entries if is_in_scope(gle)}
+		self.gl_entries = [
+			gle for gle in self.gl_entries
+			if is_in_scope(gle) or get_against_voucher_key(gle) in vouchers_in_scope
+		]
+		self.filters.vouchers_in_scope = {(gle.voucher_type, gle.voucher_no) for gle in self.gl_entries}
 
 	def prepare_conditions(self):
 		conditions = [""]
@@ -401,7 +403,7 @@ class PartyLedgerSummaryReport:
 
 		adjustment_voucher_entries = {}
 		for gle in gl_entries:
-			if self.filters.vouchers_in_cost_center is None or (gle.voucher_type, gle.voucher_no) in self.filters.vouchers_in_cost_center:
+			if self.filters.vouchers_in_scope is None or (gle.voucher_type, gle.voucher_no) in self.filters.vouchers_in_scope:
 				adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), [])
 				adjustment_voucher_entries[gle.voucher_type, gle.voucher_no].append(gle)
 

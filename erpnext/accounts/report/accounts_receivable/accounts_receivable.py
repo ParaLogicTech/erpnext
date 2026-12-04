@@ -14,6 +14,7 @@ from erpnext.accounts.utils import (
 	get_advance_against_voucher_types,
 	get_currency_precision,
 )
+from erpnext.permissions import get_report_match_conditions
 
 
 class ReceivablePayableReport:
@@ -99,6 +100,9 @@ class ReceivablePayableReport:
 		vouchers_visited = set()
 		gles_to_add = []
 		for gle in self.gl_entries_till_date:
+			if not self.is_permitted(gle):
+				continue
+
 			# Checked first: the voucher check below is true for every entry
 			if self.filters.party_type == "Employee" and gle.against_voucher_type == "Employee Advance":
 				self.add_employee_advance_entry(gle, vouchers_visited, gles_to_add)
@@ -150,6 +154,11 @@ class ReceivablePayableReport:
 
 		if "branch" in get_accounting_dimensions():
 			select_fields += ", gle.branch"
+
+		# Like the Cost Center filter, User Permissions pick the rows, not the entries: a payment from another cost
+		# center still counts against the invoice
+		if match_conditions := get_report_match_conditions("GL Entry", alias="gle"):
+			select_fields += f", ({match_conditions}) as is_permitted"
 
 		self.gl_entries = frappe.db.sql(f"""
 			select
@@ -530,6 +539,9 @@ class ReceivablePayableReport:
 			# entries adjusted with future vouchers
 			or ((gle.against_voucher_type, gle.against_voucher) in self.future_vouchers)
 		)
+
+	def is_permitted(self, gle):
+		return gle.get("is_permitted", 1)
 
 	def is_in_cost_center(self, gle):
 		if self.filters.get("cost_center"):

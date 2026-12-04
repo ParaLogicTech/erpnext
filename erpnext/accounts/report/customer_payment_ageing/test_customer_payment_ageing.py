@@ -6,6 +6,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
 from erpnext.accounts.report.supplier_payment_ageing.supplier_payment_ageing import execute as execute_supplier
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -146,6 +147,14 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		fieldnames = [c["fieldname"] for c in columns]
 		self.assertIn("bill_no", fieldnames)
 		self.assertNotIn("territory", fieldnames)
+
+	def test_user_permissions(self):
+		make_advance(300, "2026-11-12")
+		self.assertEqual(len(run_report()[1]), 1)
+
+		# The payments are in _Test Company
+		make_restricted_user(self, ["Accounts User"], "Company", "_Test Company 1")
+		self.assertEqual(run_report()[1], [])
 
 
 def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=None):

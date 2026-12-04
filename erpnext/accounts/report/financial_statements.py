@@ -16,6 +16,7 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
 )
 from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import get_report_match_conditions
 
 
 def get_period_list(
@@ -404,6 +405,8 @@ def set_gl_entries_by_account(
 	select_clause = ", ".join(select_fields)
 
 	additional_conditions = get_additional_conditions(from_date, ignore_closing_entries, filters)
+	if match_conditions := get_report_match_conditions("GL Entry"):
+		additional_conditions += f" and {match_conditions}"
 
 	accounts = frappe.db.sql_list("""select name from `tabAccount`
 		where lft >= %s and rgt <= %s and company = %s""", (root_lft, root_rgt, company))

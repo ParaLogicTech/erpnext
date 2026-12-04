@@ -8,6 +8,7 @@ from frappe.utils import cint, cstr
 from erpnext.accounts.report.financial_statements import get_columns, get_data, get_period_list
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import get_net_profit_loss
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -140,6 +141,9 @@ def get_account_type_based_gl_data(company, start_date, end_date, account_type, 
 			""" % (frappe.db.escape(filters.finance_book), frappe.db.escape(company_fb))
 	else:
 		cond = " AND (finance_book in (%s, '') OR finance_book IS NULL)" % (frappe.db.escape(cstr(filters.finance_book)))
+
+	if match_conditions := get_report_match_conditions("GL Entry"):
+		cond += f" AND {match_conditions}"
 
 	gl_sum = frappe.db.sql_list("""
 		select sum(credit) - sum(debit)

@@ -7,6 +7,7 @@ from frappe.utils import add_to_date
 
 from erpnext.accounts.report.financial_statements import get_columns, get_data, get_period_list
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import get_net_profit_loss
+from erpnext.permissions import get_report_match_conditions
 
 
 def get_mapper_for(mappers, position):
@@ -383,6 +384,10 @@ def _get_account_type_based_data(filters, account_names, period_list, accumulate
 	company = filters.company
 	data = {}
 	total = 0
+
+	match_conditions = get_report_match_conditions("GL Entry")
+	match_conditions = f"and {match_conditions}" if match_conditions else ""
+
 	for period in period_list:
 		start_date = get_start_date(period, accumulated_values, company)
 		accounts = ", ".join(['"%s"' % d for d in account_names])
@@ -409,7 +414,8 @@ def _get_account_type_based_data(filters, account_names, period_list, accumulate
 					and voucher_type != 'Period Closing Voucher'
 					and account in ( SELECT name FROM tabAccount WHERE name IN (%s)
 					OR parent_account IN (%s))
-			""", (company, start, end, accounts, accounts))
+					{match_conditions}
+			""".format(match_conditions=match_conditions), (company, start, end, accounts, accounts))
 		else:
 			gl_sum = frappe.db.sql_list("""
 				select sum(credit) - sum(debit)
@@ -418,7 +424,8 @@ def _get_account_type_based_data(filters, account_names, period_list, accumulate
 					and voucher_type != 'Period Closing Voucher'
 					and account in ( SELECT name FROM tabAccount WHERE name IN (%s)
 					OR parent_account IN (%s))
-			""", (company, start_date if accumulated_values else period["from_date"],
+					{match_conditions}
+			""".format(match_conditions=match_conditions), (company, start_date if accumulated_values else period["from_date"],
 				period["to_date"], accounts, accounts))
 
 		if gl_sum and gl_sum[0]:
