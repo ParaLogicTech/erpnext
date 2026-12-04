@@ -61,3 +61,11 @@ class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
 		row = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "item_group": ITEM_GROUP})[1][0]
 		consumed, delivered, total_outgoing = row[7:10]
 		self.assertEqual((consumed, delivered, total_outgoing), (10, 7, 17))
+
+	def test_average_rounded_to_float_precision(self):
+		self.addCleanup(frappe.db.set_default, "float_precision", frappe.db.get_default("float_precision"))
+		frappe.db.set_default("float_precision", "3")
+
+		# 14 over 3 days
+		row = execute({"from_date": "2026-11-04", "to_date": "2026-11-06", "item_group": ITEM_GROUP})[1][0]
+		self.assertEqual(row[10], 4.667)
