@@ -535,28 +535,6 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Bank Statement Transaction Entry",
-   "link_count": 0,
-   "link_to": "Bank Statement Transaction Entry",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Bank Statement Settings",
-   "link_count": 0,
-   "link_to": "Bank Statement Settings",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
    "label": "Invoice Discounting",
    "link_count": 0,
    "link_to": "Invoice Discounting",
@@ -1233,7 +1211,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-06-18 00:58:46.656757",
+ "modified": "2026-12-04 09:33:15.793191",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounting",
