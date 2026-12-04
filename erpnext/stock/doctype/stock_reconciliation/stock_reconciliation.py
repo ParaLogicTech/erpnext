@@ -10,7 +10,7 @@ from frappe.utils import cint, cstr, flt, get_datetime
 import erpnext
 from erpnext.accounts.utils import get_company_default
 from erpnext.controllers.stock_controller import StockController
-from erpnext.permissions import check_form_permission
+from erpnext.permissions import check_form_permission, has_valuation_read_permission
 from erpnext.stock.doctype.batch.batch import get_batch_received_date, get_batches
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos, validate_serial_no_ledger
 from erpnext.stock.get_item_details import get_conversion_factor, get_default_cost_center, get_default_warehouse
@@ -448,7 +448,7 @@ def get_items(filters: str | dict):
 		for b in batch_list:
 			args_copy = item_details_args.copy()
 			args_copy.update(b)
-			item_details = get_item_details(args_copy)
+			item_details = get_item_details(args_copy, check_valuation_permission=True)
 			res.append(item_details)
 
 	def sort_by(d):
@@ -468,10 +468,10 @@ def get_items(filters: str | dict):
 def get_item_details_for_form(item_args: str | dict):
 	check_form_permission("Stock Reconciliation")
 
-	return get_item_details(item_args=item_args)
+	return get_item_details(item_args=item_args, check_valuation_permission=True)
 
 
-def get_item_details(item_args: str | dict):
+def get_item_details(item_args: str | dict, check_valuation_permission: bool = False):
 	args = frappe.parse_json(item_args)
 	out = frappe._dict()
 
@@ -548,7 +548,15 @@ def get_item_details(item_args: str | dict):
 
 	frappe.utils.call_hook_method("stock_reconciliation_get_item_details", args, out, item)
 
+	if check_valuation_permission and not has_valuation_read_permission():
+		remove_valuation_fields(out)
+
 	return out
+
+
+def remove_valuation_fields(item_details):
+	for fieldname in ("current_valuation_rate", "current_amount", "valuation_rate", "amount", "amount_difference"):
+		item_details.pop(fieldname, None)
 
 
 def get_stock_balance_for(item_code, warehouse, posting_date, posting_time, batch_no=None, with_valuation_rate=True):

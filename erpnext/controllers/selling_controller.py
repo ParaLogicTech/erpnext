@@ -20,6 +20,7 @@ from erpnext.controllers.transaction_controller import (
 )
 from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_code
 from erpnext.overrides.sales_person.sales_person_hooks import get_sales_person_commission_details
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches
 from erpnext.stock.get_item_details import (
@@ -28,7 +29,7 @@ from erpnext.stock.get_item_details import (
 	get_skip_delivery_note,
 	get_target_warehouse_validation,
 )
-from erpnext.stock.utils import get_incoming_rate, has_valuation_read_permission
+from erpnext.stock.utils import get_incoming_rate
 
 
 class SellingController(TransactionController):

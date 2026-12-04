@@ -4,13 +4,15 @@
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import cint
 
 import erpnext
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.doctype.warehouse.warehouse import get_children
+from erpnext.tests.utils import get_user_with_roles
 
 test_records = frappe.get_test_records("Warehouse")
 
@@ -35,6 +37,26 @@ class TestWarehouse(FrappeTestCase):
 		groups = [p_warehouse.name] + [d.name for d in child_warehouses if d.is_group]
 		for child_warehouse in child_warehouses:
 			self.assertIn(child_warehouse.parent_warehouse, groups)
+
+	def test_tree_hides_stock_value_without_valuation_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		parent = frappe.db.get_value("Warehouse", "_Test Warehouse - _TC", "parent_warehouse")
+
+		def get_nodes():
+			return get_children("Warehouse", parent=parent, company="_Test Company")
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+		balances = {d.value: d.balance for d in get_nodes()}
+		stock_value = frappe.db.get_value("Bin", {"warehouse": "_Test Warehouse - _TC"}, "sum(stock_value)")
+		self.assertEqual(balances["_Test Warehouse - _TC"], stock_value)
+
+		stock_user = get_user_with_roles("test_wh_stock_user@example.com", "Stock User")
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
+			frappe.set_user(stock_user)
+			nodes = get_nodes()
+			self.assertTrue(nodes)
+			self.assertFalse(any("balance" in d for d in nodes))
+			frappe.set_user("Administrator")
 
 	def test_warehouse_renaming(self):
 		set_perpetual_inventory(1)

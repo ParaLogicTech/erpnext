@@ -1,5 +1,8 @@
 import frappe
 
+from erpnext.controllers.queries import get_match_cond
+from erpnext.permissions import check_valuation_read_permission, has_valuation_read_permission
+
 
 def get_leaderboards():
 	leaderboards = {
@@ -48,6 +51,11 @@ def get_leaderboards():
 		},
 	}
 
+	if not frappe.has_permission("Bin"):
+		leaderboards["Item"]["fields"].remove("available_stock_qty")
+	if not frappe.has_permission("Bin") or not has_valuation_read_permission():
+		leaderboards["Item"]["fields"].remove({"fieldname": "available_stock_value", "fieldtype": "Currency"})
+
 	return leaderboards
 
 
@@ -73,6 +81,7 @@ def get_all_customers(date_range: str | list | None, company: str, field: str, l
 		elif field == "total_qty_sold":
 			select_field = "total_qty"
 
+		filters.append(["is_opening", "!=", "Yes"])
 		if from_date and to_date:
 			filters.append(["posting_date", "between", [from_date, to_date]])
 
@@ -88,17 +97,11 @@ def get_all_customers(date_range: str | list | None, company: str, field: str, l
 
 @frappe.whitelist()
 def get_all_items(date_range: str, company: str, field: str, limit: int | None = None):
+	if field == "available_stock_value":
+		check_valuation_read_permission()
+
 	if field in ("available_stock_qty", "available_stock_value"):
-		select_field = "sum(actual_qty)" if field == "available_stock_qty" else "sum(stock_value)"
-		results = frappe.db.get_all(
-			"Bin",
-			fields=["item_code as name", f"{select_field} as value"],
-			group_by="item_code",
-			order_by="value desc",
-			limit=limit,
-		)
-		readable_active_items = set(frappe.get_list("Item", filters={"disabled": 0}, pluck="name"))
-		return [item for item in results if item["name"] in readable_active_items]
+		return get_items_by_stock(company, field, limit)
 	else:
 		if field == "total_sales_amount":
 			select_field = "base_net_amount"
@@ -113,12 +116,18 @@ def get_all_items(date_range: str, company: str, field: str, limit: int | None =
 			select_field = "stock_qty"
 			select_doctype = "Purchase Invoice"
 
-		filters = [["docstatus", "=", "1"], ["company", "=", company]]
+		child_doctype = f"{select_doctype} Item"
+		filters = [
+			["docstatus", "=", "1"],
+			["company", "=", company],
+			["is_opening", "!=", "Yes"],
+			# Rows without an item (free-text lines) have nothing to rank
+			[child_doctype, "item_code", "is", "set"],
+		]
 		from_date, to_date = parse_date_range(date_range)
 		if from_date and to_date:
 			filters.append(["posting_date", "between", [from_date, to_date]])
 
-		child_doctype = f"{select_doctype} Item"
 		return frappe.get_list(
 			select_doctype,
 			fields=[
@@ -130,6 +139,25 @@ def get_all_items(date_range: str, company: str, field: str, limit: int | None =
 			group_by=f"`tab{child_doctype}`.item_code",
 			limit=limit,
 		)
+
+
+def get_items_by_stock(company, field, limit=None):
+	frappe.has_permission("Bin", throw=True)
+
+	stock_field = "actual_qty" if field == "available_stock_qty" else "stock_value"
+	limit_cond = "limit %(limit)s" if limit else ""
+
+	# Bins have no company: take it from the warehouse
+	return frappe.db.sql(f"""
+		select `tabBin`.item_code as name, sum(`tabBin`.{stock_field}) as value
+		from `tabBin`
+		inner join `tabWarehouse` on `tabWarehouse`.name = `tabBin`.warehouse
+		inner join `tabItem` on `tabItem`.name = `tabBin`.item_code
+		where `tabWarehouse`.company = %(company)s and `tabItem`.disabled = 0 {get_match_cond("Bin")}
+		group by `tabBin`.item_code
+		order by value desc
+		{limit_cond}
+	""", {"company": company, "limit": limit}, as_dict=True)
 
 
 @frappe.whitelist()
@@ -155,6 +183,7 @@ def get_all_suppliers(date_range: str | list | None, company: str, field: str, l
 		elif field == "total_qty_purchased":
 			select_field = "total_qty"
 
+		filters.append(["is_opening", "!=", "Yes"])
 		if from_date and to_date:
 			filters.append(["posting_date", "between", [from_date, to_date]])
 
@@ -175,7 +204,12 @@ def get_all_sales_partner(date_range: str | list | None, company: str, field: st
 	elif field == "total_commission":
 		select_field = "total_commission"
 
-	filters = [["docstatus", "=", "1"], ["company", "=", company], ["sales_partner", "is", "set"]]
+	filters = [
+		["docstatus", "=", "1"],
+		["company", "=", company],
+		["is_opening", "!=", "Yes"],
+		["sales_partner", "is", "set"],
+	]
 	from_date, to_date = parse_date_range(date_range)
 	if from_date and to_date:
 		filters.append(["posting_date", "between", [from_date, to_date]])
@@ -198,6 +232,7 @@ def get_all_sales_person(date_range: str | list | None, company: str, field: str
 	filters = [
 		["docstatus", "=", "1"],
 		["company", "=", company],
+		["is_opening", "!=", "Yes"],
 		["Sales Team", "sales_person", "is", "set"],
 	]
 	from_date, to_date = parse_date_range(date_range)
