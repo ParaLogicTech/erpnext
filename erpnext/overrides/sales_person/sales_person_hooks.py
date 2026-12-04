@@ -87,7 +87,7 @@ class SalesPersonERP(SalesPerson):
 		sales_orders = dict(frappe.db.sql("""
 			select unix_timestamp(dt.transaction_date), count(st.parenttype)
 			from `tabSales Order` dt, `tabSales Team` st
-			where st.sales_person = %s and st.parent = dt.name
+			where st.sales_person = %s and st.parent = dt.name and dt.docstatus < 2
 				and dt.transaction_date > date_sub(curdate(), interval 1 year)
 			group by dt.transaction_date
 		""", name))
@@ -95,7 +95,7 @@ class SalesPersonERP(SalesPerson):
 		delivery_notes = dict(frappe.db.sql("""
 			select unix_timestamp(dt.posting_date), count(st.parenttype)
 			from `tabDelivery Note` dt, `tabSales Team` st
-			where st.sales_person = %s and st.parent = dt.name
+			where st.sales_person = %s and st.parent = dt.name and dt.docstatus < 2
 				and dt.posting_date > date_sub(curdate(), interval 1 year)
 			group by dt.posting_date
 		""", name))
@@ -103,7 +103,7 @@ class SalesPersonERP(SalesPerson):
 		sales_invoices = dict(frappe.db.sql("""
 			select unix_timestamp(dt.posting_date), count(st.parenttype)
 			from `tabSales Invoice` dt, `tabSales Team` st
-			where st.sales_person = %s and st.parent = dt.name
+			where st.sales_person = %s and st.parent = dt.name and dt.docstatus < 2
 				and dt.posting_date > date_sub(curdate(), interval 1 year)
 			group by dt.posting_date
 		""", name))

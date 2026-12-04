@@ -329,6 +329,26 @@ class TestQuotationStatusAndReminders(FrappeTestCase):
 		self.assertEqual(qtn.status, "Ordered")
 		self.assertRaises(frappe.ValidationError, qtn.set_is_lost, 1)
 
+	def test_lost_without_reasons(self):
+		from crm.crm.doctype.opportunity.test_opportunity import make_opportunity
+
+		from erpnext.overrides.opportunity.opportunity_hooks import make_quotation as make_quotation_from_opportunity
+
+		opportunity = make_opportunity(
+			company="_Test Company",
+			opportunity_from="Customer",
+			party_name="_Test Customer",
+			items=[{"item_code": "_Test Item", "qty": 1}],
+		)
+		qtn = make_quotation_from_opportunity(opportunity.name)
+		qtn.insert()
+		qtn.submit()
+
+		# The opportunity is marked lost with the quotation
+		qtn.set_is_lost(1)
+		self.assertEqual(frappe.db.get_value("Quotation", qtn.name, "status"), "Lost")
+		self.assertEqual(frappe.db.get_value("Opportunity", opportunity.name, "status"), "Lost")
+
 	def test_make_sales_invoice(self):
 		from erpnext.selling.doctype.quotation.quotation import make_sales_invoice
 

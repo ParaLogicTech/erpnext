@@ -29,8 +29,9 @@ def validate_campaign_voucher_code(doc):
 				frappe.bold(doc.campaign),
 			))
 
+	# A return uses the code of the document it returns
 	validate_duplicate_code = frappe.get_cached_value("Campaign", doc.campaign, "validate_duplicate_voucher_code")
-	if validate_duplicate_code:
+	if validate_duplicate_code and not doc.get("is_return"):
 		check_duplicate_campaign_voucher_code(
 			campaign=doc.campaign,
 			voucher_code=campaign_voucher_code,
@@ -70,7 +71,7 @@ def check_duplicate_campaign_voucher_code(campaign, voucher_code, current_doctyp
 			"campaign_voucher_code": voucher_code,
 		}
 
-		if doctype == "Sales Invoice":
+		if frappe.get_meta(doctype).has_field("is_return"):
 			filters["is_return"] = 0
 
 		if doctype == "Project":

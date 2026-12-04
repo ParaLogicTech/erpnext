@@ -25,7 +25,7 @@ class Vehicle(Document):
 		"supplier", "supplier_name",
 		"purchase_document_type", "purchase_document_no", "purchase_date", "purchase_time", "purchase_rate",
 		"delivery_document_type", "delivery_document_no", "delivery_date", "delivery_time", "sales_invoice",
-		"warranty_status",
+		"warranty_status", "warranty_expiry_date",
 	]
 
 	_sync_fields: ClassVar[list[str]] = [
@@ -124,8 +124,9 @@ class Vehicle(Document):
 
 		serial_no_doc.flags.allow_change_item_code = True
 
+		# A new Vehicle made from a Serial No takes its values from it
 		before_values_sync = frappe.db.get_value(self.doctype, self.name, self._sync_fields, as_dict=1)
-		to_sync = any([before_values_sync.get(key) != self.get(key) for key in before_values_sync])
+		to_sync = before_values_sync and any(before_values_sync.get(key) != self.get(key) for key in before_values_sync)
 
 		if to_sync:
 			for key in self._sync_fields:
@@ -216,22 +217,6 @@ class Vehicle(Document):
 	def cant_change_customer(self):
 		serial_no_doc = self.get_serial_no_doc()
 		return serial_no_doc.cant_change_customer() if serial_no_doc else True
-
-
-def split_vehicle_items_by_qty(doc):
-	new_rows = []
-	for d in doc.items:
-		new_rows.append(d)
-		if d.qty > 1 and d.item_code and frappe.get_cached_value("Item", d.item_code, "is_vehicle"):
-			qty = cint(d.qty)
-			d.qty = 1
-
-			for _i in range(qty - 1):
-				new_rows.append(frappe.copy_doc(d))
-
-	doc.items = new_rows
-	for i, d in enumerate(doc.items):
-		d.idx = i + 1
 
 
 @frappe.whitelist()
