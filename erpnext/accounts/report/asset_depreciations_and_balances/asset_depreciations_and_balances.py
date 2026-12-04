@@ -6,10 +6,12 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, formatdate
 
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	filters.day_before_from_date = add_days(filters.from_date, -1)
 	columns, data = get_columns(filters), get_data(filters)
 	return columns, data

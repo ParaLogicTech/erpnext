@@ -8,6 +8,7 @@ from frappe.utils import add_days, date_diff, flt, get_first_day, get_last_day, 
 
 from erpnext.accounts.report.financial_statements import get_period_list
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import check_gl_report_permission
 
 
 class Deferred_Item:
@@ -441,6 +442,8 @@ class Deferred_Revenue_and_Expense_Report:
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	report = Deferred_Revenue_and_Expense_Report(filters=filters)
 	report.run()
 

@@ -8,12 +8,14 @@ from frappe.utils import cstr, flt, formatdate, getdate
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.report.financial_statements import filter_accounts, filter_out_zero_value_rows
 from erpnext.accounts.report.trial_balance.trial_balance import validate_filters
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 value_fields = ("income", "expense", "gross_profit_loss")
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	if not filters.get("based_on"):
 		filters["based_on"] = "Cost Center"
 

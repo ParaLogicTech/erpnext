@@ -16,12 +16,14 @@ from erpnext.accounts.report.financial_statements import (
 	filter_out_zero_value_rows,
 	set_gl_entries_by_account,
 )
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 value_fields = ("opening_debit", "opening_credit", "debit", "credit", "closing_debit", "closing_credit")
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	validate_filters(filters)
 
 	data = get_data(filters)

@@ -10,9 +10,12 @@ from frappe.utils import add_months, flt, format_date, get_first_day, get_last_d
 from erpnext.accounts.doctype.budget.budget import get_accumulated_monthly_budget
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
 from erpnext.accounts.report.trial_balance.trial_balance import get_dimension_column_details
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return SummarizedProfitAndLossReport(filters).run()
 
 

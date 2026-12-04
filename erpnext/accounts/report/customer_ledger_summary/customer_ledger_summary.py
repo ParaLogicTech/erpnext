@@ -8,7 +8,7 @@ from frappe.utils import cstr, getdate, nowdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_account_currency
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 class PartyLedgerSummaryReport:
@@ -503,6 +503,8 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	args = {
 		"party_type": "Customer",
 		"naming_by": ["Selling Settings", "cust_master_name"],

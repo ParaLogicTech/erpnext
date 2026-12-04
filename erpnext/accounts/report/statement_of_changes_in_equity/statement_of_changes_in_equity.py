@@ -12,7 +12,7 @@ from erpnext.accounts.doctype.account_group.account_group import (
 	get_accounts_in_account_group,
 )
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 PCV = "Period Closing Voucher"
 # Equity accounts not under any equity line
@@ -20,6 +20,8 @@ OTHER_COLUMN = {"fieldname": "other_equity", "label": "Other Equity", "accounts"
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return StatementOfChangesInEquity(filters).run()
 
 

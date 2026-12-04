@@ -14,7 +14,7 @@ from erpnext.accounts.utils import (
 	get_advance_against_voucher_types,
 	get_currency_precision,
 )
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 class ReceivablePayableReport:
@@ -1319,6 +1319,8 @@ class ReceivablePayableReport:
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	args = {
 		"party_type": "Customer",
 		"naming_by": ["Selling Settings", "cust_master_name"],

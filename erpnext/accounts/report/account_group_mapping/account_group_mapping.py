@@ -6,10 +6,12 @@ from frappe import _
 from frappe.utils import flt
 
 from erpnext import get_default_company
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return AccountGroupMappingReport(filters).run()
 
 

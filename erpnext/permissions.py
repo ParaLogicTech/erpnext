@@ -52,6 +52,15 @@ def check_website_user_fields(values, allowed_fields, user=None):
 		frappe.throw(_("You are not permitted to set {0}").format(", ".join(not_allowed)), exc=frappe.PermissionError)
 
 
+def check_gl_report_permission():
+	"""Reports built from GL Entry show accounting data only to users who can read GL Entry. Reports that read GL Entry
+	but are meant for other roles don't call this, and their report roles decide: Employee Ledger Summary, Employees
+	Receivable (+ Summary) and Unpaid Expense Claim for HR, Sales Person Commission Summary, Budget Variance Report,
+	and Sales Register (+ its regional variants), an invoice register. Stock and Account Value Comparison checks the
+	valuation role instead."""
+	frappe.has_permission("GL Entry", "read", throw=True)
+
+
 def get_report_match_conditions(doctype, alias=None):
 	"""User Permission and permission query conditions on `doctype`, for a report's own query.
 

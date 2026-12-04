@@ -22,10 +22,12 @@ from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement
 )
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import get_net_profit_loss
 from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	columns, data, message, chart = [], [], [], []
 
 	if not filters.get("company"):

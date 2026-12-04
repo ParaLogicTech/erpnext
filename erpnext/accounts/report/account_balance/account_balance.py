@@ -5,9 +5,12 @@ import frappe
 from frappe import _
 
 from erpnext.accounts.utils import get_balance_on
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	filters = frappe._dict(filters or {})
 	columns = get_columns(filters)
 	data = get_data(filters)

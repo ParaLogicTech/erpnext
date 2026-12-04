@@ -7,9 +7,12 @@ from erpnext.accounts.doctype.tax_withholding_category.tax_withholding_category 
 	get_debit_note_amount,
 )
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	validate_filters(filters)
 
 	filters.naming_series = frappe.db.get_single_value("Buying Settings", "supp_master_name")

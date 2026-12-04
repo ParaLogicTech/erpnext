@@ -6,9 +6,12 @@ from frappe import _
 from frappe.utils import flt
 
 import erpnext
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	columns, data = get_columns(), get_data(filters)
 	return columns, data
 

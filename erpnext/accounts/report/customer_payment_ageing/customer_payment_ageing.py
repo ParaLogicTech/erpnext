@@ -13,10 +13,12 @@ from erpnext.accounts.report.accounts_receivable.accounts_receivable import get_
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import get_adjustment_details
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_currency_precision
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return PaymentAgeingReport("Customer", filters).run()
 
 
