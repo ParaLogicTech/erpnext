@@ -53,6 +53,26 @@ class TestLoan(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be greater than Loan Amount",
 			make_loan, self.other_applicant, "Personal Loan", 1000, "Repay Fixed Amount per Period", monthly_repayment_amount=1001)
 
+	def test_interest_free_schedule(self):
+		loan = make_loan(self.other_applicant, "_Test Interest Free Loan", 1000, "Repay Fixed Amount per Period",
+			monthly_repayment_amount=300, repayment_start_date="2025-01-31")
+
+		self.assertEqual(loan.rate_of_interest, 0)
+		self.assertEqual(loan.repayment_periods, 4)
+		self.assertEqual(get_schedule(loan), [
+			("2025-01-31", 300, 0, 300, 700),
+			("2025-02-28", 300, 0, 300, 400),
+			("2025-03-31", 300, 0, 300, 100),
+			("2025-04-30", 100, 0, 100, 0),
+		])
+		self.assertEqual((loan.total_payment, loan.total_interest_payable, loan.total_amount_paid), (1000, 0, 0))
+
+		loan = make_loan(self.other_applicant, "_Test Interest Free Loan", 1000, "Repay Over Number of Periods",
+			repayment_periods=3, repayment_start_date="2025-01-31")
+
+		self.assertEqual(loan.monthly_repayment_amount, 334)
+		self.assertEqual([d[1] for d in get_schedule(loan)], [334, 334, 332])
+
 	def test_change_interest_free_schedule(self):
 		loan = make_loan(self.other_applicant, "_Test Interest Free Loan", 1000, "Repay Fixed Amount per Period",
 			monthly_repayment_amount=300, submit=True)
