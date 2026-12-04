@@ -23,7 +23,8 @@ class PayrollEntry(Document):
 		if not self.salary_slips_submitted:
 			# check if salary slips were manually submitted
 			entries = frappe.db.count("Salary Slip", {"payroll_entry": self.name, "docstatus": 1})
-			if cint(entries) == len(self.employees):
+			# Slips the entry picked up for other employees are linked too, so there can be more
+			if cint(entries) >= len(self.employees):
 				self.set_onload("submitted_ss", True)
 
 		self.set_onload("has_bank_entries", self.payroll_entry_has_bank_entries())
@@ -260,6 +261,9 @@ class PayrollEntry(Document):
 			if ss_obj.net_pay < 0:
 				not_submitted_ss.append(ss.name)
 			else:
+				# Slips created outside the entry are linked, so cancelling the entry cancels them too
+				if not ss_obj.payroll_entry:
+					ss_obj.payroll_entry = self.name
 				ss_obj.submit()
 				submitted_ss.append(ss_obj)
 
@@ -527,7 +531,7 @@ class PayrollEntry(Document):
 		cond = self.get_filter_condition()
 
 		salary_slips = frappe.db.sql("""
-			select ss.name, ss.salary_structure, ss.rounded_total
+			select ss.name, ss.salary_structure, ss.rounded_total, ss.payroll_entry
 			from `tabSalary Slip` ss
 			where ss.docstatus = %s
 				and ss.start_date >= %s and ss.end_date <= %s
@@ -667,7 +671,12 @@ class PayrollEntry(Document):
 
 	def update_salary_slip_status(self, salary_slips, jv_name=None):
 		for ss in salary_slips:
-			frappe.db.set_value("Salary Slip", ss.name, "journal_entry", jv_name)
+			values = {"journal_entry": jv_name}
+			# Slips submitted outside the entry are linked, so cancelling the entry cancels them too
+			if not ss.payroll_entry:
+				values["payroll_entry"] = self.name
+
+			frappe.db.set_value("Salary Slip", ss.name, values)
 
 	def set_start_end_dates(self):
 		self.update(get_start_end_dates(self.payroll_frequency, self.start_date or self.posting_date, self.company))

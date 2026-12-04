@@ -199,6 +199,33 @@ class TestPayrollEntry(FrappeTestCase):
 		self.assertEqual(get_salary_slips(payroll_entry), {employees[0]: 2, employees[1]: 2})
 		self.assertEqual(frappe.db.get_value("Journal Entry", journal_entry.name, "docstatus"), 2)
 
+	def test_salary_slips_created_outside_entry(self):
+		structure = setup_payroll()
+		dates = get_start_end_dates("Monthly", nowdate())
+		own = make_payroll_employee("pe_own@payroll.com", structure)
+		draft = make_salary_slip_for_period(make_payroll_employee("pe_manual_draft@payroll.com", structure), dates)
+		submitted = make_salary_slip_for_period(make_payroll_employee("pe_manual_submitted@payroll.com", structure), dates)
+		submitted.submit()
+
+		payroll_entry = submit_payroll_entry(dates)
+		payroll_entry.submit_salary_slips()
+
+		# The entry submits and accrues slips created outside it, and links them
+		own_slip = frappe.get_doc("Salary Slip", {"employee": own, "start_date": dates.start_date})
+		draft.reload()
+		submitted.reload()
+		self.assertEqual(draft.docstatus, 1)
+		self.assertEqual(
+			{(d.payroll_entry, d.journal_entry) for d in (own_slip, draft, submitted)},
+			{(payroll_entry.name, own_slip.journal_entry)},
+		)
+
+		payroll_entry.cancel()
+		self.assertEqual(
+			[frappe.db.get_value("Salary Slip", d.name, "docstatus") for d in (own_slip, draft, submitted)],
+			[2, 2, 2],
+		)
+
 	def test_loan_and_advance_deductions(self):
 		structure = setup_payroll()
 		dates = get_start_end_dates("Monthly", nowdate())
