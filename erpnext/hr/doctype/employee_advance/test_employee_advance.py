@@ -39,11 +39,8 @@ class TestEmployeeAdvance(FrappeTestCase):
 		advance = make_advance(employee, 1000, advance_account=None, submit=False)
 		self.assertEqual(advance.advance_account, frappe.get_cached_value("Company", company, "default_employee_advance_account"))
 
-		other_currency_account = frappe.db.get_value("Account", {
-			"company": company,
-			"is_group": 0,
-			"account_currency": ("!=", erpnext.get_company_currency(company)),
-		})
+		other_currency = "EUR" if erpnext.get_company_currency(company) != "EUR" else "USD"
+		other_currency_account = get_advance_account(company, other_currency)
 		self.assertRaisesRegex(frappe.ValidationError, "Advance account currency should be same as company currency",
 			make_advance, employee, 1000, advance_account=other_currency_account, submit=False)
 
@@ -163,10 +160,21 @@ def make_advance(employee, amount, advance_account="default", submit=True, **val
 	return advance
 
 
-def get_advance_account(company):
-	abbr = frappe.get_cached_value("Company", company, "abbr")
-	return frappe.db.get_value("Account", f"_Test Employee Advance - {abbr}") or frappe.get_cached_value(
-		"Company", company, "default_employee_advance_account")
+def get_advance_account(company, currency=None):
+	# The company's default advance account may not be a Receivable account, which a party needs
+	account_name = f"_Test Employee Advance {currency}" if currency else "_Test Employee Advance"
+	account = frappe.db.get_value("Account", {"company": company, "account_name": account_name})
+	if account:
+		return account
+
+	return frappe.get_doc({
+		"doctype": "Account",
+		"account_name": account_name,
+		"company": company,
+		"parent_account": frappe.db.get_value("Account", {"company": company, "root_type": "Asset", "is_group": 1, "parent_account": ("is", "set")}),
+		"account_type": "Receivable",
+		"account_currency": currency or erpnext.get_company_currency(company),
+	}).insert().name
 
 
 def pay_advance(advance, amount=None, is_return=False):
