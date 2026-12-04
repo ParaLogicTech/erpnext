@@ -68,24 +68,13 @@ def check_website_user_fields(values, allowed_fields, user=None):
 
 
 def check_gl_report_permission():
-	"""Reports built from GL Entry show accounting data only to users who can read GL Entry. Reports that read GL Entry
-	but are meant for other roles don't call this, and their report roles decide: Accounts Receivable / Payable (+
-	Summary), which list invoices' outstanding amounts, Employees Receivable (+ Summary), Employee Ledger Summary and
-	Unpaid Expense Claim for HR, Sales Person Commission Summary, Budget Variance Report, and Sales Register (+ its
-	regional variants), an invoice register. Stock and Account Value Comparison checks the valuation role instead."""
+	# Reports built from GL Entry. Those meant for other roles (e.g. Accounts Receivable, HR's ledgers) don't call this
 	frappe.has_permission("GL Entry", "read", throw=True)
 
 
 def get_report_match_conditions(doctype, alias=None):
-	"""The user's match conditions on `doctype` (User Permissions, owner-only roles, shares and permission query
-	conditions), for a report's own query.
-
-	frappe filters a report's rows only by the Link columns it shows, so totals, grouped rows and charts would still
-	include other companies, cost centers, etc. Read on `doctype` isn't required: the report's roles decide who runs it
-	(e.g. HR Users run Employees Receivable, which reads GL Entry).
-
-	Returns "" or a condition to AND into the query, with % escaped for queries that take values.
-	"""
+	# For a report's own query: frappe filters only the Link columns a report shows, not its totals or charts.
+	# No read check: the report's roles decide who runs it
 	conditions = build_match_conditions(doctype, require_read=False)
 	if alias:
 		conditions = conditions.replace(f"`tab{doctype}`", alias)
