@@ -41,3 +41,14 @@ class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
 		# 14 over 10 days, for 2 lead time days, plus the safety stock
 		self.assertEqual(avg_daily_outgoing, 1.4)
 		self.assertEqual(reorder_level, 7.8)
+
+	def test_without_item_group(self):
+		if not frappe.db.exists("Brand", "_Test Reorder Level Brand"):
+			frappe.get_doc({"doctype": "Brand", "brand": "_Test Reorder Level Brand"}).insert()
+		frappe.db.set_value("Item", ITEM, "brand", "_Test Reorder Level Brand")
+
+		data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10"})[1]
+		self.assertIn(ITEM, [d[0] for d in data])
+
+		data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "brand": "_Test Reorder Level Brand"})[1]
+		self.assertEqual([d[0] for d in data], [ITEM])

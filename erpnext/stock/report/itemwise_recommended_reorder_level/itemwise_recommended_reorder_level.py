@@ -48,13 +48,15 @@ def get_columns():
 
 def get_item_info(filters):
 	from erpnext.stock.report.stock_ledger.stock_ledger import get_item_group_condition
-	conditions = [get_item_group_condition(filters.get("item_group"))]
+	conditions = []
+	if filters.get("item_group"):
+		conditions.append(get_item_group_condition(filters.get("item_group")))
 	if filters.get("brand"):
 		conditions.append("item.brand=%(brand)s")
 
-	return frappe.db.sql("""select name, item_name, description, brand, item_group,
-		safety_stock, lead_time_days from `tabItem` item where {}"""
-		.format(" and ".join(conditions)), filters, as_dict=1)
+	where = "where " + " and ".join(conditions) if conditions else ""
+	return frappe.db.sql(f"""select name, item_name, description, brand, item_group,
+		safety_stock, lead_time_days from `tabItem` item {where}""", filters, as_dict=1)
 
 
 def get_consumed_items(condition, filters):
