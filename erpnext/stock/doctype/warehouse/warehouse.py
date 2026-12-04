@@ -4,10 +4,11 @@
 import frappe
 from frappe import _
 from frappe.contacts.address_and_contact import load_address_and_contact
-from frappe.utils import cint
+from frappe.utils import cint, flt
 from frappe.utils.nestedset import NestedSet
 
 import erpnext
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.stock import get_warehouse_account
 
 
@@ -145,8 +146,6 @@ class Warehouse(NestedSet):
 
 @frappe.whitelist()
 def get_children(doctype: str, parent: str | None = None, company: str | None = None, is_root: bool | None = False):
-	from erpnext.stock.utils import get_stock_value_from_bin
-
 	if is_root:
 		parent = ""
 
@@ -159,12 +158,28 @@ def get_children(doctype: str, parent: str | None = None, company: str | None = 
 
 	warehouses = frappe.get_list(doctype, fields=fields, filters=filters, order_by="name")
 
-	# return warehouses
+	show_balance = has_valuation_read_permission()
+	company_currency = erpnext.get_company_currency(company)
 	for wh in warehouses:
-		wh["balance"] = get_stock_value_from_bin(warehouse=wh.value)
-		if company:
-			wh["company_currency"] = frappe.db.get_value("Company", company, "default_currency")
+		if show_balance:
+			wh["balance"] = get_stock_value_from_bin(warehouse=wh.value)
+		if company_currency:
+			wh["company_currency"] = company_currency
 	return warehouses
+
+
+def get_stock_value_from_bin(warehouse):
+	lft, rgt = frappe.db.get_value("Warehouse", warehouse, ["lft", "rgt"])
+
+	stock_value = frappe.db.sql("""
+		select sum(bin.stock_value)
+		from `tabBin` bin
+		inner join `tabWarehouse` wh on wh.name = bin.warehouse
+		inner join `tabItem` item on item.name = bin.item_code
+		where wh.lft >= %s and wh.rgt <= %s and item.disabled = 0
+	""", (lft, rgt))
+
+	return flt(stock_value[0][0])
 
 
 @frappe.whitelist()

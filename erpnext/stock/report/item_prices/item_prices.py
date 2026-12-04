@@ -11,11 +11,11 @@ from frappe.desk.reportview import build_match_conditions
 from frappe.model.meta import get_field_precision
 from frappe.utils import cint, cstr, flt, getdate, nowdate
 
+from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.customer_group.customer_group import get_customer_group_subtree
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.doctype.item.item import convert_item_uom_for
 from erpnext.stock.report.stock_ledger.stock_ledger import get_item_group_condition
-from erpnext.stock.utils import has_valuation_read_permission
 
 
 def execute(filters=None):

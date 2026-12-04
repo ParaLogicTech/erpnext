@@ -8,14 +8,13 @@ from frappe.utils import flt
 
 import erpnext
 from erpnext.accounts.utils import get_stock_accounts
+from erpnext.permissions import check_valuation_read_permission
 from erpnext.stock.doctype.warehouse.warehouse import get_warehouses_based_on_account
-from erpnext.stock.utils import has_valuation_read_permission
 
 
 def execute(filters=None):
 	# Stock values against the stock accounts: for users who may see valuation
-	if not has_valuation_read_permission():
-		frappe.throw(_("You are not permitted to see stock valuation"), exc=frappe.PermissionError)
+	check_valuation_read_permission()
 
 	if filters.company and not erpnext.is_perpetual_inventory_enabled(filters.company):
 		frappe.throw(_("Perpetual inventory required for the company {0} to view this report.")

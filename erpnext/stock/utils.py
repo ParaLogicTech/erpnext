@@ -7,8 +7,6 @@ import frappe
 from frappe import _
 from frappe.utils import cstr, flt, nowdate, nowtime
 
-from erpnext.permissions import is_system_user
-
 
 class InvalidWarehouseCompany(frappe.ValidationError):
 	pass
@@ -16,32 +14,6 @@ class InvalidWarehouseCompany(frappe.ValidationError):
 
 class InvalidWarehouseBranch(frappe.ValidationError):
 	pass
-
-
-def get_stock_value_from_bin(warehouse=None, item_code=None):
-	values = {}
-	conditions = ""
-	if warehouse:
-		conditions += """ and `tabBin`.warehouse in (
-						select w2.name from `tabWarehouse` w1
-						join `tabWarehouse` w2 on
-						w1.name = %(warehouse)s
-						and w2.lft between w1.lft and w1.rgt
-						) """
-
-		values["warehouse"] = warehouse
-
-	if item_code:
-		conditions += " and `tabBin`.item_code = %(item_code)s"
-
-		values["item_code"] = item_code
-
-	query = """select sum(stock_value) from `tabBin`, `tabItem` where 1 = 1
-		and `tabItem`.name = `tabBin`.item_code and ifnull(`tabItem`.disabled, 0) = 0 %s""" % conditions
-
-	stock_value = frappe.db.sql(query, values)
-
-	return stock_value
 
 
 def get_stock_value_on(warehouse=None, posting_date=None, item_code=None):
@@ -436,13 +408,3 @@ def update_included_uom_in_dict_report(columns, result, include_uom, conversion_
 					row[fieldname + "_alt"] = flt(row.get(fieldname)) * conversion_factors[row_idx]
 				else:
 					row[fieldname + "_alt"] = flt(row.get(fieldname)) / conversion_factors[row_idx]
-
-
-def has_valuation_read_permission():
-	# Stock valuation is cost data: never for portal (website) users
-	if not is_system_user():
-		return False
-
-	show_amounts_role = frappe.db.get_single_value("Stock Settings", "restrict_stock_valuation_to_role")
-	show_amounts = not show_amounts_role or show_amounts_role in frappe.get_roles()
-	return show_amounts

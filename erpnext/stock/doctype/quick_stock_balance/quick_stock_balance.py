@@ -5,7 +5,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from erpnext.stock.utils import get_stock_balance, has_valuation_read_permission
+from erpnext.permissions import has_valuation_read_permission
+from erpnext.stock.utils import get_stock_balance
 
 
 class QuickStockBalance(Document):

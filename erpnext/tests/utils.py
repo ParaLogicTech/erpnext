@@ -91,6 +91,19 @@ def get_user_without_roles():
 	return email
 
 
+def get_user_with_roles(email, *roles):
+	if not frappe.db.exists("User", email):
+		frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": email,
+			"send_welcome_email": 0,
+		}).insert(ignore_permissions=True)
+
+	frappe.get_doc("User", email).add_roles(*roles)
+	return email
+
+
 def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	"""Signs in as a user with only these roles until the test ends. With `allow`, the user's User Permission
 	allows only `for_value` of it."""

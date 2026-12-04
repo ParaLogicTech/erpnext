@@ -16,6 +16,8 @@ from erpnext.stock.doctype.item.test_item import create_item, make_item, make_it
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.doctype.stock_entry.stock_entry import (
+	get_item_incoming_rate,
+	get_warehouse_details_for_form,
 	get_work_order_details,
 	make_stock_in_entry,
 	move_sample_to_retention_warehouse,
@@ -25,7 +27,12 @@ from erpnext.stock.doctype.stock_ledger_entry.stock_ledger_entry import StockFre
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import OpeningEntryAccountError
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 from erpnext.stock.stock_ledger import get_previous_sle
-from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles, rollback_to_savepoint
+from erpnext.tests.utils import (
+	assert_raises_and_rollback,
+	get_user_with_roles,
+	get_user_without_roles,
+	rollback_to_savepoint,
+)
 
 
 def get_sle(**args):
@@ -1288,6 +1295,38 @@ class TestStockEntryForkCode(FrappeTestCase):
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, get_work_order_details, "_Test Work Order")
 		frappe.set_user("Administrator")
+
+	def test_form_lookups_hide_rates_without_valuation_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+
+		se = frappe.new_doc("Stock Entry")
+		se.update({
+			"company": "_Test Company",
+			"purpose": "Material Issue",
+			"stock_entry_type": "Material Issue",
+			"posting_date": nowdate(),
+			"posting_time": nowtime(),
+		})
+		item_args = {"item_code": "_Test Item", "warehouse": "_Test Warehouse - _TC", "qty": 1}
+		warehouse_args = {**item_args, "qty": -1, "posting_date": nowdate(), "posting_time": nowtime()}
+		rate_args = {**warehouse_args, "company": "_Test Company", "voucher_type": "Stock Entry"}
+
+		self.assertTrue(se.get_item_details_for_form(item_args).get("basic_rate"))
+		self.assertTrue(get_warehouse_details_for_form(warehouse_args).get("basic_rate"))
+		self.assertTrue(get_item_incoming_rate(rate_args))
+
+		stock_user = get_user_with_roles("test_se_stock_user@example.com", "Stock User")
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
+			frappe.set_user(stock_user)
+			out = se.get_item_details_for_form(item_args)
+			self.assertTrue(out.get("actual_qty"))
+			self.assertNotIn("basic_rate", out)
+			self.assertNotIn("basic_rate", get_warehouse_details_for_form(warehouse_args))
+			self.assertRaises(frappe.PermissionError, get_item_incoming_rate, rate_args)
+			# Saving the Stock Entry gets its rate through the plain method
+			self.assertTrue(se.get_item_details(item_args).get("basic_rate"))
+			frappe.set_user("Administrator")
 
 	def test_work_order_rows_for_rejected_and_reconciled_qty(self):
 		from erpnext.manufacturing.doctype.work_order.test_work_order import (
