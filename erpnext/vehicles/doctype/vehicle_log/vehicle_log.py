@@ -66,7 +66,7 @@ class VehicleLog(Document):
 		if not self.customer:
 			self.customer_name = None
 		if not self.vehicle_owner:
-			self.vehicle_owner = None
+			self.vehicle_owner_name = None
 
 	def update_vehicle_odometer(self):
 		if not cint(self.odometer):
