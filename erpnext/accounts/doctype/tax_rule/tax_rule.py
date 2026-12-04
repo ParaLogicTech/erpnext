@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cstr, getdate
 from frappe.utils.nestedset import get_root_of
 
+from erpnext.permissions import check_form_permission
 from erpnext.setup.doctype.customer_group.customer_group import get_parent_customer_groups
 
 
@@ -129,8 +130,7 @@ def get_party_details_for_form(
 	args: dict | None = None,
 ):
 	# The Tax Rule form fills in a party's address area and tax status, which other users shouldn't look up
-	if not frappe.has_permission("Tax Rule", "create") and not frappe.has_permission("Tax Rule", "write"):
-		raise frappe.PermissionError
+	check_form_permission("Tax Rule")
 
 	return get_party_details(party=party, party_type=party_type, args=args)
 
