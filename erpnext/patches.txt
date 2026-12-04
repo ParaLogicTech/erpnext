@@ -454,3 +454,4 @@ erpnext.patches.v15_0.set_status_of_cancelled_timesheets
 erpnext.patches.v15_0.remove_pos_pages
 erpnext.patches.v15_0.remove_naming_series
 execute:frappe.delete_doc_if_exists("Report", "Customer-wise Item Price")
+erpnext.patches.v15_0.remove_bank_statement_transaction_entry
