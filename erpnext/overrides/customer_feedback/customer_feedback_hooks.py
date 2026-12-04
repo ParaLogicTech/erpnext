@@ -76,7 +76,7 @@ def get_customer_feedback_contact_details_hook(args, out):
 
 	if not args.contact_person and party.doctype == "Customer":
 		project_details = frappe.db.get_value("Project", args.project, ["customer", "contact_person"], as_dict=True)
-		if party.name == project_details.customer:
+		if project_details and project_details.contact_person and party.name == project_details.customer:
 			out.contact_person = project_details.contact_person
 
 	out.update(_get_contact_details(out.contact_person, lead=lead, project=args.project))
