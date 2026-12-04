@@ -7,13 +7,14 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
-from erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher import get_landed_cost_voucher
+from erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher import get_landed_cost_voucher, get_party_details
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 	get_gl_entries,
 	make_purchase_receipt,
 	set_perpetual_inventory,
 )
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestLandedCostVoucher(FrappeTestCase):
@@ -197,6 +198,11 @@ class TestLandedCostVoucher(FrappeTestCase):
 
 		self.assertEqual(pr.items[0].landed_cost_voucher_amount, 100)
 		self.assertEqual(pr.items[1].landed_cost_voucher_amount, 100)
+
+	def test_party_details_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_party_details, "Supplier", "_Test Supplier", "_Test Company")
 
 
 def make_landed_cost_voucher(**args):

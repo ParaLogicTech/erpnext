@@ -404,6 +404,7 @@ def get_ewb_data(dt, dn):
 	ewaybills = []
 	for doc_name in dn:
 		doc = frappe.get_doc(dt, doc_name)
+		doc.check_permission("read")
 
 		validate_sales_invoice(doc)
 

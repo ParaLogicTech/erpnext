@@ -9,6 +9,7 @@ test_dependencies = ["Customer", "Supplier"]
 from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_creation_tool import (
 	get_temporary_opening_account,
 )
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestOpeningInvoiceCreationTool(FrappeTestCase):
@@ -47,6 +48,12 @@ class TestOpeningInvoiceCreationTool(FrappeTestCase):
 			1: ["_Test Supplier 1", 250, "Overdue"],
 		}
 		self.check_expected_values(invoices, expected_value, invoice_type="Purchase", )
+
+	def test_make_invoices_permission(self):
+		tool = frappe.get_doc("Opening Invoice Creation Tool")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, tool.make_invoices)
 
 
 def get_opening_invoice_creation_dict(**args):

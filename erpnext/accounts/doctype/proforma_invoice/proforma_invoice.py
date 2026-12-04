@@ -291,6 +291,7 @@ def make_sales_invoice(
 			target.set_advances(
 				include_unallocated=True if target.project else False,
 				against_project=target.project,
+				ignore_permissions=True,
 			)
 			if target.advances:
 				target.run_method("calculate_taxes_and_totals")

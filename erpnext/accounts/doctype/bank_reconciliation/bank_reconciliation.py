@@ -331,6 +331,8 @@ class BankReconciliation(Document):
 
 	@frappe.whitelist()
 	def update_clearance(self):
+		self.check_permission("write")
+
 		self.validate_reconciliation()
 
 		if not self.payment_entries:

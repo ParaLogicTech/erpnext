@@ -608,7 +608,6 @@ def set_discount_amount(rate, item_details):
 			item_details.rate = rate
 
 
-@frappe.whitelist()
 def remove_pricing_rules(item_list: str | list):
 	if isinstance(item_list, str):
 		item_list = json.loads(item_list)

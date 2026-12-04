@@ -14,7 +14,7 @@ from erpnext.hr.utils import get_previous_claimed_amount
 
 class EmployeeBenefitClaim(Document):
 	def validate(self):
-		max_benefits = get_max_benefits(self.employee, self.claim_date)
+		max_benefits = get_max_benefits(self.employee, self.claim_date, ignore_permissions=True)
 		if not max_benefits or max_benefits <= 0:
 			frappe.throw(_("Employee {0} has no maximum benefit amount").format(self.employee))
 		payroll_period = get_payroll_period(self.claim_date, self.claim_date, frappe.db.get_value("Employee", self.employee, "company"))
@@ -148,7 +148,7 @@ def get_total_benefit_dispensed(employee, sal_struct, sal_slip_start_date, payro
 
 
 def get_last_payroll_period_benefits(employee, sal_slip_start_date, sal_slip_end_date, payroll_period, sal_struct):
-	max_benefits = get_max_benefits(employee, payroll_period.end_date)
+	max_benefits = get_max_benefits(employee, payroll_period.end_date, ignore_permissions=True)
 	if not max_benefits:
 		max_benefits = 0
 	remaining_benefit = max_benefits - get_total_benefit_dispensed(employee, sal_struct, sal_slip_start_date, payroll_period)

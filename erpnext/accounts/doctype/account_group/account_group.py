@@ -243,10 +243,11 @@ def get_account_group_doc(group_name, cache="local"):
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def account_group_query(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
-	from frappe.desk.reportview import get_filters_cond
+	from frappe.desk.reportview import get_filters_cond, get_match_cond
 
 	from erpnext.controllers.queries import get_fields
 
+	doctype = "Account Group"
 	fields = get_fields("Account Group", ["name", "report_type", "root_type"])
 	report_type = filters.pop("report_type", None)
 
@@ -261,6 +262,7 @@ def account_group_query(doctype: str, txt: str, searchfield: str, start: int, pa
 			name LIKE %(txt)s
 			{report_type_condition}
 			{fcond}
+			{mcond}
 		order by
 			if(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),
 			modified desc,
@@ -269,6 +271,7 @@ def account_group_query(doctype: str, txt: str, searchfield: str, start: int, pa
 	""".format(**{
 		"fields": ", ".join(fields),
 		"fcond": get_filters_cond(doctype, filters, []).replace("%", "%%"),
+		"mcond": get_match_cond(doctype).replace("%", "%%"),
 		"report_type_condition": report_type_condition,
 	}), {
 		"txt": "%%%s%%" % txt,

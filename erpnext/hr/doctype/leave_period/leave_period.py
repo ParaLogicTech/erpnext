@@ -39,6 +39,8 @@ class LeavePeriod(Document):
 	@frappe.whitelist(methods=["POST"])
 	def grant_leave_allocation(self, grade: str | None = None, department: str | None = None, designation: str | None = None,
 			employee: str | None = None, carry_forward: bool = False):
+		frappe.has_permission("Leave Allocation", "create", throw=True)
+
 		employee_records = self.get_employees({
 			"grade": grade,
 			"department": department,

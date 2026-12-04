@@ -11,8 +11,10 @@ from erpnext.projects.doctype.task.test_task import make_service_template
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note, make_proforma_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.pick_list.pick_list import get_pending_work_orders
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Project"]
 
@@ -381,6 +383,74 @@ class TestQueries(FrappeTestCase):
 
 		results = search(queries.get_blanket_orders, "", {"item": ITEM, "blanket_order_type": "Selling", "company": COMPANY}, doctype="Blanket Order")
 		self.assertEqual(names(results), [blanket_order.name])
+
+	def test_permissions(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+
+		# Checked on the doctype the query reads, whatever doctype the caller sends
+		for query in (
+			queries.employee_query,
+			queries.customer_query,
+			queries.supplier_query,
+			queries.item_query,
+			queries.bom,
+			queries.get_project_name,
+		):
+			self.assertRaises(frappe.PermissionError, search, query, "", {}, doctype="ToDo")
+
+		self.assertRaises(frappe.PermissionError, search, queries.get_purchase_receipts, "", {"item_code": ITEM})
+		self.assertRaises(frappe.PermissionError, search, queries.get_purchase_invoices, "", {"item_code": ITEM})
+		self.assertRaises(frappe.PermissionError, search, queries.get_blanket_orders, "", {
+			"item": ITEM, "blanket_order_type": "Selling", "company": COMPANY,
+		})
+
+	def test_other_dropdown_query_permissions(self):
+		from erpnext.accounts.doctype.account_group.account_group import account_group_query
+		from erpnext.accounts.doctype.payment_order.payment_order import get_mop_query, get_supplier_query
+		from erpnext.accounts.doctype.pos_profile.pos_profile import pos_profile_query
+		from erpnext.accounts.report.fbr_advance_tax_report.fbr_advance_tax_report import advance_tax_account_query
+		from erpnext.buying.doctype.request_for_quotation.request_for_quotation import get_supplier_contacts
+		from erpnext.hr.doctype.department_approver.department_approver import get_approvers
+		from erpnext.hr.doctype.payroll_entry.payroll_entry import get_payroll_entries_for_jv
+		from erpnext.manufacturing.doctype.work_order.work_order import get_bom_operations
+		from erpnext.manufacturing.report.bom_variance_report.bom_variance_report import get_work_orders
+		from erpnext.projects.doctype.task.task import get_project
+		from erpnext.selling.doctype.sales_order.sales_order import get_supplier
+
+		employee = frappe.db.get_value("Employee", {}, "name")
+		bom = frappe.db.get_value("BOM", {"docstatus": 1}, "name")
+		sales_order = make_sales_order().name
+		payment_order = frappe.get_doc({
+			"doctype": "Payment Order",
+			"company": COMPANY,
+			"payment_order_type": "Payment Entry",
+		}).insert(ignore_mandatory=True).name
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		company = {"company": COMPANY}
+		for query, filters in (
+			(get_project, {}),
+			(account_group_query, {}),
+			(get_approvers, {"employee": employee, "doctype": "Leave Application"}),
+			(get_supplier_contacts, {"supplier": "_Test Supplier"}),
+			(get_mop_query, {"parent": payment_order}),
+			(get_supplier_query, {"parent": payment_order}),
+			(get_supplier, {"parent": sales_order}),
+			(get_bom_operations, {"parent": bom}),
+			(get_work_orders, {}),
+			(get_payroll_entries_for_jv, {}),
+			(pos_profile_query, company),
+			(advance_tax_account_query, company),
+		):
+			# The doctype argument comes from the caller: the check must not depend on it
+			self.assertRaises(frappe.PermissionError, search, query, "", filters, doctype="ToDo")
+
+		# Without a BOM, the operations query returns nothing
+		self.assertEqual(get_bom_operations("Operation", "", "name", 0, 20, {}), [])
+
+		self.assertRaises(frappe.PermissionError, get_pending_work_orders, "Work Order", "", "name", 0, 20, company, False)
 
 
 def search(query, txt="", filters=None, doctype=None, searchfield="name", start=0, page_len=20, **kwargs):

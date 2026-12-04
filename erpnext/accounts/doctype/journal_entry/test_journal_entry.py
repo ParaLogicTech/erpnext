@@ -8,8 +8,10 @@ from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, getdate, nowdate
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
+from erpnext.accounts.doctype.journal_entry.journal_entry import get_opening_accounts
 from erpnext.accounts.utils import get_balance_on, get_balance_on_voucher
 from erpnext.exceptions import InvalidAccountCurrency
+from erpnext.tests.utils import get_user_without_roles
 
 
 class TestJournalEntry(FrappeTestCase):
@@ -634,6 +636,13 @@ class TestJournalEntry(FrappeTestCase):
 			jv.write_off_amount = invoice.outstanding_amount - 0.5
 			jv.get_outstanding_invoices()
 			self.assertNotIn(invoice.name, [d.reference_name for d in jv.accounts])
+
+	def test_opening_accounts_permission(self):
+		self.assertTrue(get_opening_accounts("_Test Company"))
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_opening_accounts, "_Test Company")
 
 
 class TestJournalEntryForkCode(FrappeTestCase):

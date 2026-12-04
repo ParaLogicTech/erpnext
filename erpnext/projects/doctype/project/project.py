@@ -19,6 +19,7 @@ import erpnext
 from erpnext.accounts.party import _get_contact_details, render_address
 from erpnext.controllers.status_updater import StatusUpdaterERP
 from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_code
+from erpnext.permissions import check_form_permission
 from erpnext.projects.doctype.project_status.project_status import (
 	apply_project_status_transition,
 	get_auto_project_status,
@@ -2870,8 +2871,7 @@ def get_project_details(project: str | Document, doctype: str, purpose: str | No
 		# Forms fill in these details for projects their users may not open, so check the form instead of the Project
 		if not frappe.get_meta(doctype).has_field("project"):
 			frappe.throw(_("{0} has no Project field").format(_(doctype)))
-		if not frappe.has_permission(doctype, "create") and not frappe.has_permission(doctype, "write"):
-			raise frappe.PermissionError
+		check_form_permission(doctype)
 
 		project = frappe.get_doc("Project", project)
 

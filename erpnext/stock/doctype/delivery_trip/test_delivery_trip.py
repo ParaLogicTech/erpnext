@@ -9,7 +9,7 @@ from frappe.utils import add_days, now_datetime
 import erpnext
 from erpnext.stock.doctype.delivery_trip.delivery_trip import get_contact_and_address, notify_customers
 from erpnext.stock.doctype.item.test_item import make_item
-from erpnext.tests.utils import create_test_contact_and_address
+from erpnext.tests.utils import create_test_contact_and_address, get_user_without_roles
 
 
 class TestDeliveryTrip(FrappeTestCase):
@@ -95,6 +95,11 @@ class TestDeliveryTrip(FrappeTestCase):
 
 		self.delivery_trip.save()
 		self.assertEqual(self.delivery_trip.status, "Completed")
+
+	def test_contact_and_address_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_contact_and_address, "_Test Customer")
 
 
 def create_address(driver):

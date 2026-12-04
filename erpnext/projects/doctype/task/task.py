@@ -315,7 +315,7 @@ class Task(NestedSet):
 			return
 
 		from erpnext.projects.doctype.timesheet.timesheet import get_activity_cost
-		activity_cost = get_activity_cost(employee=self.assigned_to, fallback_to_default_cost=False)
+		activity_cost = get_activity_cost(employee=self.assigned_to, fallback_to_default_cost=False, ignore_permissions=True)
 		costing_rate = flt(activity_cost.get("costing_rate"))
 		if not costing_rate:
 			frappe.throw(_("Cannot assign to {0} because Activity Cost is not assigned for this Employee yet").format(
@@ -569,6 +569,8 @@ def check_if_child_exists(name: str):
 @frappe.validate_and_sanitize_search_inputs
 def get_project(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	from erpnext.controllers.queries import get_match_cond
+
+	doctype = "Project"
 	return frappe.db.sql(""" select name from `tabProject`
 			where %(key)s like %(txt)s
 				%(mcond)s

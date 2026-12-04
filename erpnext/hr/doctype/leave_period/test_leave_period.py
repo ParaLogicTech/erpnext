@@ -9,6 +9,7 @@ from frappe.utils import add_months, today
 import erpnext
 from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.doctype.leave_application.leave_application import get_leave_balance_on
+from erpnext.tests.utils import get_user_without_roles
 
 test_dependencies = ["Employee", "Leave Type", "Leave Policy"]
 
@@ -44,6 +45,12 @@ class TestLeavePeriod(FrappeTestCase):
 		# test leave_allocation
 		leave_period.grant_leave_allocation(employee=employee_doc_name)
 		self.assertEqual(get_leave_balance_on(employee_doc_name, leave_type, today()), 20)
+
+	def test_grant_leave_allocation_permission(self):
+		leave_period = create_leave_period(add_months(today(), -3), add_months(today(), 3))
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, leave_period.grant_leave_allocation)
 
 
 def create_leave_period(from_date, to_date, company=None):

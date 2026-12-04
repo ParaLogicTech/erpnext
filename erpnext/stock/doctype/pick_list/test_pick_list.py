@@ -8,7 +8,9 @@ from frappe.utils import flt
 
 test_dependencies = ["Item", "Sales Invoice", "Stock Entry", "Batch"]
 
+from erpnext.stock.doctype.pick_list.pick_list import create_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import EmptyStockReconciliationItemsError
+from erpnext.tests.utils import get_user_without_roles
 
 
 def make_pick_list_item(qty):
@@ -27,6 +29,11 @@ def make_pick_list_item(qty):
 
 
 class TestPickList(FrappeTestCase):
+	def test_create_stock_entry_permission(self):
+		pick_list = frappe.as_json({"doctype": "Pick List", "company": "_Test Company", "purpose": "Material Transfer"})
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, create_stock_entry, pick_list)
 
 	def test_pick_list_picks_warehouse_for_each_item(self):
 		item_code = make_pick_list_item(5)

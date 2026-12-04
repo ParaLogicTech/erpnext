@@ -37,7 +37,7 @@ class ShiftType(Document):
 
 		self.working_hours = flt(diff.total_seconds() / 3600, 6)
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def enqueue_auto_attendance(self):
 		frappe.has_permission("Shift Type", "write", throw=True)
 

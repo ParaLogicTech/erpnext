@@ -1280,6 +1280,14 @@ def get_over_production_allowance(qty_to_produce, max_qty):
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_bom_operations(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
+	filters = filters or {}
+	filters["parenttype"] = "BOM"
+	if not filters.get("parent"):
+		return []
+
+	ptype = "select" if frappe.only_has_select_perm("BOM") else "read"
+	frappe.has_permission("BOM", ptype, filters["parent"], throw=True)
+
 	if txt:
 		filters["operation"] = ("like", "%%%s%%" % txt)
 
@@ -1592,7 +1600,7 @@ def create_work_order(
 	return work_order
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None = None):
 	if work_orders and isinstance(work_orders, str):
 		work_orders = json.loads(work_orders)
@@ -1747,6 +1755,7 @@ def stop_unstop(work_order: str, status: str):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
 	pro_order = frappe.get_doc("Work Order", work_order, for_update=True)
+	pro_order.check_permission("write")
 	pro_order.run_method("update_status", status)
 	pro_order.notify_update()
 

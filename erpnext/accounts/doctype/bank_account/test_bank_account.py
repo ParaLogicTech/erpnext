@@ -46,3 +46,22 @@ class TestBankAccount(FrappeTestCase):
 			msg = _("BankAccount.validate_iban() accepted invalid IBAN {}".format(not_iban))
 			with self.assertRaises(ValidationError, msg=msg):
 				bank_account.validate_iban()
+
+
+def make_test_bank_account(account_name, company=None, gl_account=None, party_type=None, party=None):
+	if not frappe.db.exists("Bank", "_Test Bank"):
+		frappe.get_doc({"doctype": "Bank", "bank_name": "_Test Bank"}).insert()
+
+	if name := frappe.db.get_value("Bank Account", {"account_name": account_name}):
+		return name
+
+	return frappe.get_doc({
+		"doctype": "Bank Account",
+		"account_name": account_name,
+		"bank": "_Test Bank",
+		"is_company_account": 1 if company else 0,
+		"company": company,
+		"account": gl_account,
+		"party_type": party_type,
+		"party": party,
+	}).insert().name

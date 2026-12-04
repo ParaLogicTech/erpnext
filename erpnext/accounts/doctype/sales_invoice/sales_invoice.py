@@ -27,6 +27,7 @@ from erpnext.assets.doctype.asset.depreciation import (
 )
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
+from erpnext.permissions import check_form_permission
 from erpnext.projects.doctype.timesheet.timesheet import get_projectwise_timesheet_data
 from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list, validate_bundled_item_list
 from erpnext.stock.doctype.delivery_note.delivery_note import (
@@ -311,7 +312,7 @@ class SalesInvoice(SellingController):
 		super().before_calculate_taxes_and_totals()
 
 		if cint(self.allocate_advances_automatically):
-			self.set_advances()
+			self.set_advances(ignore_permissions=True)
 
 		self.clear_unallocated_advances()
 
@@ -1169,12 +1170,16 @@ class SalesInvoice(SellingController):
 
 	def update_timesheet_billing_for_project(self):
 		if not self.timesheets and self.project:
-			self.add_timesheet_data()
+			self.add_timesheet_data(ignore_permissions=True)
 		else:
 			self.calculate_billing_amount_for_timesheet()
 
 	@frappe.whitelist()
-	def add_timesheet_data(self):
+	def add_timesheet_data(self, ignore_permissions: bool = False):
+		# frappe only checks read before a doc method, and an unsaved form can name any project
+		if not ignore_permissions:
+			check_form_permission(self.doctype)
+
 		self.set("timesheets", [])
 		if self.project:
 			for d in get_projectwise_timesheet_data(self.project):
@@ -1727,7 +1732,7 @@ class SalesInvoice(SellingController):
 		eligible_amount = current_amount - returned_amount
 		lp_details = get_loyalty_program_details_with_points(self.customer, company=self.company,
 			current_transaction_amount=current_amount, loyalty_program=self.loyalty_program,
-			expiry_date=self.posting_date, include_expired_entry=True)
+			expiry_date=self.posting_date, include_expired_entry=True, ignore_permissions=True)
 		if lp_details and getdate(lp_details.from_date) <= getdate(self.posting_date) and \
 			(not lp_details.to_date or getdate(lp_details.to_date) >= getdate(self.posting_date)):
 
@@ -1770,7 +1775,7 @@ class SalesInvoice(SellingController):
 
 	def set_loyalty_program_tier(self):
 		lp_details = get_loyalty_program_details_with_points(self.customer, company=self.company,
-				loyalty_program=self.loyalty_program, include_expired_entry=True)
+				loyalty_program=self.loyalty_program, include_expired_entry=True, ignore_permissions=True)
 		frappe.db.set_value("Customer", self.customer, "loyalty_program_tier", lp_details.tier_name)
 
 	def get_returned_amount(self):

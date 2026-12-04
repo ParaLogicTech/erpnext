@@ -6,6 +6,7 @@ from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint
 
 from erpnext.overrides.lead.lead_hooks import get_customer_from_lead
+from erpnext.permissions import check_website_user_fields
 from erpnext.projects.doctype.service_template.service_template import add_service_template_items
 from erpnext.stock.get_item_details import get_applies_to_details, get_force_applies_to_fields
 from erpnext.utilities.transaction_base import validate_uom_is_convertible, validate_uom_is_integer
@@ -156,7 +157,8 @@ def get_item_details(item_code: str | None):
 	}
 
 
-@frappe.whitelist()
+# Called by the customer app's website users
+@frappe.whitelist(allow_website=True)
 def create_quotation(
 	opportunity: str,
 	data: str | dict | None = None,
@@ -165,6 +167,8 @@ def create_quotation(
 	service_templates: str | list | None = None,
 ):
 	data = frappe.parse_json(data) if data else frappe._dict()
+	# Website users may only set the fields apps list in the website_user_quotation_fields hook
+	check_website_user_fields(data, frappe.get_hooks("website_user_quotation_fields"))
 
 	target_doc = frappe.new_doc("Quotation")
 	for key, value in data.items():

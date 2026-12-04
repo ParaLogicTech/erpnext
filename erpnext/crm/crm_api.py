@@ -5,7 +5,8 @@ from frappe.regional.regional import get_all_mobile_formats
 from frappe.utils import cstr
 
 
-@frappe.whitelist()
+# Called by the customer app's website users
+@frappe.whitelist(allow_website=True)
 def find_customer_or_lead(
 	customer_id: str | None = None,
 	email_id: str | None = None,

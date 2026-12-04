@@ -1095,11 +1095,20 @@ def get_party_name(party_type: str | None, party: str | None):
 	if not party_type or not party:
 		return None
 
-	if party_type == "Letter of Credit":
-		return party
+	if party_type in ("Company", "Letter of Credit"):
+		name_fieldname = "name"
+	elif party_type == "Shareholder":
+		name_fieldname = "title"
 	else:
-		name_fieldname = "title" if party_type == "Shareholder" else scrub(party_type) + "_name"
+		name_fieldname = scrub(party_type) + "_name"
+
+	if name_fieldname == "name":
+		return party
+
+	if frappe.get_meta(party_type).has_field(name_fieldname):
 		return frappe.get_cached_value(party_type, party, name_fieldname)
+
+	return None
 
 
 def set_party_name_in_list(entries):

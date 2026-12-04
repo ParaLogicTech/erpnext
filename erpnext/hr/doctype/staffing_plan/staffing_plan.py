@@ -7,6 +7,8 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, nowdate
 from frappe.utils.nestedset import get_descendants_of
 
+from erpnext.permissions import check_form_permission
+
 
 class SubsidiaryCompanyError(frappe.ValidationError):
 	pass
@@ -39,7 +41,7 @@ class StaffingPlan(Document):
 		for detail in self.get("staffing_details"):
 			# Set readonly fields
 			self.set_number_of_positions(detail)
-			designation_counts = get_designation_counts(detail.designation, self.company)
+			designation_counts = get_designation_counts(detail.designation, self.company, ignore_permissions=True)
 			detail.current_count = designation_counts["employee_count"]
 			detail.current_openings = designation_counts["job_openings"]
 
@@ -69,7 +71,8 @@ class StaffingPlan(Document):
 			return  # No parent, nothing to validate
 
 		# Get staffing plan applicable for the company (Parent Company)
-		parent_plan_details = get_active_staffing_plan_details(self.company, staffing_plan_detail.designation, self.from_date, self.to_date)
+		parent_plan_details = get_active_staffing_plan_details(self.company, staffing_plan_detail.designation, self.from_date,
+			self.to_date, ignore_permissions=True)
 		if not parent_plan_details:
 			return  # no staffing plan for any parent Company in hierarchy
 
@@ -132,7 +135,10 @@ class StaffingPlan(Document):
 
 
 @frappe.whitelist()
-def get_designation_counts(designation: str | None, company: str):
+def get_designation_counts(designation: str | None, company: str, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Staffing Plan", "Job Opening")
+
 	if not designation:
 		return False
 
@@ -158,7 +164,16 @@ def get_designation_counts(designation: str | None, company: str):
 
 
 @frappe.whitelist()
-def get_active_staffing_plan_details(company: str, designation: str, from_date: str | None = None, to_date: str | None = None):
+def get_active_staffing_plan_details(
+	company: str,
+	designation: str,
+	from_date: str | None = None,
+	to_date: str | None = None,
+	ignore_permissions: bool = False,
+):
+	if not ignore_permissions:
+		check_form_permission("Staffing Plan", "Job Opening")
+
 	from_date = from_date or getdate()
 	to_date = to_date or getdate()
 
@@ -175,7 +190,7 @@ def get_active_staffing_plan_details(company: str, designation: str, from_date: 
 		parent_company = frappe.get_cached_value("Company", company, "parent_company")
 		if parent_company:
 			staffing_plan = get_active_staffing_plan_details(parent_company,
-				designation, from_date, to_date)
+				designation, from_date, to_date, ignore_permissions=True)
 
 	# Only a single staffing plan can be active for a designation on given date
 	return staffing_plan if staffing_plan else None

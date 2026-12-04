@@ -280,7 +280,6 @@ def get_dates_from_timegrain(from_date, to_date, timegrain):
 
 
 @frappe.whitelist()
-@cache_source
 def get(
 	chart_name: str | None = None,
 	chart: str | dict | None = None,
@@ -291,5 +290,35 @@ def get(
 	timespan: str | None = None,
 	time_interval: str | None = None,
 	heatmap_year: str | int | None = None,
+):
+	# Checked before cache_source, which returns cached results without calling the function
+	frappe.has_permission("GL Entry", "read", throw=True)
+	if chart_name:
+		frappe.has_permission("Dashboard Chart", "read", chart_name, throw=True)
+
+	return get_chart_data(
+		chart_name=chart_name,
+		chart=chart,
+		no_cache=no_cache,
+		filters=filters,
+		from_date=from_date,
+		to_date=to_date,
+		timespan=timespan,
+		time_interval=time_interval,
+		heatmap_year=heatmap_year,
+	)
+
+
+@cache_source
+def get_chart_data(
+	chart_name=None,
+	chart=None,
+	no_cache=None,
+	filters=None,
+	from_date=None,
+	to_date=None,
+	timespan=None,
+	time_interval=None,
+	heatmap_year=None,
 ):
 	return AccountBalanceTimeline(chart_name, chart, from_date, to_date, filters, timespan, time_interval).run()

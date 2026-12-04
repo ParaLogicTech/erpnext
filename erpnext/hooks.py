@@ -16,6 +16,9 @@ required_apps = [
 ]
 develop_version = "15.x.x-develop"
 
+# Whitelisted methods are for desk users; mark any a website user needs with @frappe.whitelist(allow_website=True)
+desk_only_whitelist = True
+
 app_include_js = "erpnext.bundle.js"
 app_include_css = "erpnext.bundle.css"
 
@@ -366,6 +369,9 @@ accounting_dimension_doctypes = [
 	"Travel Request",
 	"Subscription", "Subscription Plan",
 ]
+
+# Fields website users may set through create_quotation
+website_user_quotation_fields = ["transaction_type", "branch", "applies_to_item", "applies_to_serial_no"]
 
 # ERPNext doctypes for Global Search
 global_search_doctypes = {

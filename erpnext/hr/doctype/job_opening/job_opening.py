@@ -17,7 +17,7 @@ class JobOpening(Document):
 	def validate_current_vacancies(self):
 		if not self.staffing_plan:
 			staffing_plan = get_active_staffing_plan_details(self.company,
-				self.designation)
+				self.designation, ignore_permissions=True)
 			if staffing_plan:
 				self.staffing_plan = staffing_plan[0].name
 				self.planned_vacancies = staffing_plan[0].vacancies
@@ -31,7 +31,7 @@ class JobOpening(Document):
 			staffing_plan_company = frappe.db.get_value("Staffing Plan", self.staffing_plan, "company")
 			_lft, _rgt = frappe.get_cached_value("Company", staffing_plan_company, ["lft", "rgt"])
 
-			designation_counts = get_designation_counts(self.designation, self.company)
+			designation_counts = get_designation_counts(self.designation, self.company, ignore_permissions=True)
 			current_count = designation_counts["employee_count"] + designation_counts["job_openings"]
 
 			if self.planned_vacancies <= current_count:

@@ -172,8 +172,14 @@ def get_employee_transfer_fieldnames():
 @frappe.whitelist()
 def get_employee_field_property(employee: str | None, fieldname: str | None):
 	if employee and fieldname:
-		field = frappe.get_meta("Employee").get_field(fieldname)
-		value = frappe.db.get_value("Employee", employee, fieldname)
+		doc = frappe.get_doc("Employee", employee)
+		doc.check_permission("read")
+
+		field = doc.meta.get_field(fieldname)
+		if not field or not doc.has_permlevel_access_to(fieldname, df=field, permission_type="read"):
+			raise frappe.PermissionError
+
+		value = doc.get(fieldname)
 		options = field.options
 		if field.fieldtype == "Date":
 			value = formatdate(value)

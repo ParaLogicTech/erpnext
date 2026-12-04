@@ -498,7 +498,6 @@ class ExpenseEntry(Document):
 			pe_doc.cancel()
 
 
-@frappe.whitelist()
 def has_duplicate_bill_no(bill_no: str, supplier: str, exclude: str | None = None):
 	exclude_condition = ""
 	if exclude:

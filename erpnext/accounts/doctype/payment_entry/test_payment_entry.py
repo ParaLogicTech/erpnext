@@ -6,6 +6,8 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, nowdate
 
+from erpnext.accounts.doctype.bank_account.bank_account import get_party_bank_account
+from erpnext.accounts.doctype.bank_account.test_bank_account import make_test_bank_account
 from erpnext.accounts.doctype.journal_entry.journal_entry import get_payment_entry_against_order
 from erpnext.accounts.doctype.payment_entry.payment_entry import (
 	InvalidPaymentEntry,
@@ -131,6 +133,56 @@ class TestPaymentEntry(FrappeTestCase):
 		self.assertEqual(pe.references[0].reference_name, so.name)
 		self.assertRaises(frappe.ValidationError, get_payment_entry, "Item", "_Test Item")
 		frappe.set_user("Administrator")
+
+	def test_payment_lookups_need_payment_entry_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		filters = {
+			"party_type": "Customer",
+			"party": "_Test Customer",
+			"party_account": "Debtors - _TC",
+			"company": "_Test Company",
+		}
+		payments_user = get_payments_user()
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_outstanding_reference_documents, filters)
+
+		# Users who make payments see what a party owes without reading the party's invoices
+		frappe.set_user(payments_user)
+		self.assertFalse(frappe.has_permission("Sales Invoice", "read"))
+		get_outstanding_reference_documents(filters)
+
+	def test_bank_accounts_must_be_the_company_and_party_accounts(self):
+		company_account = make_test_bank_account("_Test PE Company Bank", company="_Test Company",
+			gl_account="_Test Bank - _TC")
+		supplier_account = make_test_bank_account("_Test PE Supplier Bank", party_type="Supplier", party="_Test Supplier")
+
+		pe = frappe.new_doc("Payment Entry")
+		pe.update({
+			"company": "_Test Company",
+			"party_type": "Supplier",
+			"party": "_Test Supplier",
+			"bank_account": company_account,
+			"party_bank_account": supplier_account,
+		})
+		pe.validate_company_and_party_bank_accounts()
+
+		pe.company = "_Test Company 1"
+		self.assertRaises(frappe.ValidationError, pe.validate_company_and_party_bank_accounts)
+		pe.company = "_Test Company"
+
+		pe.bank_account = supplier_account
+		self.assertRaises(frappe.ValidationError, pe.validate_company_and_party_bank_accounts)
+		pe.bank_account = company_account
+
+		pe.party_bank_account = company_account
+		self.assertRaises(frappe.ValidationError, pe.validate_company_and_party_bank_accounts)
+
+		# A party's default bank account is only used for entries of the account's company
+		frappe.db.set_value("Supplier", "_Test Supplier", "default_bank_account", company_account)
+		self.addCleanup(frappe.db.set_value, "Supplier", "_Test Supplier", "default_bank_account", None)
+		self.assertEqual(get_party_bank_account("Supplier", "_Test Supplier", "_Test Company"), company_account)
+		self.assertIsNone(get_party_bank_account("Supplier", "_Test Supplier", "_Test Company 1"))
 
 	def test_payment_entry_against_si_usd_to_usd(self):
 		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",

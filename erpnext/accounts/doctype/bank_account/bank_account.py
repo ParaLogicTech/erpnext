@@ -6,6 +6,8 @@ from frappe import _
 from frappe.contacts.address_and_contact import delete_contact_and_address, load_address_and_contact
 from frappe.model.document import Document
 
+from erpnext.permissions import check_form_permission
+
 
 class BankAccount(Document):
 	def onload(self):
@@ -82,12 +84,17 @@ def make_bank_account(doctype: str, docname: str):
 	return doc
 
 
-@frappe.whitelist()
-def get_party_bank_account(party_type: str, party: str):
-	return frappe.db.get_value(party_type, party, "default_bank_account")
+def get_party_bank_account(party_type: str, party: str, company: str):
+	# The company bank account the party pays into or is paid from, which may be another company's
+	bank_account = frappe.db.get_value(party_type, party, "default_bank_account")
+	if bank_account and frappe.db.get_value("Bank Account", bank_account, "company") == company:
+		return bank_account
 
 
 @frappe.whitelist()
-def get_bank_account_details(bank_account: str):
+def get_bank_account_details(bank_account: str, ignore_permissions: bool = False):
+	if not ignore_permissions:
+		check_form_permission("Payment Entry", "Bank Deposit Tool")
+
 	return frappe.db.get_value("Bank Account", bank_account,
 		["account", "suspense_account", "bank", "bank_account_no"], as_dict=1)
