@@ -1,6 +1,6 @@
 import frappe
+import frappe.permissions
 from frappe import _
-from frappe.permissions import is_system_user
 from frappe.utils import comma_or
 
 
@@ -34,6 +34,10 @@ def check_is_system_user(user=None):
 	# e.g. desk form lookups that return stock or prices: portal (website) users have their own APIs
 	if not is_system_user(user):
 		frappe.throw(_("Not permitted"), exc=frappe.PermissionError)
+
+
+def is_system_user(user=None):
+	return frappe.permissions.is_system_user(user)
 
 
 def check_website_user_fields(values, allowed_fields, user=None):
