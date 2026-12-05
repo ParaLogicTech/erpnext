@@ -1,11 +1,11 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, getdate, today
+from frappe.utils import add_days, flt, getdate, today
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport, execute
-from erpnext.tests.utils import make_restricted_user
+from erpnext.tests.utils import apply_branch_user_permissions, make_branch_dimension, make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -90,12 +90,15 @@ def make_credit_note(docname):
 # No other GL Entries are for this customer
 CUSTOMER = "_Test AR Customer"
 REPORT_DATE = "2025-06-30"
+BRANCH = "_Test AR Branch"
+OTHER_BRANCH = "_Test AR Branch 2"
 
 
 class TestAccountsReceivableReport(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		make_branch_dimension(cls, (BRANCH, OTHER_BRANCH))
 		if not frappe.db.exists("Customer", CUSTOMER):
 			frappe.get_doc({
 				"doctype": "Customer", "customer_name": CUSTOMER, "customer_group": "_Test Customer Group",
@@ -206,6 +209,53 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		self.assertEqual(get_rows()[jv.name].outstanding_amount, -60)
 		self.assertNotIn(jv.name, get_rows(cost_center="_Test Cost Center 2 - _TC"))
 
+	def test_branch_user_permissions(self):
+		apply_branch_user_permissions(self)
+		si = make_invoice(100, "2025-01-10", branch=BRANCH)
+		other = make_invoice(200, "2025-01-10", branch=OTHER_BRANCH)
+		# A payment from the other branch still counts against the invoice, but isn't a row of its own
+		make_journal_entry("2025-02-01", [
+			{"credit_in_account_currency": 50, "reference_type": "Sales Invoice", "reference_name": other.name},
+		], branch=BRANCH)
+		self.assertCountEqual(list(get_rows()), [si.name, other.name])
+
+		make_restricted_user(self, ["Accounts User"], "Branch", OTHER_BRANCH)
+		rows = get_rows()
+		self.assertEqual(list(rows), [other.name])
+		self.assertEqual(rows[other.name].outstanding_amount, 150)
+
+	def test_branch_filter_follows_invoice(self):
+		si = make_invoice(1000, "2025-01-10", branch=BRANCH)
+		other = make_invoice(500, "2025-01-10", branch=OTHER_BRANCH)
+		# A receipt against invoices of both branches, with 100 left unallocated without a branch
+		jv = make_journal_entry("2025-02-01", [
+			{"credit_in_account_currency": 300, "reference_type": "Sales Invoice", "reference_name": si.name, "branch": BRANCH},
+			{"credit_in_account_currency": 200, "reference_type": "Sales Invoice", "reference_name": other.name,
+				"branch": OTHER_BRANCH},
+			{"credit_in_account_currency": 100},
+		])
+		# A payment from the other branch, and an unallocated payment of the branch
+		make_journal_entry("2025-02-02", [
+			{"credit_in_account_currency": 50, "reference_type": "Sales Invoice", "reference_name": si.name},
+		], branch=OTHER_BRANCH)
+		advance = make_journal_entry("2025-02-03", [{"credit_in_account_currency": 70}], branch=BRANCH)
+
+		rows = get_rows()
+		self.assertEqual({d: rows[d].outstanding_amount for d in rows},
+			{si.name: 650, other.name: 300, jv.name: -100, advance.name: -70})
+
+		# The unallocated amount without a branch counts under neither
+		for branch, outstanding in [(BRANCH, {si.name: 650, advance.name: -70}), (OTHER_BRANCH, {other.name: 300})]:
+			rows = get_rows(branch=branch)
+			self.assertEqual({d: rows[d].outstanding_amount for d in rows}, outstanding, branch)
+
+		# A refund of part of it, from a branch, follows the unallocated amount
+		make_journal_entry("2025-02-05", [
+			{"debit_in_account_currency": 40, "reference_type": "Journal Entry", "reference_name": jv.name},
+		], branch=OTHER_BRANCH)
+		self.assertEqual(get_rows()[jv.name].outstanding_amount, -60)
+		self.assertNotIn(jv.name, get_rows(branch=OTHER_BRANCH))
+
 	def test_branch_filter(self):
 		# Branch is only on GL Entries when it's an accounting dimension
 		report = ReceivablePayableReport({"company": "_Test Company", "report_date": REPORT_DATE, "branch": "_Test AR Branch"})
@@ -313,6 +363,8 @@ def make_invoice(amount, posting_date, due_date=None, sales_person=None, **args)
 		si.project = args["project"]
 	if args.get("cost_center"):
 		si.cost_center = args["cost_center"]
+	if args.get("branch"):
+		si.branch = args["branch"]
 	if due_date:
 		si.due_date = due_date
 		si.payment_schedule = []
@@ -331,6 +383,25 @@ def pay(invoice, amount, posting_date):
 	jv.accounts[0].update({"party_type": "Customer", "party": CUSTOMER})
 	if invoice:
 		jv.accounts[0].update({"reference_type": "Sales Invoice", "reference_name": invoice.name})
+	jv.submit()
+	return jv
+
+
+def make_journal_entry(posting_date, party_rows, branch=None):
+	"""Receipts or refunds of the customer through the bank, with the bank's line and `branch` (unless the row has
+	its own) on every line"""
+	jv = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": posting_date})
+	for row in party_rows:
+		jv.append("accounts", {"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "branch": branch, **row})
+
+	bank_amount = sum(flt(row.get("credit_in_account_currency")) - flt(row.get("debit_in_account_currency")) for row in party_rows)
+	jv.append("accounts", {
+		"account": "_Test Bank - _TC",
+		"debit_in_account_currency": max(bank_amount, 0),
+		"credit_in_account_currency": max(-bank_amount, 0),
+		"branch": branch,
+	})
+	jv.insert()
 	jv.submit()
 	return jv
 

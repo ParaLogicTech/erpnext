@@ -544,7 +544,7 @@ class ReceivablePayableReport:
 		return gle.get("is_permitted", 1)
 
 	def is_in_scope(self, gle):
-		return self.is_permitted(gle) and self.is_in_cost_center(gle)
+		return self.is_permitted(gle) and self.is_in_cost_center(gle) and self.is_in_branch(gle)
 
 	def is_own_line(self, e, gle):
 		if e.voucher_type != gle.voucher_type or e.voucher_no != gle.voucher_no:
@@ -614,8 +614,8 @@ class ReceivablePayableReport:
 		]
 
 		# As in Customer Ledger Summary, the voucher's own lines (not against another voucher) go by their own cost
-		# center and permission, e.g. an unallocated part of a payment without a cost center. Lines against the
-		# voucher follow it: with none of its own lines in scope, nothing counts
+		# center, branch and permission, e.g. an unallocated part of a payment without a cost center. Lines against
+		# the voucher follow it: with none of its own lines in scope, nothing counts
 		own_gles = [e for e in all_gles if self.is_own_line(e, gle)]
 		own_gles_out_of_scope = [e for e in own_gles if not self.is_in_scope(e)]
 		if own_gles and len(own_gles_out_of_scope) == len(own_gles):
