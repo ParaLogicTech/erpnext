@@ -173,6 +173,39 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		self.assertEqual(list(rows), [other.name])
 		self.assertEqual(rows[other.name].outstanding_amount, 150)
 
+	def test_unallocated_amount_by_cost_center(self):
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(1000, "2025-01-10", cost_center="_Test Cost Center 2 - _TC")
+		other = make_invoice(500, "2025-01-10", cost_center="_Test Cost Center - _TC")
+		# A receipt against invoices of two cost centers, with 100 left unallocated without a cost center
+		jv = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2025-02-01", "accounts": [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 300,
+				"reference_type": "Sales Invoice", "reference_name": si.name, "cost_center": "_Test Cost Center 2 - _TC"},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 200,
+				"reference_type": "Sales Invoice", "reference_name": other.name, "cost_center": "_Test Cost Center - _TC"},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 100},
+			{"account": "_Test Bank - _TC", "debit_in_account_currency": 600, "cost_center": "_Test Cost Center - _TC"},
+		]}).insert()
+		jv.submit()
+
+		rows = get_rows()
+		self.assertEqual({d: rows[d].outstanding_amount for d in rows}, {si.name: 700, other.name: 300, jv.name: -100})
+
+		# Filtered by cost center, the unallocated amount has none, so it counts under neither
+		for cost_center, invoice, outstanding in [("_Test Cost Center 2 - _TC", si, 700), ("_Test Cost Center - _TC", other, 300)]:
+			rows = get_rows(cost_center=cost_center)
+			self.assertEqual({d: rows[d].outstanding_amount for d in rows}, {invoice.name: outstanding}, cost_center)
+
+		# A refund of part of it, from a cost center, follows the unallocated amount
+		refund = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2025-02-05", "accounts": [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit_in_account_currency": 40,
+				"reference_type": "Journal Entry", "reference_name": jv.name, "cost_center": "_Test Cost Center 2 - _TC"},
+			{"account": "_Test Bank - _TC", "credit_in_account_currency": 40, "cost_center": "_Test Cost Center 2 - _TC"},
+		]}).insert()
+		refund.submit()
+		self.assertEqual(get_rows()[jv.name].outstanding_amount, -60)
+		self.assertNotIn(jv.name, get_rows(cost_center="_Test Cost Center 2 - _TC"))
+
 	def test_branch_filter(self):
 		# Branch is only on GL Entries when it's an accounting dimension
 		report = ReceivablePayableReport({"company": "_Test Company", "report_date": REPORT_DATE, "branch": "_Test AR Branch"})

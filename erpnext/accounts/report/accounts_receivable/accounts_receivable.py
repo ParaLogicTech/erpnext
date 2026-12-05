@@ -543,6 +543,16 @@ class ReceivablePayableReport:
 	def is_permitted(self, gle):
 		return gle.get("is_permitted", 1)
 
+	def is_in_scope(self, gle):
+		return self.is_permitted(gle) and self.is_in_cost_center(gle)
+
+	def is_own_line(self, e, gle):
+		if e.voucher_type != gle.voucher_type or e.voucher_no != gle.voucher_no:
+			return False
+
+		is_against_itself = e.against_voucher_type == gle.voucher_type and e.against_voucher == gle.voucher_no
+		return is_against_itself or self.is_receivable_or_payable(e)
+
 	def is_in_cost_center(self, gle):
 		if self.filters.get("cost_center"):
 			return gle.cost_center and gle.cost_center in self.filters.cost_center
@@ -598,9 +608,21 @@ class ReceivablePayableReport:
 		gle.paid_amount = 0
 		gle.return_amount = 0
 
-		all_gles = self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
+		all_gles = [
+			e for e in self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
+			if getdate(e.posting_date) <= self.filters.report_date
+		]
+
+		# As in Customer Ledger Summary, the voucher's own lines (not against another voucher) go by their own cost
+		# center and permission, e.g. an unallocated part of a payment without a cost center. Lines against the
+		# voucher follow it: with none of its own lines in scope, nothing counts
+		own_gles = [e for e in all_gles if self.is_own_line(e, gle)]
+		own_gles_out_of_scope = [e for e in own_gles if not self.is_in_scope(e)]
+		if own_gles and len(own_gles_out_of_scope) == len(own_gles):
+			all_gles = []
+
 		for e in all_gles:
-			if getdate(e.posting_date) > self.filters.report_date:
+			if e in own_gles_out_of_scope:
 				continue
 
 			same_as_posting_voucher = e.voucher_type == gle.voucher_type and e.voucher_no == gle.voucher_no
