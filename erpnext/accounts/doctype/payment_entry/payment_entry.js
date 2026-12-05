@@ -1131,18 +1131,24 @@ frappe.ui.form.on("Payment Entry", {
 		}
 		const included_taxes = get_included_taxes(frm);
 
+		// The rate is 0 when none is on record for the date, until the user enters it
+		const party_exchange_rate = flt(frm.doc.payment_type == "Receive"
+			? frm.doc.source_exchange_rate
+			: frm.doc.target_exchange_rate);
+		const deductions_in_party_currency = party_exchange_rate ? deductions_to_consider / party_exchange_rate : 0;
+
 		// In the party's currency, as on the server
 		if (frm.doc.party) {
 			if (frm.doc.payment_type == "Receive") {
 				unallocated_amount = Math.max(0, (
 					flt(frm.doc.paid_amount_before_tax)
-					+ deductions_to_consider / frm.doc.source_exchange_rate
+					+ deductions_in_party_currency
 					- flt(frm.doc.total_allocated_amount)
 				));
 			} else if (frm.doc.payment_type == "Pay") {
 				unallocated_amount = Math.max(0, (
 					flt(frm.doc.received_amount_before_tax)
-					- deductions_to_consider / frm.doc.target_exchange_rate
+					- deductions_in_party_currency
 					- flt(frm.doc.total_allocated_amount)
 				));
 			}

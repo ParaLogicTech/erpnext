@@ -692,18 +692,22 @@ class PaymentEntry(AccountsController):
 			flt(d.amount) for d in self.get("deductions") if not d.is_exchange_gain_loss
 		)
 
+		# The rate is 0 when none is on record for the date, until the user enters it (saving requires it)
+		party_exchange_rate = self.get_party_exchange_rate()
+		deductions_in_party_currency = deductions_to_consider / party_exchange_rate if party_exchange_rate else 0
+
 		# In the party's currency: references are valued at their own exchange rates, so comparing company
 		# currency amounts would count the exchange difference of a payment at another rate as unallocated
 		if self.payment_type == "Receive":
 			self.unallocated_amount = max(0.0, (
 				flt(self.paid_amount_before_tax)
-				+ deductions_to_consider / self.source_exchange_rate
+				+ deductions_in_party_currency
 				- flt(self.total_allocated_amount)
 			))
 		elif self.payment_type == "Pay":
 			self.unallocated_amount = max(0.0, (
 				flt(self.received_amount_before_tax)
-				- deductions_to_consider / self.target_exchange_rate
+				- deductions_in_party_currency
 				- flt(self.total_allocated_amount)
 			))
 
