@@ -364,6 +364,41 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		])
 		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 0, 10, 10, {WRITE_OFF: 10})])
 
+	def test_tax_collected_with_payments(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		vat_included = [{"account_head": VAT, "rate": 5, "included_in_paid_amount": 1}]
+
+		# VAT received with the payment is paid by the customer: the invoice reverses it to the customer's account
+		si = make_invoice(1000, "2026-11-01")
+		included = make_payment(si, 1050, "2026-11-05", taxes=vat_included)
+		si_2 = make_invoice(1000, "2026-11-01")
+		on_top = make_payment(si_2, 1000, "2026-11-05", taxes=[{"account_head": VAT, "rate": 5}])
+		self.assertEqual((included.taxes[0].tax_amount, on_top.taxes[0].tax_amount), (50, 50))
+
+		# Split between the invoice and the advance like the payment
+		si_3 = make_invoice(1000, "2026-11-01")
+		split = make_payment(si_3, 945, "2026-11-06", taxes=vat_included, references=[(si_3, 600)])
+		self.assertEqual(split.unallocated_amount, 300)
+
+		# With a deduction
+		si_4 = make_invoice(1020, "2026-11-01")
+		deducted = make_payment(si_4, 1050, "2026-11-07", taxes=vat_included, deductions=[(WRITE_OFF, 20)])
+
+		# A refund pays the VAT back
+		credit_note = create_sales_invoice(customer=CUSTOMER, qty=-1, rate=300, posting_date="2026-11-02", is_return=1)
+		refund = make_payment(credit_note, 315, "2026-11-08", taxes=vat_included)
+
+		data = run_report()[1]
+		self.assertEqual(get_deduction_values(data, included.name), [(si.name, 1050, 0, 1050, {})])
+		self.assertEqual(get_deduction_values(data, on_top.name), [(si_2.name, 1050, 0, 1050, {})])
+		self.assertCountEqual(get_deduction_values(data, split.name), [(si_3.name, 630, 0, 630, {}), (None, 315, 0, 315, {})])
+		self.assertEqual(get_deduction_values(data, deducted.name), [(si_4.name, 1050, 20, 1070, {WRITE_OFF: 20})])
+		self.assertEqual(get_deduction_values(data, refund.name), [(credit_note.name, -315, 0, -315, {})])
+
+		# The share of the tax doesn't depend on the rows shown
+		self.assertEqual(get_deduction_values(run_report(exclude_unallocated=1)[1], split.name), [(si_3.name, 630, 0, 630, {})])
+
 	def test_supplier_deductions(self):
 		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 
@@ -401,7 +436,7 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 
 
 def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, references=None,
-		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None):
+		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None, taxes=None):
 	"""Pays `amount` from the bank against the invoice, or `references` [(invoice, allocated amount)]"""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -424,6 +459,8 @@ def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, re
 		deductions = [(WRITE_OFF, deduction)]
 	for account, deduction_amount in deductions or []:
 		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})
+	for tax in taxes or []:
+		pe.append("taxes", {"charge_type": "On Paid Amount", "description": tax["account_head"], "add_deduct_tax": "Add", **tax})
 	pe.insert()
 	if exchange_rate:
 		pe.set_exchange_gain_loss(exchange_gain_loss_account=EXCHANGE_GAIN_LOSS)
