@@ -28,18 +28,25 @@ Dependencies point downward:
 - **Branch** from `version-15` and target `version-15` in pull requests.
 - **Style**: tabs and double quotes. ruff `check --fix` and ESLint (with ESLint Stylistic) fix code but don't
   reformat it, so line breaks are the author's choice (aim for 120 characters). Hug brackets, put `and`/`or` at the
-  start of a continued line, and add a trailing comma after the last item of a multi-line call, list or dict.
+  start of a continued line, and add a trailing comma after the last item of a multi-line call, list or dict. When a
+  call or signature gets too long for one line, put each argument or parameter on its own line. JS: semicolons,
+  `function()` (no space), `{key: value}` (no spaces inside braces), `(x) =>`. More in [Conventions](#conventions).
 - **Tests**: the test suite is maintained and CI must pass. Add or update tests for every change, and run the affected
   modules with `bench --site <test-site> run-tests --module <dotted.module>` on a site with frappe, payments, crm and
   erpnext installed and `developer_mode` off. Leftover data on a reused local site can cause failures that CI's fresh
   sites don't have: CI is the reference.
-- **Patches** go in `erpnext/patches.txt` and must be idempotent. Keep old patches: they are migration history. CI
+- **Patches** go in `erpnext/patches.txt` and must be idempotent. Keep old patches, including ones no longer listed in
+  `patches.txt`: they are migration history, even when they no longer match today's schema. Only a patch whose
+  imports fail gets fixed (point it at the new location) or removed, file and `patches.txt` entry together. CI
   migrates a site from the base commit to check new ones.
-- **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them),
+- **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them; see
+  [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-15/AGENTS.md#type-hints-on-whitelisted-methods)),
   and check permissions as described in [Permission checks](#permission-checks-in-whitelisted-methods).
 - **SQL**: pass values as query parameters, never formatted into the query. Semgrep and CodeQL check pull requests.
 - **DocType changes**: save through the Desk or `bench console` in developer mode, which exports the JSON. Don't
-  hand-edit DocType JSON.
+  hand-edit DocType JSON. Run `bench --site <site> migrate` before inspecting or saving anything stored as JSON
+  (DocTypes, Reports, Print Formats, Workspaces, …): saving from an out-of-date database exports the old version and
+  undoes newer changes in the repo.
 - **Cross-repo changes**: a pull request that needs an unmerged frappe or crm change names that pull request in its
   description on a "Depends on" line; CI tests against its branch.
 - **FORK.md**: update it in the same pull request when a change adds or removes a module or main DocType, or adds or
@@ -47,6 +54,34 @@ Dependencies point downward:
 - **Commit messages** follow Conventional Commits (`fix: …`, `feat: …`, `docs: …`), one subject line.
 - **No customer details**: don't name clients or quote client data in code, comments, commits or pull requests.
   Describe cases generically.
+
+## Conventions
+
+- **Comments**: skip them where the code is easy to read or the name already says what it does (no "# Get the
+  customer" above `get_customer()`, no "Validates the document" docstring on `validate()`). Do comment tricky logic,
+  non-obvious business rules, workarounds, and why an override exists. A short comment labelling a step inside a long
+  method is fine.
+- **Names**: name functions for what they do (`set_default_dimensions`, not `update_dimension`). A variable means what
+  its name says: don't fold extra conditions into it (`has_company` stays "has a company field"). Put hardcoded
+  exceptions in a short, named list (`exclude_doctypes`) so they can be extended.
+- **Module layout**: classes first, module-level functions below them. A function goes below the code that calls it
+  (`validate_budget_against` above `get_budget_against_doctypes`).
+- **Conditions**: one early return per reason (`if (is_excluded) return;`), and plain conditions like
+  `!a && !b && !c` over `!(a || b || c)`. Don't add flags or options for hypothetical future cases.
+- **Lists of similar calls** (e.g. the `update_*(bootinfo)` calls in `boot_session`): keep the list's order when
+  adding one, alphabetical where it already is.
+- **Rounding**: always `flt(value, precision)` (Python `frappe.utils.flt`, JS global `flt`), never `round()` or
+  `Math.round()`. Python's `round()` uses banker's rounding, so client and server results would differ.
+- **Division**: guard any divisor that can be 0 or empty (qty, exchange or conversion rates, totals), with a fallback
+  that fits the case, usually 0: `amount / qty if qty else 0`, `qty ? amount / qty : 0`. An exchange rate is 0 until
+  the user enters it when none is on record for the date.
+- **JS loops**: `for (let x of list)`, not `.forEach()`.
+- **Form scripts** (`frappe.ui.form.on` objects and controller classes):
+  - Handler order: lifecycle events first (`setup`, `onload`, `refresh`, then the helpers `refresh` uses such as
+    `setup_buttons` or `setup_dashboard`), then field triggers. `company` is the first field trigger.
+  - A blank line between handlers.
+  - Inside a handler, set values first, then UI work (`set_dynamic_labels`, `toggle_display_*`, `hide_unhide_fields`)
+    and async calls whose results update the form. Setup calls go first in `onload`.
 
 ## Permission checks in whitelisted methods
 
