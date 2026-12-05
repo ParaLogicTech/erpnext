@@ -5,8 +5,12 @@ import frappe
 from frappe import _
 from frappe.utils import getdate
 
+from erpnext.permissions import check_gl_report_permission
+
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	filters["invoices"] = frappe.cache.hget("invoices", frappe.session.user)
 	validate_filters(filters)
 	set_filters(filters)

@@ -7,8 +7,12 @@ import frappe
 from frappe import _
 from frappe.utils import format_datetime
 
+from erpnext.permissions import check_gl_report_permission
+
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	account_details = {}
 	for acc in frappe.db.sql("""select name, is_group from tabAccount""", as_dict=1):
 		account_details.setdefault(acc.name, acc)

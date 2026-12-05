@@ -5,9 +5,11 @@ import frappe
 from frappe import _, qb
 from frappe.query_builder import Column, functions
 from frappe.utils import add_days, date_diff, flt, get_first_day, get_last_day, getdate, rounded
+from pypika.terms import PseudoColumn
 
 from erpnext.accounts.report.financial_statements import get_period_list
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 class Deferred_Item:
@@ -283,12 +285,14 @@ class Deferred_Revenue_and_Expense_Report:
 		posted = Column("posted")
 
 		if self.filters.type == "Revenue":
+			invoice_doctype = "Sales Invoice"
 			inv = qb.DocType("Sales Invoice")
 			inv_item = qb.DocType("Sales Invoice Item")
 			deferred_flag_field = inv_item["enable_deferred_revenue"]
 			deferred_account_field = inv_item["deferred_revenue_account"]
 
 		elif self.filters.type == "Expense":
+			invoice_doctype = "Purchase Invoice"
 			inv = qb.DocType("Purchase Invoice")
 			inv_item = qb.DocType("Purchase Invoice Item")
 			deferred_flag_field = inv_item["enable_deferred_expense"]
@@ -335,6 +339,9 @@ class Deferred_Revenue_and_Expense_Report:
 			.groupby(inv.name, inv_item.name, gle.posting_date)
 			.orderby(gle.posting_date)
 		)
+		if match_conditions := get_report_match_conditions(invoice_doctype):
+			query = query.where(PseudoColumn(f"({match_conditions})"))
+
 		self.invoices = query.run(as_dict=True)
 
 		uniq_invoice = set([x.doc for x in self.invoices])
@@ -441,6 +448,8 @@ class Deferred_Revenue_and_Expense_Report:
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	report = Deferred_Revenue_and_Expense_Report(filters=filters)
 	report.run()
 

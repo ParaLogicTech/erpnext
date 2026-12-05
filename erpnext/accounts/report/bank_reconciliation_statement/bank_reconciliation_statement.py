@@ -7,9 +7,12 @@ from frappe.utils import flt, getdate, nowdate
 
 from erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation import get_opening_balance
 from erpnext.accounts.utils import get_balance_on
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	filters = frappe._dict(filters)
 	filters["to_date"] = getdate(filters["to_date"])
 	filters["from_date"] = getdate(filters["from_date"])

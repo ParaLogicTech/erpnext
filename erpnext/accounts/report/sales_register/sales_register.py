@@ -11,6 +11,7 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
 	get_dimension_with_children,
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -396,6 +397,9 @@ def get_invoices(filters, additional_query_columns):
 		additional_query_columns = ""
 
 	conditions = get_conditions(filters)
+	if match_conditions := get_report_match_conditions("Sales Invoice", alias="inv"):
+		conditions += f" and {match_conditions}"
+
 	return frappe.db.sql(f"""
 		select
 			inv.name, inv.posting_date,

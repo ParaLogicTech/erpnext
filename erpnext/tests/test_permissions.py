@@ -1,12 +1,21 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 
+from erpnext.accounts.report.accounts_receivable.accounts_receivable import execute as accounts_receivable
+from erpnext.accounts.report.budget_variance_report.budget_variance_report import execute as budget_variance
+from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import execute as profit_and_loss
 from erpnext.crm.crm_api import find_customer_or_lead
+from erpnext.hr.report.employees_receivable.employees_receivable import execute as employees_receivable
 from erpnext.overrides.opportunity.opportunity_hooks import create_quotation
-from erpnext.permissions import check_page_permission, check_website_user_fields, has_valuation_read_permission
+from erpnext.permissions import (
+	check_page_permission,
+	check_website_user_fields,
+	get_report_match_conditions,
+	has_valuation_read_permission,
+)
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.get_item_details import get_bin_details, get_item_details_for_form
-from erpnext.tests.utils import get_user_without_roles
+from erpnext.tests.utils import get_user_without_roles, make_restricted_user
 
 
 class TestPermissions(FrappeTestCase):
@@ -59,3 +68,45 @@ class TestPermissions(FrappeTestCase):
 			frappe.set_user(get_user_without_roles())
 			self.assertFalse(has_valuation_read_permission())
 			frappe.set_user("Administrator")
+
+	def test_report_match_conditions(self):
+		self.assertEqual(get_report_match_conditions("GL Entry"), "")
+
+		# HR Users run Employees Receivable but can't read GL Entry: their User Permissions still apply
+		make_restricted_user(self, ["HR User"], "Cost Center", "_Test Cost Center - _TC")
+		self.assertFalse(frappe.has_permission("GL Entry", "read"))
+		conditions = get_report_match_conditions("GL Entry", alias="gle")
+		self.assertIn("gle.`cost_center` in ('_Test Cost Center - _TC')", conditions)
+		self.assertNotIn("tabGL Entry", conditions)
+
+	def test_gl_report_permission(self):
+		make_restricted_user(self, ["Purchase User", "HR User"])
+		self.assertFalse(frappe.has_permission("GL Entry", "read"))
+		self.assertRaises(frappe.PermissionError, profit_and_loss, frappe._dict({
+			"company": "_Test Company",
+			"from_fiscal_year": "_Test Fiscal Year 2013",
+			"to_fiscal_year": "_Test Fiscal Year 2013",
+			"periodicity": "Yearly",
+		}))
+
+		# Reports meant for other roles go by their report roles, e.g. Budget Variance, HR's own ledgers and receivables
+		budget_variance(frappe._dict({
+			"company": "_Test Company",
+			"from_fiscal_year": "_Test Fiscal Year 2013",
+			"to_fiscal_year": "_Test Fiscal Year 2013",
+			"period": "Yearly",
+			"budget_against": "Cost Center",
+			"budget_against_filter": [],
+		}))
+		employees_receivable(frappe._dict({
+			"company": "_Test Company",
+			"report_date": frappe.utils.today(),
+			"ageing_range": "30, 60, 90, 120",
+			"ageing_based_on": "Posting Date",
+		}))
+		accounts_receivable(frappe._dict({
+			"company": "_Test Company",
+			"report_date": frappe.utils.today(),
+			"ageing_range": "30, 60, 90, 120",
+			"ageing_based_on": "Posting Date",
+		}))

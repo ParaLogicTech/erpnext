@@ -6,9 +6,12 @@ from frappe import _
 from frappe.utils import flt
 
 from erpnext import get_default_company
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return AccountGroupMappingReport(filters).run()
 
 
@@ -129,6 +132,8 @@ class AccountGroupMappingReport:
 			conditions.append("posting_date >= %(from_date)s")
 		if self.filters.to_date:
 			conditions.append("posting_date <= %(to_date)s")
+		if match_conditions := get_report_match_conditions("GL Entry"):
+			conditions.append(match_conditions)
 
 		conditions_str = " AND ".join(conditions)
 

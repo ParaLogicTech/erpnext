@@ -8,6 +8,7 @@ from frappe.utils import cstr, getdate, nowdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_account_currency
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 class PartyLedgerSummaryReport:
@@ -232,6 +233,11 @@ class PartyLedgerSummaryReport:
 			join_fields = ", p.employee_name as party_name"
 			join_table = "left join `tabEmployee` p on gle.party = p.name"
 
+		# Filtered in filter_gl_entries, so that payments against a permitted invoice still count
+		self.match_conditions = get_report_match_conditions("GL Entry", alias="gle")
+		if self.match_conditions:
+			join_fields += f", ({self.match_conditions}) as is_permitted"
+
 		self.gl_entries = frappe.db.sql(f"""
 			select
 				gle.posting_date, gle.account, gle.party_type, gle.party, gle.cost_center,
@@ -248,6 +254,15 @@ class PartyLedgerSummaryReport:
 		""", self.filters, as_dict=True)
 
 	def filter_gl_entries(self):
+		# The Cost Center filter and User Permissions follow the invoice, as in Accounts Receivable: an entry against
+		# another voucher (e.g. a payment against an invoice) counts where that voucher counts, whatever its own cost
+		# center. Other entries, and entries against vouchers without entries of their own (e.g. orders), go by their own.
+		if not self.filters.cost_center and not self.match_conditions:
+			return
+
+		if self.filters.cost_center and not self.filters.cost_centers:
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
+
 		def get_voucher_key(d):
 			return (d.voucher_type, d.voucher_no, d.account, d.party_type, d.party)
 
@@ -255,29 +270,26 @@ class PartyLedgerSummaryReport:
 			if d.against_voucher and d.against_voucher_type:
 				return (d.against_voucher_type, d.against_voucher, d.account, d.party_type, d.party)
 
-		out = self.gl_entries
+		def is_against_other_voucher(d):
+			against_voucher_key = get_against_voucher_key(d)
+			return against_voucher_key and against_voucher_key != get_voucher_key(d)
 
-		if self.filters.cost_center:
-			if not self.filters.cost_centers:
-				self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
+		def is_in_scope(gle):
+			if self.filters.cost_center and not (gle.cost_center and gle.cost_center in self.filters.cost_centers):
+				return False
+			return gle.get("is_permitted", 1)
 
-			out = []
+		own_entries = [gle for gle in self.gl_entries if not is_against_other_voucher(gle)]
+		vouchers_with_entries = {get_voucher_key(gle) for gle in own_entries}
+		vouchers_in_scope = {get_voucher_key(gle) for gle in own_entries if is_in_scope(gle)}
 
-			self.filters.vouchers_in_cost_center = set()
-			in_cost_center = set()
+		def is_included(gle):
+			against_voucher_key = get_against_voucher_key(gle)
+			if is_against_other_voucher(gle) and against_voucher_key in vouchers_with_entries:
+				return against_voucher_key in vouchers_in_scope
+			return is_in_scope(gle)
 
-			for gle in self.gl_entries:
-				voucher_key = get_voucher_key(gle)
-				if gle.cost_center and gle.cost_center in self.filters.cost_centers:
-					in_cost_center.add(voucher_key)
-
-			for gle in self.gl_entries:
-				against_voucher_key = get_against_voucher_key(gle)
-				if (gle.cost_center and gle.cost_center in self.filters.cost_centers) or against_voucher_key in in_cost_center:
-					self.filters.vouchers_in_cost_center.add((gle.voucher_type, gle.voucher_no))
-					out.append(gle)
-
-		self.gl_entries = out
+		self.gl_entries = [gle for gle in self.gl_entries if is_included(gle)]
 
 	def prepare_conditions(self):
 		conditions = [""]
@@ -350,7 +362,7 @@ class PartyLedgerSummaryReport:
 				conditions.append("gle.party in (select name from tabEmployee where designation=%(designation)s)")
 
 			if self.filters.get("branch"):
-				conditions.append("gle.party in (select name from tabEmployee where branch=%(brand)s)")
+				conditions.append("gle.party in (select name from tabEmployee where branch=%(branch)s)")
 
 		hooks = frappe.get_hooks("set_gl_conditions")
 		for method in hooks:
@@ -367,52 +379,59 @@ class PartyLedgerSummaryReport:
 			self.return_invoices = []
 
 	def get_party_adjustment_amounts(self):
-		conditions = self.prepare_conditions()
-
-		customer_join = ""
-		if self.filters.party_type == "Customer" and self.filters.account_manager:
-			customer_join = "left join `tabCustomer` p on gle.party = p.name"
-
-		gl_entries = frappe.db.sql(f"""
-			select
-				posting_date, account, party, voucher_type, voucher_no,
-				debit, credit, debit_in_account_currency, credit_in_account_currency,
-				company, account_currency
-			from
-				`tabGL Entry`
-			where
-				voucher_type not in ('Sales Invoice', 'Purchase Invoice')
-				and (voucher_type, voucher_no) in (
-					select gle.voucher_type, gle.voucher_no
-					from `tabGL Entry` gle, `tabAccount` acc
-					where acc.name = gle.account
-						and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
-						and gle.posting_date between %(from_date)s and %(to_date)s
-				) and (voucher_type, voucher_no) in (
-					select gle.voucher_type, gle.voucher_no
-					from `tabGL Entry` gle
-					{customer_join}
-					where gle.party_type = %(party_type)s
-						and (gle.party != '' and gle.party is not null)
-						and gle.posting_date between %(from_date)s and %(to_date)s
-						{conditions}
-				)
-		""", self.filters, as_dict=True)
-
-		adjustment_voucher_entries = {}
-		for gle in gl_entries:
-			if self.filters.vouchers_in_cost_center is None or (gle.voucher_type, gle.voucher_no) in self.filters.vouchers_in_cost_center:
-				adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), [])
-				adjustment_voucher_entries[gle.voucher_type, gle.voucher_no].append(gle)
+		# The vouchers of the party GL Entries in the period, after the cost center filter
+		vouchers = {(gle.voucher_type, gle.voucher_no) for gle in self.gl_entries if gle.posting_date >= self.filters.from_date}
 
 		self.adjustment_details = get_adjustment_details(
-			adjustment_voucher_entries,
+			get_adjustment_voucher_entries(vouchers, with_against_voucher=False),
 			self.base_payment_dr_or_cr,
+			self.filters.party_type,
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)
 
 
-def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in_account_currency=False):
+def get_adjustment_voucher_entries(vouchers, with_against_voucher=True):
+	"""All GL Entries of the vouchers with an income, expense or tax entry, invoices excepted, by voucher.
+	Without the against voucher, a voucher's adjustments are split by party only."""
+	voucher_nos_by_type = {}
+	for voucher_type, voucher_no in vouchers:
+		if voucher_type not in ("Sales Invoice", "Purchase Invoice"):
+			voucher_nos_by_type.setdefault(voucher_type, set()).add(voucher_no)
+
+	against_voucher_fields = "against_voucher_type, against_voucher," if with_against_voucher else ""
+
+	# Two queries by voucher type and number, which use the voucher index. Filtering by a subquery over all GL Entries
+	# instead (with `in` or `exists`) takes minutes on large sites.
+	gl_entries = []
+	for voucher_type, voucher_nos in voucher_nos_by_type.items():
+		adjustment_voucher_nos = frappe.db.sql_list("""
+			select distinct gle.voucher_no
+			from `tabGL Entry` gle
+			inner join `tabAccount` acc on acc.name = gle.account
+			where gle.voucher_type = %(voucher_type)s and gle.voucher_no in %(voucher_nos)s
+				and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
+		""", {"voucher_type": voucher_type, "voucher_nos": list(voucher_nos)})
+
+		if adjustment_voucher_nos:
+			gl_entries += frappe.db.sql(f"""
+				select
+					posting_date, account, party_type, party, voucher_type, voucher_no, {against_voucher_fields}
+					debit, credit, debit_in_account_currency, credit_in_account_currency,
+					company, account_currency
+				from `tabGL Entry`
+				where voucher_type = %(voucher_type)s and voucher_no in %(voucher_nos)s
+			""", {"voucher_type": voucher_type, "voucher_nos": adjustment_voucher_nos}, as_dict=True)
+
+	adjustment_voucher_entries = {}
+	for gle in gl_entries:
+		adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), []).append(gle)
+
+	return adjustment_voucher_entries
+
+
+def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, party_type, in_account_currency=False):
+	"""Splits the income, expense and tax lines of payment vouchers as deductions of their party lines,
+	by party and against voucher. `party_type` is the report's."""
 	base_invoice_dr_or_cr = "debit" if base_payment_dr_or_cr == "credit" else "credit"
 	payment_dr_or_cr = base_payment_dr_or_cr + "_in_account_currency"
 	invoice_dr_or_cr = base_invoice_dr_or_cr + "_in_account_currency"
@@ -428,23 +447,27 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 		parties = set()
 		party_against_vouchers = {}
 		adj_accounts = {}
+		deduction_accounts = {}
 
 		total_base_party_amount = 0
-		total_adj_amount = 0
 		has_irrelevant_entry = False
+		has_other_party_types = False
 
 		# build voucher's party, against voucher and adjustment accounts map
 		for gle in voucher_gl_entries:
 			account_root_type, account_type = frappe.get_cached_value("Account", gle.account, ["root_type", "account_type"])
 			if gle.party:
 				parties.add(gle.party)
+				if gle.party_type != party_type:
+					has_other_party_types = True
 
 				base_party_amount = gle.get(base_payment_dr_or_cr) - gle.get(base_invoice_dr_or_cr)
 				party_amount = gle.get(payment_dr_or_cr) - gle.get(invoice_dr_or_cr)
 
 				total_base_party_amount += base_party_amount
 
-				party_against_voucher_tuple = (gle.party, cstr(gle.against_voucher_type), cstr(gle.against_voucher))
+				# By party type too: a customer and a supplier can have the same name
+				party_against_voucher_tuple = (gle.party_type, gle.party, cstr(gle.against_voucher_type), cstr(gle.against_voucher))
 				obj = party_against_vouchers.setdefault(party_against_voucher_tuple, frappe._dict({
 					"base_amount": 0, "amount": 0,
 				}))
@@ -453,10 +476,14 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 
 			elif account_root_type in ("Income", "Expense") or account_type == "Tax":
 				adj_amount = gle.get(base_invoice_dr_or_cr) - gle.get(base_payment_dr_or_cr)
-				total_adj_amount += adj_amount
 
 				adj_accounts.setdefault(gle.account, 0)
 				adj_accounts[gle.account] += adj_amount
+
+				# Lines on the deduction side, each on its own: an account can be on both sides in one voucher
+				if adj_amount > 0:
+					deduction_accounts.setdefault(gle.account, 0)
+					deduction_accounts[gle.account] += adj_amount
 
 			elif account_type not in ("Bank", "Cash", "Equity"):
 				has_irrelevant_entry = True
@@ -465,35 +492,72 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 		if len(parties) > 1 and len(adj_accounts) > 1 and has_irrelevant_entry:
 			continue
 
-		# distribute adjustments
-		if party_against_vouchers and adj_accounts and total_base_party_amount:
-			for (party, against_voucher_type, against_voucher), party_amounts in party_against_vouchers.items():
-				against_voucher_tuple = (against_voucher_type, against_voucher)
+		if not party_against_vouchers or not adj_accounts or not total_base_party_amount:
+			continue
 
-				for adj_account, adj_amount in adj_accounts.items():
-					ratio = party_amounts.base_amount / total_base_party_amount
-					adj_distrubuted_amount = adj_amount * ratio
-					if adj_distrubuted_amount <= 0:
-						continue
+		if deduction_accounts or has_other_party_types:
+			# Deductions go to the amounts paid, in proportion. Party lines the other way (e.g. a sale or purchase, or a
+			# balance moved onto the invoice paid) take none.
+			share_by = {key: d for key, d in party_against_vouchers.items() if d.base_amount > 0}
+			share_total = sum(d.base_amount for d in share_by.values())
+			share_accounts = deduction_accounts
+		else:
+			# Only the report's parties and only lines the other way, e.g. balances of both signs written off in one net
+			# line: split by the net amount
+			share_by = party_against_vouchers
+			share_total = total_base_party_amount
+			share_accounts = adj_accounts
 
-					if in_account_currency:
-						exchange_rate = party_amounts.base_amount / party_amounts.amount if party_amounts.amount else 1
-						adj_distrubuted_amount /= exchange_rate
+		if not share_total:
+			continue
 
-					adjustment_details.accounts.add(adj_account)
+		voucher_adjustments = {}
+		for party_against_voucher_tuple, party_amounts in share_by.items():
+			for adj_account, adj_amount in share_accounts.items():
+				adj_distributed_amount = adj_amount * party_amounts.base_amount / share_total
+				if adj_distributed_amount > 0:
+					voucher_adjustments.setdefault(party_against_voucher_tuple, {})[adj_account] = adj_distributed_amount
 
-					detail_obj = adjustment_details.detailed.setdefault(voucher_tuple, {}).setdefault(party, {}).setdefault(against_voucher_tuple, {})
-					party_obj = adjustment_details.parties.setdefault(party, {})
-					against_voucher_obj = adjustment_details.against_vouchers.setdefault(against_voucher_tuple, {})
+		for party_against_voucher_tuple, account_amounts in voucher_adjustments.items():
+			voucher_party_type, party, against_voucher_type, against_voucher = party_against_voucher_tuple
+			# Other parties take their share, but the report shows the deductions of its own party type only
+			if voucher_party_type != party_type:
+				continue
 
-					detail_obj.setdefault(adj_account, 0)
-					detail_obj[adj_account] += adj_distrubuted_amount
+			party_amounts = party_against_vouchers[party_against_voucher_tuple]
+			against_voucher_tuple = (against_voucher_type, against_voucher)
 
-					party_obj.setdefault(adj_account, 0)
-					party_obj[adj_account] += adj_distrubuted_amount
+			# A party line's deductions are at most its own amount, e.g. for a payroll entry with one employee line
+			total_distributed_amount = sum(account_amounts.values())
+			max_amount = max(party_amounts.base_amount, 0)
+			if total_distributed_amount > max_amount:
+				account_amounts = {
+					adj_account: amount * max_amount / total_distributed_amount
+					for adj_account, amount in account_amounts.items()
+				}
 
-					against_voucher_obj.setdefault(adj_account, 0)
-					against_voucher_obj[adj_account] += adj_distrubuted_amount
+			for adj_account, adj_distributed_amount in account_amounts.items():
+				if adj_distributed_amount <= 0:
+					continue
+
+				if in_account_currency:
+					exchange_rate = party_amounts.base_amount / party_amounts.amount if party_amounts.amount else 1
+					adj_distributed_amount /= exchange_rate
+
+				adjustment_details.accounts.add(adj_account)
+
+				detail_obj = adjustment_details.detailed.setdefault(voucher_tuple, {}).setdefault(party, {}).setdefault(against_voucher_tuple, {})
+				party_obj = adjustment_details.parties.setdefault(party, {})
+				against_voucher_obj = adjustment_details.against_vouchers.setdefault(against_voucher_tuple, {})
+
+				detail_obj.setdefault(adj_account, 0)
+				detail_obj[adj_account] += adj_distributed_amount
+
+				party_obj.setdefault(adj_account, 0)
+				party_obj[adj_account] += adj_distributed_amount
+
+				against_voucher_obj.setdefault(adj_account, 0)
+				against_voucher_obj[adj_account] += adj_distributed_amount
 
 	adjustment_details.accounts = sorted(adjustment_details.accounts)
 
@@ -501,6 +565,8 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	args = {
 		"party_type": "Customer",
 		"naming_by": ["Selling Settings", "cust_master_name"],

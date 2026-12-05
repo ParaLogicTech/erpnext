@@ -6,9 +6,12 @@ from frappe import _
 from frappe.utils import flt
 
 from erpnext.accounts.report.financial_statements import get_columns, get_data, get_period_list
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	period_list = get_period_list(filters.from_fiscal_year, filters.to_fiscal_year,
 		filters.periodicity, filters.accumulated_values, filters.company)
 
