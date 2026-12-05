@@ -291,6 +291,15 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		})
 		self.assertEqual(deductions(to_date="2026-11-30")[si_5.name], (190, 10, {WRITE_OFF: 10}))
 
+		# Moving a balance onto an invoice with a discount: only the discount lowers the commission
+		si_6 = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		ageing_tests.make_journal_entry("2026-11-07", [
+			ageing_tests.party_row(si_6, credit=1000),
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit": 900},
+			{"account": ageing_tests.DISCOUNT, "debit": 100},
+		])
+		self.assertEqual(deductions()[si_6.name][:2], (900, 100))
+
 	def test_credit_note_with_sales_team(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 
