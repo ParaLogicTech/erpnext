@@ -3,6 +3,7 @@
 
 
 import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_user_permission
 
 
@@ -130,3 +131,40 @@ def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	test_case.addCleanup(frappe.set_user, "Administrator")
 	frappe.set_user(email)
 	return email
+
+
+def make_branch_dimension(test_class, branches=()):
+	"""Makes Branch an accounting dimension until the test class ends, so that GL Entries have a branch, and makes
+	the branches. Call it in setUpClass, before any test data: adding the dimension's fields commits."""
+	for branch in branches:
+		if not frappe.db.exists("Branch", branch):
+			frappe.get_doc({"doctype": "Branch", "branch": branch}).insert()
+
+	name, disabled = frappe.db.get_value("Accounting Dimension", {"document_type": "Branch"}, ["name", "disabled"]) or (None, 0)
+	if name and not disabled:
+		return
+
+	if name:
+		dimension = frappe.get_doc("Accounting Dimension", name)
+		dimension.disabled = 0
+		dimension.save()
+	else:
+		dimension = frappe.get_doc({"doctype": "Accounting Dimension", "document_type": "Branch"}).insert()
+
+	# Committed both ways, or the class's rollback would undo it while the fields stay
+	frappe.db.commit()  # nosemgrep
+	test_class.addClassCleanup(disable_accounting_dimension, dimension.name)
+
+
+def disable_accounting_dimension(name):
+	dimension = frappe.get_doc("Accounting Dimension", name)
+	dimension.disabled = 1
+	dimension.save()
+	frappe.db.commit()  # nosemgrep
+
+
+def apply_branch_user_permissions(test_case):
+	"""Until the test ends, Branch User Permissions apply to GL Entries, whose dimension fields ignore them by
+	default. Rolled back with the test's savepoint."""
+	make_property_setter("GL Entry", "branch", "ignore_user_permissions", 0, "Check")
+	test_case.addCleanup(frappe.clear_cache, doctype="GL Entry")

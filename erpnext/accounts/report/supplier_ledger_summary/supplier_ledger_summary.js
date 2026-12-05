@@ -74,9 +74,19 @@ frappe.query_reports["Supplier Ledger Summary"] = {
 			"label": __("Cost Center"),
 			"fieldtype": "Link",
 			"options": "Cost Center",
+			// Receivable and payable entries only have a cost center with this setting
+			"depends_on": "eval:frappe.boot.sysdefaults.allow_cost_center_in_entry_of_bs_account",
 			get_query: () => {
 				return { filters: { company: frappe.query_report.get_filter_value("company") } };
 			},
+		},
+		{
+			"fieldname": "branch",
+			"label": __("Branch"),
+			"fieldtype": "Link",
+			"options": "Branch",
+			// GL Entries only have a branch when it's an accounting dimension
+			"depends_on": "eval:erpnext.dimension_filters.some((dimension) => dimension.fieldname == 'branch')",
 		},
 		{
 			"fieldname":"payment_terms_template",
