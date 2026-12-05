@@ -10,7 +10,10 @@ import erpnext
 from erpnext import get_default_currency
 from erpnext.accounts.doctype.account.account import get_account_currency
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import get_ageing_data
-from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import get_adjustment_details
+from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import (
+	get_adjustment_details,
+	get_adjustment_voucher_entries,
+)
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_currency_precision
 
@@ -311,34 +314,10 @@ class PaymentAgeingReport:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
 
 	def get_adjustment_data(self):
-		self.voucher_nos = set()
-		for d in self.payment_gles:
-			self.voucher_nos.add((d.voucher_type, d.voucher_no))
-
-		gl_entries = []
-		if self.voucher_nos:
-			gl_entries = frappe.db.sql("""
-				select
-					posting_date, account, party, voucher_type, voucher_no, against_voucher_type, against_voucher,
-					debit, credit, debit_in_account_currency, credit_in_account_currency,
-					company, account_currency
-				from
-					`tabGL Entry`
-				where voucher_type not in ('Sales Invoice', 'Purchase Invoice')
-					and (voucher_type, voucher_no) in %(voucher_nos)s
-					and (voucher_type, voucher_no) in (
-						select voucher_type, voucher_no from `tabGL Entry` gle, `tabAccount` acc
-						where acc.name = gle.account and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
-					)
-			""", {"voucher_nos": self.voucher_nos}, as_dict=True)
-
-		adjustment_voucher_entries = {}
-		for gle in gl_entries:
-			adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), [])
-			adjustment_voucher_entries[gle.voucher_type, gle.voucher_no].append(gle)
+		vouchers = {(d.voucher_type, d.voucher_no) for d in self.payment_gles}
 
 		self.adjustment_details = get_adjustment_details(
-			adjustment_voucher_entries,
+			get_adjustment_voucher_entries(vouchers),
 			self.payment_dr_or_cr,
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)

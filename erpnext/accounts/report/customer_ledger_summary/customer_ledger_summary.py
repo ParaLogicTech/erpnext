@@ -263,7 +263,6 @@ class PartyLedgerSummaryReport:
 
 			out = []
 
-			self.filters.vouchers_in_cost_center = set()
 			in_cost_center = set()
 
 			for gle in self.gl_entries:
@@ -274,7 +273,6 @@ class PartyLedgerSummaryReport:
 			for gle in self.gl_entries:
 				against_voucher_key = get_against_voucher_key(gle)
 				if (gle.cost_center and gle.cost_center in self.filters.cost_centers) or against_voucher_key in in_cost_center:
-					self.filters.vouchers_in_cost_center.add((gle.voucher_type, gle.voucher_no))
 					out.append(gle)
 
 		self.gl_entries = out
@@ -367,49 +365,53 @@ class PartyLedgerSummaryReport:
 			self.return_invoices = []
 
 	def get_party_adjustment_amounts(self):
-		conditions = self.prepare_conditions()
-
-		customer_join = ""
-		if self.filters.party_type == "Customer" and self.filters.account_manager:
-			customer_join = "left join `tabCustomer` p on gle.party = p.name"
-
-		gl_entries = frappe.db.sql(f"""
-			select
-				posting_date, account, party, voucher_type, voucher_no,
-				debit, credit, debit_in_account_currency, credit_in_account_currency,
-				company, account_currency
-			from
-				`tabGL Entry`
-			where
-				voucher_type not in ('Sales Invoice', 'Purchase Invoice')
-				and (voucher_type, voucher_no) in (
-					select gle.voucher_type, gle.voucher_no
-					from `tabGL Entry` gle, `tabAccount` acc
-					where acc.name = gle.account
-						and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
-						and gle.posting_date between %(from_date)s and %(to_date)s
-				) and (voucher_type, voucher_no) in (
-					select gle.voucher_type, gle.voucher_no
-					from `tabGL Entry` gle
-					{customer_join}
-					where gle.party_type = %(party_type)s
-						and (gle.party != '' and gle.party is not null)
-						and gle.posting_date between %(from_date)s and %(to_date)s
-						{conditions}
-				)
-		""", self.filters, as_dict=True)
-
-		adjustment_voucher_entries = {}
-		for gle in gl_entries:
-			if self.filters.vouchers_in_cost_center is None or (gle.voucher_type, gle.voucher_no) in self.filters.vouchers_in_cost_center:
-				adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), [])
-				adjustment_voucher_entries[gle.voucher_type, gle.voucher_no].append(gle)
+		# The vouchers of the party GL Entries in the period, after the cost center filter
+		vouchers = {(gle.voucher_type, gle.voucher_no) for gle in self.gl_entries if gle.posting_date >= self.filters.from_date}
 
 		self.adjustment_details = get_adjustment_details(
-			adjustment_voucher_entries,
+			get_adjustment_voucher_entries(vouchers, with_against_voucher=False),
 			self.base_payment_dr_or_cr,
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)
+
+
+def get_adjustment_voucher_entries(vouchers, with_against_voucher=True):
+	"""All GL Entries of the vouchers with an income, expense or tax entry, invoices excepted, by voucher.
+	Without the against voucher, a voucher's adjustments are split by party only."""
+	voucher_nos_by_type = {}
+	for voucher_type, voucher_no in vouchers:
+		if voucher_type not in ("Sales Invoice", "Purchase Invoice"):
+			voucher_nos_by_type.setdefault(voucher_type, set()).add(voucher_no)
+
+	against_voucher_fields = "against_voucher_type, against_voucher," if with_against_voucher else ""
+
+	# Two queries by voucher type and number, which use the voucher index. Filtering by a subquery over all GL Entries
+	# instead (with `in` or `exists`) takes minutes on large sites.
+	gl_entries = []
+	for voucher_type, voucher_nos in voucher_nos_by_type.items():
+		adjustment_voucher_nos = frappe.db.sql_list("""
+			select distinct gle.voucher_no
+			from `tabGL Entry` gle
+			inner join `tabAccount` acc on acc.name = gle.account
+			where gle.voucher_type = %(voucher_type)s and gle.voucher_no in %(voucher_nos)s
+				and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
+		""", {"voucher_type": voucher_type, "voucher_nos": list(voucher_nos)})
+
+		if adjustment_voucher_nos:
+			gl_entries += frappe.db.sql(f"""
+				select
+					posting_date, account, party, voucher_type, voucher_no, {against_voucher_fields}
+					debit, credit, debit_in_account_currency, credit_in_account_currency,
+					company, account_currency
+				from `tabGL Entry`
+				where voucher_type = %(voucher_type)s and voucher_no in %(voucher_nos)s
+			""", {"voucher_type": voucher_type, "voucher_nos": adjustment_voucher_nos}, as_dict=True)
+
+	adjustment_voucher_entries = {}
+	for gle in gl_entries:
+		adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), []).append(gle)
+
+	return adjustment_voucher_entries
 
 
 def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in_account_currency=False):

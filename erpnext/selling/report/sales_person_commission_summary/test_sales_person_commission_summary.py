@@ -255,6 +255,42 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 		self.assertEqual((row.deduction_on_contribution_amount, row.commission_amount), (100, 90))
 		self.assertNotIn(fieldname, [c["fieldname"] for c in run_report()[0]])
 
+	def test_deductions_by_invoice(self):
+		from erpnext.accounts.report.customer_payment_ageing import test_customer_payment_ageing as ageing_tests
+
+		WRITE_OFF, VAT = ageing_tests.WRITE_OFF, ageing_tests.VAT
+
+		# One payment's deduction split by the amounts it allocates
+		si = make_invoice([(600, CATEGORY, 10)], "2026-11-02")
+		si_2 = make_invoice([(400, CATEGORY, 10)], "2026-11-02")
+		ageing_tests.make_payment(si, 950, "2026-11-05", deductions=[(WRITE_OFF, 50)], references=[(si, 600), (si_2, 400)])
+		# A journal entry's income, expense and tax lines
+		si_3 = make_invoice([(1000, CATEGORY, 10)], "2026-11-02")
+		ageing_tests.make_journal_entry("2026-11-06", [
+			ageing_tests.party_row(si_3, credit=1000), {"account": "_Test Bank - _TC", "debit": 880},
+			{"account": WRITE_OFF, "debit": 100}, {"account": VAT, "debit": 20},
+		])
+		# None without them
+		si_4 = make_invoice([(500, CATEGORY, 10)], "2026-11-02")
+		ageing_tests.make_journal_entry("2026-11-06", [ageing_tests.party_row(si_4, credit=500), {"account": "_Test Bank - _TC", "debit": 500}])
+		# Paid after the period
+		si_5 = make_invoice([(200, CATEGORY, 10)], "2026-11-02")
+		make_payment(si_5, 190, "2026-11-25", deduction=10)
+
+		def deductions(**filters):
+			return {d.name: (d.paid_amount, d.total_deductions, {account: d.get("adj_" + frappe.scrub(account))
+				for account in (WRITE_OFF, VAT) if d.get("adj_" + frappe.scrub(account))})
+				for d in run_report(show_deduction_details=1, **filters)[1]}
+
+		self.assertEqual(deductions(), {
+			si.name: (570, 30, {WRITE_OFF: 30}),
+			si_2.name: (380, 20, {WRITE_OFF: 20}),
+			si_3.name: (880, 120, {WRITE_OFF: 100, VAT: 20}),
+			si_4.name: (500, 0, {}),
+			si_5.name: (0, 0, {}),
+		})
+		self.assertEqual(deductions(to_date="2026-11-30")[si_5.name], (190, 10, {WRITE_OFF: 10}))
+
 	def test_credit_note_with_sales_team(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 
