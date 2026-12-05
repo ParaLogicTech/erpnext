@@ -15,6 +15,8 @@ def boot_session(bootinfo):
 		bootinfo.sysdefaults.territory = frappe.db.get_single_value("Selling Settings", "territory")
 		bootinfo.sysdefaults.customer_group = frappe.db.get_single_value("Selling Settings", "customer_group")
 		bootinfo.sysdefaults.allow_stale = cint(frappe.db.get_single_value("Accounts Settings", "allow_stale"))
+		bootinfo.sysdefaults.allow_cost_center_in_entry_of_bs_account = cint(
+			frappe.db.get_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account"))
 		bootinfo.sysdefaults.quotation_valid_till = cint(frappe.db.get_single_value("Selling Settings", "default_valid_till"))
 		bootinfo.sysdefaults.default_stock_uom = frappe.db.get_single_value("Stock Settings", "stock_uom")
 

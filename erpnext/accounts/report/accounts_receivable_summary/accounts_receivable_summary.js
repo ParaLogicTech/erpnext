@@ -93,6 +93,8 @@ frappe.query_reports["Accounts Receivable Summary"] = {
 			"label": __("Cost Center"),
 			"fieldtype": "Link",
 			"options": "Cost Center",
+			// Receivable and payable entries only have a cost center with this setting
+			"depends_on": "eval:frappe.boot.sysdefaults.allow_cost_center_in_entry_of_bs_account",
 			get_query: () => {
 				return {filters: {company: frappe.query_report.get_filter_value("company")}};
 			},
