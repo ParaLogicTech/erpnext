@@ -51,9 +51,7 @@
   "stale_days",
   "report_settings_sb",
   "no_total_row_general_ledger",
-  "no_opening_total_general_ledger",
-  "column_break_36",
-  "use_custom_cash_flow"
+  "no_opening_total_general_ledger"
  ],
  "fields": [
   {
@@ -179,13 +177,6 @@
   },
   {
    "default": "0",
-   "description": "Only select if you have setup Cash Flow Mapper documents",
-   "fieldname": "use_custom_cash_flow",
-   "fieldtype": "Check",
-   "label": "Use Custom Cash Flow Format"
-  },
-  {
-   "default": "0",
    "fieldname": "automatically_fetch_payment_terms",
    "fieldtype": "Check",
    "label": "Automatically Fetch Payment Terms"
@@ -267,10 +258,6 @@
    "label": "Do Not Show Opening Totals In General Ledger"
   },
   {
-   "fieldname": "column_break_36",
-   "fieldtype": "Column Break"
-  },
-  {
    "default": "0",
    "fieldname": "purchase_invoice_receipt_same_fy",
    "fieldtype": "Check",
@@ -336,7 +323,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-08 02:08:18.749067",
+ "modified": "2026-12-04 16:47:09.816972",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",

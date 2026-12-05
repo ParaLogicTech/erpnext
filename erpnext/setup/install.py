@@ -7,7 +7,6 @@ from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_field
 from frappe.desk.page.setup_wizard.setup_wizard import add_all_roles_to
 
-from erpnext.accounts.doctype.cash_flow_mapper.default_cash_flow_mapper import DEFAULT_MAPPERS
 from erpnext.setup.default_energy_point_rules import get_default_energy_point_rules
 
 from .default_success_action import get_default_success_action
@@ -19,7 +18,6 @@ def after_install():
 	create_compact_item_print_custom_field()
 	create_print_zero_amount_taxes_custom_field()
 	add_all_roles_to("Administrator")
-	create_default_cash_flow_mapper_templates()
 	create_default_success_action()
 	create_default_energy_point_rules()
 	add_company_to_session_defaults()
@@ -72,13 +70,6 @@ def create_print_zero_amount_taxes_custom_field():
 		"default": 0,
 		"insert_after": "allow_print_for_cancelled",
 	})
-
-
-def create_default_cash_flow_mapper_templates():
-	for mapper in DEFAULT_MAPPERS:
-		if not frappe.db.exists("Cash Flow Mapper", mapper["section_name"]):
-			doc = frappe.get_doc(mapper)
-			doc.insert(ignore_permissions=True)
 
 
 def create_default_success_action():
