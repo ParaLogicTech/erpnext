@@ -86,6 +86,18 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 		data = execute_supplier({"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, "party": "_Test Supplier"})[1]
 		self.assertEqual([(d.invoiced_amount, d.total_deductions) for d in data], [(800, 0)])
 
+	def test_customer_and_supplier_of_the_same_name(self):
+		if not frappe.db.exists("Supplier", CUSTOMER):
+			frappe.get_doc({"doctype": "Supplier", "supplier_name": CUSTOMER, "supplier_group": "_Test Supplier Group"}).insert()
+
+		# Received from the party as a customer and as a supplier, with bank charges: the customer takes its share only
+		make_journal_entry("2026-11-05", [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 1000},
+			{"account": "Creditors - _TC", "party_type": "Supplier", "party": CUSTOMER, "credit": 500},
+			{"account": "_Test Bank - _TC", "debit": 1350}, {"account": WRITE_OFF, "debit": 150},
+		])
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 0, 900, 100, -1000, {WRITE_OFF: 100})])
+
 	def test_several_parties(self):
 		si = make_invoice(600, "2026-11-01", customer=CUSTOMER)
 		other = make_invoice(400, "2026-11-01", customer=OTHER_CUSTOMER)

@@ -452,7 +452,8 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, pa
 
 				total_base_party_amount += base_party_amount
 
-				party_against_voucher_tuple = (gle.party, cstr(gle.against_voucher_type), cstr(gle.against_voucher))
+				# By party type too: a customer and a supplier can have the same name
+				party_against_voucher_tuple = (gle.party_type, gle.party, cstr(gle.against_voucher_type), cstr(gle.against_voucher))
 				obj = party_against_vouchers.setdefault(party_against_voucher_tuple, frappe._dict({
 					"base_amount": 0, "amount": 0,
 				}))
@@ -503,8 +504,13 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, pa
 				if adj_distributed_amount > 0:
 					voucher_adjustments.setdefault(party_against_voucher_tuple, {})[adj_account] = adj_distributed_amount
 
-		for (party, against_voucher_type, against_voucher), account_amounts in voucher_adjustments.items():
-			party_amounts = party_against_vouchers[party, against_voucher_type, against_voucher]
+		for party_against_voucher_tuple, account_amounts in voucher_adjustments.items():
+			voucher_party_type, party, against_voucher_type, against_voucher = party_against_voucher_tuple
+			# Other parties take their share, but the report shows the deductions of its own party type only
+			if voucher_party_type != party_type:
+				continue
+
+			party_amounts = party_against_vouchers[party_against_voucher_tuple]
 			against_voucher_tuple = (against_voucher_type, against_voucher)
 
 			# A party line's deductions are at most its own amount, e.g. for a payroll entry with one employee line
