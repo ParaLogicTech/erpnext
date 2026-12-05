@@ -319,6 +319,7 @@ class PaymentAgeingReport:
 		self.adjustment_details = get_adjustment_details(
 			get_adjustment_voucher_entries(vouchers),
 			self.payment_dr_or_cr,
+			self.filters.party_type,
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)
 

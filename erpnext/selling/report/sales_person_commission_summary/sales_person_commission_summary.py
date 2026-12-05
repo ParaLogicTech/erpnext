@@ -285,7 +285,7 @@ class SalesPersonCommissionSummary:
 	def get_adjustment_data(self):
 		# The vouchers of the customer's GL Entries against the invoices, up to the end of the period
 		vouchers = {(d.voucher_type, d.voucher_no) for d in self.payment_data if d.party_type == "Customer" and d.party}
-		self.adjustment_details = get_adjustment_details(get_adjustment_voucher_entries(vouchers), "credit")
+		self.adjustment_details = get_adjustment_details(get_adjustment_voucher_entries(vouchers), "credit", "Customer")
 
 	def get_conditions(self):
 		conditions = []

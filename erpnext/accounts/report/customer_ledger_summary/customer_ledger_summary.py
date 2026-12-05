@@ -371,6 +371,7 @@ class PartyLedgerSummaryReport:
 		self.adjustment_details = get_adjustment_details(
 			get_adjustment_voucher_entries(vouchers, with_against_voucher=False),
 			self.base_payment_dr_or_cr,
+			self.filters.party_type,
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)
 
@@ -400,7 +401,7 @@ def get_adjustment_voucher_entries(vouchers, with_against_voucher=True):
 		if adjustment_voucher_nos:
 			gl_entries += frappe.db.sql(f"""
 				select
-					posting_date, account, party, voucher_type, voucher_no, {against_voucher_fields}
+					posting_date, account, party_type, party, voucher_type, voucher_no, {against_voucher_fields}
 					debit, credit, debit_in_account_currency, credit_in_account_currency,
 					company, account_currency
 				from `tabGL Entry`
@@ -414,7 +415,9 @@ def get_adjustment_voucher_entries(vouchers, with_against_voucher=True):
 	return adjustment_voucher_entries
 
 
-def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in_account_currency=False):
+def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, party_type, in_account_currency=False):
+	"""Splits the income, expense and tax lines of payment vouchers as deductions of their party lines,
+	by party and against voucher. `party_type` is the report's."""
 	base_invoice_dr_or_cr = "debit" if base_payment_dr_or_cr == "credit" else "credit"
 	payment_dr_or_cr = base_payment_dr_or_cr + "_in_account_currency"
 	invoice_dr_or_cr = base_invoice_dr_or_cr + "_in_account_currency"
@@ -430,16 +433,19 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 		parties = set()
 		party_against_vouchers = {}
 		adj_accounts = {}
+		deduction_accounts = {}
 
 		total_base_party_amount = 0
-		total_adj_amount = 0
 		has_irrelevant_entry = False
+		has_other_party_types = False
 
 		# build voucher's party, against voucher and adjustment accounts map
 		for gle in voucher_gl_entries:
 			account_root_type, account_type = frappe.get_cached_value("Account", gle.account, ["root_type", "account_type"])
 			if gle.party:
 				parties.add(gle.party)
+				if gle.party_type != party_type:
+					has_other_party_types = True
 
 				base_party_amount = gle.get(base_payment_dr_or_cr) - gle.get(base_invoice_dr_or_cr)
 				party_amount = gle.get(payment_dr_or_cr) - gle.get(invoice_dr_or_cr)
@@ -455,10 +461,14 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 
 			elif account_root_type in ("Income", "Expense") or account_type == "Tax":
 				adj_amount = gle.get(base_invoice_dr_or_cr) - gle.get(base_payment_dr_or_cr)
-				total_adj_amount += adj_amount
 
 				adj_accounts.setdefault(gle.account, 0)
 				adj_accounts[gle.account] += adj_amount
+
+				# Lines on the deduction side, each on its own: an account can be on both sides in one voucher
+				if adj_amount > 0:
+					deduction_accounts.setdefault(gle.account, 0)
+					deduction_accounts[gle.account] += adj_amount
 
 			elif account_type not in ("Bank", "Cash", "Equity"):
 				has_irrelevant_entry = True
@@ -467,35 +477,67 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, in
 		if len(parties) > 1 and len(adj_accounts) > 1 and has_irrelevant_entry:
 			continue
 
-		# distribute adjustments
-		if party_against_vouchers and adj_accounts and total_base_party_amount:
-			for (party, against_voucher_type, against_voucher), party_amounts in party_against_vouchers.items():
-				against_voucher_tuple = (against_voucher_type, against_voucher)
+		if not party_against_vouchers or not adj_accounts or not total_base_party_amount:
+			continue
 
-				for adj_account, adj_amount in adj_accounts.items():
-					ratio = party_amounts.base_amount / total_base_party_amount
-					adj_distrubuted_amount = adj_amount * ratio
-					if adj_distrubuted_amount <= 0:
-						continue
+		if deduction_accounts or has_other_party_types:
+			# Deductions go to the amounts paid, in proportion. Party lines the other way (e.g. a sale or purchase, or a
+			# balance moved onto the invoice paid) take none.
+			share_by = {key: d for key, d in party_against_vouchers.items() if d.base_amount > 0}
+			share_total = sum(d.base_amount for d in share_by.values())
+			share_accounts = deduction_accounts
+		else:
+			# Only the report's parties and only lines the other way, e.g. balances of both signs written off in one net
+			# line: split by the net amount
+			share_by = party_against_vouchers
+			share_total = total_base_party_amount
+			share_accounts = adj_accounts
 
-					if in_account_currency:
-						exchange_rate = party_amounts.base_amount / party_amounts.amount if party_amounts.amount else 1
-						adj_distrubuted_amount /= exchange_rate
+		if not share_total:
+			continue
 
-					adjustment_details.accounts.add(adj_account)
+		voucher_adjustments = {}
+		for party_against_voucher_tuple, party_amounts in share_by.items():
+			for adj_account, adj_amount in share_accounts.items():
+				adj_distributed_amount = adj_amount * party_amounts.base_amount / share_total
+				if adj_distributed_amount > 0:
+					voucher_adjustments.setdefault(party_against_voucher_tuple, {})[adj_account] = adj_distributed_amount
 
-					detail_obj = adjustment_details.detailed.setdefault(voucher_tuple, {}).setdefault(party, {}).setdefault(against_voucher_tuple, {})
-					party_obj = adjustment_details.parties.setdefault(party, {})
-					against_voucher_obj = adjustment_details.against_vouchers.setdefault(against_voucher_tuple, {})
+		for (party, against_voucher_type, against_voucher), account_amounts in voucher_adjustments.items():
+			party_amounts = party_against_vouchers[party, against_voucher_type, against_voucher]
+			against_voucher_tuple = (against_voucher_type, against_voucher)
 
-					detail_obj.setdefault(adj_account, 0)
-					detail_obj[adj_account] += adj_distrubuted_amount
+			# A party line's deductions are at most its own amount, e.g. for a payroll entry with one employee line
+			total_distributed_amount = sum(account_amounts.values())
+			max_amount = max(party_amounts.base_amount, 0)
+			if total_distributed_amount > max_amount:
+				account_amounts = {
+					adj_account: amount * max_amount / total_distributed_amount
+					for adj_account, amount in account_amounts.items()
+				}
 
-					party_obj.setdefault(adj_account, 0)
-					party_obj[adj_account] += adj_distrubuted_amount
+			for adj_account, adj_distributed_amount in account_amounts.items():
+				if adj_distributed_amount <= 0:
+					continue
 
-					against_voucher_obj.setdefault(adj_account, 0)
-					against_voucher_obj[adj_account] += adj_distrubuted_amount
+				if in_account_currency:
+					exchange_rate = party_amounts.base_amount / party_amounts.amount if party_amounts.amount else 1
+					adj_distributed_amount /= exchange_rate
+
+				adjustment_details.accounts.add(adj_account)
+
+				detail_obj = adjustment_details.detailed.setdefault(voucher_tuple, {}).setdefault(party, {}).setdefault(against_voucher_tuple, {})
+				party_obj = adjustment_details.parties.setdefault(party, {})
+				against_voucher_obj = adjustment_details.against_vouchers.setdefault(against_voucher_tuple, {})
+
+				detail_obj.setdefault(adj_account, 0)
+				detail_obj[adj_account] += adj_distributed_amount
+
+				party_obj.setdefault(adj_account, 0)
+				party_obj[adj_account] += adj_distributed_amount
+
+				against_voucher_obj.setdefault(adj_account, 0)
+				against_voucher_obj[adj_account] += adj_distributed_amount
 
 	adjustment_details.accounts = sorted(adjustment_details.accounts)
 
