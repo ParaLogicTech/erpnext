@@ -7,8 +7,10 @@ from frappe.utils import flt
 
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import execute
 from erpnext.accounts.report.customer_payment_ageing.test_customer_payment_ageing import (
+	COST_OF_GOODS,
 	DISCOUNT,
 	RESERVES,
+	SALES,
 	VAT,
 	WRITE_OFF,
 	make_invoice,
@@ -71,6 +73,18 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 		])
 		self.assertEqual([c["label"] for c in columns if c.get("is_adjustment")], [VAT, WRITE_OFF])
 		self.assertFalse([c for c in run_report()[0] if c.get("is_adjustment")])
+
+	def test_sale_by_journal_entry(self):
+		# A sale and its purchase booked in one entry are no payment: no deductions for the customer or the supplier
+		make_journal_entry("2026-11-05", [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit": 1000},
+			{"account": "Creditors - _TC", "party_type": "Supplier", "party": "_Test Supplier", "credit": 800},
+			{"account": SALES, "credit": 1000}, {"account": COST_OF_GOODS, "debit": 800},
+		])
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1000, 0, 0, 1000, {})])
+
+		data = execute_supplier({"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, "party": "_Test Supplier"})[1]
+		self.assertEqual([(d.invoiced_amount, d.total_deductions) for d in data], [(800, 0)])
 
 	def test_several_parties(self):
 		si = make_invoice(600, "2026-11-01", customer=CUSTOMER)
