@@ -90,6 +90,8 @@ frappe.query_reports["Customer Ledger Summary"] = {
 			"options": "Branch",
 		},
 		{
+			// GL Entries only have a branch when it's an accounting dimension
+			"depends_on": "eval:erpnext.dimension_filters.some((dimension) => dimension.fieldname == 'branch')",
 			"fieldname":"payment_terms_template",
 			"label": __("Payment Terms Template"),
 			"fieldtype": "Link",
