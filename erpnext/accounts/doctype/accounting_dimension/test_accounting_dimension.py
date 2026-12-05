@@ -103,12 +103,13 @@ class TestAccountingDimension(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, si.submit)
 
 	def test_fieldname(self):
-		dimension = frappe.get_doc({"doctype": "Accounting Dimension", "document_type": "Branch", "label": "R&D Branch"})
+		# Not a document type other tests make a dimension of, which would fail the insert for another reason
+		dimension = frappe.get_doc({"doctype": "Accounting Dimension", "document_type": "Designation", "label": "R&D Designation"})
 		dimension.set_fieldname_and_label()
-		self.assertEqual(dimension.fieldname, "rd_branch")
+		self.assertEqual(dimension.fieldname, "rd_designation")
 
-		dimension.fieldname = "rd`branch"
-		self.assertRaises(frappe.ValidationError, dimension.insert)
+		dimension.fieldname = "rd`designation"
+		self.assertRaisesRegex(frappe.ValidationError, "can only have lowercase letters", dimension.insert)
 
 	def test_disable_dimension_permission(self):
 		doc = frappe.get_doc("Accounting Dimension", "Department")
