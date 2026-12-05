@@ -385,8 +385,8 @@ def get_adjustment_voucher_entries(vouchers, with_against_voucher=True):
 
 	against_voucher_fields = "against_voucher_type, against_voucher," if with_against_voucher else ""
 
-	# Looked up by voucher type and number to use the voucher index. Matching (voucher_type, voucher_no) pairs, or
-	# a subquery over all GL Entries, makes the database scan the whole table.
+	# Two queries by voucher type and number, which use the voucher index. Filtering by a subquery over all GL Entries
+	# instead (with `in` or `exists`) takes minutes on large sites.
 	gl_entries = []
 	for voucher_type, voucher_nos in voucher_nos_by_type.items():
 		adjustment_voucher_nos = frappe.db.sql_list("""
