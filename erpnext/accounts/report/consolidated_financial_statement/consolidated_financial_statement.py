@@ -22,9 +22,12 @@ from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement
 )
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import get_net_profit_loss
 from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	columns, data, message, chart = [], [], [], []
 
 	if not filters.get("company"):
@@ -359,6 +362,9 @@ def set_gl_entries_by_account(from_date, to_date, root_lft, root_rgt, filters, g
 		filters.get("company"), ["lft", "rgt"])
 
 	additional_conditions = get_additional_conditions(from_date, ignore_closing_entries, filters)
+	if match_conditions := get_report_match_conditions("GL Entry", alias="gl"):
+		additional_conditions += f" and {match_conditions}"
+
 	companies = frappe.db.sql(""" select name, default_currency from `tabCompany`
 		where lft >= %(company_lft)s and rgt <= %(company_rgt)s""", {
 			"company_lft": company_lft,

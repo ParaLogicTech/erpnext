@@ -19,6 +19,7 @@ from erpnext.accounts.report.customer_payment_ageing.test_customer_payment_agein
 	party_row,
 )
 from erpnext.accounts.report.supplier_ledger_summary.supplier_ledger_summary import execute as execute_supplier
+from erpnext.tests.utils import make_restricted_user
 
 CUSTOMER = "_Test Ledger Summary Customer"
 OTHER_CUSTOMER = "_Test Ledger Summary Customer 2"
@@ -136,6 +137,25 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 			(CUSTOMER, 0, 500, 480, 20, 0, {WRITE_OFF: 20}),
 		])
 		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1500, 1430, 70, 0, {WRITE_OFF: 70})])
+
+	def test_user_permissions(self):
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		self.addCleanup(frappe.clear_document_cache, "Accounts Settings", "Accounts Settings")
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center - _TC")
+		other = make_invoice(100, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center 2 - _TC")
+		# Payments follow their invoice, whatever their own cost center, as in Accounts Receivable
+		make_payment(si, 300, "2026-11-05", references=[(si, 300)], cost_center="_Test Cost Center 2 - _TC")
+		make_payment(other, 40, "2026-11-05", references=[(other, 40)], cost_center="_Test Cost Center - _TC")
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1100, 340, 0, 760, {})])
+
+		make_restricted_user(self, ["Accounts Manager"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
+
+		# The Cost Center filter does the same
+		frappe.set_user("Administrator")
+		self.assertEqual(get_values(run_report(cost_center="_Test Cost Center 2 - _TC")[1]), [
+			(CUSTOMER, 0, 100, 40, 0, 60, {}),
+		])
 
 	def test_account_currency(self):
 		si = make_invoice(100, "2026-11-01", customer="_Test Customer USD", currency="USD", conversion_rate=50,

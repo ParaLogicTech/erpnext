@@ -7,6 +7,7 @@ from frappe.utils import flt
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
 from erpnext.accounts.report.supplier_payment_ageing.supplier_payment_ageing import execute as execute_supplier
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -159,6 +160,20 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		fieldnames = [c["fieldname"] for c in columns]
 		self.assertIn("bill_no", fieldnames)
 		self.assertNotIn("territory", fieldnames)
+
+	def test_user_permissions(self):
+		# Party entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(1000, "2026-09-01", cost_center="_Test Cost Center 2 - _TC")
+		# Both from the other cost center: the payment goes by its invoice, the advance by itself
+		payment = make_payment(si, 1000, "2026-11-10", cost_center="_Test Cost Center - _TC")
+		make_advance(300, "2026-11-12", cost_center="_Test Cost Center - _TC")
+		# A Sales Order has no entries, so an advance against one goes by itself
+		order_advance = make_order_advance(200, "2026-11-15", cost_center="_Test Cost Center 2 - _TC")
+		self.assertEqual(len(run_report()[1]), 3)
+
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertCountEqual([d.voucher_no for d in run_report()[1]], [payment.name, order_advance.name])
 
 	def test_deductions_on_several_accounts(self):
 		si = make_invoice(1000, "2026-11-01")
@@ -386,7 +401,7 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 
 
 def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, references=None,
-		bank_account="_Test Bank - _TC", exchange_rate=None):
+		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None):
 	"""Pays `amount` from the bank against the invoice, or `references` [(invoice, allocated amount)]"""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -395,6 +410,8 @@ def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, re
 	pe.reference_no = f"_TEST-PA-{invoice.name}"
 	pe.reference_date = posting_date
 	pe.paid_amount = pe.received_amount = amount
+	if cost_center:
+		pe.cost_center = cost_center
 	if exchange_rate:
 		pe.source_exchange_rate = pe.target_exchange_rate = exchange_rate
 	if references:
@@ -415,7 +432,21 @@ def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, re
 	return pe
 
 
-def make_advance(amount, posting_date, deductions=None):
+def make_order_advance(amount, posting_date, cost_center):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+	from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+	so = make_sales_order(customer=CUSTOMER, rate=amount, qty=1)
+	pe = get_payment_entry("Sales Order", so.name, bank_account="_Test Bank - _TC")
+	pe.posting_date = pe.reference_date = posting_date
+	pe.reference_no = "_TEST-PA-ORDER-ADVANCE"
+	pe.cost_center = cost_center
+	pe.insert()
+	pe.submit()
+	return pe
+
+
+def make_advance(amount, posting_date, deductions=None, cost_center=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -429,6 +460,7 @@ def make_advance(amount, posting_date, deductions=None):
 		"received_amount": amount,
 		"reference_no": "_TEST-PA-ADVANCE",
 		"reference_date": posting_date,
+		"cost_center": cost_center,
 	})
 	for account, deduction_amount in deductions or []:
 		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})

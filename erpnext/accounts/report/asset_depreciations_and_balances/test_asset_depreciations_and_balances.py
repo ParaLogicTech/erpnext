@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.report.asset_depreciations_and_balances.asset_depreciations_and_balances import execute
+from erpnext.tests.utils import make_restricted_user
 
 
 class TestAssetDepreciationsAndBalances(FrappeTestCase):
@@ -33,6 +34,12 @@ class TestAssetDepreciationsAndBalances(FrappeTestCase):
 	def test_cost_center_filter(self):
 		self.assertIn(self.asset.name, self.run_report(cost_center="_Test Cost Center - _TC"))
 		self.assertNotIn(self.asset.name, self.run_report(cost_center="Main - _TC"))
+
+	def test_user_permissions(self):
+		self.assertIn(self.asset.name, self.run_report())
+
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "Main - _TC")
+		self.assertNotIn(self.asset.name, self.run_report())
 
 	def test_grouped_by_asset_category(self):
 		rows = execute(frappe._dict({"company": "_Test Company", "from_date": "2015-01-01", "to_date": "2015-12-31",

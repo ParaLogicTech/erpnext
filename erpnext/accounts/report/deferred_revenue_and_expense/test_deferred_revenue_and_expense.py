@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from erpnext.accounts.report.deferred_revenue_and_expense.deferred_revenue_and_expense import execute
+from erpnext.tests.utils import make_restricted_user
 
 DEFERRED_REVENUE = "_Test Deferred Revenue - _TC"
 DEFERRED_EXPENSE = "_Test Deferred Expense - _TC"
@@ -91,6 +92,18 @@ class TestDeferredRevenueAndExpense(FrappeTestCase):
 
 		names = [d.get("name") for d in run_report()[1] if d.get("indent") == 0]
 		self.assertCountEqual(names, expected)
+
+	def test_user_permissions(self):
+		invoice = make_invoice("Sales Invoice", "_Test Deferred Permitted", 100, "2033-03-01", "2033-03-31")[0]
+		other = make_invoice("Sales Invoice", "_Test Deferred Other", 100, "2033-03-01", "2033-03-31")[0]
+		frappe.db.set_value("Sales Invoice", invoice, "cost_center", "_Test Cost Center 2 - _TC")
+		frappe.db.set_value("Sales Invoice", other, "cost_center", "_Test Cost Center - _TC")
+
+		# Invoices go by the Sales Invoice's own User Permissions
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		names = [d.get("name") for d in run_report()[1] if d.get("indent") == 0]
+		self.assertIn(invoice, names)
+		self.assertNotIn(other, names)
 
 	def test_default_filters(self):
 		frappe.defaults.set_user_default("Company", "_Test Company")

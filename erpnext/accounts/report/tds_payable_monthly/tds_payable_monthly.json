@@ -7,7 +7,7 @@
  "doctype": "Report",
  "idx": 0,
  "is_standard": "Yes",
- "modified": "2020-10-03 14:32:31.762258",
+ "modified": "2026-12-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "TDS Payable Monthly",
@@ -17,9 +17,6 @@
  "report_name": "TDS Payable Monthly",
  "report_type": "Script Report",
  "roles": [
-  {
-   "role": "Purchase User"
-  },
   {
    "role": "Accounts Manager"
   },

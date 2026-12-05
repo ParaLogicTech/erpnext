@@ -5,6 +5,7 @@ from frappe.utils import add_days, getdate, today
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import ReceivablePayableReport, execute
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -156,6 +157,54 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		cost_center_si = make_invoice(100, "2025-01-11", cost_center="_Test Cost Center 2 - _TC")
 		self.assertEqual(list(get_rows(cost_center="_Test Cost Center 2 - _TC")), [cost_center_si.name])
 		self.assertEqual(get_rows()[si.name].sales_person, "_Test Sales Person 1")
+
+	def test_user_permissions(self):
+		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(100, "2025-01-10", cost_center="_Test Cost Center - _TC")
+		other = make_invoice(200, "2025-01-10", cost_center="_Test Cost Center 2 - _TC")
+		self.assertCountEqual(list(get_rows()), [si.name, other.name])
+
+		# A payment from the other cost center still counts against the invoice, but isn't a row of its own
+		pay(other, 50, "2025-02-01")
+
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		rows = get_rows()
+		self.assertEqual(list(rows), [other.name])
+		self.assertEqual(rows[other.name].outstanding_amount, 150)
+
+	def test_unallocated_amount_by_cost_center(self):
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		si = make_invoice(1000, "2025-01-10", cost_center="_Test Cost Center 2 - _TC")
+		other = make_invoice(500, "2025-01-10", cost_center="_Test Cost Center - _TC")
+		# A receipt against invoices of two cost centers, with 100 left unallocated without a cost center
+		jv = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2025-02-01", "accounts": [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 300,
+				"reference_type": "Sales Invoice", "reference_name": si.name, "cost_center": "_Test Cost Center 2 - _TC"},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 200,
+				"reference_type": "Sales Invoice", "reference_name": other.name, "cost_center": "_Test Cost Center - _TC"},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit_in_account_currency": 100},
+			{"account": "_Test Bank - _TC", "debit_in_account_currency": 600, "cost_center": "_Test Cost Center - _TC"},
+		]}).insert()
+		jv.submit()
+
+		rows = get_rows()
+		self.assertEqual({d: rows[d].outstanding_amount for d in rows}, {si.name: 700, other.name: 300, jv.name: -100})
+
+		# Filtered by cost center, the unallocated amount has none, so it counts under neither
+		for cost_center, invoice, outstanding in [("_Test Cost Center 2 - _TC", si, 700), ("_Test Cost Center - _TC", other, 300)]:
+			rows = get_rows(cost_center=cost_center)
+			self.assertEqual({d: rows[d].outstanding_amount for d in rows}, {invoice.name: outstanding}, cost_center)
+
+		# A refund of part of it, from a cost center, follows the unallocated amount
+		refund = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": "2025-02-05", "accounts": [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit_in_account_currency": 40,
+				"reference_type": "Journal Entry", "reference_name": jv.name, "cost_center": "_Test Cost Center 2 - _TC"},
+			{"account": "_Test Bank - _TC", "credit_in_account_currency": 40, "cost_center": "_Test Cost Center 2 - _TC"},
+		]}).insert()
+		refund.submit()
+		self.assertEqual(get_rows()[jv.name].outstanding_amount, -60)
+		self.assertNotIn(jv.name, get_rows(cost_center="_Test Cost Center 2 - _TC"))
 
 	def test_branch_filter(self):
 		# Branch is only on GL Entries when it's an accounting dimension

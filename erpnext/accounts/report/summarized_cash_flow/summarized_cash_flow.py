@@ -3,9 +3,12 @@ from frappe import _
 from frappe.utils import add_days
 
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return SummarizedCashFlow(filters).run()
 
 

@@ -17,6 +17,7 @@ from erpnext.accounts.report.summarized_financial_statements import SummarizedFi
 from erpnext.accounts.report.summarized_profit_and_loss.summarized_profit_and_loss import (
 	execute as execute_profit_and_loss,
 )
+from erpnext.tests.utils import make_restricted_user
 
 COMPANY = "_Test Company"
 # No other GL Entries are this far ahead
@@ -307,6 +308,15 @@ class TestSummarizedFinancialStatements(FrappeTestCase):
 		self.assertIn("Please configure Root Level", str(error.exception))
 
 		self.assertEqual(SummarizedFinancialReport.get_dimension_label("cost_center", None), "No Cost Center")
+
+	def test_user_permissions(self):
+		# Only the other cost center's entries count, as if it were the filter
+		make_restricted_user(self, ["Accounts Manager"], "Cost Center", OTHER_COST_CENTER)
+		data = execute_profit_and_loss({"company": COMPANY, "report_date": REPORT_DATE, "hide_budget": 1})[1]
+		self.assertIn(("Net Profit", 300, 300), get_values(data, "mtd_actual", "ytd_actual"))
+
+		data = execute_changes_in_equity({"company": COMPANY, "report_date": REPORT_DATE})[1]
+		self.assertEqual({d.account_display: d for d in data}["Profit"].test_sfs_reserves, 300)
 
 
 def clear_account_group_cache():

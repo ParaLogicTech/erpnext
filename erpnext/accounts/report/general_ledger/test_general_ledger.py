@@ -9,6 +9,7 @@ from frappe.utils import getdate
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.general_ledger.general_ledger import execute
+from erpnext.tests.utils import make_restricted_user
 
 # No other GL Entries are this far ahead
 test_dependencies = ["Project"]
@@ -112,6 +113,25 @@ class TestGeneralLedger(FrappeTestCase):
 		]:
 			with self.subTest(filters=filters):
 				self.assertRaises(frappe.ValidationError, run_report, **filters)
+
+	def test_user_permissions(self):
+		post(BANK, INCOME, 500, "2032-12-15", cost_center=OTHER_COST_CENTER)
+		first = post(BANK, INCOME, 100, "2033-01-10")
+		post(BANK, INCOME, 200, "2033-01-20", cost_center=OTHER_COST_CENTER)
+
+		# Rows, the opening and the totals leave out the cost center the user isn't permitted
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center - _TC")
+		rows = get_rows(run_report(account=INCOME)[1])
+		self.assertEqual([(r.account, r.voucher_no, r.credit) for r in rows], [
+			("'Opening'", None, 0),
+			(INCOME, first, 100),
+			("'Total'", None, 100),
+			("'Closing'", None, 100),
+		])
+
+	def test_requires_gl_entry_read(self):
+		make_restricted_user(self, ["Purchase User"])
+		self.assertRaises(frappe.PermissionError, run_report, account=BANK)
 
 	def test_account_groups(self):
 		post(BANK, INCOME, 100, "2033-01-10")

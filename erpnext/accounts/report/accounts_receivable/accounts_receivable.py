@@ -14,6 +14,7 @@ from erpnext.accounts.utils import (
 	get_advance_against_voucher_types,
 	get_currency_precision,
 )
+from erpnext.permissions import get_report_match_conditions
 
 
 class ReceivablePayableReport:
@@ -99,6 +100,9 @@ class ReceivablePayableReport:
 		vouchers_visited = set()
 		gles_to_add = []
 		for gle in self.gl_entries_till_date:
+			if not self.is_permitted(gle):
+				continue
+
 			# Checked first: the voucher check below is true for every entry
 			if self.filters.party_type == "Employee" and gle.against_voucher_type == "Employee Advance":
 				self.add_employee_advance_entry(gle, vouchers_visited, gles_to_add)
@@ -150,6 +154,11 @@ class ReceivablePayableReport:
 
 		if "branch" in get_accounting_dimensions():
 			select_fields += ", gle.branch"
+
+		# Like the Cost Center filter, User Permissions pick the rows, not the entries: a payment from another cost
+		# center still counts against the invoice
+		if match_conditions := get_report_match_conditions("GL Entry", alias="gle"):
+			select_fields += f", ({match_conditions}) as is_permitted"
 
 		self.gl_entries = frappe.db.sql(f"""
 			select
@@ -531,6 +540,19 @@ class ReceivablePayableReport:
 			or ((gle.against_voucher_type, gle.against_voucher) in self.future_vouchers)
 		)
 
+	def is_permitted(self, gle):
+		return gle.get("is_permitted", 1)
+
+	def is_in_scope(self, gle):
+		return self.is_permitted(gle) and self.is_in_cost_center(gle)
+
+	def is_own_line(self, e, gle):
+		if e.voucher_type != gle.voucher_type or e.voucher_no != gle.voucher_no:
+			return False
+
+		is_against_itself = e.against_voucher_type == gle.voucher_type and e.against_voucher == gle.voucher_no
+		return is_against_itself or self.is_receivable_or_payable(e)
+
 	def is_in_cost_center(self, gle):
 		if self.filters.get("cost_center"):
 			return gle.cost_center and gle.cost_center in self.filters.cost_center
@@ -586,9 +608,21 @@ class ReceivablePayableReport:
 		gle.paid_amount = 0
 		gle.return_amount = 0
 
-		all_gles = self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
+		all_gles = [
+			e for e in self.get_gl_entries_for(gle.party, gle.voucher_type, gle.voucher_no)
+			if getdate(e.posting_date) <= self.filters.report_date
+		]
+
+		# As in Customer Ledger Summary, the voucher's own lines (not against another voucher) go by their own cost
+		# center and permission, e.g. an unallocated part of a payment without a cost center. Lines against the
+		# voucher follow it: with none of its own lines in scope, nothing counts
+		own_gles = [e for e in all_gles if self.is_own_line(e, gle)]
+		own_gles_out_of_scope = [e for e in own_gles if not self.is_in_scope(e)]
+		if own_gles and len(own_gles_out_of_scope) == len(own_gles):
+			all_gles = []
+
 		for e in all_gles:
-			if getdate(e.posting_date) > self.filters.report_date:
+			if e in own_gles_out_of_scope:
 				continue
 
 			same_as_posting_voucher = e.voucher_type == gle.voucher_type and e.voucher_no == gle.voucher_no

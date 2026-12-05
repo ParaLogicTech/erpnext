@@ -18,6 +18,7 @@ from erpnext.accounts.report.trial_balance.trial_balance import (
 from erpnext.accounts.report.trial_balance.trial_balance import (
 	get_dimension_key as get_dimension_combination_key,
 )
+from erpnext.permissions import get_report_match_conditions
 
 
 class SummarizedFinancialReport:
@@ -793,6 +794,9 @@ class SummarizedFinancialReport:
 
 		dimension_conditions, dimension_args = self.get_dimension_conditions()
 
+		match_conditions = get_report_match_conditions("GL Entry")
+		match_conditions = f"and {match_conditions}" if match_conditions else ""
+
 		args = {
 			"company": self.filters.company,
 			"accounts": accounts,
@@ -861,6 +865,7 @@ class SummarizedFinancialReport:
 				{date_condition}
 				{dimension_conditions}
 				{additional_dimension_condition}
+				{match_conditions}
 			{group_by}
 			{order_by}
 		""", args, as_dict=1)

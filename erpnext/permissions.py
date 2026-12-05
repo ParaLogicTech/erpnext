@@ -1,6 +1,7 @@
 import frappe
 import frappe.permissions
 from frappe import _
+from frappe.desk.reportview import build_match_conditions
 from frappe.utils import comma_or
 
 
@@ -64,3 +65,18 @@ def check_website_user_fields(values, allowed_fields, user=None):
 	not_allowed = sorted(set(values or {}) - set(allowed_fields))
 	if not_allowed:
 		frappe.throw(_("You are not permitted to set {0}").format(", ".join(not_allowed)), exc=frappe.PermissionError)
+
+
+def check_gl_report_permission():
+	# Reports built from GL Entry. Those meant for other roles (e.g. Accounts Receivable, HR's ledgers) don't call this
+	frappe.has_permission("GL Entry", "read", throw=True)
+
+
+def get_report_match_conditions(doctype, alias=None):
+	# For a report's own query: frappe filters only the Link columns a report shows, not its totals or charts.
+	# No read check: the report's roles decide who runs it
+	conditions = build_match_conditions(doctype, require_read=False)
+	if alias:
+		conditions = conditions.replace(f"`tab{doctype}`", alias)
+
+	return conditions

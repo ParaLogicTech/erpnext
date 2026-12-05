@@ -2,8 +2,12 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from erpnext.permissions import check_gl_report_permission
+
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return UnbilledStockBalance(filters).run()
 
 

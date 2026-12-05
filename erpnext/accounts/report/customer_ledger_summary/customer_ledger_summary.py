@@ -8,6 +8,7 @@ from frappe.utils import cstr, getdate, nowdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_account_currency
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 class PartyLedgerSummaryReport:
@@ -232,6 +233,11 @@ class PartyLedgerSummaryReport:
 			join_fields = ", p.employee_name as party_name"
 			join_table = "left join `tabEmployee` p on gle.party = p.name"
 
+		# Filtered in filter_gl_entries, so that payments against a permitted invoice still count
+		self.match_conditions = get_report_match_conditions("GL Entry", alias="gle")
+		if self.match_conditions:
+			join_fields += f", ({self.match_conditions}) as is_permitted"
+
 		self.gl_entries = frappe.db.sql(f"""
 			select
 				gle.posting_date, gle.account, gle.party_type, gle.party, gle.cost_center,
@@ -248,6 +254,15 @@ class PartyLedgerSummaryReport:
 		""", self.filters, as_dict=True)
 
 	def filter_gl_entries(self):
+		# The Cost Center filter and User Permissions follow the invoice, as in Accounts Receivable: an entry against
+		# another voucher (e.g. a payment against an invoice) counts where that voucher counts, whatever its own cost
+		# center. Other entries, and entries against vouchers without entries of their own (e.g. orders), go by their own.
+		if not self.filters.cost_center and not self.match_conditions:
+			return
+
+		if self.filters.cost_center and not self.filters.cost_centers:
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
+
 		def get_voucher_key(d):
 			return (d.voucher_type, d.voucher_no, d.account, d.party_type, d.party)
 
@@ -255,27 +270,26 @@ class PartyLedgerSummaryReport:
 			if d.against_voucher and d.against_voucher_type:
 				return (d.against_voucher_type, d.against_voucher, d.account, d.party_type, d.party)
 
-		out = self.gl_entries
+		def is_against_other_voucher(d):
+			against_voucher_key = get_against_voucher_key(d)
+			return against_voucher_key and against_voucher_key != get_voucher_key(d)
 
-		if self.filters.cost_center:
-			if not self.filters.cost_centers:
-				self.filters.cost_centers = get_cost_centers_with_children(self.filters.get("cost_center"))
+		def is_in_scope(gle):
+			if self.filters.cost_center and not (gle.cost_center and gle.cost_center in self.filters.cost_centers):
+				return False
+			return gle.get("is_permitted", 1)
 
-			out = []
+		own_entries = [gle for gle in self.gl_entries if not is_against_other_voucher(gle)]
+		vouchers_with_entries = {get_voucher_key(gle) for gle in own_entries}
+		vouchers_in_scope = {get_voucher_key(gle) for gle in own_entries if is_in_scope(gle)}
 
-			in_cost_center = set()
+		def is_included(gle):
+			against_voucher_key = get_against_voucher_key(gle)
+			if is_against_other_voucher(gle) and against_voucher_key in vouchers_with_entries:
+				return against_voucher_key in vouchers_in_scope
+			return is_in_scope(gle)
 
-			for gle in self.gl_entries:
-				voucher_key = get_voucher_key(gle)
-				if gle.cost_center and gle.cost_center in self.filters.cost_centers:
-					in_cost_center.add(voucher_key)
-
-			for gle in self.gl_entries:
-				against_voucher_key = get_against_voucher_key(gle)
-				if (gle.cost_center and gle.cost_center in self.filters.cost_centers) or against_voucher_key in in_cost_center:
-					out.append(gle)
-
-		self.gl_entries = out
+		self.gl_entries = [gle for gle in self.gl_entries if is_included(gle)]
 
 	def prepare_conditions(self):
 		conditions = [""]
@@ -348,7 +362,7 @@ class PartyLedgerSummaryReport:
 				conditions.append("gle.party in (select name from tabEmployee where designation=%(designation)s)")
 
 			if self.filters.get("branch"):
-				conditions.append("gle.party in (select name from tabEmployee where branch=%(brand)s)")
+				conditions.append("gle.party in (select name from tabEmployee where branch=%(branch)s)")
 
 		hooks = frappe.get_hooks("set_gl_conditions")
 		for method in hooks:
@@ -551,6 +565,8 @@ def get_adjustment_details(adjustment_voucher_entries, base_payment_dr_or_cr, pa
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	args = {
 		"party_type": "Customer",
 		"naming_by": ["Selling Settings", "cust_master_name"],

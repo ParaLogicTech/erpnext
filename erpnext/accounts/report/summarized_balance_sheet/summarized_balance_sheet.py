@@ -2,9 +2,12 @@ import frappe
 from frappe import _
 
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return SummarizedBalanceSheet(filters).run()
 
 

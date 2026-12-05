@@ -21,9 +21,12 @@ from erpnext.accounts.report.trial_balance.trial_balance import (
 	get_opening_balances,
 	validate_filters,
 )
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	validate_filters(filters)
 
 	period_list = get_period_list(

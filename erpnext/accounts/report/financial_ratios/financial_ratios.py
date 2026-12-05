@@ -3,9 +3,12 @@ from frappe import _
 from frappe.utils import format_date
 
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return FinancialRatios(filters).run()
 
 

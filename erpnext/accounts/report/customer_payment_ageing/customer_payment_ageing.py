@@ -16,9 +16,12 @@ from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary imp
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_currency_precision
+from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return PaymentAgeingReport("Customer", filters).run()
 
 
@@ -43,6 +46,7 @@ class PaymentAgeingReport:
 		self.set_account_currency()
 		self.get_payments_gl_data()
 		self.get_invoice_voucher_data()
+		self.get_invoice_permissions()
 		self.get_adjustment_data()
 
 		rows = self.prepare_rows()
@@ -148,6 +152,11 @@ class PaymentAgeingReport:
 
 		if frappe.get_meta("GL Entry").has_field("branch"):
 			select_fields.append("gle.branch")
+
+		# Checked in prepare_rows: a payment against an invoice goes by the invoice's entry
+		self.match_conditions = get_report_match_conditions("GL Entry", alias="gle")
+		if self.match_conditions:
+			select_fields.append(f"({self.match_conditions}) as is_permitted")
 
 		conditions = self.get_gle_conditions()
 
@@ -313,6 +322,33 @@ class PaymentAgeingReport:
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
 
+	def get_invoice_permissions(self):
+		# Whether the user's User Permissions allow each invoice's party entry, as in Accounts Receivable.
+		# Orders that payments are against have no entries, so those payments go by their own entry.
+		self.invoice_permissions = {}
+		if not self.match_conditions:
+			return
+
+		for voucher_type, voucher_nos in self.against_voucher_map.items():
+			invoices = frappe.db.sql(f"""
+				select gle.voucher_no, max({self.match_conditions}) as is_permitted
+				from `tabGL Entry` gle
+				where gle.voucher_type = %(voucher_type)s and gle.voucher_no in %(voucher_nos)s
+					and gle.party_type = %(party_type)s
+				group by gle.voucher_no
+			""", {"voucher_type": voucher_type, "voucher_nos": list(voucher_nos), "party_type": self.filters.party_type}, as_dict=1)
+			self.invoice_permissions.update({(voucher_type, d.voucher_no): d.is_permitted for d in invoices})
+
+	def is_permitted(self, gle):
+		if not self.match_conditions:
+			return True
+
+		invoice_key = (gle.against_voucher_type, gle.against_voucher)
+		if invoice_key in self.invoice_permissions:
+			return self.invoice_permissions[invoice_key]
+
+		return gle.is_permitted
+
 	def get_adjustment_data(self):
 		vouchers = {(d.voucher_type, d.voucher_no) for d in self.payment_gles}
 
@@ -326,6 +362,9 @@ class PaymentAgeingReport:
 	def prepare_rows(self):
 		rows = []
 		for gle in self.payment_gles:
+			if not self.is_permitted(gle):
+				continue
+
 			row = gle
 			row.payment_amount = flt(row[self.payment_dr_or_cr]) - flt(row[self.invoice_dr_or_cr])
 

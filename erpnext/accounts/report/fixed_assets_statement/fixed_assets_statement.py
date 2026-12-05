@@ -4,9 +4,12 @@ from frappe.utils import flt, format_date
 
 import erpnext
 from erpnext.accounts.report.summarized_balance_sheet.summarized_balance_sheet import SummarizedBalanceSheet
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	return FixedAssetsStatement(filters).run()
 
 

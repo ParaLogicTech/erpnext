@@ -544,23 +544,15 @@ class EmailDigest(Document):
 			prev_balance += get_balance_on(account, date=self.past_to_date, in_account_currency=False)
 
 		if fieldname in ("bank_balance", "credit_balance"):
-			label = ""
-			if fieldname == "bank_balance":
-				filters = {
-					"root_type": "Asset",
-					"account_type": "Bank",
-					"report_date": self.future_to_date,
-					"company": self.company,
-				}
-				label = get_link_to_report("Account Balance", label=self.meta.get_label(fieldname), filters=filters)
-			else:
-				filters = {
-					"root_type": "Liability",
-					"account_type": "Bank",
-					"report_date": self.future_to_date,
-					"company": self.company,
-				}
-				label = get_link_to_report("Account Balance", label=self.meta.get_label(fieldname), filters=filters)
+			# General Ledger filters by account type only, so both cards open all bank accounts
+			label = get_link_to_report("General Ledger", label=self.meta.get_label(fieldname), filters={
+				"company": self.company,
+				"from_date": self.future_from_date,
+				"to_date": self.future_to_date,
+				"account_filter": "Account Type",
+				"account_type": "Bank",
+				"group_by": "Group by Account",
+			})
 
 			return {
 				"label": label,

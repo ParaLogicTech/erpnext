@@ -5,8 +5,12 @@
 import frappe
 from frappe import _
 
+from erpnext.permissions import check_gl_report_permission
+
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	columns = get_columns()
 	data, _emirates, _amounts_by_emirate = get_data(filters)
 	return columns, data

@@ -6,9 +6,12 @@ from frappe import _
 from frappe.utils import flt
 
 import erpnext
+from erpnext.permissions import check_gl_report_permission
 
 
 def execute(filters=None):
+	check_gl_report_permission()
+
 	columns, data = get_columns(), get_data(filters)
 	return columns, data
 
@@ -37,7 +40,7 @@ def get_data(filters):
 	if filters.get("finance_book"):
 		filters_data.append(["finance_book", "in", ["", filters.get("finance_book")]])
 
-	gl_entries = frappe.get_all("GL Entry",
+	gl_entries = frappe.get_list("GL Entry",
 		filters=filters_data,
 		fields=["against_voucher", "debit_in_account_currency as debit", "voucher_no", "posting_date"],
 		order_by="against_voucher, posting_date")
