@@ -233,6 +233,10 @@ class PartyLedgerSummaryReport:
 			join_fields = ", p.employee_name as party_name"
 			join_table = "left join `tabEmployee` p on gle.party = p.name"
 
+		# Branch is on GL Entry when it's an accounting dimension
+		if frappe.get_meta("GL Entry").has_field("branch"):
+			join_fields += ", gle.branch"
+
 		# Filtered in filter_gl_entries, so that payments against a permitted invoice still count
 		self.match_conditions = get_report_match_conditions("GL Entry", alias="gle")
 		if self.match_conditions:
@@ -254,10 +258,13 @@ class PartyLedgerSummaryReport:
 		""", self.filters, as_dict=True)
 
 	def filter_gl_entries(self):
-		# The Cost Center filter and User Permissions follow the invoice, as in Accounts Receivable: an entry against
-		# another voucher (e.g. a payment against an invoice) counts where that voucher counts, whatever its own cost
-		# center. Other entries, and entries against vouchers without entries of their own (e.g. orders), go by their own.
-		if not self.filters.cost_center and not self.match_conditions:
+		# The Cost Center and Branch filters and User Permissions follow the invoice, as in Accounts Receivable: an
+		# entry against another voucher (e.g. a payment against an invoice) counts where that voucher counts, whatever
+		# its own cost center or branch. Other entries, and entries against vouchers without entries of their own
+		# (e.g. orders), go by their own.
+		# Employees are filtered by the Employee's branch instead, in prepare_conditions
+		filter_by_branch = self.filters.branch and self.filters.party_type != "Employee"
+		if not self.filters.cost_center and not filter_by_branch and not self.match_conditions:
 			return
 
 		if self.filters.cost_center and not self.filters.cost_centers:
@@ -276,6 +283,8 @@ class PartyLedgerSummaryReport:
 
 		def is_in_scope(gle):
 			if self.filters.cost_center and not (gle.cost_center and gle.cost_center in self.filters.cost_centers):
+				return False
+			if filter_by_branch and gle.get("branch") != self.filters.branch:
 				return False
 			return gle.get("is_permitted", 1)
 

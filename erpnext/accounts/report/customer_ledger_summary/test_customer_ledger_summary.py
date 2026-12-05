@@ -7,7 +7,9 @@ from frappe.utils import flt
 
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import execute
 from erpnext.accounts.report.customer_payment_ageing.test_customer_payment_ageing import (
+	BRANCH,
 	DISCOUNT,
+	OTHER_BRANCH,
 	RESERVES,
 	VAT,
 	WRITE_OFF,
@@ -17,7 +19,7 @@ from erpnext.accounts.report.customer_payment_ageing.test_customer_payment_agein
 	party_row,
 )
 from erpnext.accounts.report.supplier_ledger_summary.supplier_ledger_summary import execute as execute_supplier
-from erpnext.tests.utils import make_restricted_user
+from erpnext.tests.utils import apply_branch_user_permissions, make_branch_dimension, make_restricted_user
 
 CUSTOMER = "_Test Ledger Summary Customer"
 OTHER_CUSTOMER = "_Test Ledger Summary Customer 2"
@@ -29,6 +31,7 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		make_branch_dimension(cls, (BRANCH, OTHER_BRANCH))
 		for customer in (CUSTOMER, OTHER_CUSTOMER):
 			if not frappe.db.exists("Customer", customer):
 				frappe.get_doc({
@@ -130,6 +133,47 @@ class TestCustomerLedgerSummary(FrappeTestCase):
 		self.assertEqual(get_values(run_report(cost_center="_Test Cost Center 2 - _TC")[1]), [
 			(CUSTOMER, 0, 100, 40, 0, 60, {}),
 		])
+
+	def test_branch_filter_follows_invoice(self):
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER, branch=BRANCH)
+		other = make_invoice(100, "2026-11-01", customer=CUSTOMER, branch=OTHER_BRANCH)
+		# A receipt against both invoices, from the branch, with 50 left unallocated without a branch
+		receipt = make_journal_entry("2026-11-05", [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 300,
+				"reference_type": "Sales Invoice", "reference_name": si.name, "branch": BRANCH},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 40,
+				"reference_type": "Sales Invoice", "reference_name": other.name, "branch": BRANCH},
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 50},
+			{"account": "_Test Bank - _TC", "debit": 390, "branch": BRANCH},
+		])
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1100, 390, 0, 710, {})])
+
+		# Payments follow their invoice; the unallocated amount counts under neither branch
+		self.assertEqual(get_values(run_report(branch=BRANCH)[1]), [(CUSTOMER, 0, 1000, 300, 0, 700, {})])
+		self.assertEqual(get_values(run_report(branch=OTHER_BRANCH)[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
+
+		# A refund of part of it, from a branch, follows the unallocated amount
+		make_journal_entry("2026-11-06", [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit": 20,
+				"reference_type": "Journal Entry", "reference_name": receipt.name, "branch": OTHER_BRANCH},
+			{"account": "_Test Bank - _TC", "credit": 20, "branch": OTHER_BRANCH},
+		])
+		self.assertEqual(get_values(run_report(branch=OTHER_BRANCH)[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1120, 390, 0, 730, {})])
+
+	def test_branch_user_permissions(self):
+		apply_branch_user_permissions(self)
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER, branch=BRANCH)
+		other = make_invoice(100, "2026-11-01", customer=CUSTOMER, branch=OTHER_BRANCH)
+		make_payment(si, 300, "2026-11-05", references=[(si, 300)], branch=OTHER_BRANCH)
+		make_payment(other, 40, "2026-11-05", references=[(other, 40)], branch=BRANCH)
+
+		make_restricted_user(self, ["Accounts Manager"], "Branch", OTHER_BRANCH)
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
+
+		# The Branch filter does the same
+		frappe.set_user("Administrator")
+		self.assertEqual(get_values(run_report(branch=OTHER_BRANCH)[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
 
 	def test_account_currency(self):
 		si = make_invoice(100, "2026-11-01", customer="_Test Customer USD", currency="USD", conversion_rate=50,
