@@ -1,61 +1,172 @@
+# Copyright (c) 2026, ParaLogic and Contributors
+# See license.txt
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
-from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
-from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import execute
+from erpnext.accounts.report.customer_payment_ageing.test_customer_payment_ageing import (
+	DISCOUNT,
+	RESERVES,
+	VAT,
+	WRITE_OFF,
+	make_invoice,
+	make_journal_entry,
+	make_payment,
+	party_row,
+)
+from erpnext.accounts.report.supplier_ledger_summary.supplier_ledger_summary import execute as execute_supplier
 from erpnext.tests.utils import make_restricted_user
 
-COST_CENTER = "_Test Cost Center - _TC"
-OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
+CUSTOMER = "_Test Ledger Summary Customer"
+OTHER_CUSTOMER = "_Test Ledger Summary Customer 2"
+FROM_DATE = "2026-11-01"
+TO_DATE = "2026-11-20"
 
 
 class TestCustomerLedgerSummary(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		for customer in (CUSTOMER, OTHER_CUSTOMER):
+			if not frappe.db.exists("Customer", customer):
+				frappe.get_doc({
+					"doctype": "Customer", "customer_name": customer, "customer_group": "_Test Customer Group",
+					"territory": "_Test Territory",
+				}).insert()
+
 	def setUp(self):
-		frappe.db.savepoint("before_test_customer_ledger_summary")
-		self.addCleanup(frappe.db.rollback, save_point="before_test_customer_ledger_summary")
+		frappe.db.savepoint("before_test_ledger_summary")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_ledger_summary")
+
+	def test_deductions(self):
+		# Before the period: opening, its deduction isn't the period's
+		si = make_invoice(500, "2026-10-15", customer=CUSTOMER)
+		make_payment(si, 480, "2026-10-20", deduction=20)
+
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER)
+		make_payment(si, 950, "2026-11-05", deductions=[(WRITE_OFF, 30), (VAT, 20)])
+
+		# A journal entry's adjustments are split by party, not by the invoices it's against
+		si = make_invoice(1000, "2026-11-02", customer=CUSTOMER)
+		make_journal_entry("2026-11-06", [
+			party_row(si, credit=1000), {"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit": 200},
+			{"account": "_Test Bank - _TC", "debit": 760}, {"account": WRITE_OFF, "debit": 40},
+		])
+
+		# Without adjustment accounts
+		si = make_invoice(300, "2026-11-02", customer=CUSTOMER)
+		make_journal_entry("2026-11-07", [
+			party_row(si, credit=300), {"account": "_Test Bank - _TC", "debit": 250}, {"account": RESERVES, "debit": 50},
+		])
+
+		# After the period
+		si = make_invoice(200, "2026-11-02", customer=CUSTOMER)
+		make_payment(si, 190, "2026-11-25", deduction=10)
+
+		columns, data = run_report(show_deduction_details=1)
+		self.assertEqual(get_values(data), [
+			# opening, invoiced, paid, deductions, closing, deductions by account
+			(CUSTOMER, 0, 2700, 2210, 90, 400, {WRITE_OFF: 70, VAT: 20}),
+		])
+		self.assertEqual([c["label"] for c in columns if c.get("is_adjustment")], [VAT, WRITE_OFF])
+		self.assertFalse([c for c in run_report()[0] if c.get("is_adjustment")])
+
+	def test_several_parties(self):
+		si = make_invoice(600, "2026-11-01", customer=CUSTOMER)
+		other = make_invoice(400, "2026-11-01", customer=OTHER_CUSTOMER)
+		make_journal_entry("2026-11-05", [
+			party_row(si, credit=600), party_row(other, credit=400),
+			{"account": "_Test Bank - _TC", "debit": 950}, {"account": WRITE_OFF, "debit": 50},
+		])
+
+		# Several parties, adjustment accounts and other accounts, like a payroll entry: skipped
+		si = make_invoice(100, "2026-11-01", customer=CUSTOMER)
+		other = make_invoice(100, "2026-11-01", customer=OTHER_CUSTOMER)
+		make_journal_entry("2026-11-06", [
+			party_row(si, credit=100), party_row(other, credit=100), {"account": "_Test Bank - _TC", "debit": 140},
+			{"account": WRITE_OFF, "debit": 30}, {"account": DISCOUNT, "debit": 20}, {"account": RESERVES, "debit": 10},
+		])
+
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 700, 670, 30, 0, {WRITE_OFF: 30})])
+		self.assertCountEqual(get_values(run_report(party=None)[1], (CUSTOMER, OTHER_CUSTOMER)), [
+			(CUSTOMER, 0, 700, 670, 30, 0, {WRITE_OFF: 30}),
+			(OTHER_CUSTOMER, 0, 500, 480, 20, 0, {WRITE_OFF: 20}),
+		])
+
+	def test_cost_center(self):
+		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
+		self.addCleanup(frappe.clear_document_cache, "Accounts Settings", "Accounts Settings")
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center - _TC")
+		make_payment(si, 950, "2026-11-05", deduction=50)
+		other = make_invoice(500, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center 2 - _TC")
+		make_payment(other, 480, "2026-11-05", deduction=20)
+
+		# Payments against an invoice of the cost center
+		self.assertEqual(get_values(run_report(cost_center="_Test Cost Center - _TC")[1]), [
+			(CUSTOMER, 0, 1000, 950, 50, 0, {WRITE_OFF: 50}),
+		])
+		self.assertEqual(get_values(run_report(cost_center="_Test Cost Center 2 - _TC")[1]), [
+			(CUSTOMER, 0, 500, 480, 20, 0, {WRITE_OFF: 20}),
+		])
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1500, 1430, 70, 0, {WRITE_OFF: 70})])
 
 	def test_user_permissions(self):
-		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
 		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)
-		other_si = make_invoice(1000, COST_CENTER)
-		si = make_invoice(100, OTHER_COST_CENTER)
+		self.addCleanup(frappe.clear_document_cache, "Accounts Settings", "Accounts Settings")
+		si = make_invoice(1000, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center - _TC")
+		other = make_invoice(100, "2026-11-01", customer=CUSTOMER, cost_center="_Test Cost Center 2 - _TC")
 		# Payments follow their invoice, whatever their own cost center, as in Accounts Receivable
-		make_payment(si, 40, COST_CENTER)
-		make_payment(other_si, 300, OTHER_COST_CENTER)
+		make_payment(si, 300, "2026-11-05", references=[(si, 300)], cost_center="_Test Cost Center 2 - _TC")
+		make_payment(other, 40, "2026-11-05", references=[(other, 40)], cost_center="_Test Cost Center - _TC")
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 1100, 340, 0, 760, {})])
 
-		self.assertEqual(get_totals(), (1100, 340, 760))
-
-		make_restricted_user(self, ["Accounts Manager"], "Cost Center", OTHER_COST_CENTER)
-		self.assertEqual(get_totals(), (100, 40, 60))
+		make_restricted_user(self, ["Accounts Manager"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual(get_values(run_report()[1]), [(CUSTOMER, 0, 100, 40, 0, 60, {})])
 
 		# The Cost Center filter does the same
 		frappe.set_user("Administrator")
-		self.assertEqual(get_totals(cost_center=OTHER_COST_CENTER), (100, 40, 60))
+		self.assertEqual(get_values(run_report(cost_center="_Test Cost Center 2 - _TC")[1]), [
+			(CUSTOMER, 0, 100, 40, 0, 60, {}),
+		])
+
+	def test_account_currency(self):
+		si = make_invoice(100, "2026-11-01", customer="_Test Customer USD", currency="USD", conversion_rate=50,
+			debit_to="_Test Receivable USD - _TC")
+		make_payment(si, 95, "2026-11-05", deductions=[(WRITE_OFF, 250)], bank_account="_Test Bank USD - _TC", exchange_rate=50)
+
+		data = run_report(party="_Test Customer USD")[1]
+		self.assertEqual(get_values(data), [("_Test Customer USD", 0, 100, 95, 5, 0, {WRITE_OFF: 5})])
+		self.assertEqual(data[0].currency, "USD")
+
+	def test_supplier_deductions(self):
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+
+		pi = make_purchase_invoice(qty=1, rate=500, posting_date="2026-11-01")
+		# A discount received is a deduction, bank charges are not
+		make_payment(pi, 490, "2026-11-05", deductions=[(DISCOUNT, -10)])
+		pi_2 = make_purchase_invoice(qty=1, rate=500, posting_date="2026-11-01")
+		make_payment(pi_2, 510, "2026-11-05", deductions=[(WRITE_OFF, 10)])
+
+		columns, data = execute_supplier({
+			"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, "party": pi.supplier,
+			"show_deduction_details": 1,
+		})
+		row = data[0]
+		self.assertEqual((row.party, row.total_deductions, row["adj_" + frappe.scrub(DISCOUNT)]), (pi.supplier, 10, 10))
+		self.assertEqual(flt(row.invoiced_amount - row.paid_amount - row.total_deductions), flt(row.closing_balance - row.opening_balance))
+		self.assertEqual([c["label"] for c in columns if c.get("is_adjustment")], [DISCOUNT])
 
 
-def make_invoice(rate, cost_center):
-	si = create_sales_invoice(customer="_Test Customer", rate=rate, posting_date="2045-06-15", do_not_save=1)
-	si.cost_center = cost_center
-	si.insert()
-	si.submit()
-	return si
+def run_report(**filters):
+	return execute({"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, "party": CUSTOMER, **filters})
 
 
-def make_payment(si, amount, cost_center):
-	jv = make_journal_entry("Debtors - _TC", "_Test Bank - _TC", -amount, cost_center=cost_center, posting_date="2045-06-20", save=False)
-	jv.multi_currency = 0
-	jv.accounts[0].update({"party_type": "Customer", "party": "_Test Customer", "reference_type": "Sales Invoice", "reference_name": si.name})
-	jv.submit()
-
-
-def get_totals(**filters):
-	data = execute(frappe._dict({
-		"company": "_Test Company",
-		"from_date": "2045-06-01",
-		"to_date": "2045-06-30",
-		"party": "_Test Customer",
-		**filters,
-	}))[1]
-	row = data[0]
-	return row.invoiced_amount, row.paid_amount, row.closing_balance - row.opening_balance
+def get_values(data, parties=None):
+	"""Opening, invoiced, paid, deductions and closing amounts and deductions by account of the parties' rows"""
+	return [(
+		d.party, flt(d.opening_balance, 6), flt(d.invoiced_amount, 6), flt(d.paid_amount, 6), flt(d.total_deductions, 6),
+		flt(d.closing_balance, 6),
+		{account: flt(d["adj_" + frappe.scrub(account)], 6) for account in (WRITE_OFF, DISCOUNT, VAT) if d.get("adj_" + frappe.scrub(account))},
+	) for d in data if not parties or d.party in parties]

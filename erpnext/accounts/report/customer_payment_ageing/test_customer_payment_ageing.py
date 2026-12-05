@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
 from erpnext.accounts.report.supplier_payment_ageing.supplier_payment_ageing import execute as execute_supplier
@@ -11,6 +12,16 @@ from erpnext.tests.utils import make_restricted_user
 test_dependencies = ["Project"]
 
 CUSTOMER = "_Test Payment Ageing Customer"
+OTHER_CUSTOMER = "_Test Customer 1"
+WRITE_OFF = "_Test Write Off - _TC"
+DISCOUNT = "_Test Account Discount - _TC"
+VAT = "_Test Account VAT - _TC"
+RESERVES = "_Test Account Reserves and Surplus - _TC"
+EXCHANGE_GAIN_LOSS = "_Test Exchange Gain/Loss - _TC"
+# Deduction columns' fieldnames and their accounts
+ADJUSTMENT_ACCOUNTS = {"adj_" + frappe.scrub(account): account for account in (
+	WRITE_OFF, DISCOUNT, VAT, EXCHANGE_GAIN_LOSS, "Sales - _TC",
+)}
 FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
 
@@ -162,19 +173,174 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
 		self.assertCountEqual([d.voucher_no for d in run_report()[1]], [payment.name, order_advance.name])
 
+	def test_deductions_on_several_accounts(self):
+		si = make_invoice(1000, "2026-11-01")
+		pe = make_payment(si, 900, "2026-11-05", deductions=[
+			(WRITE_OFF, 30), (WRITE_OFF, 20), (DISCOUNT, 30), (VAT, 20),
+		])
+		self.assertEqual(get_deduction_values(run_report(show_deduction_details=1)[1], pe.name), [
+			(si.name, 900, 100, 1000, {WRITE_OFF: 50, DISCOUNT: 30, VAT: 20}),
+		])
 
-def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=None, cost_center=None):
+		# A credit to income is no deduction: it isn't taken off the payment
+		si = make_invoice(1000, "2026-11-01")
+		pe = make_payment(si, 960, "2026-11-05", deductions=[(WRITE_OFF, 50), ("Sales - _TC", -10)])
+		self.assertEqual(get_deduction_values(run_report()[1], pe.name), [(si.name, 950, 50, 1000, {WRITE_OFF: 50})])
+
+	def test_journal_entry_adjustments(self):
+		si = make_invoice(1000, "2026-11-01")
+		jv = make_journal_entry("2026-11-05", [
+			party_row(si, credit=1000), {"account": "_Test Bank - _TC", "debit": 880},
+			{"account": WRITE_OFF, "debit": 100}, {"account": VAT, "debit": 20},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 880, 120, 1000, {WRITE_OFF: 100, VAT: 20})])
+
+		# Income credited is skipped
+		si = make_invoice(1000, "2026-11-01")
+		jv = make_journal_entry("2026-11-05", [
+			party_row(si, credit=1000), {"account": "_Test Bank - _TC", "debit": 1010}, {"account": "Sales - _TC", "credit": 10},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 1000, 0, 1000, {})])
+
+	def test_journal_entry_without_adjustments(self):
+		si = make_invoice(1000, "2026-11-01")
+		plain = make_journal_entry("2026-11-05", [party_row(si, credit=600), {"account": "_Test Bank - _TC", "debit": 600}])
+		# Lines on other accounts are no deductions
+		other = make_journal_entry("2026-11-06", [
+			party_row(si, credit=400), {"account": "_Test Bank - _TC", "debit": 300}, {"account": RESERVES, "debit": 100},
+		])
+
+		columns, data = run_report(show_deduction_details=1)[:2]
+		self.assertEqual(get_deduction_values(data, plain.name), [(si.name, 600, 0, 600, {})])
+		self.assertEqual(get_deduction_values(data, other.name), [(si.name, 400, 0, 400, {})])
+		self.assertFalse([c for c in columns if c.get("is_adjustment")])
+
+	def test_deductions_split_by_allocation(self):
+		si = make_invoice(600, "2026-11-01")
+		si_2 = make_invoice(400, "2026-11-02")
+		pe = make_payment(si, 950, "2026-11-05", deductions=[(WRITE_OFF, 50)], references=[(si, 600), (si_2, 400)])
+		self.assertCountEqual(get_deduction_values(run_report()[1], pe.name), [
+			(si.name, 570, 30, 600, {WRITE_OFF: 30}),
+			(si_2.name, 380, 20, 400, {WRITE_OFF: 20}),
+		])
+
+	def test_deductions_of_other_parties(self):
+		# A journal entry for several customers splits its adjustments over all of them, also when filtered by one
+		si = make_invoice(600, "2026-11-01")
+		other = make_invoice(400, "2026-11-01", customer=OTHER_CUSTOMER)
+		jv = make_journal_entry("2026-11-05", [
+			party_row(si, credit=600), party_row(other, credit=400),
+			{"account": "_Test Bank - _TC", "debit": 950}, {"account": WRITE_OFF, "debit": 50},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 570, 30, 600, {WRITE_OFF: 30})])
+		self.assertCountEqual(get_deduction_values(run_report(customer=None)[1], jv.name), [
+			(si.name, 570, 30, 600, {WRITE_OFF: 30}),
+			(other.name, 380, 20, 400, {WRITE_OFF: 20}),
+		])
+
+		# Several parties, adjustment accounts and other accounts, like a payroll entry: skipped
+		si = make_invoice(600, "2026-11-01")
+		other = make_invoice(400, "2026-11-01", customer=OTHER_CUSTOMER)
+		jv = make_journal_entry("2026-11-06", [
+			party_row(si, credit=600), party_row(other, credit=400), {"account": "_Test Bank - _TC", "debit": 900},
+			{"account": WRITE_OFF, "debit": 50}, {"account": DISCOUNT, "debit": 30},
+			{"account": RESERVES, "debit": 20},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 600, 0, 600, {})])
+
+	def test_partial_and_unallocated_payments(self):
+		si = make_invoice(1000, "2026-11-01")
+		# 600 to the invoice and 300 unallocated, with a deduction of 30
+		pe = make_payment(si, 870, "2026-11-05", deductions=[(WRITE_OFF, 30)], references=[(si, 600)])
+		self.assertEqual(pe.unallocated_amount, 300)
+		self.assertCountEqual(get_deduction_values(run_report()[1], pe.name), [
+			(si.name, 580, 20, 600, {WRITE_OFF: 20}),
+			(None, 290, 10, 300, {WRITE_OFF: 10}),
+		])
+		self.assertEqual(get_deduction_values(run_report(exclude_unallocated=1)[1], pe.name), [
+			(si.name, 580, 20, 600, {WRITE_OFF: 20}),
+		])
+
+		advance = make_advance(490, "2026-11-06", deductions=[(WRITE_OFF, 10)])
+		self.assertEqual(get_deduction_values(run_report()[1], advance.name), [(None, 490, 10, 500, {WRITE_OFF: 10})])
+
+	def test_deductions_in_account_currency(self):
+		def make_usd_payment(exchange_rate, deductions=None):
+			si = make_invoice(100, "2026-11-01", customer="_Test Customer USD", currency="USD", conversion_rate=50,
+				debit_to="_Test Receivable USD - _TC")
+			received = 100 - sum(amount for _account, amount in deductions or []) / exchange_rate
+			return si, make_payment(si, received, "2026-11-05", deductions=deductions, bank_account="_Test Bank USD - _TC",
+				exchange_rate=exchange_rate)
+
+		si, pe = make_usd_payment(50, deductions=[(WRITE_OFF, 250)])
+		# By the customer the report is in their account's currency
+		self.assertEqual(get_deduction_values(run_report(customer="_Test Customer USD")[1], pe.name), [
+			(si.name, 95, 5, 100, {WRITE_OFF: 5}),
+		])
+		self.assertEqual(get_deduction_values(run_report(customer=None)[1], pe.name), [
+			(si.name, 4750, 250, 5000, {WRITE_OFF: 250}),
+		])
+
+		# Paid at another exchange rate than the invoice's: an exchange loss is a deduction, a gain isn't
+		si, loss = make_usd_payment(45)
+		self.assertEqual([(d.account, d.amount) for d in loss.deductions], [(EXCHANGE_GAIN_LOSS, 500)])
+		si_2, gain = make_usd_payment(55)
+		self.assertEqual([(d.account, d.amount) for d in gain.deductions], [(EXCHANGE_GAIN_LOSS, -500)])
+
+		data = run_report(customer="_Test Customer USD")[1]
+		self.assertEqual(get_deduction_values(data, loss.name), [(si.name, 90, 10, 100, {EXCHANGE_GAIN_LOSS: 10})])
+		self.assertEqual(get_deduction_values(data, gain.name), [(si_2.name, 100, 0, 100, {})])
+		data = run_report(customer=None)[1]
+		self.assertEqual(get_deduction_values(data, loss.name), [(si.name, 4500, 500, 5000, {EXCHANGE_GAIN_LOSS: 500})])
+		self.assertEqual(get_deduction_values(data, gain.name), [(si_2.name, 5000, 0, 5000, {})])
+
+	def test_returns(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		si = make_invoice(1000, "2026-11-01")
+		credit_note = create_sales_invoice(customer=CUSTOMER, qty=-1, rate=200, posting_date="2026-11-02", is_return=1, return_against=si.name)
+		pe = make_payment(si, 780, "2026-11-05", deductions=[(WRITE_OFF, 20)])
+
+		data = run_report()[1]
+		self.assertEqual(get_deduction_values(data, pe.name), [(si.name, 780, 20, 800, {WRITE_OFF: 20})])
+		self.assertEqual(get_deduction_values(data, credit_note.name), [])
+
+		# A refund against a credit note, with bank charges
+		credit_note = create_sales_invoice(customer=CUSTOMER, qty=-1, rate=300, posting_date="2026-11-02", is_return=1)
+		refund = make_payment(credit_note, 310, "2026-11-06", deductions=[(WRITE_OFF, 10)])
+		self.assertEqual(get_deduction_values(run_report()[1], refund.name), [
+			(credit_note.name, -310, 10, -300, {WRITE_OFF: 10}),
+		])
+
+	def test_supplier_deductions(self):
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+
+		pi = make_purchase_invoice(qty=1, rate=500, posting_date="2026-11-01")
+		# A discount received is a deduction, bank charges are not
+		pe = make_payment(pi, 490, "2026-11-05", deductions=[(DISCOUNT, -10)])
+		pi_2 = make_purchase_invoice(qty=1, rate=500, posting_date="2026-11-01")
+		charges = make_payment(pi_2, 510, "2026-11-05", deductions=[(WRITE_OFF, 10)])
+
+		data = execute_supplier({
+			"company": "_Test Company", "supplier": pi.supplier, "from_date": FROM_DATE, "to_date": TO_DATE,
+			"ageing_range": "30, 60", "ageing_based_on": "Posting Date", "show_deduction_details": 1,
+		})[1]
+		self.assertEqual(get_deduction_values(data, pe.name), [(pi.name, 490, 10, 500, {DISCOUNT: 10})])
+		self.assertEqual(get_deduction_values(data, charges.name), [(pi_2.name, 500, 0, 500, {})])
+
+
+def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=None, customer=CUSTOMER, **args):
 	from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
-	si = create_sales_invoice(customer=CUSTOMER, rate=rate, qty=1, posting_date=posting_date, do_not_save=1)
+	si = create_sales_invoice(customer=customer, rate=rate, qty=1, posting_date=posting_date, do_not_save=1, **args)
+	if args.get("cost_center"):
+		si.cost_center = args["cost_center"]
 	if due_date:
 		si.due_date = due_date
 		si.payment_schedule = []
 	if project:
 		si.project = project
 		si.cost_center = "_Test Cost Center - _TC"
-	if cost_center:
-		si.cost_center = cost_center
 	for sales_person, percentage in (sales_team or {}).items():
 		si.append("sales_team", {"sales_person": sales_person, "allocated_percentage": percentage})
 	si.insert()
@@ -182,19 +348,34 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 	return si
 
 
-def make_payment(si, amount, posting_date, deduction=0, cost_center=None):
+def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, references=None,
+		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None):
+	"""Pays `amount` from the bank against the invoice, or `references` [(invoice, allocated amount)]"""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
-	pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank - _TC")
+	pe = get_payment_entry(invoice.doctype, invoice.name, bank_account=bank_account)
 	pe.posting_date = posting_date
-	pe.reference_no = f"_TEST-PA-{si.name}"
+	pe.reference_no = f"_TEST-PA-{invoice.name}"
 	pe.reference_date = posting_date
 	pe.paid_amount = pe.received_amount = amount
 	if cost_center:
 		pe.cost_center = cost_center
+	if exchange_rate:
+		pe.source_exchange_rate = pe.target_exchange_rate = exchange_rate
+	if references:
+		pe.set("references", [])
+		for doc, allocated_amount in references:
+			pe.append("references", {
+				"reference_doctype": doc.doctype, "reference_name": doc.name, "allocated_amount": allocated_amount,
+			})
 	if deduction:
-		pe.append("deductions", {"account": "_Test Write Off - _TC", "cost_center": "_Test Cost Center - _TC", "amount": deduction})
+		deductions = [(WRITE_OFF, deduction)]
+	for account, deduction_amount in deductions or []:
+		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})
 	pe.insert()
+	if exchange_rate:
+		pe.set_exchange_gain_loss(exchange_gain_loss_account=EXCHANGE_GAIN_LOSS)
+		pe.save()
 	pe.submit()
 	return pe
 
@@ -213,7 +394,7 @@ def make_order_advance(amount, posting_date, cost_center):
 	return pe
 
 
-def make_advance(amount, posting_date, cost_center=None):
+def make_advance(amount, posting_date, deductions=None, cost_center=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -229,9 +410,36 @@ def make_advance(amount, posting_date, cost_center=None):
 		"reference_date": posting_date,
 		"cost_center": cost_center,
 	})
+	for account, deduction_amount in deductions or []:
+		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})
 	pe.insert()
 	pe.submit()
 	return pe
+
+
+def make_journal_entry(posting_date, rows):
+	jv = frappe.get_doc({"doctype": "Journal Entry", "company": "_Test Company", "posting_date": posting_date})
+	for row in rows:
+		jv.append("accounts", {
+			"account": row["account"],
+			"party_type": row.get("party_type"),
+			"party": row.get("party"),
+			"reference_type": row.get("reference_type"),
+			"reference_name": row.get("reference_name"),
+			"debit_in_account_currency": row.get("debit", 0),
+			"credit_in_account_currency": row.get("credit", 0),
+			"cost_center": "_Test Cost Center - _TC",
+		})
+	jv.insert()
+	jv.submit()
+	return jv
+
+
+def party_row(invoice, debit=0, credit=0):
+	return {
+		"account": invoice.debit_to, "party_type": "Customer", "party": invoice.customer,
+		"reference_type": invoice.doctype, "reference_name": invoice.name, "debit": debit, "credit": credit,
+	}
 
 
 def run_report(**filters):
@@ -243,3 +451,11 @@ def run_report(**filters):
 
 def get_values(row):
 	return (row.against_voucher, row.payment_amount, row.total_deductions, row.cleared_amount, row.age, row.range1, row.range2, row.range3)
+
+
+def get_deduction_values(data, voucher_no):
+	"""Payment, deductions, cleared amount and deductions by account of the voucher's rows"""
+	return [(
+		d.against_voucher, flt(d.payment_amount, 6), flt(d.total_deductions, 6), flt(d.cleared_amount, 6),
+		{ADJUSTMENT_ACCOUNTS.get(key, key): flt(value, 6) for key, value in d.items() if key.startswith("adj_") and value},
+	) for d in data if d.voucher_no == voucher_no]

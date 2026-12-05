@@ -6,7 +6,10 @@ from frappe import _, scrub, unscrub
 from frappe.desk.query_report import group_report_data
 from frappe.utils import cint, cstr, date_diff, flt, getdate, nowdate
 
-from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import get_adjustment_details
+from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import (
+	get_adjustment_details,
+	get_adjustment_voucher_entries,
+)
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 
 
@@ -280,34 +283,9 @@ class SalesPersonCommissionSummary:
 			self.invoice_payment_map.setdefault(d.against_voucher, []).append(d)
 
 	def get_adjustment_data(self):
-		gl_entries = []
-		if self.invoice_names:
-			gl_entries = frappe.db.sql("""
-				select
-					posting_date, account, party, voucher_type, voucher_no, against_voucher_type, against_voucher,
-					debit, credit, debit_in_account_currency, credit_in_account_currency,
-					company, account_currency
-				from
-					`tabGL Entry`
-				where
-					voucher_type not in ('Sales Invoice', 'Purchase Invoice')
-					and posting_date <= %(to_date)s
-					and (voucher_type, voucher_no) in (
-						select voucher_type, voucher_no from `tabGL Entry` gle
-						where gle.party_type = 'Customer' and ifnull(party, '') != ''
-							and gle.against_voucher_type = 'Sales Invoice' and gle.against_voucher in %(invoice_names)s
-					) and (voucher_type, voucher_no) in (
-						select voucher_type, voucher_no from `tabGL Entry` gle, `tabAccount` acc
-						where acc.name = gle.account and (acc.root_type in ('Income', 'Expense') or acc.account_type = 'Tax')
-					)
-			""", {"invoice_names": self.invoice_names, "to_date": self.filters.to_date}, as_dict=True)
-
-		adjustment_voucher_entries = {}
-		for gle in gl_entries:
-			adjustment_voucher_entries.setdefault((gle.voucher_type, gle.voucher_no), [])
-			adjustment_voucher_entries[gle.voucher_type, gle.voucher_no].append(gle)
-
-		self.adjustment_details = get_adjustment_details(adjustment_voucher_entries, "credit")
+		# The vouchers of the customer's GL Entries against the invoices, up to the end of the period
+		vouchers = {(d.voucher_type, d.voucher_no) for d in self.payment_data if d.party_type == "Customer" and d.party}
+		self.adjustment_details = get_adjustment_details(get_adjustment_voucher_entries(vouchers), "credit")
 
 	def get_conditions(self):
 		conditions = []

@@ -17,7 +17,7 @@ from erpnext.accounts.party import render_address
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
-from erpnext.permissions import check_form_permission, check_valuation_read_permission, has_valuation_read_permission
+from erpnext.permissions import check_form_permission
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batch_no
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
@@ -1031,15 +1031,7 @@ class StockEntry(TransactionController):
 				work_order.notify_update()
 
 	@frappe.whitelist()
-	def get_item_details_for_form(self, args: str | dict | None = None):
-		return self.get_item_details(args, check_valuation_permission=True)
-
-	def get_item_details(
-		self,
-		args: str | dict | None = None,
-		for_update: bool | None = False,
-		check_valuation_permission: bool = False,
-	):
+	def get_item_details(self, args: str | dict | None = None, for_update: bool | None = False):
 		if isinstance(args, str):
 			args = json.loads(args)
 
@@ -1063,6 +1055,7 @@ class StockEntry(TransactionController):
 			"conversion_factor": 1,
 			"batch_no": "",
 			"actual_qty": 0,
+			"basic_rate": 0,
 			"serial_no": "",
 			"has_serial_no": item.has_serial_no,
 			"is_vehicle": item.is_vehicle,
@@ -1093,11 +1086,8 @@ class StockEntry(TransactionController):
 		args["posting_date"] = self.posting_date
 		args["posting_time"] = self.posting_time
 
-		if not check_valuation_permission or has_valuation_read_permission():
-			out.basic_rate = 0
-
-		if args.get("warehouse"):
-			out.update(get_warehouse_details(args, check_valuation_permission=check_valuation_permission))
+		stock_and_rate = get_warehouse_details(args) if args.get("warehouse") else {}
+		out.update(stock_and_rate)
 
 		# Contents UOM
 		out.alt_uom = item.alt_uom
@@ -2028,10 +2018,10 @@ def get_expired_batch_items():
 def get_warehouse_details_for_form(warehouse_args: str | dict):
 	check_form_permission("Stock Entry")
 
-	return get_warehouse_details(warehouse_args=warehouse_args, check_valuation_permission=True)
+	return get_warehouse_details(warehouse_args=warehouse_args)
 
 
-def get_warehouse_details(warehouse_args: str | dict, check_valuation_permission: bool = False):
+def get_warehouse_details(warehouse_args: str | dict):
 	args = frappe.parse_json(warehouse_args)
 
 	ret = {}
@@ -2042,19 +2032,14 @@ def get_warehouse_details(warehouse_args: str | dict, check_valuation_permission
 		})
 		ret = {
 			"actual_qty": get_previous_sle(args).get("qty_after_transaction") or 0,
+			"basic_rate": get_incoming_rate(args) if not args.get("customer_provided") else 0,
 		}
-
-		if not check_valuation_permission or has_valuation_read_permission():
-			ret["basic_rate"] = get_incoming_rate(args) if not args.get("customer_provided") else 0
-
 	return ret
 
 
 @frappe.whitelist()
 def get_item_incoming_rate(rate_args: str | dict):
 	check_form_permission("Stock Entry")
-	check_valuation_read_permission()
-
 	return get_incoming_rate(rate_args)
 
 
