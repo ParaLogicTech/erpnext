@@ -362,7 +362,7 @@ class PartyLedgerSummaryReport:
 				conditions.append("gle.party in (select name from tabEmployee where designation=%(designation)s)")
 
 			if self.filters.get("branch"):
-				conditions.append("gle.party in (select name from tabEmployee where branch=%(brand)s)")
+				conditions.append("gle.party in (select name from tabEmployee where branch=%(branch)s)")
 
 		hooks = frappe.get_hooks("set_gl_conditions")
 		for method in hooks:
