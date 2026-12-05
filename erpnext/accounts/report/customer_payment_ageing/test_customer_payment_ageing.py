@@ -7,7 +7,7 @@ from frappe.utils import flt
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
 from erpnext.accounts.report.supplier_payment_ageing.supplier_payment_ageing import execute as execute_supplier
-from erpnext.tests.utils import make_restricted_user
+from erpnext.tests.utils import apply_branch_user_permissions, make_branch_dimension, make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -24,12 +24,15 @@ ADJUSTMENT_ACCOUNTS = {"adj_" + frappe.scrub(account): account for account in (
 )}
 FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
+BRANCH = "_Test Report Branch"
+OTHER_BRANCH = "_Test Report Branch 2"
 
 
 class TestCustomerPaymentAgeing(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		make_branch_dimension(cls, (BRANCH, OTHER_BRANCH))
 		if not frappe.db.exists("Customer", CUSTOMER):
 			frappe.get_doc({
 				"doctype": "Customer",
@@ -172,6 +175,27 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 
 		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
 		self.assertCountEqual([d.voucher_no for d in run_report()[1]], [payment.name, order_advance.name])
+
+	def test_branch_filter_follows_invoice(self):
+		si = make_invoice(1000, "2026-09-01", branch=BRANCH)
+		# From the other branch: the payment goes by its invoice, the advance by itself
+		payment = make_payment(si, 600, "2026-11-10", references=[(si, 600)], branch=OTHER_BRANCH)
+		advance = make_advance(300, "2026-11-12", branch=OTHER_BRANCH)
+		# Unallocated without a branch: under neither
+		make_advance(100, "2026-11-13")
+
+		for branch, vouchers in [(BRANCH, [payment.name]), (OTHER_BRANCH, [advance.name])]:
+			self.assertEqual([d.voucher_no for d in run_report(branch=branch)[1]], vouchers, branch)
+
+	def test_branch_user_permissions(self):
+		apply_branch_user_permissions(self)
+		si = make_invoice(1000, "2026-09-01", branch=OTHER_BRANCH)
+		payment = make_payment(si, 1000, "2026-11-10", branch=BRANCH)
+		make_advance(300, "2026-11-12", branch=BRANCH)
+		advance = make_advance(200, "2026-11-15", branch=OTHER_BRANCH)
+
+		make_restricted_user(self, ["Accounts User"], "Branch", OTHER_BRANCH)
+		self.assertCountEqual([d.voucher_no for d in run_report()[1]], [payment.name, advance.name])
 
 	def test_deductions_on_several_accounts(self):
 		si = make_invoice(1000, "2026-11-01")
@@ -335,6 +359,8 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 	si = create_sales_invoice(customer=customer, rate=rate, qty=1, posting_date=posting_date, do_not_save=1, **args)
 	if args.get("cost_center"):
 		si.cost_center = args["cost_center"]
+	if args.get("branch"):
+		si.branch = args["branch"]
 	if due_date:
 		si.due_date = due_date
 		si.payment_schedule = []
@@ -349,7 +375,7 @@ def make_invoice(rate, posting_date, due_date=None, sales_team=None, project=Non
 
 
 def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, references=None,
-		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None):
+		bank_account="_Test Bank - _TC", exchange_rate=None, cost_center=None, branch=None):
 	"""Pays `amount` from the bank against the invoice, or `references` [(invoice, allocated amount)]"""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -360,6 +386,8 @@ def make_payment(invoice, amount, posting_date, deduction=0, deductions=None, re
 	pe.paid_amount = pe.received_amount = amount
 	if cost_center:
 		pe.cost_center = cost_center
+	if branch:
+		pe.branch = branch
 	if exchange_rate:
 		pe.source_exchange_rate = pe.target_exchange_rate = exchange_rate
 	if references:
@@ -394,7 +422,7 @@ def make_order_advance(amount, posting_date, cost_center):
 	return pe
 
 
-def make_advance(amount, posting_date, deductions=None, cost_center=None):
+def make_advance(amount, posting_date, deductions=None, cost_center=None, branch=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -409,6 +437,7 @@ def make_advance(amount, posting_date, deductions=None, cost_center=None):
 		"reference_no": "_TEST-PA-ADVANCE",
 		"reference_date": posting_date,
 		"cost_center": cost_center,
+		"branch": branch,
 	})
 	for account, deduction_amount in deductions or []:
 		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})
@@ -429,6 +458,7 @@ def make_journal_entry(posting_date, rows):
 			"debit_in_account_currency": row.get("debit", 0),
 			"credit_in_account_currency": row.get("credit", 0),
 			"cost_center": "_Test Cost Center - _TC",
+			"branch": row.get("branch"),
 		})
 	jv.insert()
 	jv.submit()
