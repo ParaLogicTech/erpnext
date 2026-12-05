@@ -48,6 +48,7 @@ class PaymentAgeingReport:
 		self.get_invoice_voucher_data()
 		self.get_invoice_permissions()
 		self.get_adjustment_data()
+		self.get_payment_tax_data()
 
 		rows = self.prepare_rows()
 		columns = self.get_columns()
@@ -359,6 +360,67 @@ class PaymentAgeingReport:
 			in_account_currency=self.filters.account_currency != self.filters.company_currency,
 		)
 
+	def get_payment_tax_data(self):
+		# Taxes added on a Payment Entry (e.g. VAT received with an advance) are paid by the party with the payment. The
+		# invoice reverses its share of them to the party's account, in proportion to the amount allocated to it.
+		self.payment_taxes = {}
+
+		payment_entries = list({d.voucher_no for d in self.payment_gles if d.voucher_type == "Payment Entry"})
+		if not payment_entries:
+			return
+
+		taxes = frappe.db.sql("""
+			select t.parent as payment_entry, pe.payment_type, sum(t.base_tax_amount) as base_tax_amount
+			from `tabAdvance Taxes and Charges` t
+			inner join `tabPayment Entry` pe on pe.name = t.parent
+			where t.parent in %(payment_entries)s and t.add_deduct_tax = 'Add'
+			group by t.parent, pe.payment_type
+		""", {"payment_entries": payment_entries}, as_dict=1)
+
+		taxes = [d for d in taxes if d.base_tax_amount]
+		if not taxes:
+			return
+
+		party_totals = frappe.db.sql(f"""
+			select voucher_no as payment_entry,
+				sum({self.payment_dr_or_cr} - {self.invoice_dr_or_cr}) as base_amount,
+				sum({self.payment_dr_or_cr}_in_account_currency - {self.invoice_dr_or_cr}_in_account_currency) as amount
+			from `tabGL Entry`
+			where voucher_type = 'Payment Entry' and voucher_no in %(payment_entries)s
+				and party_type = %(party_type)s and ifnull(party, '') != ''
+			group by voucher_no
+		""", {"payment_entries": [d.payment_entry for d in taxes], "party_type": self.filters.party_type}, as_dict=1)
+		party_totals = {d.payment_entry: d for d in party_totals}
+
+		# A payment in the party's direction (received from a customer, paid to a supplier) adds its taxes, a refund
+		# pays them back
+		payment_type = "Receive" if self.payment_dr_or_cr == "credit" else "Pay"
+		for d in taxes:
+			totals = party_totals.get(d.payment_entry)
+			if not totals or not totals.base_amount:
+				continue
+
+			base_tax_amount = d.base_tax_amount if d.payment_type == payment_type else -d.base_tax_amount
+			self.payment_taxes[d.payment_entry] = frappe._dict({
+				"base_tax_amount": base_tax_amount,
+				"base_amount": totals.base_amount,
+				"amount": totals.amount,
+			})
+
+	def get_payment_tax_share(self, row):
+		payment_tax = self.payment_taxes.get(row.voucher_no) if row.voucher_type == "Payment Entry" else None
+		if not payment_tax:
+			return 0
+
+		if self.use_account_currency():
+			# Rows are in the account's currency
+			if not payment_tax.amount:
+				return 0
+			tax_amount = payment_tax.base_tax_amount * payment_tax.amount / payment_tax.base_amount
+			return tax_amount * row.payment_amount / payment_tax.amount
+
+		return payment_tax.base_tax_amount * row.payment_amount / payment_tax.base_amount
+
 	def prepare_rows(self):
 		rows = []
 		for gle in self.payment_gles:
@@ -367,6 +429,8 @@ class PaymentAgeingReport:
 
 			row = gle
 			row.payment_amount = flt(row[self.payment_dr_or_cr]) - flt(row[self.invoice_dr_or_cr])
+			# Its share of the taxes paid with the payment
+			row.payment_amount += self.get_payment_tax_share(row)
 
 			# Voucher details
 			voucher_details = None
