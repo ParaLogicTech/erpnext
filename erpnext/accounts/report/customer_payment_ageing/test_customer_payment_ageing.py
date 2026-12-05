@@ -18,9 +18,11 @@ DISCOUNT = "_Test Account Discount - _TC"
 VAT = "_Test Account VAT - _TC"
 RESERVES = "_Test Account Reserves and Surplus - _TC"
 EXCHANGE_GAIN_LOSS = "_Test Exchange Gain/Loss - _TC"
+SALES = "Sales - _TC"
+COST_OF_GOODS = "_Test Account Cost for Goods Sold - _TC"
 # Deduction columns' fieldnames and their accounts
 ADJUSTMENT_ACCOUNTS = {"adj_" + frappe.scrub(account): account for account in (
-	WRITE_OFF, DISCOUNT, VAT, EXCHANGE_GAIN_LOSS, "Sales - _TC",
+	WRITE_OFF, DISCOUNT, VAT, EXCHANGE_GAIN_LOSS, SALES, COST_OF_GOODS,
 )}
 FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
@@ -329,12 +331,62 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		self.assertEqual(get_deduction_values(data, pe.name), [(si.name, 780, 20, 800, {WRITE_OFF: 20})])
 		self.assertEqual(get_deduction_values(data, credit_note.name), [])
 
-		# A refund against a credit note, with bank charges
+		# A refund against a credit note: its bank charges are no deduction, as for a payment to a supplier
 		credit_note = create_sales_invoice(customer=CUSTOMER, qty=-1, rate=300, posting_date="2026-11-02", is_return=1)
 		refund = make_payment(credit_note, 310, "2026-11-06", deductions=[(WRITE_OFF, 10)])
-		self.assertEqual(get_deduction_values(run_report()[1], refund.name), [
-			(credit_note.name, -310, 10, -300, {WRITE_OFF: 10}),
+		self.assertEqual(get_deduction_values(run_report()[1], refund.name), [(credit_note.name, -300, 0, -300, {})])
+
+	def test_deductions_go_to_amounts_paid(self):
+		# Moving a balance onto the invoice with a discount: only the discount is a deduction
+		si = make_invoice(1000, "2026-11-01")
+		jv = make_journal_entry("2026-11-05", [
+			party_row(si, credit=1000), {"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "debit": 900},
+			{"account": DISCOUNT, "debit": 100},
 		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 900, 100, 1000, {DISCOUNT: 100})])
+
+		# A deduction larger than the amount paid is capped at it
+		si = make_invoice(1000, "2026-11-01")
+		jv = make_journal_entry("2026-11-06", [
+			party_row(si, credit=50), {"account": WRITE_OFF, "debit": 1000}, {"account": "_Test Bank - _TC", "credit": 950},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 0, 50, 50, {WRITE_OFF: 50})])
+
+	def test_journal_entry_for_customers_and_suppliers(self):
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+
+		# A sale and its purchase reversed in one entry: each party's own amount is reversed, no more
+		si = make_invoice(1000, "2026-11-01")
+		pi = make_purchase_invoice(qty=1, rate=800, posting_date="2026-11-01")
+		reversal = make_journal_entry("2026-11-05", [
+			party_row(si, credit=1000), party_row(pi, debit=800), {"account": SALES, "debit": 1000}, {"account": COST_OF_GOODS, "credit": 800},
+		])
+		# A customer's advance paying a supplier, with an expense: the expense is no deduction from the supplier
+		pi_2 = make_purchase_invoice(qty=1, rate=500, posting_date="2026-11-01")
+		contra = make_journal_entry("2026-11-06", [
+			party_row(pi_2, debit=500), {"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 600},
+			{"account": WRITE_OFF, "debit": 100},
+		])
+
+		data = run_report()[1]
+		self.assertEqual(get_deduction_values(data, reversal.name), [(si.name, 0, 1000, 1000, {SALES: 1000})])
+		self.assertEqual(get_deduction_values(data, contra.name), [(None, 500, 100, 600, {WRITE_OFF: 100})])
+
+		data = execute_supplier({
+			"company": "_Test Company", "supplier": pi.supplier, "from_date": FROM_DATE, "to_date": TO_DATE,
+			"ageing_range": "30, 60", "ageing_based_on": "Posting Date",
+		})[1]
+		self.assertEqual(get_deduction_values(data, reversal.name), [(pi.name, 0, 800, 800, {COST_OF_GOODS: 800})])
+		self.assertEqual(get_deduction_values(data, contra.name), [(pi_2.name, 500, 0, 500, {})])
+
+	def test_netted_write_off(self):
+		# Invoice remainders and another customer's credit balance written off together, in one net line
+		si = make_invoice(1000, "2026-11-01")
+		jv = make_journal_entry("2026-11-05", [
+			party_row(si, credit=10), {"account": "Debtors - _TC", "party_type": "Customer", "party": OTHER_CUSTOMER, "debit": 100},
+			{"account": WRITE_OFF, "credit": 90},
+		])
+		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 0, 10, 10, {WRITE_OFF: 10})])
 
 	def test_supplier_deductions(self):
 		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -466,8 +518,13 @@ def make_journal_entry(posting_date, rows):
 
 
 def party_row(invoice, debit=0, credit=0):
+	if invoice.doctype == "Purchase Invoice":
+		account, party_type, party = invoice.credit_to, "Supplier", invoice.supplier
+	else:
+		account, party_type, party = invoice.debit_to, "Customer", invoice.customer
+
 	return {
-		"account": invoice.debit_to, "party_type": "Customer", "party": invoice.customer,
+		"account": account, "party_type": party_type, "party": party,
 		"reference_type": invoice.doctype, "reference_name": invoice.name, "debit": debit, "credit": credit,
 	}
 
