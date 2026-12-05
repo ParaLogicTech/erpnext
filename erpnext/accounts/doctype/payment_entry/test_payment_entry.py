@@ -2,6 +2,8 @@
 # See license.txt
 
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, nowdate
@@ -550,6 +552,29 @@ class TestPaymentEntry(FrappeTestCase):
 			("_Test Receivable USD - _TC", 0, 5000, si.name),
 			("_Test Receivable USD - _TC", 0, 1258, None),
 		], key=str))
+
+	def test_payment_entry_without_exchange_rate_on_record(self):
+		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
+			currency="USD", conversion_rate=50)
+
+		with patch("erpnext.accounts.doctype.payment_entry.payment_entry.get_exchange_rate", return_value=0):
+			pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank USD - _TC")
+
+		self.assertEqual(pe.source_exchange_rate, 0)
+		self.assertEqual(pe.unallocated_amount, 0)
+
+		pe.append("deductions", {
+			"account": "_Test Write Off - _TC",
+			"cost_center": "_Test Cost Center - _TC",
+			"amount": 500,
+		})
+		pe.set_amounts()
+		self.assertEqual(pe.unallocated_amount, 0)
+
+		# once the user enters the rate, the deduction counts in the party's currency
+		pe.source_exchange_rate = pe.target_exchange_rate = 50
+		pe.set_amounts()
+		self.assertEqual(pe.unallocated_amount, 10)
 
 	def test_advance_against_order_at_another_exchange_rate(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
