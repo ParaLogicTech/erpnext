@@ -264,6 +264,7 @@
    "oldfieldtype": "Select"
   },
   {
+   "depends_on": "eval:!(doc.__onload && doc.__onload.stock_exists)",
    "fieldname": "valuation_rate",
    "fieldtype": "Currency",
    "label": "Default Valuation Rate",
@@ -1138,7 +1139,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-10-08 13:39:23.868120",
+ "modified": "2026-12-06 13:09:48.680352",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",
