@@ -1,0 +1,226 @@
+# Copyright (c) 2026, ParaLogic and Contributors
+# See license.txt
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.reorder.planning import (
+	calculate_area,
+	calculate_item_plan,
+	get_demand_period,
+	get_forecast,
+	get_lead_time,
+	set_levels,
+)
+
+COMPANY = "_Test Company"
+POLICY = "_Test Reorder Policy"
+AREA = "_Test Reorder Area"
+PLANNING_WAREHOUSE = "_Test Warehouse Group - _TC"
+WAREHOUSE = "_Test Warehouse Group-C1 - _TC"
+EXCLUDED_WAREHOUSE = "_Test Warehouse Group-C2 - _TC"
+OUTSIDE_WAREHOUSE = "_Test Warehouse - _TC"
+NOT_DEMAND_TYPE = "_Test Reorder Not Demand"
+FAST_ITEM = "_Test Reorder Item Fast"
+SLOW_ITEM = "_Test Reorder Item Slow"
+NEW_ITEM = "_Test Reorder Item New"
+# Demand period: July 2025 to June 2026, m01 is June 2026
+AS_OF_DATE = "2026-07-15"
+
+
+class TestReorderPlanning(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_reorder_setup()
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_reorder_planning")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_reorder_planning")
+		clear_reorder_caches()
+		self.policy = frappe.get_doc("Reorder Policy", POLICY)
+		self.area = frappe.get_doc("Reorder Area", AREA)
+		self.period = get_demand_period(AS_OF_DATE)
+
+	def test_demand_period(self):
+		self.assertEqual((str(self.period.from_date), str(self.period.to_date)), ("2025-07-01", "2026-06-30"))
+
+	def test_forecast(self):
+		weights = [0.3, 0.2, 0.2, 0.2, 0.1]
+		# The highest (20) and lowest (0) months are dropped, then the most recent five are weighted
+		self.assertAlmostEqual(get_forecast([20, 2, 4, 6, 8, 10, 0, 1], weights), 0.3 * 2 + 0.2 * 4 + 0.2 * 6 + 0.2 * 8 + 0.1 * 10)
+		# Fewer than 5 months: nothing dropped, weights normalised over the months used
+		self.assertAlmostEqual(get_forecast([4, 2], weights), (0.3 * 4 + 0.2 * 2) / 0.5)
+		# Returns can't make a negative forecast
+		self.assertEqual(get_forecast([-5, -1], weights), 0)
+		self.assertEqual(get_forecast([], weights), 0)
+
+	def test_levels(self):
+		fast = frappe._dict(safety_factor=0.5, keep_min_reorder_level=0)
+		area = frappe._dict(order_cycle_days=15)
+
+		# 30 days lead time + 15 days cycle = 1.5 months: 2 x 1.5 + safety 1 = 4, plus 2 months' cover
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, coverage_months=2), self.policy, fast, area)
+		self.assertEqual((plan.safety_stock, plan.reorder_level, plan.max_level), (1, 4, 8))
+
+		# Rounded up: 1.1 x 1.5 + 0.55 = 2.2
+		plan = set_levels(frappe._dict(forecast=1.1, lead_time_days=30, coverage_months=1), self.policy, fast, area)
+		self.assertEqual(plan.reorder_level, 3)
+		# The cover is rounded normally: 1.1 months' usage is 1 unit
+		self.assertEqual(plan.max_level, 4)
+
+		# Below half a unit: no levels, unless the class keeps a minimum
+		slow = frappe._dict(safety_factor=0, keep_min_reorder_level=0)
+		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, coverage_months=1), self.policy, slow, area)
+		self.assertEqual((plan.reorder_level, plan.max_level), (0, 0))
+
+		slow.keep_min_reorder_level = 1
+		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, coverage_months=1), self.policy, slow, area)
+		self.assertEqual((plan.reorder_level, plan.max_level), (1, 1))
+
+	def test_lead_time(self):
+		supplier = frappe.get_doc("Supplier", "_Test Supplier")
+		supplier.db_set("lead_time_days", 12)
+		clear_reorder_caches()
+
+		purchase = frappe._dict(lead_time_days=0, default_material_request_type="Purchase")
+		self.assertEqual(get_lead_time(frappe._dict(purchase, lead_time_days=5), "_Test Supplier", self.policy),
+			(5, "Item"))
+		self.assertEqual(get_lead_time(purchase, "_Test Supplier", self.policy), (12, "Supplier"))
+		self.assertEqual(get_lead_time(purchase, None, self.policy), (30, "Policy"))
+		# Made in house or transferred: the supplier's lead time doesn't apply
+		transfer = frappe._dict(purchase, default_material_request_type="Material Transfer")
+		self.assertEqual(get_lead_time(transfer, "_Test Supplier", self.policy), (30, "Policy"))
+
+	def test_item_classes(self):
+		def get_plan(picks, months, actual_qty=0, first_stocked="2024-01-01"):
+			item = frappe._dict(name=FAST_ITEM, item_name=FAST_ITEM, stock_uom="Nos", valuation_rate=10)
+			demand = frappe._dict(picks=picks, months=months + [0] * (12 - len(months)))
+			stock = frappe._dict(actual_qty=actual_qty, stock_value=actual_qty * 10)
+			return calculate_item_plan(item, self.area, self.policy, self.period, demand, stock, first_stocked)
+
+		plan = get_plan(12, [2] * 12)
+		self.assertEqual((plan.movement_class, plan.forecast, plan.reorder_level, plan.max_level), ("Fast", 2, 4, 8))
+		self.assertEqual((plan.lead_time_days, plan.lead_time_source), (30, "Policy"))
+
+		self.assertEqual(get_plan(5, [1] * 5).movement_class, "Slow")
+
+		# Stocked for 5 months: 5 picks scale to 12 a year, and only those months are forecast
+		plan = get_plan(5, [1] * 5, first_stocked="2026-02-10")
+		self.assertEqual((plan.movement_class, plan.forecast), ("Fast", 1))
+
+		# First stocked within 6 months, with under 3 months of history
+		plan = get_plan(2, [1, 1], actual_qty=5, first_stocked="2026-05-10")
+		self.assertEqual((plan.movement_class, plan.forecast, plan.reorder_level), ("New", 0, 0))
+
+		# More returns than sales: classed as no picks, or Inactive without stock
+		self.assertEqual(get_plan(-2, [-2], actual_qty=5).movement_class, "Dead")
+		self.assertEqual(get_plan(-2, [-2]).movement_class, "Inactive")
+		self.assertEqual(get_plan(0, [], actual_qty=0).movement_class, "Inactive")
+
+		# Dead doesn't propose orders: the forecast stays, the levels don't
+		plan = get_plan(0, [], actual_qty=5)
+		self.assertEqual((plan.movement_class, plan.reorder_level, plan.max_level), ("Dead", 0, 0))
+
+	def test_calculate_area(self):
+		make_demand()
+		plans = {d.item_code: d for d in calculate_area(AREA, as_of_date=AS_OF_DATE)}
+		self.assertEqual(set(plans), {FAST_ITEM, SLOW_ITEM, NEW_ITEM})
+
+		fast = plans[FAST_ITEM]
+		# 12 issues and a delivery: not the transfer, the not-demand issue or the excluded warehouse's issue
+		self.assertEqual((fast.picks_12m, fast.qty_12m, fast.m01, fast.m12), (13, 26, 4, 2))
+		self.assertEqual((fast.movement_class, fast.forecast, fast.valuation_rate), ("Fast", 2, 10))
+		self.assertEqual((fast.safety_stock, fast.reorder_level, fast.max_level), (1, 4, 8))
+
+		slow = plans[SLOW_ITEM]
+		self.assertEqual((slow.picks_12m, slow.m01, slow.m04, slow.m07), (3, 1, 1, 1))
+		# Under half a unit over 1.5 months: no levels. Over 1000 a unit: 1 month's cover
+		self.assertEqual((slow.movement_class, slow.forecast, slow.reorder_level, slow.coverage_months), ("Slow", 0.3, 0, 1))
+
+		self.assertEqual(plans[NEW_ITEM].movement_class, "New")
+
+		# Recalculating keeps a plan's name and dismissal
+		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
+		frappe.db.set_value("Item Reorder Plan", name, {"dismissed_until_movement": 1, "dismissed_on": "2026-07-01 10:00:00"})
+		calculate_area(AREA, as_of_date=AS_OF_DATE)
+
+		plan = frappe.get_doc("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
+		self.assertEqual((plan.name, plan.dismissed_until_movement, str(plan.dismissed_on)), (name, 1, "2026-07-01 10:00:00"))
+		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
+
+
+def make_reorder_setup():
+	for item_code in (FAST_ITEM, SLOW_ITEM, NEW_ITEM):
+		make_item(item_code, {"is_stock_item": 1, "valuation_method": "FIFO"})
+
+	if not frappe.db.exists("Stock Entry Type", NOT_DEMAND_TYPE):
+		frappe.get_doc({"doctype": "Stock Entry Type", "name": NOT_DEMAND_TYPE, "purpose": "Material Issue",
+			"not_demand": 1}).insert()
+
+	if not frappe.db.exists("Reorder Policy", POLICY):
+		frappe.get_doc({
+			"doctype": "Reorder Policy",
+			"policy_name": POLICY,
+			"currency": frappe.get_cached_value("Company", COMPANY, "default_currency"),
+			"default_lead_time_days": 30,
+			"new_item_months": 6,
+			"new_item_min_demand_months": 3,
+			"classes": [
+				{"movement_class": "Dead", "min_picks": 0, "safety_factor": 0, "propose_orders": 0},
+				{"movement_class": "Slow", "min_picks": 1, "safety_factor": 0, "propose_orders": 1},
+				{"movement_class": "Fast", "min_picks": 10, "safety_factor": 0.5, "propose_orders": 1,
+					"keep_min_reorder_level": 1},
+			],
+			"coverage": [
+				{"unit_cost_from": 0, "coverage_months": 2},
+				{"unit_cost_from": 1000, "coverage_months": 1},
+			],
+		}).insert()
+
+	if not frappe.db.exists("Reorder Area", AREA):
+		frappe.get_doc({
+			"doctype": "Reorder Area",
+			"area_name": AREA,
+			"company": COMPANY,
+			"reorder_policy": POLICY,
+			"planning_warehouse": PLANNING_WAREHOUSE,
+			"receiving_warehouse": WAREHOUSE,
+			"order_cycle_days": 15,
+			"excluded_warehouses": [{"warehouse": EXCLUDED_WAREHOUSE}],
+			"item_filters": frappe.as_json([["Item", "name", "like", "_Test Reorder Item%"]]),
+		}).insert()
+
+
+def make_demand():
+	"""Backdated stock for the area: see the expected plans in test_calculate_area"""
+	make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=100, rate=10, posting_date="2025-06-10")
+	make_stock_entry(item_code=FAST_ITEM, target=EXCLUDED_WAREHOUSE, qty=60, rate=10, posting_date="2025-06-10")
+	for month in range(12):
+		posting_date = frappe.utils.add_months("2025-07-05", month)
+		make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=2, posting_date=posting_date)
+	create_delivery_note(item_code=FAST_ITEM, warehouse=WAREHOUSE, qty=2, posting_date="2026-06-20")
+
+	# Not demand: a transfer, an issue of a not-demand type, and an issue in the excluded warehouse
+	make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, target=OUTSIDE_WAREHOUSE, qty=5,
+		posting_date="2026-06-10")
+	se = make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=3, posting_date="2026-06-11", do_not_save=1)
+	se.stock_entry_type = NOT_DEMAND_TYPE
+	se.insert()
+	se.submit()
+	make_stock_entry(item_code=FAST_ITEM, source=EXCLUDED_WAREHOUSE, qty=50, posting_date="2026-06-12")
+
+	make_stock_entry(item_code=SLOW_ITEM, target=WAREHOUSE, qty=10, rate=2000, posting_date="2025-06-10")
+	for posting_date in ("2025-12-05", "2026-03-05", "2026-06-05"):
+		make_stock_entry(item_code=SLOW_ITEM, source=WAREHOUSE, qty=1, posting_date=posting_date)
+
+	make_stock_entry(item_code=NEW_ITEM, target=WAREHOUSE, qty=5, rate=10, posting_date="2026-05-10")
+	make_stock_entry(item_code=NEW_ITEM, source=WAREHOUSE, qty=1, posting_date="2026-06-05")
+
+
+def clear_reorder_caches():
+	for namespace in ("reorder_default_supplier_rules", "reorder_supplier_lead_times"):
+		frappe.local.cache.pop(namespace, None)

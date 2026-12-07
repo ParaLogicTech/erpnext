@@ -1,0 +1,118 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:movement_class",
+ "creation": "2026-12-06 13:38:40.204644",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "movement_class",
+  "sort_order",
+  "indicator_color",
+  "is_system_generated",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "movement_class",
+   "fieldtype": "Data",
+   "label": "Movement Class",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "Fast to dead: lower numbers sort first in reports",
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Sort Order"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Description"
+  },
+  {
+   "description": "Colour of the class in reorder reports",
+   "fieldname": "indicator_color",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Indicator Color",
+   "options": "\nblue\ngreen\norange\nred\ngray\npurple\ncyan\nyellow\npink"
+  },
+  {
+   "default": "0",
+   "description": "Assigned by the system (New, Inactive); can't be deleted",
+   "fieldname": "is_system_generated",
+   "fieldtype": "Check",
+   "label": "Is System Generated",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-06 18:22:15.709515",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Item Movement Class",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase User",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "sort_order",
+ "sort_order": "ASC",
+ "states": []
+}

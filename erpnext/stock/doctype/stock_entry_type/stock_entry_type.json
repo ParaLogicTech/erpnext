@@ -10,6 +10,7 @@
   "customer_provided",
   "column_break_2",
   "disabled",
+  "not_demand",
   "section_break_4",
   "is_opening",
   "posting_date",
@@ -93,11 +94,18 @@
    "ignore_user_permissions": 1,
    "label": "Expense Account",
    "options": "Account"
+  },
+  {
+   "default": "0",
+   "description": "Stock issued with this type isn't counted as demand in reorder planning",
+   "fieldname": "not_demand",
+   "fieldtype": "Check",
+   "label": "Not Demand"
   }
  ],
  "grid_page_length": 500,
  "links": [],
- "modified": "2026-09-12 16:49:24.619978",
+ "modified": "2026-12-06 13:38:41.453279",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Type",

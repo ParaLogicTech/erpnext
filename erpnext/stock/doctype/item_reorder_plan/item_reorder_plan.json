@@ -1,0 +1,375 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "hash",
+ "creation": "2026-12-06 13:38:40.963375",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_code",
+  "item_name",
+  "stock_uom",
+  "movement_class",
+  "column_break_1",
+  "reorder_area",
+  "company",
+  "branch",
+  "reorder_policy",
+  "section_break_demand",
+  "demand_chart",
+  "picks_12m",
+  "qty_12m",
+  "column_break_m01",
+  "m01",
+  "m02",
+  "m03",
+  "m04",
+  "m05",
+  "m06",
+  "column_break_m07",
+  "m07",
+  "m08",
+  "m09",
+  "m10",
+  "m11",
+  "m12",
+  "section_break_calculation",
+  "forecast",
+  "lead_time_days",
+  "lead_time_source",
+  "default_supplier",
+  "column_break_calc",
+  "valuation_rate",
+  "coverage_months",
+  "column_break_levels",
+  "safety_stock",
+  "reorder_level",
+  "max_level",
+  "section_break_state",
+  "calculated_on",
+  "column_break_state",
+  "dismissed_until_movement",
+  "dismissed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Item Code",
+   "options": "Item",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fetch_from": "item_code.item_name",
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "item_code.stock_uom",
+   "fieldname": "stock_uom",
+   "fieldtype": "Link",
+   "label": "Stock UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "movement_class",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Movement Class",
+   "options": "Item Movement Class",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reorder_policy",
+   "fieldtype": "Link",
+   "label": "Reorder Policy",
+   "options": "Reorder Policy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_demand",
+   "fieldtype": "Section Break",
+   "label": "Demand"
+  },
+  {
+   "fieldname": "demand_chart",
+   "fieldtype": "HTML",
+   "label": "Demand Chart"
+  },
+  {
+   "fieldname": "picks_12m",
+   "fieldtype": "Int",
+   "label": "Picks (12 Months)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "qty_12m",
+   "fieldtype": "Float",
+   "label": "Qty (12 Months)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_m01",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Last closed month",
+   "fieldname": "m01",
+   "fieldtype": "Float",
+   "label": "M-1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m02",
+   "fieldtype": "Float",
+   "label": "M-2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m03",
+   "fieldtype": "Float",
+   "label": "M-3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m04",
+   "fieldtype": "Float",
+   "label": "M-4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m05",
+   "fieldtype": "Float",
+   "label": "M-5",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m06",
+   "fieldtype": "Float",
+   "label": "M-6",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_m07",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "m07",
+   "fieldtype": "Float",
+   "label": "M-7",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m08",
+   "fieldtype": "Float",
+   "label": "M-8",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m09",
+   "fieldtype": "Float",
+   "label": "M-9",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m10",
+   "fieldtype": "Float",
+   "label": "M-10",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m11",
+   "fieldtype": "Float",
+   "label": "M-11",
+   "read_only": 1
+  },
+  {
+   "fieldname": "m12",
+   "fieldtype": "Float",
+   "label": "M-12",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_calculation",
+   "fieldtype": "Section Break",
+   "label": "Calculation"
+  },
+  {
+   "fieldname": "forecast",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Forecast (Monthly)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lead_time_days",
+   "fieldtype": "Int",
+   "label": "Lead Time (Days)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lead_time_source",
+   "fieldtype": "Select",
+   "label": "Lead Time Source",
+   "options": "\nItem\nSupplier\nPolicy",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_calc",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "valuation_rate",
+   "fieldtype": "Currency",
+   "label": "Valuation Rate",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "coverage_months",
+   "fieldtype": "Float",
+   "label": "Coverage (Months)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_levels",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "safety_stock",
+   "fieldtype": "Float",
+   "label": "Safety Stock",
+   "read_only": 1
+  },
+  {
+   "fieldname": "max_level",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Max Level",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_state",
+   "fieldtype": "Section Break",
+   "label": "State"
+  },
+  {
+   "fieldname": "calculated_on",
+   "fieldtype": "Datetime",
+   "label": "Calculated On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_state",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "dismissed_until_movement",
+   "fieldtype": "Check",
+   "label": "Dismissed Until Next Movement",
+   "read_only": 1
+  },
+  {
+   "depends_on": "dismissed_until_movement",
+   "fieldname": "dismissed_on",
+   "fieldtype": "Datetime",
+   "label": "Dismissed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "default_supplier",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Default Supplier",
+   "options": "Supplier",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reorder_level",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Reorder Level",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reorder_area",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Reorder Area",
+   "options": "Reorder Area",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Branch",
+   "options": "Branch",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "in_create": 1,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-07 00:58:59.335685",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Item Reorder Plan",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock User"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "search_fields": "item_name,reorder_area",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "item_name"
+}

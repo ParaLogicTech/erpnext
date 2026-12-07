@@ -232,6 +232,9 @@ def install(country=None):
 
 	make_records(records)
 
+	from erpnext.stock.reorder.setup import create_default_movement_classes
+	create_default_movement_classes()
+
 	set_more_defaults()
 
 	update_global_search_doctypes()
