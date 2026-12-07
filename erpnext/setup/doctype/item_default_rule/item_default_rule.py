@@ -88,8 +88,8 @@ class ItemDefaultRule(Document):
 				else:
 					check_list.append(key)
 
-	def get_applicable_rule_dict(self, filters):
-		required_filters = self.get_required_filters()
+	def get_applicable_rule_dict(self, filters, filter_fields=None):
+		required_filters = self.get_required_filters(filter_fields)
 
 		if required_filters:
 			# check if required filters matches
@@ -139,9 +139,9 @@ class ItemDefaultRule(Document):
 
 		return required in actual_ancestors
 
-	def get_required_filters(self):
+	def get_required_filters(self, filter_fields=None):
 		required_filters = frappe._dict()
-		for f in get_filter_fields():
+		for f in filter_fields or get_filter_fields():
 			if self.get(f):
 				required_filters[f] = self.get(f)
 
@@ -162,19 +162,21 @@ class ItemDefaultRule(Document):
 		return rule_dict
 
 
-def get_item_default_values(item, transaction=None, cache=True):
+def get_item_default_values(item, transaction=None, cache=True, fieldname=None):
+	"""fieldname: only rules that set it are matched, for callers that need one value for many items (rules for
+	other values, and their conditions, are skipped)"""
 	filters = get_filters_dict(item, transaction)
-	return get_default_values_for_filters(filters, item=item, transaction=transaction, cache=cache)
+	return get_default_values_for_filters(filters, item=item, transaction=transaction, cache=cache, fieldname=fieldname)
 
 
-def get_default_values_for_filters(filters, item=None, transaction=None, cache=True):
+def get_default_values_for_filters(filters, item=None, transaction=None, cache=True, fieldname=None):
 	def rules_generator():
-		return get_applicable_rules_for_filters(filters)
+		return get_applicable_rules_for_filters(filters, fieldname=fieldname)
 
 	def values_generator():
 		return get_default_values_dict(applicable_rules)
 
-	cache_key = get_filters_cache_key(filters) if cache else None
+	cache_key = get_filters_cache_key(filters, fieldname) if cache else None
 
 	if cache:
 		applicable_rules = frappe.local_cache("get_item_default_rules_for_filters", cache_key, rules_generator)
@@ -208,8 +210,9 @@ def get_default_values_for_filters(filters, item=None, transaction=None, cache=T
 		return values_generator()
 
 
-def get_filters_cache_key(filters):
-	return frappe.as_json(filters, indent=None, separators=(",", ":"))
+def get_filters_cache_key(filters, fieldname=None):
+	key = frappe.as_json(filters, indent=None, separators=(",", ":"))
+	return f"{fieldname}:{key}" if fieldname else key
 
 
 @contextmanager
@@ -388,15 +391,20 @@ def get_filters_dict(item, transaction=None):
 	return filters
 
 
-def get_applicable_rules_for_filters(filters):
+def get_applicable_rules_for_filters(filters, fieldname=None):
 	if not filters:
 		filters = frappe._dict()
 
 	rules = get_item_default_rule_docs()
+	if fieldname:
+		rules = [rule for rule in rules if rule.get(fieldname)]
+
+	# read from hooks: once per lookup, not once per rule
+	filter_fields = get_filter_fields()
 
 	applicable_rules = []
 	for rule in rules:
-		rule_dict = rule.get_applicable_rule_dict(filters)
+		rule_dict = rule.get_applicable_rule_dict(filters, filter_fields=filter_fields)
 		if rule_dict:
 			applicable_rules.append(rule_dict)
 

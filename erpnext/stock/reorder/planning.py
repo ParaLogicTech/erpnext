@@ -326,7 +326,7 @@ def get_default_supplier(item, company):
 
 	item_filters = {f: item.get(f) for f in get_item_filter_fields() if item.get(f)}
 	item_filters["name"] = item.name
-	return get_item_default_values(item_filters, {"company": company}).get("default_supplier")
+	return get_item_default_values(item_filters, {"company": company}, fieldname="default_supplier").get("default_supplier")
 
 
 def has_default_supplier_rules():
