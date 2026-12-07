@@ -443,7 +443,7 @@ class AccountsController(TransactionBase):
 	@frappe.whitelist()
 	def set_advances_for_form(
 		self,
-		include_unallocated: bool = True,
+		include_unallocated: bool | None = True,
 		against_project: str | None = None,
 	):
 		# frappe only checks read before a doc method, and an unsaved form can name any party

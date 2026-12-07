@@ -224,7 +224,7 @@ class PaymentRequest(AccountsController):
 			frappe.throw(_("Payment Account is mandatory for Payment Gateway Request"))
 
 	@frappe.whitelist()
-	def set_missing_values(self, for_validate: bool = False):
+	def set_missing_values(self, for_validate: bool | None = False):
 		self.set_reference_document_details()
 		self.set_payment_gateway_details()
 		self.set_pos_fields()

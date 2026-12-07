@@ -1255,7 +1255,7 @@ class Project(StatusUpdaterERP):
 		return "Customer", self.customer, self.customer_name
 
 	@frappe.whitelist()
-	def set_applies_to_details(self, for_validate: bool = False):
+	def set_applies_to_details(self, for_validate: bool | None = False):
 		args = self.as_dict()
 		applies_to_details = get_applies_to_details(args, for_validate=for_validate)
 

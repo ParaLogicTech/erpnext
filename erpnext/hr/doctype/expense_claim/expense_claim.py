@@ -106,7 +106,7 @@ class ExpenseClaim(AccountsController):
 		}
 
 	@frappe.whitelist()
-	def set_advances_for_form(self, include_unallocated: bool = True):
+	def set_advances_for_form(self, include_unallocated: bool | None = True):
 		# frappe only checks read before a doc method, and an unsaved form can name any employee
 		check_form_permission(self.doctype)
 		if self.employee:
