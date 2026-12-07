@@ -19,7 +19,8 @@ def get_transaction_filter_fields():
 	for method in hooks:
 		frappe.get_attr(method)(fields)
 
-	return fields
+	# cached for the request: a tuple, so callers can't change it
+	return tuple(fields)
 
 
 @request_cache
@@ -31,7 +32,8 @@ def get_item_filter_fields():
 	for method in hooks:
 		frappe.get_attr(method)(fields)
 
-	return fields
+	# cached for the request: a tuple, so callers can't change it
+	return tuple(fields)
 
 
 def get_filter_fields():
