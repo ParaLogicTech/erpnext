@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, flt, format_date, get_first_day, get_last_day, getdate
+from frappe.utils import add_months, cint, flt, format_date, get_first_day, get_last_day, getdate
 
 from erpnext.accounts.doctype.budget.budget import get_accumulated_monthly_budget
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
@@ -54,6 +54,8 @@ class SummarizedProfitAndLossReport(SummarizedFinancialReport):
 
 		if self.filters.hide_budget:
 			self.value_fields = frappe._dict({f: field_info for f, field_info in self.value_fields.items() if not field_info.is_budget_value})
+
+		self.exclude_period_closing = not cint(self.filters.period_closing_entry)
 
 	def setup_mtd_ytd_fields(self):
 		self.value_fields = frappe._dict({

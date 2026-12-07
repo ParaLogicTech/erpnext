@@ -44,6 +44,7 @@ class SummarizedFinancialReport:
 		self.filters.prev_year_end = add_years(self.filters.year_end_date, -1)
 
 		self.value_fields = {}
+		self.exclude_period_closing = False
 		self.setup_fields()
 
 	@property
@@ -453,11 +454,19 @@ class SummarizedFinancialReport:
 			"get_asset_additions_and_disposals": self.get_asset_additions_and_disposals,
 		}
 
-	def get_account_group_balance(self, account_group, to_date, dimension_field=None, dimension_value=None):
+	def get_account_group_balance(
+		self,
+		account_group,
+		to_date,
+		dimension_field=None,
+		dimension_value=None,
+		pnl_from_date=None,
+	):
 		if not to_date:
 			return 0
 
 		to_date = getdate(to_date)
+		pnl_from_date = getdate(pnl_from_date) if pnl_from_date else None
 
 		def generator():
 			accounts = self.get_accounts_in_account_group(account_group, as_map=False)
@@ -468,10 +477,11 @@ class SummarizedFinancialReport:
 				grouped=False,
 				dimension_field=dimension_field,
 				dimension_value=dimension_value,
+				pnl_from_date=pnl_from_date,
 			)
 			return flt(balance[0].debit) - flt(balance[0].credit) if balance else 0
 
-		key = (account_group, to_date, cstr(dimension_field), cstr(dimension_value))
+		key = (account_group, to_date, cstr(dimension_field), cstr(dimension_value), pnl_from_date)
 		if key not in self._get_account_group_balance:
 			self._get_account_group_balance[key] = generator()
 
@@ -786,6 +796,7 @@ class SummarizedFinancialReport:
 		dimension_field=None,
 		dimension_value=None,
 		group_by_dimensions=None,
+		pnl_from_date=None,
 	):
 		if not accounts:
 			return []
@@ -808,6 +819,17 @@ class SummarizedFinancialReport:
 			date_condition = "and posting_date between %(from_date)s and %(to_date)s"
 		else:
 			date_condition = "and posting_date <= %(to_date)s"
+
+		period_closing_condition = ""
+		if self.exclude_period_closing:
+			# Earlier years' P&L is no longer zeroed by closing entries, so P&L accounts are read from the year start
+			args["pnl_from_date"] = pnl_from_date or get_year_start(to_date)
+			period_closing_condition = """
+				and voucher_type != 'Period Closing Voucher'
+				and (posting_date >= %(pnl_from_date)s or account not in (
+					select name from `tabAccount` where report_type = 'Profit and Loss'
+				))
+			"""
 
 		additional_dimension_condition = ""
 		if dimension_field and dimension_value is not None:
@@ -863,6 +885,7 @@ class SummarizedFinancialReport:
 				company = %(company)s
 				and account in %(accounts)s
 				{date_condition}
+				{period_closing_condition}
 				{dimension_conditions}
 				{additional_dimension_condition}
 				{match_conditions}
