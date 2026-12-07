@@ -13,7 +13,10 @@ from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
-from erpnext.setup.doctype.item_default_rule.item_default_rule import get_item_default_values
+from erpnext.setup.doctype.item_default_rule.item_default_rule import (
+	get_item_default_values,
+	item_default_values_cache,
+)
 from erpnext.setup.utils import get_exchange_rate
 from erpnext.stock.doctype.item.item import convert_item_uom_for, get_uom_conv_factor
 from erpnext.stock.doctype.item_manufacturer.item_manufacturer import get_item_manufacturer_part_no
@@ -24,6 +27,7 @@ def get_item_details_for_form(args: str | dict, doc: str | dict | None = None):
 	return get_item_details(args, doc=doc, check_valuation_permission=True)
 
 
+@item_default_values_cache()
 def get_item_details(
 	args: str | dict,
 	doc: str | dict | Document | None = None,
