@@ -7,8 +7,10 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, cstr
+from frappe.utils.caching import request_cache
 
 
+@request_cache
 def get_transaction_filter_fields():
 	fields = ["company", "transaction_type"]
 	fields += frappe.get_hooks("item_default_rule_transaction_filter_fields")
@@ -20,6 +22,7 @@ def get_transaction_filter_fields():
 	return fields
 
 
+@request_cache
 def get_item_filter_fields():
 	fields = ["item_code", "item_source", "brand", "item_group"]
 	fields += frappe.get_hooks("item_default_rule_item_filter_fields")
@@ -88,8 +91,8 @@ class ItemDefaultRule(Document):
 				else:
 					check_list.append(key)
 
-	def get_applicable_rule_dict(self, filters, filter_fields=None):
-		required_filters = self.get_required_filters(filter_fields)
+	def get_applicable_rule_dict(self, filters):
+		required_filters = self.get_required_filters()
 
 		if required_filters:
 			# check if required filters matches
@@ -139,9 +142,9 @@ class ItemDefaultRule(Document):
 
 		return required in actual_ancestors
 
-	def get_required_filters(self, filter_fields=None):
+	def get_required_filters(self):
 		required_filters = frappe._dict()
-		for f in filter_fields or get_filter_fields():
+		for f in get_filter_fields():
 			if self.get(f):
 				required_filters[f] = self.get(f)
 
@@ -308,11 +311,9 @@ def get_default_values_dict(applicable_rules, filter_sort=None):
 
 		return tuple([-no_of_matches] + filter_precedences)
 
-	filter_fields = get_filter_fields()
-
 	# sort: more matches first, precendent filters first
 	if not filter_sort:
-		filter_sort = filter_fields
+		filter_sort = get_filter_fields()
 
 	applicable_rules = sorted(applicable_rules, key=lambda d: sorting_function(d))
 
@@ -322,7 +323,7 @@ def get_default_values_dict(applicable_rules, filter_sort=None):
 		for fieldname, value in rule.items():
 			if fieldname in ("item_default_rule_name", "condition"):
 				continue
-			if fieldname in filter_fields:
+			if fieldname in get_filter_fields():
 				continue
 
 			df = rule_meta.get_field(fieldname)
@@ -398,12 +399,9 @@ def get_applicable_rules_for_filters(filters, fieldname=None):
 	if fieldname:
 		rules = [rule for rule in rules if rule.get(fieldname)]
 
-	# read from hooks: once per lookup, not once per rule
-	filter_fields = get_filter_fields()
-
 	applicable_rules = []
 	for rule in rules:
-		rule_dict = rule.get_applicable_rule_dict(filters, filter_fields=filter_fields)
+		rule_dict = rule.get_applicable_rule_dict(filters)
 		if rule_dict:
 			applicable_rules.append(rule_dict)
 
