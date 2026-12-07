@@ -50,6 +50,13 @@ frappe.ui.form.on("Item", {
 				frappe.set_route("query-report", "Stock Projected Qty");
 			}, __("View"));
 
+			frm.add_custom_button(__("Reorder Status"), function() {
+				frappe.route_options = {
+					"item_code": frm.doc.name,
+				};
+				frappe.set_route("query-report", "Item Reorder Status");
+			}, __("View"));
+
 			frm.add_custom_button(__("Sales Details"), function() {
 				frappe.route_options = {
 					"item_code": frm.doc.name,
