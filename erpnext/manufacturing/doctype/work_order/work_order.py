@@ -1192,7 +1192,7 @@ class WorkOrder(StatusUpdaterERP):
 		return bom
 
 	@frappe.whitelist()
-	def get_sub_assembly_items(self, for_raw_material_request: bool = False, item_condition: Callable | None = None):
+	def get_sub_assembly_items(self, for_raw_material_request: bool | None = False, item_condition: Callable | None = None):
 		"""Returns items with BOM that already do not have a linked work order"""
 		work_order_items = []
 		default_rm_warehouse = frappe.get_cached_value("Manufacturing Settings", None, "default_rm_warehouse")
