@@ -5,22 +5,10 @@ import frappe
 from frappe import _
 from frappe.desk.query_report import group_report_data
 from frappe.utils import add_months, cint, cstr, flt, format_date, getdate
-from frappe.utils.nestedset import get_descendants_of
 
 from erpnext.permissions import has_valuation_read_permission
-from erpnext.stock.reorder.planning import (
-	FIXED_NEW,
-	MONTHS,
-	chunks,
-	get_area_warehouses,
-	get_item_details,
-)
-
-BIN_FIELDS = [
-	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
-	"reserved_qty_for_sub_contract", "projected_qty", "stock_value",
-]
-
+from erpnext.stock.reorder.planning import MONTHS
+from erpnext.stock.reorder.status import BIN_FIELDS, STATUS_ORDER, get_area_stock, set_status
 
 GROUP_FIELDS = {
 	"Group by Reorder Area": "reorder_area",
@@ -31,8 +19,6 @@ GROUP_FIELDS = {
 	"Group by Brand": "brand",
 	"Group by Default Supplier": "default_supplier",
 }
-
-STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "OK", "Excess", "No Levels", "No Rate"]
 
 # The DocType a group row's Reference links to: none for statuses
 GROUP_DOCTYPES = {
@@ -55,7 +41,7 @@ def execute(filters=None):
 	filters = frappe._dict(filters or {})
 	data = get_data(filters)
 	show_value = has_valuation_read_permission()
-	chart = get_chart(data, filters, show_value)
+	chart = get_chart(data)
 	show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 	columns = get_columns(filters, show_item_name)
 	group_by = get_group_by(filters)
@@ -82,29 +68,15 @@ def get_data(filters):
 	if not plans:
 		return []
 
-	items = get_item_details(list({d.item_code for d in plans}))
 	show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
-	item_groups = None
-	if filters.item_group:
-		item_groups = set(get_descendants_of("Item Group", filters.item_group) + [filters.item_group])
-
-	plans = [
-		d for d in plans
-		if items.get(d.item_code)
-		and (not item_groups or items[d.item_code].item_group in item_groups)
-		and (not filters.brand or items[d.item_code].get("brand") == filters.brand)
-	]
 	stock = get_area_stock(plans)
 	class_colors = dict(frappe.get_all("Item Movement Class", fields=["name", "indicator_color"], as_list=1))
 
 	data = []
 	for plan in plans:
-		item = items[plan.item_code]
 		row = frappe._dict(plan)
 		row.disable_item_formatter = cint(show_item_name)
 		row.movement_class_color = class_colors.get(plan.movement_class)
-		row.item_group = item.item_group
-		row.brand = item.get("brand")
 		row.update(stock.get((plan.reorder_area, plan.item_code)) or {f: 0 for f in BIN_FIELDS})
 		set_status(row)
 		if filters.status and row.status != filters.status:
@@ -114,39 +86,12 @@ def get_data(filters):
 
 		data.append(row)
 
-	set_supplier_names(data)
 	return data
 
 
-def set_supplier_names(data):
-	suppliers = list({d.default_supplier for d in data if d.default_supplier})
-	if not suppliers:
-		return
-
-	names = dict(frappe.get_all("Supplier", filters={"name": ["in", suppliers]}, fields=["name", "supplier_name"],
-		as_list=1))
-	for d in data:
-		d.default_supplier_name = names.get(d.default_supplier)
-
-
-def get_chart(data, filters, show_value):
-	"""Monthly demand of the items shown: in qty when they share a unit, else in value at today's valuation rates"""
-	if not data:
-		return None
-
-	if len({d.stock_uom for d in data}) == 1:
-		title = _("Monthly Demand ({0})").format(_(data[0].stock_uom))
-		fieldtype, currency = "Float", None
-
-		def get_factor(d):
-			return 1
-	elif show_value:
-		title = _("Monthly Demand Value")
-		fieldtype, currency = "Currency", frappe.get_cached_value("Company", filters.company, "default_currency")
-
-		def get_factor(d):
-			return flt(d.valuation_rate)
-	else:
+def get_chart(data):
+	"""Monthly demand of the items shown, only when they share a unit: different units don't add up"""
+	if not data or len({d.stock_uom for d in data}) != 1:
 		return None
 
 	# Month names when every plan was calculated in the same month, so their months line up
@@ -157,15 +102,14 @@ def get_chart(data, filters, show_value):
 	else:
 		labels = [_("M-{0}").format(i) for i in range(MONTHS, 0, -1)]
 
-	values = [flt(sum(flt(d.get(f"m{i:02}")) * get_factor(d) for d in data), 2) for i in range(MONTHS, 0, -1)]
-	forecast = flt(sum(flt(d.forecast) * get_factor(d) for d in data), 2)
+	values = [flt(sum(flt(d.get(f"m{i:02}")) for d in data), 2) for i in range(MONTHS, 0, -1)]
+	forecast = flt(sum(flt(d.forecast) for d in data), 2)
 
 	return {
-		"title": title,
+		"title": _("Monthly Demand ({0})").format(_(data[0].stock_uom)),
 		# A bar chart, with the forecast drawn as a line: "axis-mixed" is a line chart, whose axis doesn't start at 0
 		"type": "bar",
-		"fieldtype": fieldtype,
-		"options": currency,
+		"fieldtype": "Float",
 		"colors": ["blue", "orange"],
 		"lineOptions": {"hideDots": 1},
 		"data": {
@@ -252,35 +196,6 @@ def get_all_rows(data):
 			yield d
 
 
-def set_status(row):
-	"""Status, suggested qty and excess, from the plan's levels and live projected qty"""
-	has_levels = flt(row.reorder_level) > 0 or flt(row.max_level) > 0
-	needs_order = flt(row.projected_qty) < flt(row.reorder_level) or (
-		has_levels and flt(row.projected_qty) <= flt(row.reorder_level)
-	)
-
-	row.suggested_qty = max(flt(row.max_level) - flt(row.projected_qty), 0) if needs_order else 0
-
-	# New items have no levels yet, so their stock isn't excess
-	row.excess_qty = max(flt(row.actual_qty) - flt(row.max_level), 0) if row.movement_class != FIXED_NEW else 0
-	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
-	row.months_cover = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
-
-	if flt(row.valuation_rate) <= 0:
-		row.status = "No Rate"
-	elif needs_order and not has_levels:
-		# Reserved for customers but not covered by stock or open orders: ordered only against these
-		row.status = "Backorder"
-	elif needs_order:
-		row.status = "Out of Stock" if flt(row.actual_qty) <= 0 else "Low Stock"
-	elif row.excess_qty > 0:
-		row.status = "Excess"
-	elif not has_levels:
-		row.status = "No Levels"
-	else:
-		row.status = "OK"
-
-
 def matches_items_filter(row, items_filter):
 	if items_filter == "Stocked":
 		return flt(row.reorder_level) > 0
@@ -294,47 +209,23 @@ def matches_items_filter(row, items_filter):
 
 
 def get_plans(filters):
+	"""The plans, with the item's group and brand and the supplier's name as stored on them: Item keeps them current"""
 	plan_filters = {}
-	for f in ("company", "branch", "reorder_area", "item_code", "movement_class", "default_supplier"):
+	for f in ("company", "branch", "reorder_area", "item_code", "movement_class", "default_supplier", "brand"):
 		if filters.get(f):
 			plan_filters[f] = filters.get(f)
+	if filters.item_group:
+		plan_filters["item_group"] = ["descendants of (inclusive)", filters.item_group]
 
 	fields = [
-		"name", "item_code", "item_name", "stock_uom", "reorder_area", "company", "movement_class",
-		"picks_12m", "qty_12m", "forecast", "lead_time_days", "lead_time_source", "default_supplier", "valuation_rate",
-		"coverage_months", "safety_stock", "reorder_level", "max_level", "dismissed_until_movement",
-		"calculated_on",
+		"name", "item_code", "item_name", "stock_uom", "item_group", "brand", "reorder_area", "company", "movement_class",
+		"picks_12m", "qty_12m", "forecast", "lead_time_days", "lead_time_source", "default_supplier",
+		"default_supplier_name", "valuation_rate", "coverage_months", "safety_stock", "reorder_level", "max_level",
+		"dismissed_until_movement", "calculated_on",
 	] + [f"m{i:02}" for i in range(1, MONTHS + 1)]
 
 	return frappe.get_list("Item Reorder Plan", filters=plan_filters, fields=fields,
 		order_by="reorder_area, item_code")
-
-
-def get_area_stock(plans):
-	"""Bin quantities summed over each area's warehouses, keyed by (area, item_code)"""
-	items_by_area = {}
-	for plan in plans:
-		items_by_area.setdefault(plan.reorder_area, set()).add(plan.item_code)
-
-	sum_fields = ", ".join(f"sum({f}) as {f}" for f in BIN_FIELDS)
-
-	stock = {}
-	for area_name, item_codes in items_by_area.items():
-		area = frappe.get_cached_doc("Reorder Area", area_name)
-		warehouses = get_area_warehouses(area)
-		if not warehouses:
-			continue
-
-		for chunk in chunks(sorted(item_codes), 5000):
-			for d in frappe.db.sql(f"""
-				select item_code, {sum_fields}
-				from `tabBin`
-				where warehouse in %s and item_code in %s
-				group by item_code
-			""", (warehouses, chunk), as_dict=1):
-				stock[area_name, d.item_code] = d
-
-	return stock
 
 
 def get_columns(filters, show_item_name=True):

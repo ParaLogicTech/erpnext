@@ -2,7 +2,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate, now_datetime
+from frappe.utils import add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime
 
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
@@ -21,11 +21,29 @@ DEMAND_STOCK_ENTRY_PURPOSES = (
 	"Repack",
 )
 
+# Ledger rows that are demand: deliveries and sales (returns too), and outgoing stock entries of the purposes above,
+# unless their Stock Entry Type isn't demand. The condition needs the aliases of DEMAND_JOINS.
+DEMAND_JOINS = """
+	left join `tabStock Entry` se on sle.voucher_type = 'Stock Entry' and se.name = sle.voucher_no
+	left join `tabStock Entry Type` set_type on set_type.name = se.stock_entry_type
+"""
+DEMAND_CONDITION = """(
+	sle.voucher_type in ('Delivery Note', 'Sales Invoice')
+	or (
+		sle.voucher_type = 'Stock Entry'
+		and sle.actual_qty < 0
+		and se.purpose in %(demand_purposes)s
+		and ifnull(set_type.not_demand, 0) = 0
+	)
+)"""
+
 PLAN_FIELDS = (
-	["item_code", "item_name", "stock_uom", "movement_class", "reorder_area", "company", "branch", "reorder_policy",
-		"picks_12m", "qty_12m"]
+	["item_code", "item_name", "stock_uom", "item_group", "brand", "movement_class", "reorder_area", "company", "branch",
+		"reorder_policy", "picks_12m", "qty_12m"]
 	+ [f"m{i:02}" for i in range(1, MONTHS + 1)]
-	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier", "valuation_rate", "coverage_months", "safety_stock",
+	+ [f"p{i:02}" for i in range(1, MONTHS + 1)]
+	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier",
+		"default_supplier_name", "valuation_rate", "coverage_months", "safety_stock",
 		"reorder_level", "max_level", "calculated_on", "dismissed_until_movement", "dismissed_on"]
 )
 
@@ -153,9 +171,22 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 		plan.calculated_on = calculated_on
 		plans.append(plan)
 
+	set_supplier_names(plans)
+
 	progress(95, _("Saving plans"))
-	save_plans(area, plans)
+	save_plans(area, plans, warehouses)
 	return plans
+
+
+def set_supplier_names(plans):
+	suppliers = list({d.default_supplier for d in plans if d.default_supplier})
+	names = {}
+	for chunk in chunks(suppliers, 5000):
+		names.update(frappe.get_all("Supplier", filters={"name": ["in", chunk]}, fields=["name", "supplier_name"],
+			as_list=1))
+
+	for d in plans:
+		d.default_supplier_name = names.get(d.default_supplier)
 
 
 def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked):
@@ -166,6 +197,8 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 		"item_code": item.name,
 		"item_name": item.item_name,
 		"stock_uom": item.stock_uom,
+		"item_group": item.get("item_group"),
+		"brand": item.get("brand"),
 		"reorder_area": area.name,
 		"company": area.company,
 		"branch": area.branch,
@@ -176,6 +209,8 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	})
 	for i, qty in enumerate(months, 1):
 		plan[f"m{i:02}"] = flt(qty, 6)
+	for i, month_picks in enumerate((demand.month_picks if demand else None) or [0] * MONTHS, 1):
+		plan[f"p{i:02}"] = cint(month_picks)
 
 	# Item and supplier properties, shown for every class
 	plan.default_supplier = get_default_supplier(item, area.company)
@@ -350,44 +385,71 @@ def get_item_condition(area):
 
 
 def get_monthly_demand(warehouses, period, item_condition):
-	"""Picks and qty per item and closed month. A return is a negative pick."""
+	"""Picks and qty per item, in total and per closed month. A return is a negative pick."""
 	rows = frappe.db.sql(f"""
 		select sle.item_code,
 			period_diff(%(to_period)s, date_format(sle.posting_date, '%%Y%%m')) as month_index,
 			sum(if(sle.actual_qty < 0, 1, -1)) as picks,
 			-sum(sle.actual_qty) as qty
 		from `tabStock Ledger Entry` sle
-		left join `tabStock Entry` se on sle.voucher_type = 'Stock Entry' and se.name = sle.voucher_no
-		left join `tabStock Entry Type` set_type on set_type.name = se.stock_entry_type
+		{DEMAND_JOINS}
 		where sle.is_cancelled = 0
 			and sle.posting_date between %(from_date)s and %(to_date)s
 			and sle.warehouse in %(warehouses)s
 			and sle.{item_condition}
-			and (
-				sle.voucher_type in ('Delivery Note', 'Sales Invoice')
-				or (
-					sle.voucher_type = 'Stock Entry'
-					and sle.actual_qty < 0
-					and se.purpose in %(purposes)s
-					and ifnull(set_type.not_demand, 0) = 0
-				)
-			)
+			and {DEMAND_CONDITION}
 		group by sle.item_code, month_index
 	""", {
 		"to_period": getdate(period.to_date).strftime("%Y%m"),
 		"from_date": period.from_date,
 		"to_date": period.to_date,
 		"warehouses": warehouses,
-		"purposes": DEMAND_STOCK_ENTRY_PURPOSES,
+		"demand_purposes": DEMAND_STOCK_ENTRY_PURPOSES,
 	}, as_dict=1)
 
 	demand = {}
 	for d in rows:
-		item_demand = demand.setdefault(d.item_code, frappe._dict(picks=0, months=[0.0] * MONTHS))
+		item_demand = demand.setdefault(d.item_code, frappe._dict(picks=0, months=[0.0] * MONTHS, month_picks=[0] * MONTHS))
 		item_demand.picks += cint(d.picks)
 		item_demand.months[cint(d.month_index)] += flt(d.qty)
+		item_demand.month_picks[cint(d.month_index)] += cint(d.picks)
 
 	return demand
+
+
+def get_last_demand_times(item_codes, warehouses):
+	"""When each item was last taken out as demand in these warehouses, e.g. to compare with a dismissal. Outgoing
+	only: a customer's return isn't someone wanting the item."""
+	if not item_codes or not warehouses:
+		return {}
+
+	return dict(frappe.db.sql(f"""
+		select sle.item_code, max(timestamp(sle.posting_date, sle.posting_time))
+		from `tabStock Ledger Entry` sle
+		{DEMAND_JOINS}
+		where sle.is_cancelled = 0
+			and sle.item_code in %(item_codes)s
+			and sle.warehouse in %(warehouses)s
+			and sle.actual_qty < 0
+			and {DEMAND_CONDITION}
+		group by sle.item_code
+	""", {
+		"item_codes": item_codes,
+		"warehouses": warehouses,
+		"demand_purposes": DEMAND_STOCK_ENTRY_PURPOSES,
+	}))
+
+
+def get_lapsed_dismissals(plans, warehouses):
+	"""Items of dismissed plans taken out as demand again since their dismissal: the dismissal no longer applies"""
+	dismissed = [d for d in plans if cint(d.dismissed_until_movement)]
+	last_demand = get_last_demand_times([d.item_code for d in dismissed], warehouses)
+
+	return {
+		d.item_code for d in dismissed
+		if last_demand.get(d.item_code) and d.dismissed_on
+		and get_datetime(last_demand[d.item_code]) > get_datetime(d.dismissed_on)
+	}
 
 
 def get_stock(warehouses, item_condition):
@@ -437,13 +499,15 @@ def get_first_stocked_dates(item_codes, warehouses):
 	return dates
 
 
-def save_plans(area, plans):
-	"""Replace the area's plans, keeping names and dismissals of items still planned"""
+def save_plans(area, plans, warehouses=None):
+	"""Replace the area's plans, keeping names and dismissals of items still planned. Dismissals that lapsed (demand
+	since) are cleared."""
 	existing = {
 		d.item_code: d for d in frappe.get_all("Item Reorder Plan",
 			filters={"reorder_area": area.name},
 			fields=["name", "item_code", "dismissed_until_movement", "dismissed_on"])
 	}
+	lapsed = get_lapsed_dismissals(list(existing.values()), warehouses) if warehouses else set()
 
 	frappe.db.delete("Item Reorder Plan", {"reorder_area": area.name})
 
@@ -456,7 +520,7 @@ def save_plans(area, plans):
 	for plan in plans:
 		previous = existing.get(plan.item_code)
 		name = previous.name if previous else frappe.generate_hash(length=10)
-		if previous:
+		if previous and previous.item_code not in lapsed:
 			plan.dismissed_until_movement = previous.dismissed_until_movement
 			plan.dismissed_on = previous.dismissed_on
 

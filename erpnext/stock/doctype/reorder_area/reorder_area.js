@@ -17,6 +17,7 @@ frappe.ui.form.on("Reorder Area", {
 	},
 
 	refresh(frm) {
+		erpnext.hide_company(frm);
 		frm.events.setup_buttons(frm);
 
 		// Filters are on Item fields, so Item's meta must be loaded to show and edit them

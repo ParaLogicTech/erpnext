@@ -97,7 +97,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 					"Out of Stock": "red",
 					"Low Stock": "orange",
 					"OK": "green",
-					"Excess": "blue",
+					"Excess": "purple",
 					"No Rate": "red",
 				};
 				if (status_colors[data.group_value]) {

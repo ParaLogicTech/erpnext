@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.reorder.planning import calculate_area
+from erpnext.stock.reorder.status import set_status
 from erpnext.stock.reorder.test_planning import (
 	AREA,
 	AS_OF_DATE,
@@ -20,7 +21,7 @@ from erpnext.stock.reorder.test_planning import (
 	make_demand,
 	make_reorder_setup,
 )
-from erpnext.stock.report.item_reorder_status.item_reorder_status import execute, get_chart, set_status
+from erpnext.stock.report.item_reorder_status.item_reorder_status import execute, get_chart
 
 
 class TestItemReorderStatus(FrappeTestCase):
@@ -73,6 +74,10 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual([d.item_code for d in run_report(status="No Levels")[1]], [NEW_ITEM])
 		self.assertEqual([d.item_code for d in run_report(movement_class="Slow")[1]], [SLOW_ITEM])
 
+		# Item group and brand as stored on the plans: a parent group includes its children
+		self.assertEqual(len(run_report(item_group="All Item Groups")[1]), 3)
+		self.assertEqual(run_report(brand="_Test Brand")[1], [])
+
 	def test_grouped(self):
 		make_report_data()
 
@@ -103,19 +108,18 @@ class TestItemReorderStatus(FrappeTestCase):
 		calculated_on = frappe.db.get_value("Item Reorder Plan", {"reorder_area": AREA}, "calculated_on")
 		self.assertEqual(chart["data"]["labels"][-1], frappe.utils.format_date(frappe.utils.add_months(calculated_on, -1), "MMM yy"))
 
-		# Mixed units: in value, only for those who may see it
+		# Different units don't add up: no chart
 		rows = [
-			frappe._dict(stock_uom="Nos", valuation_rate=10, forecast=2, m01=4, calculated_on="2026-07-01"),
-			frappe._dict(stock_uom="Kg", valuation_rate=5, forecast=1, m01=2, calculated_on="2026-08-01"),
+			frappe._dict(stock_uom="Nos", forecast=2, m01=4, calculated_on="2026-07-01"),
+			frappe._dict(stock_uom="Kg", forecast=1, m01=2, calculated_on="2026-07-01"),
 		]
-		self.assertIsNone(get_chart(rows, frappe._dict(company=COMPANY), show_value=False))
+		self.assertIsNone(get_chart(rows))
 
-		chart = get_chart(rows, frappe._dict(company=COMPANY), show_value=True)
-		self.assertEqual((chart["fieldtype"], chart["options"]), ("Currency", "INR"))
-		self.assertEqual(chart["data"]["datasets"][0]["values"][-1], 50)
-		self.assertEqual(chart["data"]["datasets"][1]["values"][0], 25)
 		# Calculated in different months: the months don't line up
-		self.assertEqual(chart["data"]["labels"][-1], "M-1")
+		rows[1].stock_uom = "Nos"
+		rows[1].calculated_on = "2026-08-01"
+		chart = get_chart(rows)
+		self.assertEqual((chart["data"]["labels"][-1], chart["data"]["datasets"][0]["values"][-1]), ("M-1", 6))
 
 	def test_valuation_hidden(self):
 		make_report_data()

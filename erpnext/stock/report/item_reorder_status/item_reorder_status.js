@@ -106,6 +106,7 @@ frappe.query_reports["Item Reorder Status"] = {
 
 	formatter(value, row, column, data, default_formatter) {
 		let style = {};
+		let options = {};
 		// Same shades as other erpnext reports: green and blue need darker ones to read as text
 		let shades = {green: 800, blue: 700};
 		let theme_color = (color) => `var(--${color}-${shades[color] || 600})`;
@@ -116,7 +117,7 @@ frappe.query_reports["Item Reorder Status"] = {
 				"Out of Stock": "red",
 				"Low Stock": "orange",
 				"OK": "green",
-				"Excess": "blue",
+				"Excess": "purple",
 				"No Rate": "red",
 			};
 			if (colors[data.status]) {
@@ -125,6 +126,13 @@ frappe.query_reports["Item Reorder Status"] = {
 
 			// The status is a fixed key in the data: show it translated
 			value = data.status ? __(data.status) : value;
+		}
+
+		// The plan explains the status and the suggested qty: its demand, calculation and live stock.
+		// Group rows have no single plan.
+		if (data && data.name && data.status && ["status", "suggested_qty"].includes(column.fieldname)) {
+			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
+			options.link_target = "_blank";
 		}
 
 		if (data && column.fieldname == "lead_time_source" && data.lead_time_source) {
@@ -183,7 +191,8 @@ frappe.query_reports["Item Reorder Status"] = {
 			style["color"] = "var(--red-600)";
 		}
 
-		return default_formatter(value, row, column, data, {css: style});
+		options.css = style;
+		return default_formatter(value, row, column, data, options);
 	},
 
 	initial_depth: 0,

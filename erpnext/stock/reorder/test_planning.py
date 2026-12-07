@@ -133,6 +133,8 @@ class TestReorderPlanning(FrappeTestCase):
 		fast = plans[FAST_ITEM]
 		# 12 issues and a delivery: not the transfer, the not-demand issue or the excluded warehouse's issue
 		self.assertEqual((fast.picks_12m, fast.qty_12m, fast.m01, fast.m12), (13, 26, 4, 2))
+		self.assertEqual((fast.p01, fast.p02, fast.p12), (2, 1, 1))
+		self.assertEqual(fast.item_group, frappe.db.get_value("Item", FAST_ITEM, "item_group"))
 		self.assertEqual((fast.movement_class, fast.forecast, fast.valuation_rate), ("Fast", 2, 10))
 		self.assertEqual((fast.safety_stock, fast.reorder_level, fast.max_level), (1, 4, 8))
 
@@ -150,6 +152,12 @@ class TestReorderPlanning(FrappeTestCase):
 
 		plan = frappe.get_doc("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
 		self.assertEqual((plan.name, plan.dismissed_until_movement, str(plan.dismissed_on)), (name, 1, "2026-07-01 10:00:00"))
+
+		# Issued again since an earlier dismissal: it no longer applies, and goes
+		frappe.db.set_value("Item Reorder Plan", name, "dismissed_on", "2026-06-01 10:00:00")
+		calculate_area(AREA, as_of_date=AS_OF_DATE)
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", name, ["dismissed_until_movement", "dismissed_on"]),
+			(0, None))
 		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
 
 

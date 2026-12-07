@@ -1,0 +1,67 @@
+import frappe
+from frappe.utils import flt
+
+from erpnext.stock.reorder.planning import FIXED_NEW, chunks, get_area_warehouses
+
+BIN_FIELDS = [
+	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
+	"reserved_qty_for_sub_contract", "projected_qty", "stock_value",
+]
+
+STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "OK", "Excess", "No Levels", "No Rate"]
+
+
+def get_area_stock(plans):
+	"""Bin quantities summed over each area's warehouses, keyed by (area, item_code)"""
+	items_by_area = {}
+	for plan in plans:
+		items_by_area.setdefault(plan.reorder_area, set()).add(plan.item_code)
+
+	sum_fields = ", ".join(f"sum({f}) as {f}" for f in BIN_FIELDS)
+
+	stock = {}
+	for area_name, item_codes in items_by_area.items():
+		area = frappe.get_cached_doc("Reorder Area", area_name)
+		warehouses = get_area_warehouses(area)
+		if not warehouses:
+			continue
+
+		for chunk in chunks(sorted(item_codes), 5000):
+			for d in frappe.db.sql(f"""
+				select item_code, {sum_fields}
+				from `tabBin`
+				where warehouse in %s and item_code in %s
+				group by item_code
+			""", (warehouses, chunk), as_dict=1):
+				stock[area_name, d.item_code] = d
+
+	return stock
+
+
+def set_status(row):
+	"""Status, suggested qty and excess, from the plan's levels and live projected qty"""
+	has_levels = flt(row.reorder_level) > 0 or flt(row.max_level) > 0
+	needs_order = flt(row.projected_qty) < flt(row.reorder_level) or (
+		has_levels and flt(row.projected_qty) <= flt(row.reorder_level)
+	)
+
+	row.suggested_qty = max(flt(row.max_level) - flt(row.projected_qty), 0) if needs_order else 0
+
+	# New items have no levels yet, so their stock isn't excess
+	row.excess_qty = max(flt(row.actual_qty) - flt(row.max_level), 0) if row.movement_class != FIXED_NEW else 0
+	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
+	row.months_cover = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
+
+	if flt(row.valuation_rate) <= 0:
+		row.status = "No Rate"
+	elif needs_order and not has_levels:
+		# Reserved for customers but not covered by stock or open orders: ordered only against these
+		row.status = "Backorder"
+	elif needs_order:
+		row.status = "Out of Stock" if flt(row.actual_qty) <= 0 else "Low Stock"
+	elif row.excess_qty > 0:
+		row.status = "Excess"
+	elif not has_levels:
+		row.status = "No Levels"
+	else:
+		row.status = "OK"

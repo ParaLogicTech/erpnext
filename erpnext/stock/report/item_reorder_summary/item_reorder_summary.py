@@ -7,12 +7,8 @@ from frappe.desk.query_report import group_report_data
 from frappe.utils import cint, flt
 
 from erpnext.permissions import has_valuation_read_permission
-from erpnext.stock.report.item_reorder_status.item_reorder_status import (
-	STATUS_ORDER,
-)
-from erpnext.stock.report.item_reorder_status.item_reorder_status import (
-	get_data as get_reorder_status_data,
-)
+from erpnext.stock.reorder.status import STATUS_ORDER
+from erpnext.stock.report.item_reorder_status.item_reorder_status import get_data as get_reorder_status_data
 
 GROUP_FIELDS = {"Group by Class": "movement_class", "Group by Status": "status"}
 

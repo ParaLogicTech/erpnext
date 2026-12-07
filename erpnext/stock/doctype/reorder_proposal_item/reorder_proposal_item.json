@@ -1,0 +1,274 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-06 13:38:41.083737",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_code",
+  "movement_class",
+  "reorder_status",
+  "column_break_item",
+  "item_name",
+  "projected_qty",
+  "suggested_qty",
+  "section_break_qty",
+  "qty",
+  "proposed_qty",
+  "uom",
+  "column_break_qty",
+  "conversion_factor",
+  "stock_qty",
+  "stock_uom",
+  "column_break_type",
+  "material_request_type",
+  "dismiss",
+  "section_break_rate",
+  "lead_time_days",
+  "column_break_rate",
+  "rate",
+  "amount",
+  "section_break_planning",
+  "available_in_other_areas",
+  "forecast",
+  "column_break_levels",
+  "reorder_level",
+  "max_level",
+  "section_break_reference",
+  "item_reorder_plan",
+  "column_break_reference",
+  "material_request"
+ ],
+ "fields": [
+  {
+   "columns": 3,
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Item Code",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "movement_class",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Movement Class",
+   "options": "Item Movement Class",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_item",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "item_code.item_name",
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "projected_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Projected Qty",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "suggested_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Suggested Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_qty",
+   "fieldtype": "Section Break",
+   "label": "Quantity"
+  },
+  {
+   "columns": 1,
+   "fieldname": "qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Order Qty"
+  },
+  {
+   "columns": 1,
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "UOM",
+   "options": "UOM"
+  },
+  {
+   "fieldname": "column_break_qty",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "conversion_factor",
+   "fieldtype": "Float",
+   "label": "UOM Conversion Factor"
+  },
+  {
+   "fieldname": "stock_qty",
+   "fieldtype": "Float",
+   "label": "Stock Qty",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "item_code.stock_uom",
+   "fieldname": "stock_uom",
+   "fieldtype": "Link",
+   "label": "Stock UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_type",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "default": "Purchase",
+   "fieldname": "material_request_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Request Type",
+   "options": "Purchase\nMaterial Transfer\nManufacture",
+   "reqd": 1
+  },
+  {
+   "columns": 1,
+   "default": "0",
+   "description": "Leave this item out of proposals until new demand is recorded",
+   "fieldname": "dismiss",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Dismiss Until Next Movement"
+  },
+  {
+   "fieldname": "section_break_rate",
+   "fieldtype": "Section Break",
+   "label": "Lead Time and Rate"
+  },
+  {
+   "fieldname": "lead_time_days",
+   "fieldtype": "Int",
+   "label": "Lead Time (Days)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_rate",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount",
+   "options": "Company:company:default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_planning",
+   "fieldtype": "Section Break",
+   "label": "Planning"
+  },
+  {
+   "fieldname": "available_in_other_areas",
+   "fieldtype": "Float",
+   "label": "Available in Other Areas",
+   "read_only": 1
+  },
+  {
+   "fieldname": "forecast",
+   "fieldtype": "Float",
+   "label": "Forecast (Monthly)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_levels",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reorder_level",
+   "fieldtype": "Float",
+   "label": "Reorder Level",
+   "read_only": 1
+  },
+  {
+   "fieldname": "max_level",
+   "fieldtype": "Float",
+   "label": "Max Level",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_reference",
+   "fieldtype": "Section Break",
+   "label": "Reference"
+  },
+  {
+   "fieldname": "item_reorder_plan",
+   "fieldtype": "Link",
+   "label": "Item Reorder Plan",
+   "options": "Item Reorder Plan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_reference",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "material_request",
+   "fieldtype": "Link",
+   "label": "Material Request",
+   "no_copy": 1,
+   "options": "Material Request",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reorder_status",
+   "fieldtype": "Data",
+   "label": "Reorder Status",
+   "read_only": 1
+  },
+  {
+   "description": "The order qty Get Items set: a different qty means the buyer changed it",
+   "fieldname": "proposed_qty",
+   "fieldtype": "Float",
+   "hidden": 1,
+   "label": "Proposed Qty",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-07 12:47:30.714675",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Reorder Proposal Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

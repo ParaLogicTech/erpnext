@@ -1,0 +1,260 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
+# See license.txt
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, nowdate
+
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.reorder.test_planning import (
+	AREA,
+	FAST_ITEM,
+	SLOW_ITEM,
+	WAREHOUSE,
+	clear_reorder_caches,
+	make_reorder_setup,
+)
+from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
+
+
+class TestReorderProposal(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_reorder_setup()
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_reorder_proposal")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_reorder_proposal")
+		clear_reorder_caches()
+		# Fast: 3 in stock, reorder level 4, max level 8. Slow and New have nothing to order.
+		make_report_data()
+
+	def test_get_items(self):
+		proposal = make_proposal()
+		self.assertEqual([d.item_code for d in proposal.items], [FAST_ITEM])
+
+		row = proposal.items[0]
+		self.assertEqual((row.movement_class, row.reorder_status, row.projected_qty, row.reorder_level, row.max_level),
+			("Fast", "Low Stock", 3, 4, 8))
+		self.assertEqual((row.suggested_qty, row.qty, row.stock_qty, row.uom, row.lead_time_days), (5, 5, 5, "Nos", 30))
+		# Cost at the receiving warehouse
+		self.assertEqual((row.rate, row.amount, proposal.total_value), (10, 50, 50))
+		self.assertTrue(row.item_reorder_plan)
+
+	def test_order_qty(self):
+		item = frappe.get_doc("Item", FAST_ITEM)
+		item.append("uom_conversion_graph", {"from_uom": "Box", "from_qty": 1, "to_uom": "Nos", "to_qty": 4})
+		item.purchase_uom = "Box"
+		item.save()
+		frappe.db.set_value("UOM", "Box", "must_be_whole_number", 1)
+
+		# 5 to order: 2 boxes of 4
+		row = make_proposal().items[0]
+		self.assertEqual((row.uom, row.conversion_factor, row.qty, row.stock_qty, row.rate), ("Box", 4, 2, 8, 40))
+
+		# At least the minimum order qty, in stock UOM: 10 is 3 boxes
+		item.db_set("min_order_qty", 10)
+		frappe.clear_document_cache("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+		row = make_proposal().items[0]
+		self.assertEqual(row.qty, 3)
+
+		# A transfer is in the stock UOM
+		details = get_item_details_for_form(make_proposal(get_items=False).as_dict(), FAST_ITEM, "Material Transfer")
+		self.assertEqual((details.uom, details.qty), ("Nos", 10))
+
+	def test_title(self):
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
+		proposal.insert()
+		self.assertEqual(proposal.title, AREA)
+
+		proposal.movement_class = "Fast"
+		proposal.brand = "_Test Brand"
+		proposal.save()
+		self.assertEqual(proposal.title, f"{AREA}: Fast, _Test Brand")
+
+	def test_one_draft_per_area(self):
+		first = make_proposal()
+		first.insert()
+
+		# Refresh the area's draft instead, whatever the filters
+		second = make_proposal()
+		second.movement_class = "Fast"
+		self.assertRaisesRegex(frappe.ValidationError, "is already the draft proposal", second.insert)
+
+		# Once submitted, the next one can start
+		first.submit()
+		second = make_proposal(get_items=False)
+		second.append("items", {"item_code": SLOW_ITEM, "qty": 1})
+		second.insert()
+
+	def test_refresh(self):
+		proposal = make_proposal()
+		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 2})
+		proposal.insert()
+		fast = proposal.items[0]
+		self.assertEqual((fast.qty, fast.proposed_qty), (5, 5))
+
+		# Stock falls further: the untouched row gets the new qty, the row added by hand stays
+		make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=1)
+		proposal.get_items()
+		self.assertEqual([(d.item_code, d.qty) for d in proposal.items], [(FAST_ITEM, 6), (SLOW_ITEM, 2)])
+
+		# The buyer's qty is kept, with fresh numbers beside it
+		proposal.items[0].qty = 4
+		make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=1, rate=10)
+		proposal.get_items()
+		self.assertEqual((proposal.items[0].qty, proposal.items[0].suggested_qty), (4, 5))
+
+		# No longer below its reorder level: an untouched row goes, a changed one stays
+		proposal.items[0].qty = proposal.items[0].proposed_qty
+		make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=10, rate=10)
+		frappe.clear_messages()
+		proposal.get_items()
+		self.assertEqual([d.item_code for d in proposal.items], [SLOW_ITEM])
+		self.assertIn("1 removed", str(frappe.message_log))
+
+	def test_items_already_covered(self):
+		proposal = make_proposal()
+		proposal.insert()
+
+		# Ordered elsewhere since: suggested drops to 0 on submit, and it says so
+		make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=10, rate=10)
+		frappe.clear_messages()
+		proposal.submit()
+		self.assertIn("Items Already Covered", str(frappe.message_log))
+
+	def test_material_request_error(self):
+		proposal = make_proposal()
+		proposal.insert()
+
+		frappe.db.set_value("Item", FAST_ITEM, "is_purchase_item", 0)
+		frappe.clear_document_cache("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+		self.assertRaisesRegex(frappe.ValidationError, "Couldn't create the Purchase Material Request", proposal.submit)
+
+	def test_item_added_by_hand(self):
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 2})
+		proposal.append("items", {"item_code": "_Test Item", "qty": 1})
+		proposal.insert()
+
+		slow, other = proposal.items
+		# Slow has a plan but nothing to order: the qty entered is kept
+		self.assertEqual((slow.movement_class, slow.reorder_status, slow.suggested_qty, slow.qty, slow.amount),
+			("Slow", "Excess", 0, 2, 4000))
+		# No plan in this area: no levels, the policy's lead time
+		self.assertEqual((other.item_reorder_plan, other.reorder_level, other.lead_time_days), (None, 0, 30))
+
+		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 1})
+		self.assertRaisesRegex(frappe.ValidationError, "listed more than once", proposal.save)
+
+		proposal.reload()
+		proposal.items[1].dismiss = 1
+		self.assertRaisesRegex(frappe.ValidationError, "no reorder plan in this area to dismiss", proposal.save)
+
+	def test_submit(self):
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": FAST_ITEM, "qty": 5})
+		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 1, "material_request_type": "Material Transfer"})
+		proposal.append("items", {"item_code": "_Test Item", "qty": 0})
+		proposal.remarks = "Weekly order"
+		proposal.insert()
+		proposal.submit()
+
+		requests = {d.material_request_type: d for d in frappe.get_all("Material Request",
+			filters={"reorder_proposal": proposal.name},
+			fields=["name", "material_request_type", "docstatus", "set_warehouse", "schedule_date", "remarks"])}
+		self.assertEqual({d.remarks for d in requests.values()}, {"Weekly order"})
+		self.assertEqual(set(requests), {"Purchase", "Material Transfer"})
+
+		purchase = requests["Purchase"]
+		self.assertEqual((purchase.docstatus, purchase.set_warehouse, str(purchase.schedule_date)), (1, WAREHOUSE, add_days(nowdate(), 30)))
+		self.assertEqual(frappe.get_all("Material Request Item", filters={"parent": purchase.name}, pluck="item_code"), [FAST_ITEM])
+		# A transfer waits for the user to pick the source warehouse
+		self.assertEqual(requests["Material Transfer"].docstatus, 0)
+
+		self.assertEqual([d.material_request for d in proposal.items],
+			[purchase.name, requests["Material Transfer"].name, None])
+
+		# Ordered: Fast is no longer below its reorder level
+		self.assertEqual(make_proposal().items, [])
+
+	def test_transfer_request(self):
+		proposal = make_proposal()
+		proposal.items[0].material_request_type = "Material Transfer"
+		proposal.insert()
+		proposal.submit()
+		request = proposal.items[0].material_request
+		self.assertEqual(frappe.db.get_value("Material Request", request, "docstatus"), 0)
+
+		# A draft request isn't in projected qty: left out, and said so
+		frappe.clear_messages()
+		self.assertEqual(make_proposal().items, [])
+		self.assertIn("1 in draft Material Requests", str(frappe.message_log))
+
+		# Cancelling the proposal deletes the draft it made
+		proposal.cancel()
+		self.assertFalse(frappe.db.exists("Material Request", request))
+		self.assertIsNone(frappe.db.get_value("Reorder Proposal Item", proposal.items[0].name, "material_request"))
+		self.assertEqual([d.item_code for d in make_proposal().items], [FAST_ITEM])
+
+	def test_dismiss(self):
+		proposal = make_proposal()
+		proposal.items[0].dismiss = 1
+		proposal.insert()
+		self.assertEqual(proposal.total_value, 0)
+		proposal.submit()
+
+		self.assertFalse(frappe.get_all("Material Request", filters={"reorder_proposal": proposal.name}))
+		plan = proposal.items[0].item_reorder_plan
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, "dismissed_until_movement"), 1)
+
+		# Left out, and said so
+		frappe.clear_messages()
+		self.assertEqual(make_proposal().items, [])
+		self.assertIn("left out: 1 dismissed", str(frappe.message_log))
+
+		# A customer's return after the dismissal isn't demand: still out
+		delivery = create_delivery_note(item_code=FAST_ITEM, warehouse=WAREHOUSE, qty=1, posting_date=add_days(nowdate(), -1))
+		make_sales_return(delivery.name).submit()
+		self.assertEqual(make_proposal().items, [])
+
+		# Taken out again after the dismissal: back in, and ordering it clears the dismissal
+		make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=1)
+		reorder = make_proposal()
+		self.assertEqual([d.item_code for d in reorder.items], [FAST_ITEM])
+		reorder.insert()
+		reorder.submit()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, "dismissed_until_movement"), 0)
+
+		proposal.cancel()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]), (0, None))
+
+	def test_customer_provided(self):
+		frappe.db.set_value("Item", FAST_ITEM, "default_material_request_type", "Customer Provided")
+		frappe.clear_document_cache("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+		self.assertEqual(make_proposal().items, [])
+
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
+		self.assertRaisesRegex(frappe.ValidationError, "provided by the customer", proposal.insert)
+
+	def test_item_details_permission(self):
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertRaises(frappe.PermissionError, get_item_details_for_form, {"reorder_area": AREA}, FAST_ITEM)
+
+
+def make_proposal(get_items=True):
+	proposal = frappe.new_doc("Reorder Proposal")
+	proposal.reorder_area = AREA
+	if get_items:
+		proposal.get_items()
+	return proposal
