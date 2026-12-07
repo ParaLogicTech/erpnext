@@ -240,11 +240,10 @@ def get_condition_cache_key(filters_cache_key, item, transaction):
 	if isinstance(transaction, Document):
 		return None
 
-	# conditions get the cached Item for an item code, so both give the same key
-	if isinstance(item, str):
-		item = frappe.get_cached_doc("Item", item)
+	# An item code and an Item are keyed by name: conditions get the cached Item, which doesn't change within a block.
+	# A dict is kept whole: it may hold only some of the Item's fields.
 	if isinstance(item, Document):
-		item = item.as_dict()
+		item = item.name
 
 	try:
 		return frappe.as_json(
