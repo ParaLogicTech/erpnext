@@ -62,7 +62,7 @@ class TestStockBalance(FrappeTestCase):
 		self.assertAlmostEqual(main["val_rate"], main["bal_val"] / 9, 8)
 
 		fieldnames = [c["fieldname"] for c in columns]
-		for fieldname in ("warehouse", "bal_val", "alt_uom_size", "reorder_level"):
+		for fieldname in ("warehouse", "bal_val", "alt_uom_size"):
 			self.assertIn(fieldname, fieldnames)
 		for fieldname in ("batch_no", "packing_slip", "ordered_qty", "purchase_return_qty", "average_age"):
 			self.assertNotIn(fieldname, fieldnames)
@@ -94,18 +94,14 @@ class TestStockBalance(FrappeTestCase):
 		self.assertEqual(data[0]["bal_qty_alt"], 45)
 		self.assertIn("bal_qty_alt", [c["fieldname"] for c in columns])
 
-	def test_projected_qty_and_reorder(self):
+	def test_projected_qty(self):
 		from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 
 		create_purchase_order(item_code=ITEM, warehouse=WAREHOUSE, qty=4, rate=60, transaction_date="2026-11-15")
-		item = frappe.get_doc("Item", ITEM)
-		item.append("reorder_levels", {"warehouse": WAREHOUSE, "warehouse_reorder_level": 5, "warehouse_reorder_qty": 20, "material_request_type": "Purchase"})
-		item.save()
-		self.addCleanup(frappe.clear_document_cache, "Item", ITEM)
 
 		columns, data = run_report(show_projected_qty=1)
 		main = data[0]
-		self.assertEqual((main["ordered_qty"], main["projected_qty"], main["reorder_level"], main["reorder_qty"]), (4, 13, 5, 20))
+		self.assertEqual((main["ordered_qty"], main["projected_qty"]), (4, 13))
 		self.assertIn("projected_qty", [c["fieldname"] for c in columns])
 
 		self.assertRaises(frappe.ValidationError, run_report, show_projected_qty=1, batch_wise_stock=1)

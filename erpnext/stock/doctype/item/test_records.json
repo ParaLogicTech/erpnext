@@ -21,14 +21,6 @@
     "selling_cost_center": "_Test Cost Center - _TC",
     "income_account": "Sales - _TC"
   }],
-  "reorder_levels": [
-   {
-    "material_request_type": "Purchase",
-    "warehouse": "_Test Warehouse - _TC",
-    "warehouse_reorder_level": 20,
-    "warehouse_reorder_qty": 20
-   }
-  ],
   "uom_conversion_graph": [
     {
       "from_qty": 10.0,
@@ -299,14 +291,6 @@
 	  }
   ],
   "apply_warehouse_wise_reorder_level": 1,
-  "reorder_levels": [
-      {
-       "material_request_type": "Purchase",
-       "warehouse": "_Test Warehouse - _TC",
-       "warehouse_reorder_level": 20,
-       "warehouse_reorder_qty": 20
-      }
-  ],
   "show_in_website": 1
  },
  {
@@ -330,15 +314,6 @@
     "selling_cost_center": "_Test Cost Center - _TC",
     "income_account": "Sales - _TC"
   }],
-  "reorder_levels": [
-   {
-	"warehouse_group": "_Test Warehouse Group - _TC",
-    "material_request_type": "Purchase",
-    "warehouse": "_Test Warehouse Group-C1 - _TC",
-    "warehouse_reorder_level": 20,
-    "warehouse_reorder_qty": 20
-   }
-  ],
   "stock_uom": "_Test UOM",
   "show_in_website": 1,
   "website_warehouse": "_Test Warehouse Group-C1 - _TC"

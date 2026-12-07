@@ -463,14 +463,6 @@ class Company(NestedSet):
 		for doctype in ["Mode of Payment Account", "Item Default Rule"]:
 			frappe.db.sql("delete from `tab{0}` where company = %s".format(doctype), self.name)
 
-		# clear default accounts, warehouses from item
-		warehouses = frappe.db.sql_list("select name from tabWarehouse where company=%s", self.name)
-		if warehouses:
-			frappe.db.sql("""
-				delete from `tabItem Reorder`
-				where warehouse in %s
-			""", [warehouses])
-
 		# reset default company
 		frappe.db.sql("""
 			update `tabSingles`

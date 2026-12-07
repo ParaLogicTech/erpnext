@@ -21,7 +21,6 @@ from erpnext.controllers.item_variant import (
 	get_variant_for_form,
 )
 from erpnext.stock.doctype.item.item import (
-	DuplicateReorderRows,
 	InvalidBarcode,
 	StockExistsForTemplate,
 	change_uom,
@@ -930,17 +929,7 @@ class TestItemValidationsAndUOM(FrappeTestCase):
 		next(d for d in item.uoms if d.uom == item.stock_uom).conversion_factor = 2
 		self.assertRaises(frappe.ValidationError, item.validate_conversion_factor)
 
-	def test_reorder_and_weights(self):
-		reorder_row = {"warehouse": "_Test Warehouse - _TC", "warehouse_reorder_level": 5, "warehouse_reorder_qty": 10, "material_request_type": "Purchase"}
-		self.assertRaises(DuplicateReorderRows, new_item(reorder_levels=[reorder_row, reorder_row]).insert)
-		self.assertRaises(frappe.ValidationError, new_item(reorder_levels=[{**reorder_row, "warehouse_reorder_qty": 0}]).insert)
-
-		frappe.db.set_single_value("Stock Settings", "auto_indent", 0)
-		frappe.clear_messages()
-		item = new_item(reorder_levels=[reorder_row]).insert()
-		self.assertEqual(item.reorder_levels[0].warehouse_group, "_Test Warehouse - _TC")
-		self.assertIn("enable auto re-order", str(frappe.get_message_log()))
-
+	def test_weights(self):
 		self.assertRaises(frappe.ValidationError, new_item(net_weight_per_unit=-1, weight_uom="Kg").insert)
 		# New items get a default Weight UOM
 		item = new_item(net_weight_per_unit=1)

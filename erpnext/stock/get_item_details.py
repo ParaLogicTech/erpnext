@@ -245,9 +245,6 @@ def get_basic_details(args, item, overwrite_warehouse=True):
 	if not item:
 		item = frappe.get_cached_doc("Item", args.get("item_code"))
 
-	if item.variant_of:
-		item.update_template_tables()
-
 	warehouse = get_default_warehouse(item, args, overwrite_warehouse)
 	rejected_warehouse = get_default_rejected_warehouse(item, args)
 	force_default_warehouse = get_force_default_warehouse(item, args)
