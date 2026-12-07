@@ -261,11 +261,15 @@ def evaluate_item_default_rule_condition(rule, item=None, transaction=None):
 
 	if isinstance(item, str):
 		item = frappe.get_cached_doc("Item", item)
-	elif isinstance(item, Document):
-		item = frappe.copy_doc(item)
 
-	doc = frappe.copy_doc(transaction) if isinstance(transaction, Document) else None
-	args = transaction.as_dict() if doc else frappe._dict(transaction or {})
+	# the item and transaction are passed as they are, as for Pricing Rule conditions
+	doc = transaction if isinstance(transaction, Document) else None
+	if doc:
+		args = transaction.as_dict()
+	elif isinstance(transaction, frappe._dict):
+		args = transaction
+	else:
+		args = frappe._dict(transaction or {})
 
 	eval_globals = get_safe_globals()
 	context = frappe._dict({

@@ -17,6 +17,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 
 CONDITION_ITEM = "_Test Item Default Rule Condition"
 CONDITION_WAREHOUSE = "_Test Warehouse 1 - _TC"
+ITEM_CODE_CONDITION_ITEM = "_Test Item Default Rule Item Code Condition"
 
 
 class TestItemDefaultRule(FrappeTestCase):
@@ -24,16 +25,11 @@ class TestItemDefaultRule(FrappeTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 
-		make_item(CONDITION_ITEM, {"is_stock_item": 0})
-		if not frappe.db.exists("Item Default Rule", CONDITION_ITEM):
-			frappe.get_doc({
-				"doctype": "Item Default Rule",
-				"item_default_rule_name": CONDITION_ITEM,
-				"item_code": CONDITION_ITEM,
-				"company": "_Test Company",
-				"condition": "not args.get('project')",
-				"default_warehouse": CONDITION_WAREHOUSE,
-			}).insert()
+		make_condition_rule(CONDITION_ITEM, "not args.get('project')")
+		make_condition_rule(
+			ITEM_CODE_CONDITION_ITEM,
+			f"item_code == '{ITEM_CODE_CONDITION_ITEM}' and item.name == '{ITEM_CODE_CONDITION_ITEM}'",
+		)
 
 	def test_filter_sort_without_a_required_filter(self):
 		# A required filter that isn't in filter_sort goes last
@@ -94,6 +90,26 @@ class TestItemDefaultRule(FrappeTestCase):
 			get_condition_warehouse(CONDITION_ITEM, transaction)
 
 		self.assertEqual(evaluations(), 1)
+
+	def test_condition_sees_item_code_for_item_code_and_item(self):
+		transaction = frappe._dict(company="_Test Company")
+		item = frappe.get_cached_doc("Item", ITEM_CODE_CONDITION_ITEM)
+
+		self.assertEqual(get_condition_warehouse(ITEM_CODE_CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
+		self.assertEqual(get_condition_warehouse(item, transaction), CONDITION_WAREHOUSE)
+
+
+def make_condition_rule(item_code, condition):
+	make_item(item_code, {"is_stock_item": 0})
+	if not frappe.db.exists("Item Default Rule", item_code):
+		frappe.get_doc({
+			"doctype": "Item Default Rule",
+			"item_default_rule_name": item_code,
+			"item_code": item_code,
+			"company": "_Test Company",
+			"condition": condition,
+			"default_warehouse": CONDITION_WAREHOUSE,
+		}).insert()
 
 
 def get_condition_warehouse(item, transaction):
