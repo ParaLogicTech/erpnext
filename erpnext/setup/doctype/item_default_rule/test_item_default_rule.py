@@ -14,8 +14,10 @@ from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	item_default_values_cache,
 )
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.get_item_details import get_item_details
 
 CONDITION_ITEM = "_Test Item Default Rule Condition"
+DOC_CONDITION_ITEM = "_Test Item Default Rule Document Condition"
 CONDITION_WAREHOUSE = "_Test Warehouse 1 - _TC"
 ITEM_CODE_CONDITION_ITEM = "_Test Item Default Rule Item Code Condition"
 
@@ -30,6 +32,8 @@ class TestItemDefaultRule(FrappeTestCase):
 			ITEM_CODE_CONDITION_ITEM,
 			f"item_code == '{ITEM_CODE_CONDITION_ITEM}' and item.name == '{ITEM_CODE_CONDITION_ITEM}'",
 		)
+		# is_new() is a Document method, so the condition fails if doc is a dict copy
+		make_condition_rule(DOC_CONDITION_ITEM, "doc.is_new() and args.get('customer') == '_Test Customer'")
 
 	def test_filter_sort_without_a_required_filter(self):
 		# A required filter that isn't in filter_sort goes last
@@ -110,6 +114,37 @@ class TestItemDefaultRule(FrappeTestCase):
 		# Asked for the warehouse, the same as without a field
 		self.assertEqual(get_item_default_values(CONDITION_ITEM, transaction, fieldname="default_warehouse")
 			.get("default_warehouse"), CONDITION_WAREHOUSE)
+
+	def test_get_item_details_reuses_condition_values(self):
+		args = {
+			"item_code": CONDITION_ITEM,
+			"company": "_Test Company",
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"currency": "_Test Currency",
+			"conversion_rate": 1,
+		}
+
+		with count_condition_evaluations() as cached_evaluations:
+			cached = get_item_details(args.copy())
+		# the same function without the cache block
+		with count_condition_evaluations() as uncached_evaluations:
+			uncached = get_item_details.__wrapped__(args.copy())
+
+		self.assertEqual(cached.warehouse, CONDITION_WAREHOUSE)
+		self.assertEqual(cached, uncached)
+		self.assertLess(cached_evaluations(), uncached_evaluations())
+
+	def test_condition_gets_document_transaction_as_it_is(self):
+		doc = frappe.new_doc("Sales Order")
+		doc.update({"company": "_Test Company", "customer": "_Test Customer"})
+
+		with count_condition_evaluations() as evaluations, item_default_values_cache():
+			self.assertEqual(get_condition_warehouse(DOC_CONDITION_ITEM, doc), CONDITION_WAREHOUSE)
+			# a Document transaction isn't cached
+			self.assertEqual(get_condition_warehouse(DOC_CONDITION_ITEM, doc), CONDITION_WAREHOUSE)
+
+		self.assertEqual(evaluations(), 2)
 
 
 def make_condition_rule(item_code, condition):
