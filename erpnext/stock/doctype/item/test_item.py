@@ -169,6 +169,51 @@ class TestItem(FrappeTestCase):
 		for key, value in to_check.items():
 			self.assertEqual(value, details.get(key))
 
+	def test_item_changes_update_reorder_plans(self):
+		from erpnext.stock.reorder.test_planning import AREA, FAST_ITEM, POLICY, make_reorder_setup
+
+		make_reorder_setup()
+		frappe.db.savepoint("before_test_item_reorder_plan")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_plan")
+		frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": FAST_ITEM, "reorder_area": AREA,
+			"reorder_policy": POLICY}).insert()
+
+		# Name, group and brand follow the item between monthly calculations, as on Item Prices
+		item = frappe.get_doc("Item", FAST_ITEM)
+		item.item_name = "_Test Reorder Item Fast Renamed"
+		item.brand = "_Test Brand"
+		item.save()
+
+		plan = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA},
+			["item_name", "item_group", "brand"], as_dict=1)
+		self.assertEqual((plan.item_name, plan.item_group, plan.brand),
+			("_Test Reorder Item Fast Renamed", item.item_group, "_Test Brand"))
+
+	def test_item_deletion_and_merging_with_reorder_plans(self):
+		from erpnext.stock.reorder.test_planning import AREA, POLICY, make_reorder_setup
+
+		make_reorder_setup()
+		frappe.db.savepoint("before_test_item_reorder_plan_cleanup")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_plan_cleanup")
+
+		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2"):
+			create_item(item_code)
+		# Without the default rule create_item adds, which would itself block deleting the item
+		frappe.get_doc({"doctype": "Item", "item_code": "_Test Reorder Delete", "item_group": "_Test Item Group",
+			"stock_uom": "Nos"}).insert()
+		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2", "_Test Reorder Delete"):
+			frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": item_code, "reorder_area": AREA,
+				"reorder_policy": POLICY}).insert()
+
+		# Both items have a plan in the area: the merged item keeps its own, to be recalculated
+		rename_doc("Item", "_Test Reorder Merge 1", "_Test Reorder Merge 2", merge=True)
+		self.assertEqual(frappe.get_all("Item Reorder Plan", filters={"reorder_area": AREA,
+			"item_code": ["in", ["_Test Reorder Merge 1", "_Test Reorder Merge 2"]]}, pluck="item_code"),
+			["_Test Reorder Merge 2"])
+
+		frappe.delete_doc("Item", "_Test Reorder Delete")
+		self.assertFalse(frappe.db.exists("Item Reorder Plan", {"item_code": "_Test Reorder Delete"}))
+
 	def test_item_tax_template(self):
 		expected_item_tax_template = [
 			{"item_code": "_Test Item With Item Tax Template", "tax_category": "",

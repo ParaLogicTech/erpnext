@@ -133,6 +133,7 @@ class Item(Document):
 	def on_update(self):
 		self.update_variants()
 		self.update_item_price()
+		self.update_item_reorder_plan()
 		self.update_serial_no()
 		self.update_vehicle()
 
@@ -396,6 +397,12 @@ class Item(Document):
 			where item_code=%s
 		""", (self.item_name, self.item_group, self.brand, self.name))
 
+	def update_item_reorder_plan(self):
+		frappe.db.sql("""
+			update `tabItem Reorder Plan` set item_name=%s, item_group=%s, brand=%s
+			where item_code=%s
+		""", (self.item_name, self.item_group, self.brand, self.name))
+
 	def update_serial_no(self):
 		if self.has_serial_no:
 			frappe.db.sql("update `tabSerial No` set item_name=%s, item_group=%s, brand=%s where item_code=%s",
@@ -413,6 +420,7 @@ class Item(Document):
 	def on_trash(self):
 		frappe.db.sql("""delete from tabBin where item_code=%s""", self.name)
 		frappe.db.sql("delete from `tabItem Price` where item_code=%s", self.name)
+		frappe.db.delete("Item Reorder Plan", {"item_code": self.name})
 		for variant_of in frappe.get_all("Item", filters={"variant_of": self.name}):
 			frappe.delete_doc("Item", variant_of.name)
 
@@ -429,6 +437,9 @@ class Item(Document):
 			if new_properties != [cstr(self.get(fld)) for fld in self.get_cant_change_fields()]:
 				frappe.throw(_("To merge, following properties must be same for both items")
 									+ ": \n" + ", ".join([self.meta.get_label(fld) for fld in self.get_cant_change_fields()]))
+
+			# Plans are unique per item and area: the merged item's plans are recalculated from both items' demand
+			frappe.db.delete("Item Reorder Plan", {"item_code": old_name})
 
 	def after_rename(self, old_name, new_name, merge):
 		if merge:
