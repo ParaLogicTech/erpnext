@@ -98,6 +98,19 @@ class TestItemDefaultRule(FrappeTestCase):
 		self.assertEqual(get_condition_warehouse(ITEM_CODE_CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
 		self.assertEqual(get_condition_warehouse(item, transaction), CONDITION_WAREHOUSE)
 
+	def test_only_rules_setting_the_field(self):
+		transaction = frappe._dict(company="_Test Company")
+
+		# The item's only rule sets a warehouse, with a condition: asked for a supplier, it isn't evaluated
+		with count_condition_evaluations() as evaluations:
+			self.assertIsNone(get_item_default_values(CONDITION_ITEM, transaction, fieldname="default_supplier")
+				.get("default_supplier"))
+		self.assertEqual(evaluations(), 0)
+
+		# Asked for the warehouse, the same as without a field
+		self.assertEqual(get_item_default_values(CONDITION_ITEM, transaction, fieldname="default_warehouse")
+			.get("default_warehouse"), CONDITION_WAREHOUSE)
+
 
 def make_condition_rule(item_code, condition):
 	make_item(item_code, {"is_stock_item": 0})
