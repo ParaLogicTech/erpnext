@@ -1,6 +1,8 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+from contextlib import contextmanager
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -181,11 +183,25 @@ def get_default_values_for_filters(filters, item=None, transaction=None, cache=T
 
 	# conditions depend on the transaction, so values cannot be cached by filters alone
 	if any(cstr(rule.get("condition")).strip() for rule in applicable_rules):
+		condition_cache = getattr(frappe.local, "item_default_values_condition_cache", None) if cache else None
+		condition_cache_key = (
+			get_condition_cache_key(cache_key, item, transaction)
+			if condition_cache is not None
+			else None
+		)
+		if condition_cache_key and condition_cache_key in condition_cache:
+			return condition_cache[condition_cache_key]
+
 		applicable_rules = [
 			rule for rule in applicable_rules
 			if evaluate_item_default_rule_condition(rule, item=item, transaction=transaction)
 		]
-		return values_generator()
+		values = values_generator()
+
+		if condition_cache_key:
+			condition_cache[condition_cache_key] = values
+
+		return values
 	elif cache:
 		return frappe.local_cache("get_item_default_rule_values_for_filters", cache_key, values_generator)
 	else:
@@ -196,6 +212,47 @@ def get_filters_cache_key(filters):
 	return frappe.as_json(filters, indent=None, separators=(",", ":"))
 
 
+@contextmanager
+def item_default_values_cache():
+	"""Reuse values from rules with a condition within this block.
+
+	A condition can read the item, the transaction and the user, so values are reused only while all of them are
+	unchanged. The block should be short (e.g. one get_item_details call), since a condition can also read data
+	that changes later in the request.
+	"""
+	if getattr(frappe.local, "item_default_values_condition_cache", None) is not None:
+		# already inside an outer block
+		yield
+		return
+
+	frappe.local.item_default_values_condition_cache = {}
+	try:
+		yield
+	finally:
+		frappe.local.item_default_values_condition_cache = None
+
+
+def get_condition_cache_key(filters_cache_key, item, transaction):
+	# a Document transaction would have to be serialized with all its rows on every lookup
+	if isinstance(transaction, Document):
+		return None
+
+	# conditions get the cached Item for an item code, so both give the same key
+	if isinstance(item, str):
+		item = frappe.get_cached_doc("Item", item)
+	if isinstance(item, Document):
+		item = item.as_dict()
+
+	try:
+		return frappe.as_json(
+			[filters_cache_key, item, transaction, frappe.session.user],
+			indent=None,
+			separators=(",", ":"),
+		)
+	except TypeError:
+		return None
+
+
 def evaluate_item_default_rule_condition(rule, item=None, transaction=None):
 	from frappe.utils.safe_exec import get_safe_globals
 
@@ -204,10 +261,9 @@ def evaluate_item_default_rule_condition(rule, item=None, transaction=None):
 
 	if isinstance(item, str):
 		item = frappe.get_cached_doc("Item", item)
-	elif isinstance(item, Document):
-		item = frappe.copy_doc(item)
 
-	doc = frappe.copy_doc(transaction) if isinstance(transaction, Document) else None
+	# the item and transaction document are passed as they are, as for Pricing Rule conditions
+	doc = transaction if isinstance(transaction, Document) else None
 	args = transaction.as_dict() if doc else frappe._dict(transaction or {})
 
 	eval_globals = get_safe_globals()
@@ -250,9 +306,11 @@ def get_default_values_dict(applicable_rules, filter_sort=None):
 
 		return tuple([-no_of_matches] + filter_precedences)
 
+	filter_fields = get_filter_fields()
+
 	# sort: more matches first, precendent filters first
 	if not filter_sort:
-		filter_sort = get_filter_fields()
+		filter_sort = filter_fields
 
 	applicable_rules = sorted(applicable_rules, key=lambda d: sorting_function(d))
 
@@ -262,7 +320,7 @@ def get_default_values_dict(applicable_rules, filter_sort=None):
 		for fieldname, value in rule.items():
 			if fieldname in ("item_default_rule_name", "condition"):
 				continue
-			if fieldname in get_filter_fields():
+			if fieldname in filter_fields:
 				continue
 
 			df = rule_meta.get_field(fieldname)
