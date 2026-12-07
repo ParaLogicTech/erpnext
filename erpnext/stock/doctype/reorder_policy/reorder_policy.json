@@ -93,15 +93,15 @@
    "reqd": 1
   },
   {
-   "description": "Months of stock above the reorder level, by valuation rate",
+   "description": "Months of stock to order above the reorder level, by the item's valuation rate: cheap items are stocked longer and ordered less often",
    "fieldname": "section_break_coverage",
    "fieldtype": "Section Break",
-   "label": "Coverage by Unit Cost"
+   "label": "Extra Cover by Unit Cost"
   },
   {
    "fieldname": "coverage",
    "fieldtype": "Table",
-   "label": "Coverage",
+   "label": "Extra Cover",
    "options": "Reorder Policy Coverage",
    "reqd": 1
   },
@@ -120,7 +120,7 @@
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-06 22:27:31.578026",
+ "modified": "2026-12-07 17:15:06.310932",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Policy",

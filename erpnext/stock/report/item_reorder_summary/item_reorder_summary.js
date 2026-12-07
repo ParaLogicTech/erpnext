@@ -96,6 +96,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 					"Backorder": "orange",
 					"Out of Stock": "red",
 					"Low Stock": "orange",
+					"On Order": "blue",
 					"OK": "green",
 					"Excess": "purple",
 					"No Rate": "red",

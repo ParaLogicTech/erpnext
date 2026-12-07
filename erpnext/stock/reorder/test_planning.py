@@ -13,6 +13,7 @@ from erpnext.stock.reorder.planning import (
 	get_demand_period,
 	get_forecast,
 	get_lead_time,
+	get_purchase_pack,
 	set_levels,
 )
 
@@ -63,23 +64,59 @@ class TestReorderPlanning(FrappeTestCase):
 		area = frappe._dict(order_cycle_days=15)
 
 		# 30 days lead time + 15 days cycle = 1.5 months: 2 x 1.5 + safety 1 = 4, plus 2 months' cover
-		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, coverage_months=2), self.policy, fast, area)
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, extra_cover_months=2), self.policy, fast, area)
 		self.assertEqual((plan.safety_stock, plan.reorder_level, plan.max_level), (1, 4, 8))
+		# The max level lasts 4 months at 2 a month
+		self.assertEqual(plan.target_cover_months, 4)
 
 		# Rounded up: 1.1 x 1.5 + 0.55 = 2.2
-		plan = set_levels(frappe._dict(forecast=1.1, lead_time_days=30, coverage_months=1), self.policy, fast, area)
+		plan = set_levels(frappe._dict(forecast=1.1, lead_time_days=30, extra_cover_months=1), self.policy, fast, area)
 		self.assertEqual(plan.reorder_level, 3)
 		# The cover is rounded normally: 1.1 months' usage is 1 unit
 		self.assertEqual(plan.max_level, 4)
 
 		# Below half a unit: no levels, unless the class keeps a minimum
 		slow = frappe._dict(safety_factor=0, keep_min_reorder_level=0)
-		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, coverage_months=1), self.policy, slow, area)
-		self.assertEqual((plan.reorder_level, plan.max_level), (0, 0))
+		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
+		self.assertEqual((plan.reorder_level, plan.max_level, plan.target_cover_months), (0, 0, 0))
 
 		slow.keep_min_reorder_level = 1
-		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, coverage_months=1), self.policy, slow, area)
-		self.assertEqual((plan.reorder_level, plan.max_level), (1, 1))
+		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
+		self.assertEqual((plan.reorder_level, plan.max_level, plan.target_cover_months), (1, 1, 3.3))
+
+		# A forecast that shows as 0 gives no cover, not thousands of months
+		plan = set_levels(frappe._dict(forecast=0.00003, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
+		self.assertEqual((plan.max_level, plan.target_cover_months), (1, 0))
+
+	def test_levels_in_packs(self):
+		fast = frappe._dict(safety_factor=0.5, keep_min_reorder_level=1)
+		area = frappe._dict(order_cycle_days=15)
+
+		# In half-unit packs: 2.2 is 4.4 packs, up to 5 (2.5); 1.1 months' cover is 2.2 packs, rounded to 2 (1)
+		plan = set_levels(frappe._dict(forecast=1.1, lead_time_days=30, extra_cover_months=1), self.policy, fast, area,
+			pack=0.5)
+		self.assertEqual((plan.reorder_level, plan.max_level), (2.5, 3.5))
+
+		# The minimum is one pack, not one stock unit
+		plan = set_levels(frappe._dict(forecast=0.005, lead_time_days=5, extra_cover_months=0.25), self.policy, fast,
+			area, pack=0.5)
+		self.assertEqual((plan.reorder_level, plan.max_level), (0.5, 0.5))
+
+	def test_purchase_pack(self):
+		item = frappe.get_doc("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+		frappe.db.set_value("UOM", "Box", "must_be_whole_number", 0)
+
+		def get_pack(from_qty, to_qty):
+			item.set("uom_conversion_graph", [{"from_uom": "Box", "from_qty": from_qty, "to_uom": "Nos", "to_qty": to_qty}])
+			item.purchase_uom = "Box"
+			item.save()
+			return get_purchase_pack(frappe._dict(name=item.name, stock_uom=item.stock_uom, purchase_uom="Box"))
+
+		# A box of half a unit is a pack, even if its UOM allows fractions: levels in half units
+		self.assertEqual(get_pack(2, 1), 0.5)
+		# A box of 4 units: levels stay in units, orders are rounded to boxes
+		self.assertEqual(get_pack(1, 4), 1)
 
 	def test_lead_time(self):
 		supplier = frappe.get_doc("Supplier", "_Test Supplier")
@@ -141,7 +178,7 @@ class TestReorderPlanning(FrappeTestCase):
 		slow = plans[SLOW_ITEM]
 		self.assertEqual((slow.picks_12m, slow.m01, slow.m04, slow.m07), (3, 1, 1, 1))
 		# Under half a unit over 1.5 months: no levels. Over 1000 a unit: 1 month's cover
-		self.assertEqual((slow.movement_class, slow.forecast, slow.reorder_level, slow.coverage_months), ("Slow", 0.3, 0, 1))
+		self.assertEqual((slow.movement_class, slow.forecast, slow.reorder_level, slow.extra_cover_months), ("Slow", 0.3, 0, 1))
 
 		self.assertEqual(plans[NEW_ITEM].movement_class, "New")
 
@@ -184,8 +221,8 @@ def make_reorder_setup():
 					"keep_min_reorder_level": 1},
 			],
 			"coverage": [
-				{"unit_cost_from": 0, "coverage_months": 2},
-				{"unit_cost_from": 1000, "coverage_months": 1},
+				{"unit_cost_from": 0, "extra_cover_months": 2},
+				{"unit_cost_from": 1000, "extra_cover_months": 1},
 			],
 		}).insert()
 

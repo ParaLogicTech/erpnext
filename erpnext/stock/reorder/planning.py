@@ -2,12 +2,14 @@ import math
 
 import frappe
 from frappe import _
+from frappe.model.meta import get_field_precision
 from frappe.utils import add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime
 
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
 	get_item_filter_fields,
 )
+from erpnext.stock.get_item_details import get_conversion_factor
 
 FIXED_NEW = "New"
 FIXED_INACTIVE = "Inactive"
@@ -43,8 +45,8 @@ PLAN_FIELDS = (
 	+ [f"m{i:02}" for i in range(1, MONTHS + 1)]
 	+ [f"p{i:02}" for i in range(1, MONTHS + 1)]
 	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier",
-		"default_supplier_name", "valuation_rate", "coverage_months", "safety_stock",
-		"reorder_level", "max_level", "calculated_on", "dismissed_until_movement", "dismissed_on"]
+		"default_supplier_name", "valuation_rate", "extra_cover_months", "safety_stock",
+		"reorder_level", "max_level", "target_cover_months", "calculated_on", "dismissed_until_movement", "dismissed_on"]
 )
 
 
@@ -215,7 +217,7 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	# Item and supplier properties, shown for every class
 	plan.default_supplier = get_default_supplier(item, area.company)
 	plan.lead_time_days, plan.lead_time_source = get_lead_time(item, plan.default_supplier, policy)
-	plan.coverage_months = policy.get_coverage_months(plan.valuation_rate)
+	plan.extra_cover_months = policy.get_extra_cover_months(plan.valuation_rate)
 
 	# Closed months the item has been stocked in this area
 	life_months = MONTHS
@@ -245,24 +247,31 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	if not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0:
 		return set_no_levels(plan, keep_forecast=True)
 
-	set_levels(plan, policy, policy_class, area)
+	set_levels(plan, policy, policy_class, area, pack=get_purchase_pack(item))
 	return plan
 
 
-def set_levels(plan, policy, policy_class, area):
+def set_levels(plan, policy, policy_class, area, pack=1):
+	"""Levels in whole packs of stock qty: whole stock units, or whole purchase packs smaller than a stock unit"""
 	review_period_months = (cint(plan.lead_time_days) + cint(area.order_cycle_days)) / 30
 	plan.safety_stock = flt(plan.forecast * flt(policy_class.safety_factor), 6)
 
 	reorder_level = plan.forecast * review_period_months + plan.safety_stock
-	if reorder_level < 0.5 and not cint(policy_class.keep_min_reorder_level):
+	if reorder_level < 0.5 * pack and not cint(policy_class.keep_min_reorder_level):
 		# Too little demand to hold stock: order only against backorders
 		plan.reorder_level = 0
 		plan.max_level = 0
+		plan.target_cover_months = 0
 		return plan
 
-	plan.reorder_level = math.ceil(flt(reorder_level, 6))
-	# The cover is rounded normally, not up: rounding up adds a whole unit of an expensive item for a few days' cover
-	plan.max_level = plan.reorder_level + flt(plan.forecast * plan.coverage_months, 0, "Commercial Rounding")
+	plan.reorder_level = flt(math.ceil(flt(reorder_level / pack, 6)) * pack, 6)
+	# The cover is rounded normally, not up: rounding up adds a whole pack of an expensive item for a few days' cover
+	extra_cover_packs = flt(plan.forecast * plan.extra_cover_months / pack, 0, "Commercial Rounding")
+	plan.max_level = flt(plan.reorder_level + extra_cover_packs * pack, 6)
+	# The max level in months of demand, to read against the stock cover. 0 for a forecast the form shows as 0:
+	# dividing by it would give a cover of thousands of months.
+	shown_forecast = flt(plan.forecast, get_field_precision(frappe.get_meta("Item Reorder Plan").get_field("forecast")))
+	plan.target_cover_months = flt(plan.max_level / plan.forecast, 1) if shown_forecast > 0 else 0
 	return plan
 
 
@@ -272,6 +281,7 @@ def set_no_levels(plan, keep_forecast=False):
 	plan.safety_stock = 0
 	plan.reorder_level = 0
 	plan.max_level = 0
+	plan.target_cover_months = 0
 	return plan
 
 
@@ -469,8 +479,8 @@ def get_stock(warehouses, item_condition):
 
 def get_item_details(item_codes):
 	fields = {
-		"name", "item_name", "stock_uom", "valuation_rate", "lead_time_days", "default_material_request_type",
-		"default_supplier",
+		"name", "item_name", "stock_uom", "purchase_uom", "valuation_rate", "lead_time_days",
+		"default_material_request_type", "default_supplier",
 	}
 	fields.update(get_item_filter_fields())
 	fields.discard("item_code")
@@ -483,6 +493,17 @@ def get_item_details(item_codes):
 		for d in frappe.get_all("Item", filters={"name": ["in", chunk]}, fields=fields):
 			items[d.name] = d
 	return items
+
+
+def get_purchase_pack(item):
+	"""The purchase UOM in stock qty when it's smaller than a stock unit (a 0.5 Litre Can), else 1. A stock unit can
+	be fractional, a pack can't, whatever its UOM's Must be Whole Number says. Bigger packs don't limit the levels:
+	the proposal rounds orders to them instead."""
+	if not item.get("purchase_uom") or item.purchase_uom == item.stock_uom:
+		return 1
+
+	pack = flt(get_conversion_factor(item.name, item.purchase_uom).conversion_factor)
+	return pack if 0 < pack < 1 else 1
 
 
 def get_first_stocked_dates(item_codes, warehouses):

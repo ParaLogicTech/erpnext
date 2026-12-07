@@ -7,7 +7,7 @@ from frappe.utils import add_days, nowdate
 
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
-from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form
+from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form, get_order_qty
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.reorder.test_planning import (
 	AREA,
@@ -67,6 +67,11 @@ class TestReorderProposal(FrappeTestCase):
 		details = get_item_details_for_form(make_proposal(get_items=False).as_dict(), FAST_ITEM, "Material Transfer")
 		self.assertEqual((details.uom, details.qty), ("Nos", 10))
 
+		# Where the UOM allows fractions: a pack smaller than a unit is still ordered whole, a bigger one isn't
+		frappe.db.set_value("UOM", "Box", "must_be_whole_number", 0)
+		self.assertEqual(get_order_qty(frappe._dict(suggested_qty=0.6, conversion_factor=0.5, uom="Box")), 2)
+		self.assertEqual(get_order_qty(frappe._dict(suggested_qty=5, conversion_factor=4, uom="Box")), 1.25)
+
 	def test_title(self):
 		proposal = make_proposal(get_items=False)
 		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
@@ -118,6 +123,11 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.get_items()
 		self.assertEqual([d.item_code for d in proposal.items], [SLOW_ITEM])
 		self.assertIn("1 removed", str(frappe.message_log))
+
+		# Numbered again: a row added after a removal follows on
+		make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=10)
+		proposal.get_items()
+		self.assertEqual([(d.idx, d.item_code) for d in proposal.items], [(1, SLOW_ITEM), (2, FAST_ITEM)])
 
 	def test_items_already_covered(self):
 		proposal = make_proposal()
@@ -179,18 +189,36 @@ class TestReorderProposal(FrappeTestCase):
 		# A transfer waits for the user to pick the source warehouse
 		self.assertEqual(requests["Material Transfer"].docstatus, 0)
 
-		self.assertEqual([d.material_request for d in proposal.items],
-			[purchase.name, requests["Material Transfer"].name, None])
+		# Each request row links back to its proposal row
+		request_rows = frappe.get_all("Material Request Item", filters={"parent": ["in", [d.name for d in requests.values()]]},
+			fields=["parent", "reorder_proposal_item"], as_list=1)
+		self.assertEqual(set(request_rows),
+			{(purchase.name, proposal.items[0].name), (requests["Material Transfer"].name, proposal.items[1].name)})
 
 		# Ordered: Fast is no longer below its reorder level
 		self.assertEqual(make_proposal().items, [])
+
+	def test_cancel(self):
+		proposal = make_proposal()
+		proposal.insert()
+		proposal.submit()
+		request = frappe.get_doc("Material Request", {"reorder_proposal": proposal.name})
+
+		# The request is cancelled first: the proposal waits for it (a request rolls back the failed cancel)
+		frappe.db.savepoint("before_cancel")
+		self.assertRaises(frappe.LinkExistsError, proposal.cancel)
+		frappe.db.rollback(save_point="before_cancel")
+		request.cancel()
+		proposal.reload()
+		proposal.cancel()
+		self.assertEqual(proposal.docstatus, 2)
 
 	def test_transfer_request(self):
 		proposal = make_proposal()
 		proposal.items[0].material_request_type = "Material Transfer"
 		proposal.insert()
 		proposal.submit()
-		request = proposal.items[0].material_request
+		request = frappe.db.get_value("Material Request", {"reorder_proposal": proposal.name})
 		self.assertEqual(frappe.db.get_value("Material Request", request, "docstatus"), 0)
 
 		# A draft request isn't in projected qty: left out, and said so
@@ -201,7 +229,6 @@ class TestReorderProposal(FrappeTestCase):
 		# Cancelling the proposal deletes the draft it made
 		proposal.cancel()
 		self.assertFalse(frappe.db.exists("Material Request", request))
-		self.assertIsNone(frappe.db.get_value("Reorder Proposal Item", proposal.items[0].name, "material_request"))
 		self.assertEqual([d.item_code for d in make_proposal().items], [FAST_ITEM])
 
 	def test_dismiss(self):

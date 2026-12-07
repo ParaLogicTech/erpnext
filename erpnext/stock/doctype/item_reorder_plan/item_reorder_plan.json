@@ -52,16 +52,17 @@
   "section_break_calculation",
   "lead_time_days",
   "lead_time_source",
+  "extra_cover_months",
   "column_break_supplier",
   "default_supplier",
   "default_supplier_name",
   "column_break_calc",
   "forecast",
   "safety_stock",
-  "coverage_months",
   "column_break_levels",
   "reorder_level",
   "max_level",
+  "target_cover_months",
   "section_break_stock",
   "actual_qty",
   "stock_value",
@@ -76,7 +77,7 @@
   "column_break_stock_3",
   "excess_qty",
   "excess_value",
-  "months_cover",
+  "stock_cover_months",
   "section_break_state",
   "status",
   "dismissed_until_movement",
@@ -397,6 +398,13 @@
    "read_only": 1
   },
   {
+   "description": "Months of stock ordered above the reorder level",
+   "fieldname": "extra_cover_months",
+   "fieldtype": "Float",
+   "label": "Extra Cover (Months)",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_supplier",
    "fieldtype": "Column Break"
   },
@@ -432,12 +440,6 @@
    "read_only": 1
   },
   {
-   "fieldname": "coverage_months",
-   "fieldtype": "Float",
-   "label": "Coverage (Months)",
-   "read_only": 1
-  },
-  {
    "fieldname": "column_break_levels",
    "fieldtype": "Column Break"
   },
@@ -453,6 +455,14 @@
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Max Level",
+   "read_only": 1
+  },
+  {
+   "description": "How long stock at the max level lasts at the forecast",
+   "fieldname": "target_cover_months",
+   "fieldtype": "Float",
+   "label": "Target Cover (Months)",
+   "precision": "1",
    "read_only": 1
   },
   {
@@ -544,10 +554,11 @@
    "read_only": 1
   },
   {
-   "fieldname": "months_cover",
+   "description": "How long the stock in hand lasts at the forecast",
+   "fieldname": "stock_cover_months",
    "fieldtype": "Float",
    "is_virtual": 1,
-   "label": "Months Cover",
+   "label": "Stock Cover (Months)",
    "precision": "1",
    "read_only": 1
   },
@@ -600,10 +611,11 @@
   }
  ],
  "grid_page_length": 500,
+ "hide_toolbar": 1,
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-07 14:20:15.950134",
+ "modified": "2026-12-07 18:31:36.404325",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Reorder Plan",

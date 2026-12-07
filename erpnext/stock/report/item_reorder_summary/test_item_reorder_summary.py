@@ -31,9 +31,9 @@ class TestItemReorderSummary(FrappeTestCase):
 		new, fast, slow = rows
 
 		self.assertEqual((fast.item_count, fast.stocked_items, fast.items_to_order, fast.picks), (1, 1, 1, 13))
-		self.assertEqual((fast.stock_value, fast.usage_value, fast.months_cover, fast.suggested_value), (30, 20, 1.5, 50))
-		self.assertEqual((slow.stocked_items, slow.excess_value, slow.months_cover), (0, 14000, 23.3))
-		self.assertEqual((new.items_with_stock, new.excess_value, new.months_cover), (1, 0, None))
+		self.assertEqual((fast.stock_value, fast.usage_value, fast.stock_cover_months, fast.suggested_value), (30, 20, 1.5, 50))
+		self.assertEqual((slow.stocked_items, slow.excess_value, slow.stock_cover_months), (0, 14000, 23.3))
+		self.assertEqual((new.items_with_stock, new.excess_value, new.stock_cover_months), (1, 0, None))
 		# 13 of 17 picks
 		self.assertEqual(fast.picks_percent, 76.47)
 

@@ -8,6 +8,7 @@ erpnext.stock.item_reorder_plan.status_colors = {
 	"Backorder": "orange",
 	"Out of Stock": "red",
 	"Low Stock": "orange",
+	"On Order": "blue",
 	"OK": "green",
 	"Excess": "purple",
 	"No Rate": "red",
@@ -66,6 +67,8 @@ frappe.ui.form.on("Item Reorder Plan", {
 
 	refresh(frm) {
 		erpnext.hide_company(frm);
+		// Only the calculation writes plans: no role can, but Administrator has every permission
+		frm.disable_save();
 		frm.events.setup_buttons(frm);
 		frm.events.setup_dashboard(frm);
 		frm.events.render_monthly_demand(frm);

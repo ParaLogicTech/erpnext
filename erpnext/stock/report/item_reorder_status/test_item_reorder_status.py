@@ -46,6 +46,10 @@ class TestItemReorderStatus(FrappeTestCase):
 			(dict(levels, actual_qty=0, projected_qty=3), "Out of Stock", 5, 0),
 			# At the reorder level is low
 			(dict(levels, actual_qty=4, projected_qty=4), "Low Stock", 4, 0),
+			# Nothing more to order, but the shelf is low until open orders and requests arrive
+			(dict(levels, actual_qty=0, reserved_qty=2, projected_qty=9), "On Order", 0, 0),
+			(dict(levels, actual_qty=4, projected_qty=6), "On Order", 0, 0),
+			(dict(no_levels, actual_qty=0, reserved_qty=2, projected_qty=1), "On Order", 0, 0),
 			(dict(levels, actual_qty=5, projected_qty=5), "OK", 0, 0),
 			(dict(levels, actual_qty=10, projected_qty=10), "Excess", 0, 2),
 			(dict(no_levels, actual_qty=0, projected_qty=0), "No Levels", 0, 0),
@@ -59,7 +63,7 @@ class TestItemReorderStatus(FrappeTestCase):
 
 		row = frappe._dict(levels, actual_qty=3, projected_qty=3)
 		set_status(row)
-		self.assertEqual(row.months_cover, 1.5)
+		self.assertEqual(row.stock_cover_months, 1.5)
 
 	def test_report(self):
 		make_report_data()
@@ -94,7 +98,7 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual(excess.rows[0].rows[0].reference, SLOW_ITEM)
 
 		# Cover from values: 14000 over 0.3 x 2000 a month
-		self.assertEqual(excess.totals.months_cover, 23.3)
+		self.assertEqual(excess.totals.stock_cover_months, 23.3)
 
 	def test_chart(self):
 		make_report_data()

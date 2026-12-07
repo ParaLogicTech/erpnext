@@ -9,7 +9,7 @@ from erpnext.stock.reorder.status import BIN_FIELDS, get_area_stock, set_status
 # Virtual fields: filled in by the form only, so loading plans elsewhere doesn't read stock
 STOCK_FIELDS = (
 	"actual_qty", "ordered_qty", "indented_qty", "reserved_qty", "projected_qty", "stock_value",
-	"suggested_qty", "excess_qty", "excess_value", "months_cover", "status",
+	"suggested_qty", "excess_qty", "excess_value", "stock_cover_months", "status",
 )
 
 

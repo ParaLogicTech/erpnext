@@ -31,7 +31,7 @@ class TestItemReorderPlan(FrappeTestCase):
 		status = get_live_values_for_form(name)
 		self.assertEqual(status["status"], "Low Stock")
 		self.assertEqual((status["actual_qty"], status["projected_qty"], status["suggested_qty"]), (3, 3, 5))
-		self.assertEqual((status["excess_qty"], status["months_cover"], status["stock_value"]), (0, 1.5, 30))
+		self.assertEqual((status["excess_qty"], status["stock_cover_months"], status["stock_value"]), (0, 1.5, 30))
 
 		frappe.set_user("Guest")
 		self.addCleanup(frappe.set_user, "Administrator")

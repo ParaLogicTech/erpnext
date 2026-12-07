@@ -41,7 +41,7 @@ frappe.ui.form.on("Reorder Policy", {
 				<li><b>${__("Wait")}</b>: <code>${__("Lead Time + Order Cycle")}</code>. ${__("Lead time is the Item's, else its default supplier's, else {0} days from this policy. Order Cycle is set on the Reorder Area.", [lead_time])}</li>
 				<li><b>${__("Safety Stock")}</b>: <code>${__("Forecast × Safety Factor")}</code></li>
 				<li><b>${__("Reorder Level")}</b>: <code>${__("round up (Forecast × Wait ÷ 30 + Safety Stock)")}</code>. ${__("Below 0.5 it becomes 0 (ordered only against customer orders) unless the class keeps a minimum.")}</li>
-				<li><b>${__("Max Level")}</b>: <code>${__("Reorder Level + round (Forecast × Coverage Months)")}</code>. ${__("Coverage months come from the Coverage table, by the item's valuation rate in {0}: cheap items are ordered for longer, expensive ones kept lean.", [currency])}</li>
+				<li><b>${__("Max Level")}</b>: <code>${__("Reorder Level + round (Forecast × Extra Cover Months)")}</code>. ${__("Extra cover months come from the Extra Cover table, by the item's valuation rate in {0}: cheap items are ordered for longer, expensive ones kept lean.", [currency])}</li>
 				<li><b>${__("Suggested Qty")}</b>: <code>${__("Max Level − Projected Qty")}</code>, ${__("when projected stock is at or below the reorder level, or below 0 for items without levels.")} ${__("Projected Qty = In Stock + Ordered + Requested − Reserved.")}</li>
 			</ol>
 			<p>${__("Classes without Propose Orders get no levels. After changing this policy, click Recalculate Plans.")}</p>

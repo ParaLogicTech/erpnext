@@ -13,7 +13,7 @@ from erpnext.stock.report.item_reorder_status.item_reorder_status import get_dat
 GROUP_FIELDS = {"Group by Class": "movement_class", "Group by Status": "status"}
 
 # Columns that only read well with a class level
-CLASS_ONLY_COLUMNS = ("stocked_items", "out_of_stock", "backorders", "months_cover")
+CLASS_ONLY_COLUMNS = ("stocked_items", "out_of_stock", "backorders", "stock_cover_months")
 
 
 def execute(filters=None):
@@ -74,7 +74,7 @@ def get_data(filters, group_by):
 		d.picks_percent = flt(d.picks / total_picks * 100, 2) if total_picks else 0
 		d.stock_value_percent = flt(d.stock_value / total_value * 100, 2) if total_value else 0
 		# How long the stock lasts at the forecast usage: blank when there is no usage
-		d.months_cover = flt(d.stock_value / d.usage_value, 1) if d.usage_value else None
+		d.stock_cover_months = flt(d.stock_value / d.usage_value, 1) if d.usage_value else None
 		if d.group_field == "movement_class":
 			d.indicator_color = class_details.get(d.group_value, {}).get("indicator_color")
 
@@ -129,7 +129,7 @@ def get_columns(group_by):
 		{"label": _("Stock Value"), "fieldname": "stock_value", "fieldtype": "Currency", "width": 115, "is_value": True},
 		{"label": _("% of Stock Value"), "fieldname": "stock_value_percent", "fieldtype": "Percent", "width": 115, "is_value": True, "disable_total": True},
 		{"label": _("Monthly Usage Value"), "fieldname": "usage_value", "fieldtype": "Currency", "width": 140, "is_value": True},
-		{"label": _("Months Cover"), "fieldname": "months_cover", "fieldtype": "Float", "width": 100, "precision": 1,
+		{"label": _("Stock Cover (Months)"), "fieldname": "stock_cover_months", "fieldtype": "Float", "width": 100, "precision": 1,
 			"disable_total": True},
 		{"label": _("Excess Value"), "fieldname": "excess_value", "fieldtype": "Currency", "width": 115, "is_value": True},
 		{"label": _("Value to Order"), "fieldname": "suggested_value", "fieldtype": "Currency", "width": 115, "is_value": True},

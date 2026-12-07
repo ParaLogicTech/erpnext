@@ -79,6 +79,10 @@ class ReorderProposal(TransactionBase):
 		for item_code in added:
 			self.append("items", {"item_code": item_code})
 
+		# Kept rows still carry their old numbers, with gaps where rows were dropped
+		for i, d in enumerate(self.items):
+			d.idx = i + 1
+
 		# Fresh numbers for every row; a new qty only where the buyer hasn't changed it
 		details = get_proposal_items_details(self, [d for d in self.items if d.item_code])
 		for d in self.items:
@@ -258,6 +262,7 @@ class ReorderProposal(TransactionBase):
 					"conversion_factor": d.conversion_factor,
 					"warehouse": self.receiving_warehouse,
 					"schedule_date": add_days(nowdate(), cint(d.lead_time_days)),
+					"reorder_proposal_item": d.name,
 				})
 
 			mr.schedule_date = max(getdate(d.schedule_date) for d in mr.items)
@@ -273,8 +278,6 @@ class ReorderProposal(TransactionBase):
 				frappe.throw(_("Couldn't create the {0} Material Request: {1}").format(_(request_type), message),
 					exc=type(e))
 
-			for d in rows:
-				d.db_set("material_request", mr.name)
 			material_requests.append(mr)
 
 		if material_requests:
@@ -286,12 +289,6 @@ class ReorderProposal(TransactionBase):
 		"""Draft requests this proposal made (transfers waiting for a source) go with it; submitted ones must be
 		cancelled first, as frappe's link check requires"""
 		drafts = frappe.get_all("Material Request", filters={"reorder_proposal": self.name, "docstatus": 0}, pluck="name")
-
-		# The rows' links first, or frappe refuses to delete a linked document
-		for d in self.items:
-			if d.material_request in drafts:
-				d.db_set("material_request", None)
-
 		for name in drafts:
 			# Undoing what submitting this proposal did: the user's right to cancel it covers it
 			frappe.delete_doc("Material Request", name, ignore_permissions=True)
@@ -412,15 +409,17 @@ def get_proposal_items_details(proposal, rows):
 
 
 def get_order_qty(details):
-	"""The suggested qty in the order UOM, at least the minimum order qty, in whole units where the UOM must be
-	whole"""
+	"""The order qty Get Items fills in: the suggested qty (in the stock UOM) in the order UOM, at least the minimum
+	order qty, in whole units where the UOM must be whole or is a pack smaller than a stock unit (a 0.5 Litre Can
+	can't be split, whatever its UOM says)"""
 	stock_qty = flt(details.suggested_qty)
 	if stock_qty <= 0:
 		return 0
 
 	stock_qty = max(stock_qty, flt(details.min_order_qty))
-	qty = stock_qty / (flt(details.conversion_factor) or 1)
-	if frappe.get_cached_value("UOM", details.uom, "must_be_whole_number"):
+	conversion_factor = flt(details.conversion_factor) or 1
+	qty = stock_qty / conversion_factor
+	if conversion_factor < 1 or frappe.get_cached_value("UOM", details.uom, "must_be_whole_number"):
 		qty = ceil(flt(qty, 6))
 	return flt(qty, 6)
 

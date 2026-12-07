@@ -8,7 +8,7 @@ BIN_FIELDS = [
 	"reserved_qty_for_sub_contract", "projected_qty", "stock_value",
 ]
 
-STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "OK", "Excess", "No Levels", "No Rate"]
+STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels", "No Rate"]
 
 
 def get_area_stock(plans):
@@ -50,7 +50,7 @@ def set_status(row):
 	# New items have no levels yet, so their stock isn't excess
 	row.excess_qty = max(flt(row.actual_qty) - flt(row.max_level), 0) if row.movement_class != FIXED_NEW else 0
 	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
-	row.months_cover = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
+	row.stock_cover_months = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
 
 	if flt(row.valuation_rate) <= 0:
 		row.status = "No Rate"
@@ -59,9 +59,19 @@ def set_status(row):
 		row.status = "Backorder"
 	elif needs_order:
 		row.status = "Out of Stock" if flt(row.actual_qty) <= 0 else "Low Stock"
+	elif is_on_order(row, has_levels):
+		row.status = "On Order"
 	elif row.excess_qty > 0:
 		row.status = "Excess"
 	elif not has_levels:
 		row.status = "No Levels"
 	else:
 		row.status = "OK"
+
+
+def is_on_order(row, has_levels):
+	"""Nothing more to order, but only because open orders and requests cover the shelf: stock in hand is at or
+	below the reorder level, or below what's reserved for customers when there are no levels"""
+	if has_levels:
+		return flt(row.actual_qty) <= flt(row.reorder_level)
+	return flt(row.actual_qty) < flt(row.reserved_qty)

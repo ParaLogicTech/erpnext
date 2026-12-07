@@ -73,7 +73,7 @@ frappe.query_reports["Item Reorder Status"] = {
 			label: __("Status"),
 			fieldtype: "Select",
 			// Values stay fixed keys for the server; only the labels are translated
-			options: ["", "Backorder", "Out of Stock", "Low Stock", "OK", "Excess", "No Levels", "No Rate"]
+			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels", "No Rate"]
 				.map((status) => (status ? {value: status, label: __(status)} : "")),
 		},
 		{
@@ -116,6 +116,7 @@ frappe.query_reports["Item Reorder Status"] = {
 				"Backorder": "orange",
 				"Out of Stock": "red",
 				"Low Stock": "orange",
+				"On Order": "blue",
 				"OK": "green",
 				"Excess": "purple",
 				"No Rate": "red",

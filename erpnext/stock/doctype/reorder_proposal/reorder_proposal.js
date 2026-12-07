@@ -8,6 +8,7 @@ erpnext.stock.reorder_proposal.status_colors = {
 	"Backorder": "orange",
 	"Out of Stock": "red",
 	"Low Stock": "orange",
+	"On Order": "blue",
 	"OK": "green",
 	"Excess": "purple",
 	"No Rate": "red",
@@ -34,10 +35,16 @@ erpnext.stock.reorder_proposal.get_row_style = function(fieldname, row) {
 		case "suggested_qty":
 			return flt(row.suggested_qty) ? {"font-weight": "bold"} : {color: "var(--gray-500)"};
 		case "qty": {
-			// Ordering less than suggested, at the precision both are shown in
+			// Compared with the suggested qty in stock qty (the order qty may be in another UOM), at the precision both
+			// are shown in
 			let qty_precision = precision("stock_qty", row);
-			if (flt(row.qty) && flt(row.stock_qty, qty_precision) < flt(row.suggested_qty, qty_precision)) {
+			let stock_qty = flt(row.stock_qty, qty_precision);
+			let suggested_qty = flt(row.suggested_qty, qty_precision);
+			if (flt(row.qty) && stock_qty < suggested_qty) {
 				return {color: "var(--orange-600)"};
+			}
+			if (flt(row.qty) && erpnext.stock.reorder_proposal.is_ordering_more(row, stock_qty, suggested_qty)) {
+				return {color: erpnext.stock.reorder_proposal.theme_color("purple")};
 			}
 			return gray_if_zero(row.qty);
 		}
@@ -51,6 +58,17 @@ erpnext.stock.reorder_proposal.get_row_style = function(fieldname, row) {
 			return gray_if_zero(row.amount);
 	}
 	return {};
+};
+
+// Ordering more than needed, heading towards excess: anything when nothing is suggested, else a whole order unit or
+// more above the suggested qty (in stock qty). Rounding up to packs adds less than an order unit, and the qty Get
+// Items filled in (which may be raised to the minimum order qty) is never more.
+erpnext.stock.reorder_proposal.is_ordering_more = function(row, stock_qty, suggested_qty) {
+	if (suggested_qty <= 0) {
+		return true;
+	}
+	let order_unit = flt(row.conversion_factor) || 1;
+	return stock_qty - suggested_qty >= order_unit && flt(row.qty) != flt(row.proposed_qty);
 };
 
 frappe.ui.form.on("Reorder Proposal", {
@@ -132,7 +150,7 @@ frappe.ui.form.on("Reorder Proposal", {
 		}).then(() => frm.dirty());
 	},
 
-	get_row_details(frm, row, material_request_type = null, uom = null) {
+	get_row_details(frm, row, material_request_type = null, uom = null, keep_qty = false) {
 		return frappe.call({
 			method: "erpnext.stock.doctype.reorder_proposal.reorder_proposal.get_item_details_for_form",
 			args: {
@@ -142,8 +160,12 @@ frappe.ui.form.on("Reorder Proposal", {
 				uom: uom,
 			},
 		}).then((r) => {
-			return frappe.model.set_value(row.doctype, row.name, r.message || {});
-		});
+			let details = r.message || {};
+			if (keep_qty) {
+				delete details.qty;
+			}
+			return frappe.model.set_value(row.doctype, row.name, details);
+		}).then(() => frm.events.calculate_row_amount(frm, row));
 	},
 
 	calculate_row_amount(frm, row) {
@@ -184,7 +206,8 @@ frappe.ui.form.on("Reorder Proposal Item", {
 	uom(frm, cdt, cdn) {
 		let row = locals[cdt][cdn];
 		if (row.item_code && row.uom) {
-			frm.events.get_row_details(frm, row, row.material_request_type, row.uom);
+			// As on transactions, the order qty stays as entered: the stock qty and rate follow the new UOM
+			frm.events.get_row_details(frm, row, row.material_request_type, row.uom, true);
 		}
 	},
 

@@ -36,9 +36,7 @@
   "reorder_level",
   "max_level",
   "section_break_reference",
-  "item_reorder_plan",
-  "column_break_reference",
-  "material_request"
+  "item_reorder_plan"
  ],
  "fields": [
   {
@@ -57,6 +55,12 @@
    "in_list_view": 1,
    "label": "Movement Class",
    "options": "Item Movement Class",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reorder_status",
+   "fieldtype": "Data",
+   "label": "Reorder Status",
    "read_only": 1
   },
   {
@@ -97,6 +101,16 @@
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Order Qty"
+  },
+  {
+   "description": "The order qty Get Items set: a different qty means the buyer changed it",
+   "fieldname": "proposed_qty",
+   "fieldtype": "Float",
+   "hidden": 1,
+   "label": "Proposed Qty",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "columns": 1,
@@ -226,41 +240,13 @@
    "label": "Item Reorder Plan",
    "options": "Item Reorder Plan",
    "read_only": 1
-  },
-  {
-   "fieldname": "column_break_reference",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "material_request",
-   "fieldtype": "Link",
-   "label": "Material Request",
-   "no_copy": 1,
-   "options": "Material Request",
-   "read_only": 1
-  },
-  {
-   "fieldname": "reorder_status",
-   "fieldtype": "Data",
-   "label": "Reorder Status",
-   "read_only": 1
-  },
-  {
-   "description": "The order qty Get Items set: a different qty means the buyer changed it",
-   "fieldname": "proposed_qty",
-   "fieldtype": "Float",
-   "hidden": 1,
-   "label": "Proposed Qty",
-   "no_copy": 1,
-   "print_hide": 1,
-   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-07 12:47:30.714675",
+ "modified": "2026-12-07 18:24:16.465945",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Proposal Item",

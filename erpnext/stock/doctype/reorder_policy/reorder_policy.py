@@ -45,14 +45,14 @@ class ReorderPolicy(Document):
 		for d in self.coverage:
 			if flt(d.unit_cost_from) < 0:
 				frappe.throw(_("Row #{0}: Unit Cost From can't be negative").format(d.idx))
-			if flt(d.coverage_months) < 0:
-				frappe.throw(_("Row #{0}: Coverage can't be negative").format(d.idx))
+			if flt(d.extra_cover_months) < 0:
+				frappe.throw(_("Row #{0}: Extra Cover can't be negative").format(d.idx))
 			if flt(d.unit_cost_from) in seen:
 				frappe.throw(_("Row #{0}: Another row already starts at unit cost {1}").format(d.idx, d.unit_cost_from))
 			seen.add(flt(d.unit_cost_from))
 
 		if 0 not in seen:
-			frappe.throw(_("One coverage row must start at unit cost 0, so every item gets a coverage"))
+			frappe.throw(_("One Extra Cover row must start at unit cost 0, so every item gets one"))
 
 		self.coverage.sort(key=lambda d: flt(d.unit_cost_from))
 		for i, d in enumerate(self.coverage, 1):
@@ -89,13 +89,13 @@ class ReorderPolicy(Document):
 			if picks >= cint(d.min_picks):
 				return d
 
-	def get_coverage_months(self, unit_cost):
-		# Coverage rows are sorted by unit cost, lowest first
-		coverage_months = 0
+	def get_extra_cover_months(self, unit_cost):
+		# Extra Cover rows are sorted by unit cost, lowest first
+		extra_cover_months = 0
 		for d in self.coverage:
 			if flt(unit_cost) >= flt(d.unit_cost_from):
-				coverage_months = flt(d.coverage_months)
-		return coverage_months
+				extra_cover_months = flt(d.extra_cover_months)
+		return extra_cover_months
 
 
 def parse_forecast_weights(value):

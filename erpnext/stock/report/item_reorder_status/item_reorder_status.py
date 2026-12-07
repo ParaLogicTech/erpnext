@@ -146,7 +146,7 @@ def get_grouped_data(columns, data, group_by):
 
 		# Cover from values, so it reads across items with different units
 		usage_value = sum(flt(d.forecast) * flt(d.valuation_rate) for d in rows)
-		totals.months_cover = flt(totals.get("stock_value") / usage_value, 1) if usage_value else None
+		totals.stock_cover_months = flt(totals.get("stock_value") / usage_value, 1) if usage_value else None
 
 		totals.reference_type = GROUP_DOCTYPES.get(group_field)
 		if group_value and totals.reference_type:
@@ -220,7 +220,7 @@ def get_plans(filters):
 	fields = [
 		"name", "item_code", "item_name", "stock_uom", "item_group", "brand", "reorder_area", "company", "movement_class",
 		"picks_12m", "qty_12m", "forecast", "lead_time_days", "lead_time_source", "default_supplier",
-		"default_supplier_name", "valuation_rate", "coverage_months", "safety_stock", "reorder_level", "max_level",
+		"default_supplier_name", "valuation_rate", "safety_stock", "reorder_level", "max_level",
 		"dismissed_until_movement", "calculated_on",
 	] + [f"m{i:02}" for i in range(1, MONTHS + 1)]
 
@@ -259,7 +259,7 @@ def get_columns(filters, show_item_name=True):
 		{"label": _("Reorder Level"), "fieldname": "reorder_level", "fieldtype": "Float", "width": 95, "disable_total": True},
 		{"label": _("Max Level"), "fieldname": "max_level", "fieldtype": "Float", "width": 80, "disable_total": True},
 		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 80},
-		{"label": _("Months Cover"), "fieldname": "months_cover", "fieldtype": "Float", "width": 75, "precision": 1,
+		{"label": _("Stock Cover (Months)"), "fieldname": "stock_cover_months", "fieldtype": "Float", "width": 95, "precision": 1,
 			"disable_total": True},
 		{"label": _("Ordered Qty"), "fieldname": "ordered_qty", "fieldtype": "Float", "width": 95},
 		{"label": _("Requested Qty"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 105},
