@@ -146,8 +146,10 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 
 		# The export has FBR's columns, without the links to the Customer and Sales Invoice
 		self.assertIn("invoice", get_fieldnames())
-		self.assertNotIn("hscode", get_fieldnames())
+		self.assertNotIn("sale_type", get_fieldnames())
 		self.assertNotIn("invoice", get_fieldnames(for_export=1))
+		self.assertIn("sale_type", get_fieldnames(for_export=1))
+		self.assertIn("hscode", get_fieldnames())
 		self.assertIn("hscode", get_fieldnames(for_export=1))
 
 		self.assertRaises(frappe.ValidationError, execute, get_filters(from_date="2045-07-31", to_date="2045-07-01"))
