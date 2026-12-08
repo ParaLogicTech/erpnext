@@ -41,6 +41,12 @@ frappe.query_reports["Summarized Cash Flow"] = {
 			label: __("Tree View"),
 			fieldtype: "Check",
 		},
+		{
+			fieldname: "period_closing_entry",
+			label: __("Period Closing Entry"),
+			fieldtype: "Check",
+			default: 1,
+		},
 	],
 
 	formatter: function(value, row, column, data, default_formatter) {

@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import add_days
+from frappe.utils import add_days, cint
 
 from erpnext.accounts.report.summarized_financial_statements import SummarizedFinancialReport
 from erpnext.permissions import check_gl_report_permission
@@ -31,6 +31,7 @@ class SummarizedCashFlow(SummarizedFinancialReport):
 				"is_gl_value": 1,
 			}),
 		})
+		self.exclude_period_closing = not cint(self.filters.period_closing_entry)
 
 	def run(self):
 		self.validate_filters()
@@ -43,11 +44,13 @@ class SummarizedCashFlow(SummarizedFinancialReport):
 		super().extend_eval_context(context)
 
 		def get_opening_balance(account_group):
+			# Without closing entries, P&L accounts carry no opening balance into the period
 			return self.get_account_group_balance(
 				account_group,
 				add_days(context.field_info.from_date, -1),
 				context.field_info.dimension_field,
 				context.field_info.dimension_value,
+				pnl_from_date=context.field_info.from_date,
 			)
 
 		def get_closing_balance(account_group):
