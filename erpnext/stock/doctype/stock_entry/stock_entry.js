@@ -761,7 +761,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 								fieldname: "transaction_date",
 							},
 						],
-						columns: ["project", "transaction_date"],
+						columns: ["project", "transaction_date", "requested_items"],
 						get_query_filters: {
 							company: me.frm.doc.company,
 							docstatus: 1,

@@ -493,10 +493,68 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 	}
 
 	make_purchase_order() {
-		frappe.model.open_mapped_doc({
-			method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order",
-			frm: this.frm,
+		// The ticked rows even when fully ordered (the mapper maps them as ticked), else the rows still to order
+		let selected = this.frm.get_selected().items || [];
+		let rows = (this.frm.doc.items || []).filter((d) => {
+			return selected.length ? selected.includes(d.name) : flt(d.ordered_qty) < flt(d.stock_qty);
 		});
+
+		let counts = {};
+		let names = {};
+		for (let d of rows) {
+			counts[d.supplier || ""] = (counts[d.supplier || ""] || 0) + 1;
+			if (d.supplier) {
+				names[d.supplier] = d.supplier_name;
+			}
+		}
+
+		let open_purchase_order = (args) => {
+			frappe.model.open_mapped_doc({
+				method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order",
+				frm: this.frm,
+				args: args,
+			});
+		};
+
+		// One supplier (or none) for all the rows: nothing to choose
+		if (Object.keys(counts).length <= 1) {
+			open_purchase_order({});
+			return;
+		}
+
+		// Suppliers named by code read better with their names
+		let suppliers = Object.keys(counts).filter((d) => d).sort();
+		let options = [{value: "", label: __("All Items ({0})", [rows.length])}];
+		for (let supplier of suppliers) {
+			let name = names[supplier] && names[supplier] != supplier ? `: ${names[supplier]}` : "";
+			options.push({value: supplier, label: `${supplier}${name} (${counts[supplier]})`});
+		}
+		if (counts[""]) {
+			options.push({value: "__without_supplier", label: __("No Supplier ({0})", [counts[""]])});
+		}
+
+		let dialog = new frappe.ui.Dialog({
+			title: __("Purchase Order"),
+			fields: [
+				{
+					fieldname: "supplier",
+					fieldtype: "Select",
+					label: __("Items"),
+					options: options,
+					description: selected.length ? __("Of the ticked rows") : "",
+				},
+			],
+			primary_action_label: __("Create"),
+			primary_action: (values) => {
+				dialog.hide();
+				if (values.supplier == "__without_supplier") {
+					open_purchase_order({without_supplier: 1});
+				} else {
+					open_purchase_order(values.supplier ? {supplier: values.supplier} : {});
+				}
+			},
+		});
+		dialog.show();
 	}
 
 	make_request_for_quotation() {

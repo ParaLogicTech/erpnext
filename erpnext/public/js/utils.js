@@ -1429,60 +1429,14 @@ erpnext.utils.map_current_doc = function(opts) {
 			return {filters: opts.get_query_filters};
 		};
 	}
-	var _map = function() {
-		if ($.isArray(frm.doc.items) && frm.doc.items.length > 0) {
-			// remove first item row if empty
-			if (!frm.doc.items[0].item_code) {
-				frm.doc.items = frm.doc.items.splice(1);
-			}
-
-			// find the doctype of the items table
-			var items_doctype = frappe.meta.get_docfield(frm.doctype, "items").options;
-
-			// find the link fieldname from items table for the given
-			// source_doctype
-			var link_fieldname = null;
-			frappe.get_meta(items_doctype).fields.forEach(function(d) {
-				if (d.options === opts.source_doctype) link_fieldname = d.fieldname; });
-
-			// search in existing items if the source_name is already set and full qty fetched
-			var already_set = false;
-			var item_qty_map = {};
-
-			$.each(frm.doc.items, function(i, d) {
-				opts.source_name.forEach(function(src) {
-					if (d[link_fieldname] == src) {
-						already_set = true;
-						if (item_qty_map[d.item_code])
-							item_qty_map[d.item_code] += flt(d.qty);
-						else
-							item_qty_map[d.item_code] = flt(d.qty);
-					}
-				});
-			});
-
-			if (already_set) {
-				opts.source_name.forEach(function(src) {
-					frappe.model.with_doc(opts.source_doctype, src, function(r) {
-						var source_doc = frappe.model.get_doc(opts.source_doctype, src);
-						$.each(source_doc.items || [], function(i, row) {
-							if (row.qty > flt(item_qty_map[row.item_code])) {
-								already_set = false;
-								return false;
-							}
-						});
-					});
-
-					if (already_set) {
-						frappe.msgprint(__("You have already selected items from {0} {1}", [
-							__(opts.source_doctype), src,
-						]));
-						return;
-					}
-
-				});
-			}
+	const _map = function() {
+		// remove first item row if empty
+		if ($.isArray(frm.doc.items) && frm.doc.items.length > 0 && !frm.doc.items[0].item_code) {
+			frm.doc.items = frm.doc.items.splice(1);
 		}
+
+		// Mapping a source again adds only what's left: say so when nothing is
+		let rows_before = (frm.doc.items || []).length;
 
 		return frappe.call({
 			// Sometimes we hit the limit for URL length of a GET request
@@ -1499,15 +1453,34 @@ erpnext.utils.map_current_doc = function(opts) {
 			freeze: 1,
 			callback: function(r) {
 				if (!r.exc) {
-					var doc = frappe.model.sync(r.message);
+					frappe.model.sync(r.message);
 					frm.dirty();
 					frm.refresh_fields();
+					if ((frm.doc.items || []).length == rows_before) {
+						show_nothing_mapped_alert();
+					}
 				}
 			},
 		});
 	};
+	// Nothing new came in: either the rows are already in this document or nothing is left to get
+	const show_nothing_mapped_alert = function() {
+		let items_doctype = frappe.meta.get_docfield(frm.doctype, "items")?.options;
+		let link_field = items_doctype && frappe.meta.get_docfields(items_doctype).find(
+			(df) => df.fieldtype == "Link" && df.options == opts.source_doctype,
+		)?.fieldname;
+		let already_added = link_field
+			&& (frm.doc.items || []).some((d) => opts.source_name.includes(d[link_field]));
+
+		frappe.show_alert({
+			message: already_added
+				? __("These items are already in this {0}", [__(frm.doctype)])
+				: __("No more items to get"),
+			indicator: "orange",
+		});
+	};
 	if (opts.source_doctype) {
-		var d = new frappe.ui.form.MultiSelectDialog({
+		const d = new frappe.ui.form.MultiSelectDialog({
 			doctype: opts.source_doctype,
 			target: opts.target,
 			date_field: opts.date_field || undefined,
@@ -1523,6 +1496,16 @@ erpnext.utils.map_current_doc = function(opts) {
 					return;
 				}
 				opts.source_name = values;
+				if (opts.setters_as_args) {
+					// The dialog's filters also tell the mapper which rows to map
+					let setter_names = Array.isArray(opts.setters)
+						? opts.setters.map((df) => df.fieldname)
+						: Object.keys(opts.setters);
+					opts.args = Object.assign({}, opts.args);
+					for (let fieldname of setter_names) {
+						opts.args[fieldname] = args[fieldname];
+					}
+				}
 				opts.setters = args;
 				d.dialog.hide();
 				_map();

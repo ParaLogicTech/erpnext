@@ -204,13 +204,22 @@ class BuyingController(TransactionController):
 					d.project = self.project
 
 	def set_supplier_from_item_default(self):
-		if self.meta.get_field("supplier") and not self.supplier:
-			for d in self.get("items"):
-				if d.item_code:
-					default_supplier = get_default_supplier(d.item_code, self)
-					if default_supplier:
-						self.supplier = default_supplier
-						break
+		# Only when the items' default suppliers agree: with several, any one of them would be a guess
+		if self.flags.ignore_supplier_from_item_default:
+			return
+		if not self.meta.get_field("supplier") or self.supplier:
+			return
+
+		default_suppliers = set()
+		for item_code in {d.item_code for d in self.get("items") if d.item_code}:
+			default_supplier = get_default_supplier(item_code, self)
+			if default_supplier:
+				default_suppliers.add(default_supplier)
+			if len(default_suppliers) > 1:
+				return
+
+		if default_suppliers:
+			self.supplier = default_suppliers.pop()
 
 	def validate_stock_or_nonstock_items(self):
 		if self.meta.get_field("taxes") and not self.get_stock_items() and not self.get_asset_items():

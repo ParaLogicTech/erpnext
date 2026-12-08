@@ -252,17 +252,6 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 		});
 	}
 
-	get_items_from_open_material_requests() {
-		erpnext.utils.map_current_doc({
-			method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order_based_on_supplier",
-			source_name: this.frm.doc.supplier,
-			frm: this.frm,
-			get_query_filters: {
-				docstatus: ["!=", 2],
-			},
-		});
-	}
-
 	validate() {
 		set_schedule_date(this.frm);
 	}
@@ -480,15 +469,32 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 							label: __("Date Range"),
 							fieldname: "transaction_date",
 						},
+						// Only this supplier's rows; left empty, every row
+						{
+							fieldtype: "Link",
+							label: __("Supplier"),
+							options: "Supplier",
+							fieldname: "supplier",
+							default: me.frm.doc.supplier || undefined,
+						},
+						{
+							fieldtype: "Check",
+							label: __("Items without Supplier"),
+							fieldname: "include_without_supplier",
+						},
 					],
-					columns: ["project", "transaction_date"],
-					get_query_filters: {
-						company: me.frm.doc.company,
-						docstatus: 1,
-						material_request_type: "Purchase",
-						status: ["!=", "Stopped"],
-						order_status: "To Order",
+					columns: ["project", "transaction_date", "requested_items"],
+					get_query() {
+						return {
+							query: "erpnext.stock.doctype.material_request.material_request.get_material_requests_to_order",
+							filters: {
+								company: me.frm.doc.company,
+								material_request_type: "Purchase",
+							},
+						};
 					},
+					// The mapper picks the rows by the same supplier filter
+					setters_as_args: true,
 				});
 			}, __("Get Items From"));
 		}

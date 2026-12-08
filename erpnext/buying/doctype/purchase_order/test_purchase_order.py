@@ -31,6 +31,27 @@ class TestPurchaseOrder(FrappeTestCase):
 		pr = create_pr_against_po(po.name)
 		self.assertEqual(len(pr.get("items")), 1)
 
+	def test_supplier_from_item_default(self):
+		for item_code, supplier in (("_Test Item", "_Test Supplier"), ("_Test Item 2", "_Test Supplier 1")):
+			# Cleanups run in reverse: restore the value, then clear the cache
+			self.addCleanup(frappe.clear_document_cache, "Item", item_code)
+			self.addCleanup(frappe.db.set_value, "Item", item_code, "default_supplier",
+				frappe.db.get_value("Item", item_code, "default_supplier"))
+			frappe.db.set_value("Item", item_code, "default_supplier", supplier)
+			frappe.clear_document_cache("Item", item_code)
+
+		def supplier_for(*item_codes):
+			po = frappe.new_doc("Purchase Order")
+			po.company = "_Test Company"
+			for item_code in item_codes:
+				po.append("items", {"item_code": item_code})
+			po.set_supplier_from_item_default()
+			return po.supplier
+
+		self.assertEqual(supplier_for("_Test Item", "_Test Item"), "_Test Supplier")
+		# Items of several suppliers: none
+		self.assertIsNone(supplier_for("_Test Item", "_Test Item 2"))
+
 	def test_ordered_qty(self):
 		existing_ordered_qty = get_ordered_qty()
 
