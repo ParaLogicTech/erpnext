@@ -1252,8 +1252,10 @@ class PaymentEntry(AccountsController):
 		amount_before_tax = self.paid_amount_before_tax if self.payment_type == "Receive" else self.received_amount_before_tax
 
 		if tax.charge_type == "Actual":
-			# The amount as entered: a deducted charge is stored negative after the first calculation
-			current_tax_amount = abs(flt(tax.tax_amount, self.precision("tax_amount", tax)))
+			current_tax_amount = flt(tax.tax_amount, self.precision("tax_amount", tax))
+			# A deduction is stored negative after the first calculation, and made negative again below
+			if tax.add_deduct_tax == "Deduct":
+				current_tax_amount = abs(current_tax_amount)
 		elif tax.charge_type == "On Paid Amount":
 			current_tax_amount = (tax_rate / 100.0) * amount_before_tax
 		elif tax.charge_type == "On Previous Row Amount":

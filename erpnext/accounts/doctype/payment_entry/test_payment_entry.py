@@ -796,6 +796,14 @@ class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
 			"_Test Write Off - _TC": (20, 0),
 		})
 
+	def test_negative_actual_charge(self):
+		# An added charge entered negative keeps its sign when calculated again
+		pe = make_receive_payment_entry(1000, taxes=[
+			{"charge_type": "Actual", "account_head": "_Test Write Off - _TC", "tax_amount": -50},
+		], submit=True)
+		self.assertEqual((pe.taxes[0].tax_amount, pe.paid_amount_after_tax), (-50, 950))
+		self.assertEqual(get_gl_entries(pe)["_Test Write Off - _TC"], (50, 0))
+
 	def test_deducted_payment_taxes(self):
 		# Tax the customer withholds: less in the bank, and the tax on the debit side
 		receipt = make_receive_payment_entry(1000, taxes=[
