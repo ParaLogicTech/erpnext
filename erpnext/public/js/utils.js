@@ -1429,7 +1429,7 @@ erpnext.utils.map_current_doc = function(opts) {
 			return {filters: opts.get_query_filters};
 		};
 	}
-	var _map = function() {
+	const _map = function() {
 		// remove first item row if empty
 		if ($.isArray(frm.doc.items) && frm.doc.items.length > 0 && !frm.doc.items[0].item_code) {
 			frm.doc.items = frm.doc.items.splice(1);
@@ -1464,7 +1464,7 @@ erpnext.utils.map_current_doc = function(opts) {
 		});
 	};
 	// Nothing new came in: either the rows are already in this document or nothing is left to get
-	var show_nothing_mapped_alert = function() {
+	const show_nothing_mapped_alert = function() {
 		let items_doctype = frappe.meta.get_docfield(frm.doctype, "items")?.options;
 		let link_field = items_doctype && frappe.meta.get_docfields(items_doctype).find(
 			(df) => df.fieldtype == "Link" && df.options == opts.source_doctype,
@@ -1480,7 +1480,7 @@ erpnext.utils.map_current_doc = function(opts) {
 		});
 	};
 	if (opts.source_doctype) {
-		var d = new frappe.ui.form.MultiSelectDialog({
+		const d = new frappe.ui.form.MultiSelectDialog({
 			doctype: opts.source_doctype,
 			target: opts.target,
 			date_field: opts.date_field || undefined,
