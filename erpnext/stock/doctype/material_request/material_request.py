@@ -533,6 +533,7 @@ def make_purchase_order(
 	- without_supplier: only the rows without a supplier"""
 	args = frappe._dict((frappe.parse_json(args) if args is not None else frappe.flags.args) or {})
 	ticked_rows = set((frappe.flags.selected_children or {}).get("items") or [])
+	is_new_order = not target_doc
 	row_suppliers = {}
 
 	def postprocess(source, target_doc):
@@ -583,6 +584,12 @@ def make_purchase_order(
 			"condition": item_condition,
 		},
 	}, target_doc, postprocess)
+
+	# Get Items From on an order says so by itself when nothing came in
+	if is_new_order and not doclist.items:
+		if args.supplier:
+			frappe.throw(_("Nothing left to order for Supplier {0} in {1}").format(frappe.bold(args.supplier), source_name))
+		frappe.throw(_("Nothing left to order in {0}").format(source_name))
 
 	return doclist
 
