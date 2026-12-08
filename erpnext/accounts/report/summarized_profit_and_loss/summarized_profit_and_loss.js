@@ -80,6 +80,12 @@ frappe.query_reports["Summarized Profit and Loss"] = {
 			label: __("Project") + " " + __("Entries Only"),
 			fieldtype: "Check",
 		},
+		{
+			fieldname: "period_closing_entry",
+			label: __("Period Closing Entry"),
+			fieldtype: "Check",
+			default: 1,
+		},
 	],
 
 	formatter: function(value, row, column, data, default_formatter) {

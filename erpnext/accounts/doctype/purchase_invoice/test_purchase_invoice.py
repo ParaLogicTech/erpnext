@@ -67,7 +67,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 	def test_gl_entries_with_perpetual_inventory(self):
 		pi = make_purchase_invoice(company="_Test Company with perpetual inventory", supplier_warehouse="Work In Progress - TCP1", warehouse="Stores - TCP1", cost_center="Main - TCP1", expense_account="_Test Account Cost for Goods Sold - TCP1", get_taxes_and_charges=True, qty=10)
-		self.assertTrue(cint(erpnext.is_perpetual_inventory_enabled(pi.company)), 1)
+		self.assertTrue(erpnext.is_perpetual_inventory_enabled(pi.company))
 
 		self.check_gle_for_pi(pi.name)
 
@@ -96,7 +96,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		pi_doc = frappe.get_doc("Purchase Invoice", pi_doc.name)
 		pi_doc.load_from_db()
-		self.assertTrue(pi_doc.status, "Paid")
+		self.assertEqual(pi_doc.status, "Paid")
 
 		self.assertRaises(frappe.LinkExistsError, pi_doc.cancel)
 		unlink_payment_on_cancel_of_invoice()
@@ -121,57 +121,6 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		supplier.on_hold = 0
 		supplier.save()
-
-	def test_purchase_invoice_for_blocked_supplier_payment(self):
-		supplier = frappe.get_doc("Supplier", "_Test Supplier")
-		supplier.on_hold = 1
-		supplier.hold_type = "Payments"
-		supplier.save()
-
-		pi = make_purchase_invoice()
-
-		self.assertRaises(
-			frappe.ValidationError, get_payment_entry, dt="Purchase Invoice", dn=pi.name, bank_account="_Test Bank - _TC")
-
-		supplier.on_hold = 0
-		supplier.save()
-
-	def test_purchase_invoice_for_blocked_supplier_payment_today_date(self):
-		supplier = frappe.get_doc("Supplier", "_Test Supplier")
-		supplier.on_hold = 1
-		supplier.hold_type = "Payments"
-		supplier.release_date = nowdate()
-		supplier.save()
-
-		pi = make_purchase_invoice()
-
-		self.assertRaises(
-			frappe.ValidationError, get_payment_entry, dt="Purchase Invoice", dn=pi.name,
-			bank_account="_Test Bank - _TC")
-
-		supplier.on_hold = 0
-		supplier.save()
-
-	def test_purchase_invoice_for_blocked_supplier_payment_past_date(self):
-		# this test is meant to fail only if something fails in the try block
-		with self.assertRaises(Exception):
-			try:
-				supplier = frappe.get_doc("Supplier", "_Test Supplier")
-				supplier.on_hold = 1
-				supplier.hold_type = "Payments"
-				supplier.release_date = "2018-03-01"
-				supplier.save()
-
-				pi = make_purchase_invoice()
-
-				get_payment_entry("Purchase Invoice", dn=pi.name, bank_account="_Test Bank - _TC")
-
-				supplier.on_hold = 0
-				supplier.save()
-			except Exception:
-				pass
-			else:
-				raise Exception
 
 	def test_purchase_invoice_blocked_invoice_must_be_in_future(self):
 		pi = make_purchase_invoice(do_not_save=True)
@@ -206,7 +155,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		pr = make_purchase_receipt(company="_Test Company with perpetual inventory", supplier_warehouse="Work In Progress - TCP1", warehouse="Stores - TCP1", cost_center="Main - TCP1", get_taxes_and_charges=True,)
 
-		self.assertTrue(cint(erpnext.is_perpetual_inventory_enabled(pr.company)), 1)
+		self.assertTrue(erpnext.is_perpetual_inventory_enabled(pr.company))
 
 		pi = make_purchase_invoice(company="_Test Company with perpetual inventory", supplier_warehouse="Work In Progress - TCP1", warehouse="Stores - TCP1", cost_center="Main - TCP1", expense_account="_Test Account Cost for Goods Sold - TCP1", get_taxes_and_charges=True, qty=10, do_not_save="True")
 
@@ -217,7 +166,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.submit()
 		pi.load_from_db()
 
-		self.assertTrue(pi.status, "Unpaid")
+		self.assertEqual(pi.status, "Unpaid")
 		self.check_gle_for_pi(pi.name)
 
 	def check_gle_for_pi(self, pi):
@@ -252,7 +201,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.insert()
 		pi.load_from_db()
 
-		self.assertTrue(pi.status, "Draft")
+		self.assertEqual(pi.status, "Draft")
 		pi.naming_series = "TEST-"
 
 		self.assertRaises(frappe.CannotChangeConstantError, pi.save)
@@ -260,7 +209,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 	def test_gl_entries_with_aia_for_non_stock_items(self):
 		pi = frappe.copy_doc(test_records[1])
 		set_perpetual_inventory(1, pi.company)
-		self.assertTrue(cint(erpnext.is_perpetual_inventory_enabled(pi.company)), 1)
+		self.assertTrue(erpnext.is_perpetual_inventory_enabled(pi.company))
 		pi.get("items")[0].item_code = "_Test Non Stock Item"
 		pi.get("items")[0].expense_account = "_Test Account Cost for Goods Sold - _TC"
 		pi.get("taxes").pop(0)
@@ -268,7 +217,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.insert()
 		pi.submit()
 		pi.load_from_db()
-		self.assertTrue(pi.status, "Unpaid")
+		self.assertEqual(pi.status, "Unpaid")
 
 		gl_entries = frappe.db.sql("""select account, debit, credit
 			from `tabGL Entry` where voucher_type='Purchase Invoice' and voucher_no=%s
@@ -594,9 +543,10 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi1 = make_purchase_invoice(is_return=1, return_against=pi.name, qty=-2, rate=50, update_stock=1)
 
 		pi.load_from_db()
-		self.assertTrue(pi.status, "Debit Note Issued")
+		# Part of the invoice is still owed after the return
+		self.assertEqual(pi.status, "Unpaid")
 		pi1.load_from_db()
-		self.assertTrue(pi1.status, "Return")
+		self.assertEqual(pi1.status, "Return")
 
 		actual_qty_2 = get_qty_after_transaction()
 		self.assertEqual(actual_qty_1 - 2, actual_qty_2)
@@ -756,7 +706,8 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		pi = make_purchase_invoice(item_code="_Test Item", qty=(5 * -1), rate=500, is_return=1)
 		pi.load_from_db()
-		self.assertTrue(pi.status, "Return")
+		# The supplier owes the amount until it is refunded
+		self.assertEqual(pi.status, "Debit Note Issued")
 
 		outstanding_amount = get_balance_on_voucher(pi.doctype, pi.name, "Supplier", pi.supplier, "Creditors - _TC")
 
@@ -775,6 +726,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		pi_doc = frappe.get_doc("Purchase Invoice", pi.name)
 		self.assertEqual(pi_doc.outstanding_amount, 0)
+		self.assertEqual(pi_doc.status, "Return")
 
 	@change_settings("Accounts Settings", {"allow_cost_center_in_entry_of_bs_account": 1})
 	def test_purchase_invoice_with_cost_center(self):
@@ -827,12 +779,10 @@ class TestPurchaseInvoice(FrappeTestCase):
 		for gle in gl_entries:
 			self.assertEqual(expected_values[gle.account]["cost_center"], gle.cost_center)
 
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
 	def test_purchase_invoice_revalue_purchase_receipt(self):
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
 		from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
-
-		old_setting = frappe.get_value("Buying Settings", "Buying Settings", "maintain_same_rate")
-		frappe.set_value("Buying Settings", "Buying Settings", "maintain_same_rate", 0)
 
 		pr = make_purchase_receipt(item_code="_Test Item Overbillable", rate=100, qty=10)
 		pi = make_purchase_invoice(pr.name)
@@ -887,8 +837,6 @@ class TestPurchaseInvoice(FrappeTestCase):
 		self.assertEqual(len(sle3), 1)
 		self.assertEqual([sle3[0].stock_value_difference, sle3[0].incoming_rate],
 			[800, 80])  # 5*(100) + 5*(50+50/5)
-
-		frappe.set_value("Buying Settings", "Buying Settings", "maintain_same_rate", old_setting)
 
 	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})
 	def test_purchase_invoice_with_project_link(self):

@@ -14,6 +14,7 @@ from erpnext.hr.doctype.leave_application.leave_application import (
 	OverlapError,
 	get_leave_balance_on,
 	get_leave_balance_on_for_form,
+	get_number_of_leave_days,
 )
 from erpnext.hr.doctype.leave_type.test_leave_type import create_leave_type
 from erpnext.tests.utils import get_user_without_roles
@@ -620,6 +621,24 @@ class TestLeaveApplication(FrappeTestCase):
 		# Saving the application works out the leave days and balance without the user's Employee permission
 		leave_application.insert()
 		self.assertEqual(leave_application.total_leave_days, 4)
+
+	def test_leave_days_with_holidays(self):
+		from erpnext.hr.doctype.holiday_list.test_holiday_list import make_holiday_list
+
+		holiday_list = make_holiday_list("_Test Leave Days Holidays", "2024-06-01", "2024-06-30",
+			[{"holiday_date": "2024-06-05", "description": "Test Holiday"}])
+		employee = get_employee().name
+
+		# A leave type that excludes holidays doesn't count the Wednesday holiday in a Monday to Friday leave
+		for leave_type_name, include_holiday, leave_days in [
+			("_Test Leave Type Excluding Holidays", 0, 4),
+			("_Test Leave Type Including Holidays", 1, 5),
+		]:
+			with self.subTest(include_holiday=include_holiday):
+				leave_type = create_leave_type(leave_type_name=leave_type_name, include_holiday=include_holiday)
+				leave_type.save()
+				days = get_number_of_leave_days(employee, leave_type.name, "2024-06-03", "2024-06-07", holiday_list=holiday_list.name)
+				self.assertEqual(days, leave_days)
 
 
 def create_carry_forwarded_allocation(employee, leave_type):

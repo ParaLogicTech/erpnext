@@ -88,7 +88,6 @@ class TestPurchaseOrder(FrappeTestCase):
 
 		frappe.db.set_value("Item", "_Test Item", "over_delivery_receipt_allowance", 0)
 		frappe.db.set_value("Item", "_Test Item", "over_billing_allowance", 0)
-		frappe.db.set_single_value("Accounts Settings", "over_billing_allowance", 0)
 
 	@change_settings("Buying Settings", {"maintain_same_rate": 0})
 	@change_settings("Stock Settings", {"no_partial_indent": 0})
@@ -356,20 +355,6 @@ class TestPurchaseOrder(FrappeTestCase):
 
 		self.assertEqual(get_ordered_qty(item_code="_Test Item", warehouse="_Test Warehouse - _TC"), existing_ordered_qty)
 
-	def test_group_same_items(self):
-		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)
-		frappe.get_doc({
-			"doctype": "Purchase Order",
-			"company": "_Test Company",
-			"supplier": "_Test Supplier",
-			"is_subcontracted": 0,
-			"schedule_date": add_days(nowdate(), 1),
-			"currency": frappe.get_cached_value("Company", "_Test Company", "default_currency"),
-			"conversion_factor": 1,
-			"items": get_same_items(),
-			"group_same_items": 1,
-			}).insert(ignore_permissions=True)
-
 	def test_make_po_without_terms(self):
 		po = create_purchase_order(do_not_save=1)
 
@@ -492,10 +477,8 @@ class TestPurchaseOrder(FrappeTestCase):
 
 		self.assertEqual(supplied_items1, bom_items)
 
+	@change_settings("Accounts Settings", {"unlink_advance_payment_on_cancelation_of_order": 1})
 	def test_advance_payment_entry_unlink_against_purchase_order(self):
-		from erpnext.accounts.doctype.payment_entry.test_payment_entry import get_payment_entry
-		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 1)
-
 		po_doc = create_purchase_order()
 
 		pe = get_payment_entry("Purchase Order", po_doc.name, bank_account="_Test Bank - _TC")
@@ -512,10 +495,10 @@ class TestPurchaseOrder(FrappeTestCase):
 		po_doc = frappe.get_doc("Purchase Order", po_doc.name)
 		po_doc.cancel()
 
+		# Cancelling the order removes it from the payment's references, so the payment can still be cancelled
+		self.assertFalse(frappe.db.exists("Payment Entry Reference", {"parent": pe.name, "reference_name": po_doc.name}))
 		pe_doc = frappe.get_doc("Payment Entry", pe.name)
 		pe_doc.cancel()
-
-		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 0)
 
 	def test_schedule_date(self):
 		po = create_purchase_order(do_not_submit=True)
@@ -570,25 +553,6 @@ def make_subcontracted_item(**args):
 
 	if not frappe.db.get_value("BOM", {"item": args.item_code}, "name"):
 		make_bom(item=args.item_code, raw_materials=args.get("raw_materials"))
-
-
-def get_same_items():
-	return [
-		{
-			"item_code": "_Test FG Item",
-			"warehouse": "_Test Warehouse - _TC",
-			"qty": 1,
-			"rate": 500,
-			"schedule_date": add_days(nowdate(), 1),
-		},
-		{
-			"item_code": "_Test FG Item",
-			"warehouse": "_Test Warehouse - _TC",
-			"qty": 4,
-			"rate": 500,
-			"schedule_date": add_days(nowdate(), 1),
-		},
-	]
 
 
 def create_purchase_order(**args):

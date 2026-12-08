@@ -35,9 +35,8 @@ class TestDeliveryNote(FrappeTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 
+	@change_settings("Stock Settings", {"allow_negative_stock": 1})
 	def test_over_billing_against_dn(self):
-		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
-
 		dn = create_delivery_note(do_not_submit=True)
 		self.assertRaises(frappe.ValidationError, make_sales_invoice, dn.name)
 
@@ -425,6 +424,7 @@ class TestDeliveryNote(FrappeTestCase):
 		self.assertEqual(dn.per_billed, 100)
 		self.assertEqual(dn.status, "Completed")
 
+	@change_settings("Stock Settings", {"allow_negative_stock": 0})
 	def test_dn_billing_status_case2(self):
 		# SO -> SI and SO -> DN1, DN2
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note, make_sales_invoice
@@ -463,6 +463,7 @@ class TestDeliveryNote(FrappeTestCase):
 		self.assertEqual(dn2.per_billed, 100)
 		self.assertEqual(dn2.status, "Completed")
 
+	@change_settings("Stock Settings", {"allow_negative_stock": 0})
 	def test_dn_billing_status_case3(self):
 		# SO -> DN1 -> SI and SO -> SI and SO -> DN2
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note

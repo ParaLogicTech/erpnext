@@ -2,7 +2,7 @@
 # License: GNU General Public License v3. See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import cint, flt
 
 from erpnext.setup.utils import get_exchange_rate
@@ -69,10 +69,9 @@ class TestCurrencyExchange(FrappeTestCase):
 		exchange_rate = get_exchange_rate("USD", "INR", "2015-12-15", "for_selling")
 		self.assertEqual(exchange_rate, 0)
 
+	@change_settings("Accounts Settings", {"allow_stale": 0, "stale_days": 1})
 	def test_exchange_rate_strict(self):
 		# strict currency settings
-		frappe.db.set_single_value("Accounts Settings", "allow_stale", 0)
-		frappe.db.set_single_value("Accounts Settings", "stale_days", 1)
 
 		exchange_rate = get_exchange_rate("USD", "INR", "2016-01-01", "for_buying")
 		self.assertEqual(exchange_rate, 60.0)
@@ -99,13 +98,13 @@ class TestCurrencyExchange(FrappeTestCase):
 		exchange_rate = get_exchange_rate("INR", "NGN", "2016-01-11", "for_selling")
 		self.assertEqual(exchange_rate, 0)
 
+	@change_settings("Accounts Settings", {"allow_stale": 1, "stale_days": 1})
 	def test_exchange_rate_strict_switched(self):
 		# Start with allow_stale is True
 		exchange_rate = get_exchange_rate("USD", "INR", "2016-01-15", "for_buying")
 		self.assertEqual(exchange_rate, 65.1)
 
 		frappe.db.set_single_value("Accounts Settings", "allow_stale", 0)
-		frappe.db.set_single_value("Accounts Settings", "stale_days", 1)
 
 		# The last rate is now older than the stale days, and no exchange rate provider is set
 		self.clear_cache()

@@ -8,9 +8,15 @@ test_ignore = ["Leave Block List"]
 
 
 class TestDepartment(FrappeTestCase):
-    def test_remove_department_data(self):
+    def test_default_parent_and_delete(self):
+        from frappe.utils.nestedset import get_root_of
+
+        # A department without a parent goes under the root
         doc = create_department("Test Department")
+        self.assertEqual(doc.parent_department, get_root_of("Department"))
+
         frappe.delete_doc("Department", doc.name)
+        self.assertFalse(frappe.db.exists("Department", doc.name))
 
     def test_root_department_inserted_again(self):
         from frappe.utils.nestedset import get_root_of

@@ -5,7 +5,7 @@ import datetime
 from datetime import timedelta
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import get_datetime, now_datetime
 
 from erpnext.support.doctype.issue.issue import make_issue_from_communication
@@ -16,8 +16,8 @@ from erpnext.tests.utils import get_user_without_roles
 
 
 class TestIssue(FrappeTestCase):
+	@change_settings("Support Settings", {"track_service_level_agreement": 1})
 	def test_response_time_and_resolution_time_based_on_different_sla(self):
-		frappe.db.set_single_value("Support Settings", "track_service_level_agreement", 1)
 		create_service_level_agreements_for_issues()
 
 		creation = datetime.datetime(2019, 3, 4, 12, 0)
@@ -99,7 +99,8 @@ class TestIssue(FrappeTestCase):
 		self.assertEqual((communication.reference_doctype, communication.reference_name), ("Issue", issue))
 
 	def test_split_issue_permission(self):
-		issue = make_issue(index=8)
+		# Loaded again, as make_issue leaves its document flagged to ignore permissions
+		issue = frappe.get_doc("Issue", make_issue(index=8).name)
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, issue.split_issue, "_Test Split", "_Test Communication")

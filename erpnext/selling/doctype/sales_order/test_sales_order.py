@@ -575,6 +575,20 @@ class TestSalesOrder(FrappeTestCase):
 
 		self.assertRaises(WarehouseRequired, make_sales_order, item_code="_Test Mix Product Bundle", warehouse="")
 
+	def test_item_group_product_bundle_without_item_selected(self):
+		bundle = make_item("_Test Item Group Product Bundle", {"is_stock_item": 0})
+		if not frappe.db.exists("Product Bundle", bundle.name):
+			frappe.get_doc({"doctype": "Product Bundle", "new_item_code": bundle.name, "items": [
+				{"type": "Item Group", "item_group": "_Test Item Group", "qty": 1},
+			]}).insert()
+
+		so = make_sales_order(item_code=bundle.name, do_not_submit=True)
+
+		self.assertEqual(len(so.bundled_items), 1)
+		self.assertEqual(so.bundled_items[0].item_group, "_Test Item Group")
+		self.assertFalse(so.bundled_items[0].item_code)
+		self.assertEqual(so.bundled_items[0].actual_qty, 0)
+
 	def test_drop_shipping(self):
 		from erpnext.buying.doctype.purchase_order.purchase_order import update_status
 		from erpnext.selling.doctype.sales_order.sales_order import make_purchase_order
@@ -774,8 +788,8 @@ class TestSalesOrder(FrappeTestCase):
 			wo_qty = frappe.db.sql("select sum(qty) from `tabWork Order` where sales_order=%s and sales_order_item=%s", (so.name, item))
 			self.assertEqual(wo_qty[0][0], so_item_name.get(item))
 
+	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
 	def test_serial_no_based_delivery(self):
-		frappe.db.set_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo", 1)
 		item = make_item("_Reserved_Serialized_Item", {"is_stock_item": 1,
 					"maintain_stock": 1,
 					"has_serial_no": 1,
@@ -873,9 +887,9 @@ class TestSalesOrder(FrappeTestCase):
 		se.cancel()
 		self.assertFalse(frappe.db.exists("Serial No", {"sales_order": so.name}))
 
+	@change_settings("Accounts Settings", {"unlink_advance_payment_on_cancelation_of_order": 0})
 	def test_advance_payment_entry_unlink_against_sales_order(self):
 		from erpnext.accounts.doctype.payment_entry.test_payment_entry import get_payment_entry
-		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 0)
 
 		so = make_sales_order()
 
