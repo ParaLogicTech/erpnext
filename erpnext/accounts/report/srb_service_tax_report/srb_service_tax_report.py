@@ -147,22 +147,21 @@ class FBRInvoiceWiseTaxes:
 				"fieldtype": "Currency",
 				"fieldname": "base_taxable_total",
 				"options": "Company:company:default_currency",
-				"width": 110,
+				"width": 130,
 			},
 			{
 				"label": _("Sales Tax Involved"),
 				"fieldtype": "Currency",
 				"fieldname": "service_tax",
 				"options": "Company:company:default_currency",
-				"width": 110,
+				"width": 130,
 			},
 			{
 				"label": _("ST Withheld at Source"),
 				"fieldtype": "Currency",
 				"fieldname": "withheld_amount",
 				"options": "Company:company:default_currency",
-				"width": 80,
-				"hide_for_view": 1,
+				"width": 130,
 			},
 		]
 
