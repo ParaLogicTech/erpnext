@@ -73,7 +73,6 @@ class SellingController(TransactionController):
 		self.set_alt_uom_qty()
 		self.validate_uom_is_convertible()
 		self.validate_uom_is_integer("uom", "qty")
-		# before the selling price check, which values bundles from their bundled items
 		self.update_bundled_items_list()
 		self.validate_bundled_items_list()
 		self.validate_max_discount()

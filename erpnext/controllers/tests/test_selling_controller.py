@@ -154,7 +154,6 @@ class TestSellingController(FrappeTestCase):
 		so.submit()
 		make_max_discount_rule(10)
 
-		# A Delivery Note may keep the order's discounts, but not raise them
 		dn = make_delivery_note(so.name)
 		dn.items[0].discount_percentage = 16
 		self.assertRaises(frappe.ValidationError, dn.insert)
@@ -167,14 +166,12 @@ class TestSellingController(FrappeTestCase):
 		dn.insert()
 		dn.submit()
 
-		# The same goes for an invoice made from the Delivery Note
 		si = make_sales_invoice(dn.name)
 		si.items[0].discount_percentage = 16
 		self.assertRaises(frappe.ValidationError, si.insert)
 		si = make_sales_invoice(dn.name)
 		si.insert()
 
-		# Changing the customer checks the rule again
 		si.bill_to = "_Test Customer 1"
 		self.assertRaises(frappe.ValidationError, si.save)
 
@@ -182,7 +179,6 @@ class TestSellingController(FrappeTestCase):
 	def test_restricted_price_list_rate_from_previous_document(self):
 		frappe.get_doc({"doctype": "Item Price", "item_code": STOCK_ITEM, "price_list": PRICE_LIST, "price_list_rate": 100}).insert()
 
-		# An override for another item group doesn't apply
 		settings = frappe.get_doc("Selling Settings")
 		settings.append("restrict_price_list_rate_overrides", {"role": "System Manager", "item_group": "_Test Item Group Desktops"})
 		settings.save()
@@ -195,7 +191,6 @@ class TestSellingController(FrappeTestCase):
 		self.assertEqual(so.items[0].price_list_rate, 150)
 		so.submit()
 
-		# Without the override, a Delivery Note keeps the order's price list rate
 		settings.restrict_price_list_rate_overrides = []
 		settings.save()
 		dn = make_delivery_note(so.name)
@@ -209,7 +204,6 @@ class TestSellingController(FrappeTestCase):
 		make_stock_entry(item_code=STOCK_ITEM, target=WAREHOUSE, qty=100, basic_rate=200)
 		self.assertRaises(frappe.ValidationError, create_sales_invoice, item_code=STOCK_ITEM, rate=70, warehouse=WAREHOUSE)
 
-		# An invoice for the Delivery Note is checked against the cost of the delivery
 		si = make_sales_invoice(dn.name)
 		si.insert()
 
@@ -219,13 +213,11 @@ class TestSellingController(FrappeTestCase):
 
 	@change_settings("Selling Settings", {"validate_selling_price": 1})
 	def test_selling_price_uses_last_purchase_rate(self):
-		# Without a valuation rate, the last purchase rate is used
 		frappe.db.set_value("Item", UNVALUED_ITEM, "last_purchase_rate", 80)
 		self.addCleanup(frappe.db.set_value, "Item", UNVALUED_ITEM, "last_purchase_rate", 0)
 		self.assertRaises(frappe.ValidationError, make_test_sales_order, [(UNVALUED_ITEM, 1, 70, None)])
 		make_test_sales_order([(UNVALUED_ITEM, 1, 90, None)])
 
-		# Without either, the price isn't checked
 		frappe.db.set_value("Item", UNVALUED_ITEM, "last_purchase_rate", 0)
 		make_test_sales_order([(UNVALUED_ITEM, 1, 1, None)])
 
@@ -243,7 +235,6 @@ class TestSellingController(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, make_test_sales_order, [(BUNDLE_ITEM, 1, 100, None)])
 		so = make_test_sales_order([(BUNDLE_ITEM, 1, 130, None)])
 
-		# The bundled items follow a change in qty
 		so.items[0].qty = 2
 		so.items[0].rate = so.items[0].price_list_rate = 100
 		self.assertRaises(frappe.ValidationError, so.save)
@@ -285,20 +276,17 @@ class TestSellingController(FrappeTestCase):
 			so.submit()
 			orders.append(so)
 
-		# A Delivery Note lists its orders' PO numbers
 		dn = make_delivery_note(orders[0].name)
 		dn = make_delivery_note(orders[1].name, target_doc=dn)
 		dn.insert()
 		self.assertEqual(sorted(dn.po_no.split(", ")), ["_Test PO 1", "_Test PO 2"])
 
-		# A long list is cut short
 		for so in orders:
 			so.db_set("po_no", so.po_no + "x" * 100)
 		dn.save()
 		self.assertEqual(len(dn.po_no), 140)
 		self.assertTrue(dn.po_no.endswith("..."))
 
-		# The project's PO number comes first
 		project = frappe.get_doc({
 			"doctype": "Project",
 			"project_name": "_Test Selling Controller Project",
@@ -343,7 +331,6 @@ class TestSellingController(FrappeTestCase):
 			so.insert()
 			orders.append(so)
 
-		# Each order gets the project's sales person alone
 		project.sales_person = new_sales_person
 		project.reassign_sales_person_in_sales_transactions()
 		for so in orders:

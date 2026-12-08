@@ -624,7 +624,6 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertFalse(so.bundled_items[0].item_code)
 		self.assertEqual(so.bundled_items[0].actual_qty, 0)
 
-		# An item from the bundle's item group must be selected before submitting
 		self.assertRaisesRegex(frappe.ValidationError, "Please select Bundled Item", so.submit)
 		so.reload()
 		other_item = make_item("_Test Item Group Product Bundle Other Item", {"item_group": "Products"})
