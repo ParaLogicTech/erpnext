@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import flt, nowdate
+from frappe.utils import add_days, flt, nowdate
 
 from erpnext.accounts.doctype.bank_account.bank_account import get_party_bank_account
 from erpnext.accounts.doctype.bank_account.test_bank_account import make_test_bank_account
@@ -17,6 +17,7 @@ from erpnext.accounts.doctype.payment_entry.payment_entry import (
 	get_party_details,
 	get_payment_entry,
 	get_payment_entry_for_form,
+	get_reference_details,
 )
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 	make_purchase_invoice,
@@ -26,6 +27,7 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import (
 	create_sales_invoice,
 	create_sales_invoice_against_cost_center,
 )
+from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.hr.doctype.expense_claim.test_expense_claim import make_expense_claim
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.tests.utils import get_user_without_roles
@@ -619,6 +621,12 @@ class TestPaymentEntry(FrappeTestCase):
 			self.assertEqual([(d.account, d.amount) for d in pe.deductions], [("_Test Exchange Gain/Loss - _TC", -1290)])
 			self.assertEqual(pe.difference_amount, 0)
 
+		# Back at the invoice's rate, there's nothing to book and the row goes
+		pe.source_exchange_rate = pe.target_exchange_rate = 50
+		pe.set_amounts()
+		pe.set_exchange_gain_loss(exchange_gain_loss_account="_Test Exchange Gain/Loss - _TC")
+		self.assertEqual((pe.deductions, pe.difference_amount), ([], 0))
+
 	def test_payment_entry_exchange_gain_loss(self):
 		si = create_sales_invoice(customer="_Test Customer USD", debit_to="_Test Receivable USD - _TC",
 			currency="USD", conversion_rate=50)
@@ -775,11 +783,54 @@ class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
 		self.assertEqual(pe.total_taxes_and_charges, 130)
 		self.assertEqual((pe.paid_amount_before_tax, pe.paid_amount_after_tax), (1000, 1130))
 
+		# Submitting calculates again: the deducted charge stays deducted
 		pe.submit()
-		gl_entries = get_gl_entries(pe)
-		self.assertEqual(gl_entries["_Test Account VAT - _TC"], (0, 100))
-		self.assertEqual(gl_entries["_Test Account Service Tax - _TC"], (0, 50))
-		self.assertEqual(gl_entries["_Test Write Off - _TC"], (20, 0))
+		self.assertEqual([d.tax_amount for d in pe.taxes], [100, 50, -20])
+		self.assertEqual(pe.paid_amount_after_tax, 1130)
+
+		self.assertEqual(get_gl_entries(pe), {
+			"Debtors - _TC": (0, 1000),
+			"_Test Cash - _TC": (1130, 0),
+			"_Test Account VAT - _TC": (0, 100),
+			"_Test Account Service Tax - _TC": (0, 50),
+			"_Test Write Off - _TC": (20, 0),
+		})
+
+	def test_deducted_payment_taxes(self):
+		# Tax the customer withholds: less in the bank, and the tax on the debit side
+		receipt = make_receive_payment_entry(1000, taxes=[
+			{"charge_type": "On Paid Amount", "account_head": "_Test Account VAT - _TC", "rate": 10, "add_deduct_tax": "Deduct"},
+		], submit=True)
+		self.assertEqual((receipt.taxes[0].tax_amount, receipt.paid_amount_after_tax), (-100, 900))
+		self.assertEqual(get_gl_entries(receipt), {
+			"Debtors - _TC": (0, 1000),
+			"_Test Cash - _TC": (900, 0),
+			"_Test Account VAT - _TC": (100, 0),
+		})
+
+		# Included in the amount received: the customer is credited before the deduction
+		receipt = make_receive_payment_entry(900, taxes=[
+			{"charge_type": "On Paid Amount", "account_head": "_Test Account VAT - _TC", "rate": 10, "add_deduct_tax": "Deduct",
+				"included_in_paid_amount": 1},
+		], submit=True)
+		self.assertEqual((receipt.paid_amount_before_tax, receipt.difference_amount), (1000, 0))
+		self.assertEqual(get_gl_entries(receipt), {
+			"Debtors - _TC": (0, 1000),
+			"_Test Cash - _TC": (900, 0),
+			"_Test Account VAT - _TC": (100, 0),
+		})
+
+		# Tax withheld from a supplier: less paid from the bank, and the tax on the credit side
+		payment = make_receive_payment_entry(100, taxes=[
+			{"charge_type": "On Paid Amount", "account_head": "_Test Account VAT - _TC", "rate": 10, "add_deduct_tax": "Deduct"},
+		], payment_type="Pay", party_type="Supplier", party="_Test Supplier", paid_from="_Test Cash - _TC",
+			paid_to="Creditors - _TC", submit=True)
+		self.assertEqual((payment.taxes[0].tax_amount, payment.received_amount_after_tax), (-10, 90))
+		self.assertEqual(get_gl_entries(payment), {
+			"Creditors - _TC": (100, 0),
+			"_Test Cash - _TC": (0, 90),
+			"_Test Account VAT - _TC": (0, 10),
+		})
 
 	def test_payment_taxes_included_in_paid_amount(self):
 		pe = make_receive_payment_entry(1100, taxes=[
@@ -798,6 +849,28 @@ class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
 			[{"charge_type": "On Previous Row Total", "account_head": "_Test Account VAT - _TC", "rate": 10}],
 		):
 			self.assertRaises(frappe.ValidationError, make_receive_payment_entry, 1000, taxes=taxes, submit=False)
+
+	def test_payment_taxes_in_foreign_currency(self):
+		# Received in USD at 50: the tax is in USD on the payment, in INR in its account
+		pe = make_receive_payment_entry(100, taxes=[
+			{"charge_type": "On Paid Amount", "account_head": "_Test Account VAT - _TC", "rate": 10},
+		], party="_Test Customer USD", paid_from="_Test Receivable USD - _TC", paid_to="_Test Bank USD - _TC",
+			source_exchange_rate=50, target_exchange_rate=50, submit=True)
+		self.assertEqual((pe.taxes[0].tax_amount, pe.taxes[0].base_tax_amount), (10, 500))
+
+		gl_entries = frappe.get_all("GL Entry", filters={"voucher_type": "Payment Entry", "voucher_no": pe.name},
+			fields=["account", "sum(debit) as debit", "sum(credit) as credit",
+				"sum(debit_in_account_currency) as debit_in_account_currency",
+				"sum(credit_in_account_currency) as credit_in_account_currency"],
+			group_by="account")
+		self.assertEqual(
+			{d.account: (d.debit, d.credit, d.debit_in_account_currency, d.credit_in_account_currency) for d in gl_entries},
+			{
+				"_Test Receivable USD - _TC": (0, 5000, 0, 100),
+				"_Test Bank USD - _TC": (5500, 0, 110, 0),
+				"_Test Account VAT - _TC": (0, 500, 0, 500),
+			},
+		)
 
 	def test_payment_taxes_from_template(self):
 		template = frappe.get_doc({
@@ -857,6 +930,108 @@ class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
 		self.assertNotIn(so.name, vouchers)
 
 		self.assertEqual(get_outstanding_reference_documents({**args, "party": None}), [])
+
+	def test_outstanding_orders_for_supplier_payments(self):
+		old_order = create_purchase_order(qty=1, rate=300, transaction_date=add_days(nowdate(), -10))
+		new_order = create_purchase_order(qty=1, rate=800)
+
+		# An advance comes off the order's outstanding amount
+		advance = get_payment_entry("Purchase Order", new_order.name, bank_account="_Test Cash - _TC")
+		advance.paid_amount = advance.received_amount = 300
+		advance.references[0].allocated_amount = 300
+		advance.update({"reference_no": "1", "reference_date": nowdate()})
+		advance.insert()
+		advance.submit()
+
+		args = {
+			"party_type": "Supplier",
+			"party": "_Test Supplier",
+			"party_account": "Creditors - _TC",
+			"company": "_Test Company",
+			"payment_type": "Pay",
+			"include_orders": 1,
+			"voucher_type": "Purchase Order",
+		}
+
+		def get_orders(**filters):
+			orders = get_voucher_amounts(get_outstanding_reference_documents({**args, **filters}))
+			return {name: amount for name, amount in orders.items() if name in (old_order.name, new_order.name)}
+
+		self.assertEqual(get_orders(), {old_order.name: 300, new_order.name: 500})
+		self.assertEqual(get_orders(min_outstanding_amount=500), {new_order.name: 500})
+		self.assertEqual(get_orders(max_outstanding_amount=300), {old_order.name: 300})
+		self.assertEqual(get_orders(from_posting_date=nowdate()), {new_order.name: 500})
+		self.assertEqual(get_orders(voucher_no=old_order.name), {old_order.name: 300})
+		self.assertEqual(get_orders(voucher_type="Purchase Invoice"), {})
+
+		# Nothing for a supplier on hold, or with payments on hold until a later date
+		frappe.db.set_value("Supplier", "_Test Supplier", {"on_hold": 1, "hold_type": "All"})
+		self.assertEqual(get_outstanding_reference_documents(args), [])
+		frappe.db.set_value("Supplier", "_Test Supplier", {"hold_type": "Payments", "release_date": add_days(nowdate(), 1)})
+		self.assertEqual(get_outstanding_reference_documents(args), [])
+		frappe.db.set_value("Supplier", "_Test Supplier", "release_date", add_days(nowdate(), -1))
+		self.assertEqual(get_orders(), {old_order.name: 300, new_order.name: 500})
+
+	def test_references_required_by_mode_of_payment(self):
+		mode_of_payment = frappe.get_doc({
+			"doctype": "Mode of Payment",
+			"mode_of_payment": "_Test Payment Entry Cheque",
+			"type": "Cheque",
+			"reference_no_mandatory": 1,
+			"reference_date_mandatory": 1,
+			"party_bank_mandatory": 1,
+		}).insert()
+
+		# Checked on submit
+		pe = make_receive_payment_entry(100, mode_of_payment=mode_of_payment.name, reference_no=None, reference_date=None)
+		self.assertRaisesRegex(frappe.ValidationError, "Reference No is mandatory for Mode of Payment", pe.submit)
+		pe.reload()
+		pe.reference_no = "1"
+		self.assertRaisesRegex(frappe.ValidationError, "Reference Date is mandatory for Mode of Payment", pe.submit)
+		pe.reload()
+		pe.update({"reference_no": "1", "reference_date": nowdate()})
+		self.assertRaisesRegex(frappe.ValidationError, "Party Bank is mandatory for Mode of Payment", pe.submit)
+		pe.reload()
+		pe.update({"reference_no": "1", "reference_date": nowdate()})
+		pe.party_bank = frappe.get_doc({"doctype": "Bank", "bank_name": "_Test Payment Entry Bank"}).insert().name
+		pe.submit()
+
+		# A bank account always needs the reference
+		pe = make_receive_payment_entry(100, paid_to="_Test Bank - _TC", reference_no=None)
+		self.assertRaisesRegex(frappe.ValidationError, "Reference No is mandatory for Bank transaction", pe.submit)
+
+	def test_refund_against_payment_entry(self):
+		advance = make_receive_payment_entry(1000, submit=True)
+
+		# The advance is a negative outstanding for a refund
+		details = get_reference_details("Payment Entry", advance.name, "INR", "Customer", "_Test Customer", "Debtors - _TC", "Pay")
+		self.assertEqual((details.total_amount, details.outstanding_amount), (-1000, -1000))
+
+		refund = make_receive_payment_entry(400, payment_type="Pay", paid_from="_Test Cash - _TC", paid_to="Debtors - _TC",
+			save=False)
+		refund.append("references", {"reference_doctype": "Payment Entry", "reference_name": advance.name,
+			"allocated_amount": -400})
+		refund.insert()
+		refund.submit()
+
+		# The refund comes off the advance's unallocated amount, until cancelled
+		advance.reload()
+		self.assertEqual((advance.refund_amount, advance.unallocated_amount), (400, 600))
+		refund.cancel()
+		advance.reload()
+		self.assertEqual((advance.refund_amount, advance.unallocated_amount), (0, 1000))
+
+		# Only a payment the other way can be referenced, and not the payment itself
+		other_receipt = make_receive_payment_entry(100, save=False)
+		other_receipt.append("references", {"reference_doctype": "Payment Entry", "reference_name": advance.name,
+			"allocated_amount": 100})
+		self.assertRaisesRegex(frappe.ValidationError, "Can only Receive against Payment Entry of type Pay",
+			other_receipt.insert)
+
+		refund.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "Cannot reference same Payment Entry",
+			refund.validate_reference_document_row, refund.references[0].update({"reference_name": refund.name}),
+			refund)
 
 	def test_get_party_details(self):
 		details = get_party_details("_Test Company", "Customer", "_Test Customer", nowdate())
