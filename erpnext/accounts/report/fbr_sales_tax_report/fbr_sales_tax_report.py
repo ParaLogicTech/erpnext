@@ -239,7 +239,12 @@ class FBRInvoiceWiseTaxes:
 		return self.invoices
 
 	def get_invoices(self):
-		conditions = "and i.bill_to = %(party)s" if self.filters.party else ""
+		conditions = []
+		if self.filters.party:
+			conditions.append("and i.bill_to = %(party)s")
+		if self.filters.sales_invoice:
+			conditions.append("and i.name = %(sales_invoice)s")
+		conditions = " ".join(conditions)
 
 		if self.filters.tax_accounts:
 			self.invoices = frappe.db.sql("""
