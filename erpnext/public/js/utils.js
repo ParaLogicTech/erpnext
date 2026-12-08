@@ -1457,10 +1457,26 @@ erpnext.utils.map_current_doc = function(opts) {
 					frm.dirty();
 					frm.refresh_fields();
 					if ((frm.doc.items || []).length == rows_before) {
-						frappe.show_alert({message: __("No more items to get"), indicator: "orange"});
+						show_nothing_mapped_alert();
 					}
 				}
 			},
+		});
+	};
+	// Nothing new came in: either the rows are already in this document or nothing is left to get
+	var show_nothing_mapped_alert = function() {
+		let items_doctype = frappe.meta.get_docfield(frm.doctype, "items")?.options;
+		let link_field = items_doctype && frappe.meta.get_docfields(items_doctype).find(
+			(df) => df.fieldtype == "Link" && df.options == opts.source_doctype,
+		)?.fieldname;
+		let already_added = link_field
+			&& (frm.doc.items || []).some((d) => opts.source_name.includes(d[link_field]));
+
+		frappe.show_alert({
+			message: already_added
+				? __("These items are already in this {0}", [__(frm.doctype)])
+				: __("No more items to get"),
+			indicator: "orange",
 		});
 	};
 	if (opts.source_doctype) {
@@ -1480,11 +1496,17 @@ erpnext.utils.map_current_doc = function(opts) {
 					return;
 				}
 				opts.source_name = values;
-				opts.setters = args;
 				if (opts.setters_as_args) {
 					// The dialog's filters also tell the mapper which rows to map
-					opts.args = Object.assign({}, opts.args, args);
+					let setter_names = Array.isArray(opts.setters)
+						? opts.setters.map((df) => df.fieldname)
+						: Object.keys(opts.setters);
+					opts.args = Object.assign({}, opts.args);
+					for (let fieldname of setter_names) {
+						opts.args[fieldname] = args[fieldname];
+					}
 				}
+				opts.setters = args;
 				d.dialog.hide();
 				_map();
 			},
