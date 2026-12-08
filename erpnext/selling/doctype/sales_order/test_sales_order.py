@@ -624,6 +624,17 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertFalse(so.bundled_items[0].item_code)
 		self.assertEqual(so.bundled_items[0].actual_qty, 0)
 
+		# An item from the bundle's item group must be selected before submitting
+		self.assertRaisesRegex(frappe.ValidationError, "Please select Bundled Item", so.submit)
+		so.reload()
+		other_item = make_item("_Test Item Group Product Bundle Other Item", {"item_group": "Products"})
+		so.bundled_items[0].item_code = other_item.name
+		self.assertRaisesRegex(frappe.ValidationError, "does not belong to Item Group", so.save)
+
+		so.reload()
+		so.bundled_items[0].item_code = "_Test Item"
+		so.submit()
+
 	def test_drop_shipping(self):
 		from erpnext.buying.doctype.purchase_order.purchase_order import update_status
 		from erpnext.selling.doctype.sales_order.sales_order import make_purchase_order
