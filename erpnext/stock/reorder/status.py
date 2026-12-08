@@ -47,8 +47,10 @@ def set_status(row):
 
 	row.suggested_qty = max(flt(row.max_level) - flt(row.projected_qty), 0) if needs_order else 0
 
-	# New items have no levels yet, so their stock isn't excess
-	row.excess_qty = max(flt(row.actual_qty) - flt(row.max_level), 0) if row.movement_class != FIXED_NEW else 0
+	# Excess is free stock above the max level: stock reserved for customers is theirs, e.g. an item ordered for a
+	# customer and waiting for delivery. New items have no levels yet, so their stock isn't excess.
+	free_qty = flt(row.actual_qty) - flt(row.reserved_qty)
+	row.excess_qty = max(free_qty - flt(row.max_level), 0) if row.movement_class != FIXED_NEW else 0
 	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
 	row.stock_cover_months = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
 

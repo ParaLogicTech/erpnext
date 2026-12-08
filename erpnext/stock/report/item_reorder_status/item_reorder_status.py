@@ -7,6 +7,7 @@ from frappe.desk.query_report import group_report_data
 from frappe.utils import add_months, cint, cstr, flt, format_date, getdate
 
 from erpnext.permissions import has_valuation_read_permission
+from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.reorder.planning import MONTHS
 from erpnext.stock.reorder.status import BIN_FIELDS, STATUS_ORDER, get_area_stock, set_status
 
@@ -215,7 +216,7 @@ def get_plans(filters):
 		if filters.get(f):
 			plan_filters[f] = filters.get(f)
 	if filters.item_group:
-		plan_filters["item_group"] = ["descendants of (inclusive)", filters.item_group]
+		plan_filters["item_group"] = ["in", get_item_group_subtree(filters.item_group)]
 
 	fields = [
 		"name", "item_code", "item_name", "stock_uom", "item_group", "brand", "reorder_area", "company", "movement_class",

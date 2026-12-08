@@ -16,8 +16,8 @@
   "brand",
   "column_break_2",
   "company",
-  "branch",
   "reorder_area",
+  "branch",
   "reorder_policy",
   "section_break_demand",
   "picks_12m",
@@ -155,14 +155,6 @@
    "reqd": 1
   },
   {
-   "fieldname": "branch",
-   "fieldtype": "Link",
-   "in_standard_filter": 1,
-   "label": "Branch",
-   "options": "Branch",
-   "read_only": 1
-  },
-  {
    "fieldname": "reorder_area",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -172,6 +164,14 @@
    "read_only": 1,
    "reqd": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Branch",
+   "options": "Branch",
+   "read_only": 1
   },
   {
    "fieldname": "reorder_policy",
@@ -627,7 +627,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-08 01:08:59.830837",
+ "modified": "2026-12-08 09:44:54.876222",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Reorder Plan",

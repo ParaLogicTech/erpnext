@@ -51,7 +51,7 @@ class TestReorderPolicy(FrappeTestCase):
 		policy.validate()
 		self.assertEqual(policy.forecast_weights, "0.5, 0.3, 0.2")
 
-		for weights in ("", "0, 0", "0.5, -0.1", ", ".join(["0.1"] * 11)):
+		for weights in ("", "0, 0", "0.5, -0.1", "0.5, abc", "0.5, nan", ", ".join(["0.1"] * 11)):
 			policy.forecast_weights = weights
 			self.assertRaises(frappe.ValidationError, policy.validate)
 

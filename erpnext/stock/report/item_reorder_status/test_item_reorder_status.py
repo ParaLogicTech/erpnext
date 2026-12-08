@@ -57,6 +57,9 @@ class TestItemReorderStatus(FrappeTestCase):
 			(dict(levels, actual_qty=10, projected_qty=10), "Excess", 0, 2),
 			(dict(no_levels, actual_qty=0, projected_qty=0), "No Levels", 0, 0),
 			(dict(no_levels, actual_qty=3, projected_qty=3), "Excess", 0, 3),
+			# Stock reserved for customers isn't excess: ordered for a customer, waiting for delivery
+			(dict(no_levels, actual_qty=1, reserved_qty=1, projected_qty=0), "No Levels", 0, 0),
+			(dict(levels, actual_qty=10, reserved_qty=5, projected_qty=5), "OK", 0, 0),
 			# New items have no levels yet: their stock isn't excess
 			(dict(no_levels, movement_class="New", actual_qty=3, projected_qty=3), "No Levels", 0, 0),
 		):

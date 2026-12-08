@@ -11,6 +11,7 @@ from frappe.utils import add_days, ceil, cint, flt, get_link_to_form, getdate, n
 import erpnext
 from erpnext.accounts.party import render_address
 from erpnext.permissions import check_form_permission
+from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.stock.reorder.planning import (
 	chunks,
@@ -76,7 +77,8 @@ class ReorderProposal(TransactionBase):
 
 		existing = {d.item_code for d in self.items if d.item_code}
 		dropped = [d.item_code for d in self.items if d.item_code and d.item_code not in to_order and not is_touched(d)]
-		self.set("items", [d for d in self.items if d.item_code not in dropped])
+		# Rows without an item go too, e.g. the empty row a new form starts with: saving would fail on them
+		self.set("items", [d for d in self.items if d.item_code and d.item_code not in dropped])
 
 		added = [item_code for item_code in sorted(to_order) if item_code not in existing]
 		for item_code in added:
@@ -87,10 +89,8 @@ class ReorderProposal(TransactionBase):
 			d.idx = i + 1
 
 		# Fresh numbers for every row; a new qty only where the buyer hasn't changed it
-		details = get_proposal_items_details(self, [d for d in self.items if d.item_code])
+		details = get_proposal_items_details(self, self.items)
 		for d in self.items:
-			if not d.item_code:
-				continue
 			keep_qty = d.item_code not in added and is_touched(d)
 			d.update({k: v for k, v in details[d.item_code].items() if not (k == "uom" and keep_qty)})
 			if not keep_qty:
@@ -124,11 +124,14 @@ class ReorderProposal(TransactionBase):
 			frappe.msgprint(_("No items to order in {0}").format(frappe.bold(self.reorder_area)))
 
 	def get_plans_to_order(self):
+		# Item group and brand as stored on the plans, as in Item Reorder Status: Item keeps them current
 		filters = {"reorder_area": self.reorder_area}
 		if self.movement_class:
 			filters["movement_class"] = self.movement_class
-		if self.item_group or self.brand:
-			filters["item_code"] = ["in", self.get_filtered_item_codes() or [""]]
+		if self.item_group:
+			filters["item_group"] = ["in", get_item_group_subtree(self.item_group)]
+		if self.brand:
+			filters["brand"] = self.brand
 
 		plans = frappe.get_list("Item Reorder Plan", filters=filters,
 			fields=["name", "item_code", "reorder_area", "reorder_level", "max_level", "movement_class",
@@ -153,14 +156,6 @@ class ReorderProposal(TransactionBase):
 				out.append(plan)
 
 		return out
-
-	def get_filtered_item_codes(self):
-		filters = {}
-		if self.item_group:
-			filters["item_group"] = ["descendants of (inclusive)", self.item_group]
-		if self.brand:
-			filters["brand"] = self.brand
-		return frappe.get_all("Item", filters=filters, pluck="name")
 
 	def get_dismissed_plans(self, plans):
 		"""Dismissed items stay out until they're taken out for a sale or issue again"""
@@ -346,8 +341,8 @@ def get_proposal_items_details(proposal, rows):
 	item_codes = list({d.item_code for d in rows})
 
 	items = get_item_details(item_codes)
-	item_extras = {d.name: d for d in frappe.get_all("Item", filters={"name": ["in", item_codes]},
-		fields=["name", "purchase_uom", "min_order_qty"])}
+	min_order_qtys = dict(frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "min_order_qty"],
+		as_list=1))
 	plans = {d.item_code: d for d in frappe.get_all("Item Reorder Plan",
 		filters={"reorder_area": area.name, "item_code": ["in", item_codes]},
 		fields=["name", "item_code", "valuation_rate", *PLAN_ROW_FIELDS])}
@@ -373,7 +368,7 @@ def get_proposal_items_details(proposal, rows):
 			"item_name": item.item_name,
 			"stock_uom": item.stock_uom,
 			"material_request_type": material_request_type,
-			"min_order_qty": flt(item_extras[row.item_code].min_order_qty),
+			"min_order_qty": flt(min_order_qtys.get(row.item_code)),
 		})
 
 		plan = plans.get(row.item_code)
@@ -404,7 +399,7 @@ def get_proposal_items_details(proposal, rows):
 		details.suggested_qty = status.suggested_qty
 		details.available_in_other_areas = flt(other_areas_qty.get(row.item_code))
 
-		purchase_uom = item_extras[row.item_code].purchase_uom if material_request_type == "Purchase" else None
+		purchase_uom = item.purchase_uom if material_request_type == "Purchase" else None
 		details.uom = row.uom or purchase_uom or item.stock_uom
 		details.conversion_factor = (
 			1 if details.uom == item.stock_uom else get_conversion_factor(row.item_code, details.uom).conversion_factor

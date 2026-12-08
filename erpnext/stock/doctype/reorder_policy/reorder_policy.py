@@ -1,6 +1,8 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import math
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -99,7 +101,9 @@ class ReorderPolicy(Document):
 
 
 def parse_forecast_weights(value):
+	# float, not flt: flt reads text that isn't a number as 0. float reads "nan" and "inf", which aren't weights.
 	try:
-		return [flt(w.strip()) for w in (value or "").split(",") if w.strip()]
+		weights = [float(w.strip()) for w in (value or "").split(",") if w.strip()]
 	except ValueError:
 		return []
+	return weights if all(math.isfinite(w) for w in weights) else []

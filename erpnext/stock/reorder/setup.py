@@ -6,7 +6,7 @@ FIXED_MOVEMENT_CLASSES = [
 	{"movement_class": "New", "sort_order": 10, "is_system_generated": 1, "indicator_color": "cyan",
 		"description": "First stocked recently, without enough months of demand to plan from"},
 	{"movement_class": "Inactive", "sort_order": 90, "is_system_generated": 1, "indicator_color": "gray",
-		"description": "No demand and no stock in the last 12 months"},
+		"description": "No picks in the last 12 months once returns are taken off, and nothing in stock"},
 ]
 
 DEFAULT_MOVEMENT_CLASSES = [

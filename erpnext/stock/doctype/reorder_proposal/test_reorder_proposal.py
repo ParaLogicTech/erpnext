@@ -37,8 +37,11 @@ class TestReorderProposal(FrappeTestCase):
 		make_report_data()
 
 	def test_get_items(self):
-		proposal = make_proposal()
-		self.assertEqual([d.item_code for d in proposal.items], [FAST_ITEM])
+		# A new form starts with an empty row: it goes
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {})
+		proposal.get_items()
+		self.assertEqual([(d.idx, d.item_code) for d in proposal.items], [(1, FAST_ITEM)])
 
 		row = proposal.items[0]
 		self.assertEqual((row.movement_class, row.reorder_status, row.projected_qty, row.reorder_level, row.max_level),
@@ -47,6 +50,18 @@ class TestReorderProposal(FrappeTestCase):
 		# Cost at the receiving warehouse
 		self.assertEqual((row.rate, row.amount, proposal.total_value), (10, 50, 50))
 		self.assertTrue(row.item_reorder_plan)
+
+	def test_items_filter(self):
+		# Item group and brand as stored on the plans: a parent group includes its children
+		proposal = make_proposal(get_items=False)
+		proposal.item_group = "All Item Groups"
+		proposal.get_items()
+		self.assertEqual([d.item_code for d in proposal.items], [FAST_ITEM])
+
+		proposal = make_proposal(get_items=False)
+		proposal.brand = "_Test Brand"
+		proposal.get_items()
+		self.assertEqual(proposal.items, [])
 
 	def test_order_qty(self):
 		item = frappe.get_doc("Item", FAST_ITEM)

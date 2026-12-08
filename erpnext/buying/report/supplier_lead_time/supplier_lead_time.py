@@ -9,7 +9,8 @@ from frappe import _
 from frappe.desk.query_report import group_report_data
 from frappe.desk.reportview import build_match_conditions
 from frappe.utils import add_months, cint, flt, today
-from frappe.utils.nestedset import get_descendants_of
+
+from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 
 GROUP_FIELDS = {"Group by Supplier": "supplier", "Group by Item": "item_code"}
 GROUP_DOCTYPES = {"supplier": "Supplier", "item_code": "Item"}
@@ -92,7 +93,7 @@ def get_receipt_lines(filters):
 		values["item_code"] = filters.item_code
 	if filters.item_group:
 		conditions.append("pri.item_group in %(item_groups)s")
-		values["item_groups"] = get_descendants_of("Item Group", filters.item_group) + [filters.item_group]
+		values["item_groups"] = get_item_group_subtree(filters.item_group)
 	if filters.branch:
 		conditions.append("`tabPurchase Receipt`.branch = %(branch)s")
 		values["branch"] = filters.branch

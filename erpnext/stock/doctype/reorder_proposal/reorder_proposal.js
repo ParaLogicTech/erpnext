@@ -163,6 +163,8 @@ frappe.ui.form.on("Reorder Proposal", {
 			if (keep_qty) {
 				delete details.qty;
 			}
+			// The UOM set here comes with its details: its trigger needn't fetch them again
+			row.__details_uom = details.uom;
 			return frappe.model.set_value(row.doctype, row.name, details);
 		}).then(() => frm.events.calculate_row_amount(frm, row));
 	},
@@ -204,17 +206,13 @@ frappe.ui.form.on("Reorder Proposal Item", {
 
 	uom(frm, cdt, cdn) {
 		let row = locals[cdt][cdn];
-		if (row.item_code && row.uom) {
+		if (row.item_code && row.uom && row.uom != row.__details_uom) {
 			// As on transactions, the order qty stays as entered: the stock qty and rate follow the new UOM
 			frm.events.get_row_details(frm, row, row.material_request_type, row.uom, true);
 		}
 	},
 
 	qty(frm, cdt, cdn) {
-		frm.events.calculate_row_amount(frm, locals[cdt][cdn]);
-	},
-
-	rate(frm, cdt, cdn) {
 		frm.events.calculate_row_amount(frm, locals[cdt][cdn]);
 	},
 
