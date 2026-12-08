@@ -73,6 +73,8 @@ class SellingController(TransactionController):
 		self.set_alt_uom_qty()
 		self.validate_uom_is_convertible()
 		self.validate_uom_is_integer("uom", "qty")
+		self.update_bundled_items_list()
+		self.validate_bundled_items_list()
 		self.validate_max_discount()
 		self.validate_discount_rule()
 		self.validate_selling_price()
@@ -542,6 +544,18 @@ class SellingController(TransactionController):
 			selling_rate = d.base_rate if self.get("depreciation_type") and not d.get("ignore_depreciation") else d.base_net_rate
 			if flt(selling_rate, d.precision("rate")) < flt(valuation_rate_with_margin, d.precision("rate")):
 				throw_message(d, valuation_rate_with_margin)
+
+	def update_bundled_items_list(self):
+		from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list
+
+		if self.meta.has_field("bundled_items"):
+			make_bundled_item_list(self)
+
+	def validate_bundled_items_list(self):
+		from erpnext.stock.doctype.bundled_item.bundled_item import validate_bundled_item_list
+
+		if self.meta.has_field("bundled_items"):
+			validate_bundled_item_list(self)
 
 	def get_valuation_rate_for_validation(self, row):
 		from erpnext.stock.doctype.bundled_item.bundled_item import get_product_bundle_from_item_code

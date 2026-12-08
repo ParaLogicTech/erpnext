@@ -29,7 +29,7 @@ from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
 from erpnext.permissions import check_form_permission
 from erpnext.projects.doctype.timesheet.timesheet import get_projectwise_timesheet_data
-from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list, validate_bundled_item_list
+from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list
 from erpnext.stock.doctype.delivery_note.delivery_note import (
 	calculate_billed_qty_and_amount,
 	update_directly_billed_qty_for_dn,
@@ -106,8 +106,6 @@ class SalesInvoice(SellingController):
 		self.validate_time_sheets_are_submitted()
 		if not self.is_return:
 			self.validate_serial_numbers()
-		self.update_bundled_items_list()
-		validate_bundled_item_list(self)
 		self.set_billing_hours_and_amount()
 		self.update_timesheet_billing_for_project()
 		self.validate_campaign()
