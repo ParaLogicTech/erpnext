@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, add_months, add_years, getdate, nowdate
 from frappe.utils.make_random import get_random
 
@@ -69,8 +69,8 @@ class TestSalaryStructure(FrappeTestCase):
 
 		self.assertEqual(assignment.base * 0.2, ss.deductions[0].amount)
 
+	@change_settings("HR Settings", {"include_holidays_in_total_working_days": 0})
 	def test_amount_totals(self):
-		frappe.db.set_single_value("HR Settings", "include_holidays_in_total_working_days", 0)
 		sal_slip = frappe.get_value("Salary Slip", {"employee_name": "test_employee_2@salary.com"})
 		if not sal_slip:
 			sal_slip = make_employee_salary_slip("test_employee_2@salary.com", "Monthly", "Salary Structure Sample")

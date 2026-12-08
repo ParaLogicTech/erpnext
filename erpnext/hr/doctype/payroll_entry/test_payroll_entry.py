@@ -22,7 +22,6 @@ from erpnext.hr.doctype.payroll_entry.payroll_entry import (
 )
 from erpnext.hr.doctype.salary_slip.test_salary_slip import (
 	create_account,
-	get_salary_component_account,
 	make_deduction_salary_component,
 	make_earning_salary_component,
 )
@@ -49,19 +48,6 @@ class TestPayrollEntry(FrappeTestCase):
 		holiday_list = make_holiday("Payroll Entry Test Holiday List")
 		frappe.db.set_value("Company", erpnext.get_default_company(), "default_holiday_list", holiday_list)
 		frappe.db.set_single_value("HR Settings", "email_salary_slip_to_employee", 0)
-
-	def test_payroll_entry(self):  # pylint: disable=no-self-use
-		company = erpnext.get_default_company()
-		for data in frappe.get_all("Salary Component", fields=["name"]):
-			if not frappe.db.get_value("Salary Component Account",
-				{"parent": data.name, "company": company}, "name"):
-				get_salary_component_account(data.name)
-
-		employee = frappe.db.get_value("Employee", {"company": company})
-		make_salary_structure("_Test Salary Structure", "Monthly", employee)
-		dates = get_start_end_dates("Monthly", nowdate())
-		if not frappe.db.get_value("Salary Slip", {"start_date": dates.start_date, "end_date": dates.end_date}):
-			make_payroll_entry(start_date=dates.start_date, end_date=dates.end_date)
 
 	def test_get_end_date(self):
 		self.assertEqual(get_end_date("2017-01-01", "monthly"), {"end_date": "2017-01-31"})

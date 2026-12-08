@@ -3,16 +3,15 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 
 from erpnext.support.doctype.service_level.test_service_level import create_service_level_for_sla
 
 
 class TestServiceLevelAgreement(FrappeTestCase):
 
+	@change_settings("Support Settings", {"track_service_level_agreement": 1})
 	def test_service_level_agreement(self):
-		frappe.db.set_single_value("Support Settings", "track_service_level_agreement", 1)
-
 		create_service_level_for_sla()
 
 		# Default Service Level Agreement

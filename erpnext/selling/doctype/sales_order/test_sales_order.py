@@ -774,8 +774,8 @@ class TestSalesOrder(FrappeTestCase):
 			wo_qty = frappe.db.sql("select sum(qty) from `tabWork Order` where sales_order=%s and sales_order_item=%s", (so.name, item))
 			self.assertEqual(wo_qty[0][0], so_item_name.get(item))
 
+	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
 	def test_serial_no_based_delivery(self):
-		frappe.db.set_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo", 1)
 		item = make_item("_Reserved_Serialized_Item", {"is_stock_item": 1,
 					"maintain_stock": 1,
 					"has_serial_no": 1,
@@ -873,9 +873,9 @@ class TestSalesOrder(FrappeTestCase):
 		se.cancel()
 		self.assertFalse(frappe.db.exists("Serial No", {"sales_order": so.name}))
 
+	@change_settings("Accounts Settings", {"unlink_advance_payment_on_cancelation_of_order": 0})
 	def test_advance_payment_entry_unlink_against_sales_order(self):
 		from erpnext.accounts.doctype.payment_entry.test_payment_entry import get_payment_entry
-		frappe.db.set_single_value("Accounts Settings", "unlink_advance_payment_on_cancelation_of_order", 0)
 
 		so = make_sales_order()
 

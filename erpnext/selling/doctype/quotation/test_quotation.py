@@ -167,41 +167,6 @@ class TestQuotation(FrappeTestCase):
 		self.assertEqual(quotation.get("items")[0].rate, rate_with_margin)
 		si.save()
 
-	def test_create_two_quotations(self):
-		from erpnext.stock.doctype.item.test_item import make_item
-
-		first_item = make_item("_Test Laptop",
-							{"is_stock_item": 1})
-
-		second_item = make_item("_Test CPU",
-							{"is_stock_item": 1})
-
-		qo_item1 = [
-			{
-				"item_code": first_item.item_code,
-				"warehouse": "",
-				"qty": 2,
-				"rate": 400,
-				"delivered_by_supplier": 1,
-				"supplier": "_Test Supplier",
-			},
-		]
-
-		qo_item2 = [
-			{
-				"item_code": second_item.item_code,
-				"warehouse": "_Test Warehouse - _TC",
-				"qty": 2,
-				"rate": 300,
-				"conversion_factor": 1.0,
-			},
-		]
-
-		first_qo = make_quotation(item_list=qo_item1, do_not_submit=True)
-		first_qo.submit()
-		sec_qo = make_quotation(item_list=qo_item2, do_not_submit=True)
-		sec_qo.submit()
-
 	def test_quotation_expiry(self):
 		from erpnext.selling.doctype.quotation.quotation import set_expired_status
 

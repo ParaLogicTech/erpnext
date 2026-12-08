@@ -36,21 +36,25 @@ class TestProductionPlan(FrappeTestCase):
 
 	def test_production_plan(self):
 		pln = create_production_plan(item_code="Test Production Item 1")
-		self.assertTrue(len(pln.mr_items), 2)
+		# The subassembly is exploded into its raw materials
+		self.assertEqual(get_mr_qty(pln), {"Raw Material Item 1": 2, "Raw Material Item 2": 1, "Test Non Stock Raw Material": 1})
+		# As the form's "Submit Material Requests" option does
+		pln.submit_material_request = 1
 		pln.make_material_request()
 
 		pln = frappe.get_doc("Production Plan", pln.name)
-		self.assertTrue(pln.status, "Material Requested")
+		self.assertEqual(pln.status, "Material Requested")
 		material_requests = frappe.get_all("Material Request Item", fields=["distinct parent"],
 			filters={"production_plan": pln.name}, as_list=1)
 
-		self.assertTrue(len(material_requests), 2)
+		# One per Material Request Type, and the raw materials share one
+		self.assertEqual(len(material_requests), 1)
 
 		pln.make_work_order()
 		work_orders = frappe.get_all("Work Order", fields=["name"],
 			filters={"production_plan": pln.name}, as_list=1)
 
-		self.assertTrue(len(work_orders), len(pln.po_items))
+		self.assertEqual(len(work_orders), len(pln.po_items))
 
 		for name in material_requests:
 			mr = frappe.get_doc("Material Request", name[0])
@@ -70,21 +74,21 @@ class TestProductionPlan(FrappeTestCase):
 			target="_Test Warehouse - _TC", qty=1, rate=100)
 
 		pln = create_production_plan(item_code="Test Production Item 1", ignore_existing_ordered_qty=0)
-		self.assertTrue(len(pln.mr_items), 1)
-		self.assertTrue(flt(pln.mr_items[0].quantity), 1.0)
+		# Stock reduces the quantities, and rows down to 0 are kept
+		self.assertEqual(get_mr_qty(pln), {"Raw Material Item 1": 1, "Raw Material Item 2": 0, "Test Non Stock Raw Material": 1})
 
 		sr1.cancel()
 		sr2.cancel()
 		pln.cancel()
 
-	def test_production_plan_with_non_stock_item(self):
+	def test_production_plan_without_non_stock_items(self):
 		pln = create_production_plan(item_code="Test Production Item 1", include_non_stock_items=0)
-		self.assertTrue(len(pln.mr_items), 3)
+		self.assertEqual(get_mr_qty(pln), {"Raw Material Item 1": 2, "Raw Material Item 2": 1})
 		pln.cancel()
 
 	def test_production_plan_without_multi_level(self):
-		pln = create_production_plan(item_code="Test Production Item 1", use_multi_level_bom=0)
-		self.assertTrue(len(pln.mr_items), 2)
+		pln = create_production_plan(item_code="Test Production Item 1", include_exploded_items=0)
+		self.assertEqual(get_mr_qty(pln), {"Raw Material Item 1": 1, "Subassembly Item 1": 1, "Test Non Stock Raw Material": 1})
 		pln.cancel()
 
 	def test_production_plan_without_multi_level_for_existing_ordered_qty(self):
@@ -94,8 +98,8 @@ class TestProductionPlan(FrappeTestCase):
 			target="_Test Warehouse - _TC", qty=1, rate=100)
 
 		pln = create_production_plan(item_code="Test Production Item 1",
-			use_multi_level_bom=0, ignore_existing_ordered_qty=0)
-		self.assertTrue(len(pln.mr_items), 0)
+			include_exploded_items=0, ignore_existing_ordered_qty=0)
+		self.assertEqual(get_mr_qty(pln), {"Raw Material Item 1": 0, "Subassembly Item 1": 0, "Test Non Stock Raw Material": 1})
 
 		sr1.cancel()
 		sr2.cancel()
@@ -131,9 +135,11 @@ class TestProductionPlan(FrappeTestCase):
 			"fg_warehouse": "_Test Warehouse - _TC",
 		})
 		wo_doc.submit()
+		# Its reserved raw materials would lower the projected qty in other tests
+		self.addCleanup(wo_doc.cancel)
 
 		so_wo_qty = frappe.db.get_value("Sales Order Item", sales_order_item, "work_order_qty")
-		self.assertTrue(so_wo_qty, 5)
+		self.assertEqual(so_wo_qty, 5)
 
 		pln = frappe.new_doc("Production Plan")
 		pln.update({
@@ -160,8 +166,8 @@ class TestProductionPlan(FrappeTestCase):
 		production_plan.make_material_request()
 		material_request = frappe.db.get_value("Material Request Item", {"production_plan": production_plan.name, "item_code": "CUST-0987"}, "parent")
 		mr = frappe.get_doc("Material Request", material_request)
-		self.assertTrue(mr.material_request_type, "Customer Provided")
-		self.assertTrue(mr.customer, "_Test Customer")
+		self.assertEqual(mr.material_request_type, "Customer Provided")
+		self.assertEqual(mr.customer, "_Test Customer")
 
 	def test_production_plan_with_multi_level_bom(self):
 		# |Item Code			|	Qty	|
@@ -205,6 +211,10 @@ class TestProductionPlan(FrappeTestCase):
 		frappe.delete_doc("Production Plan", pln.name)
 
 
+def get_mr_qty(pln):
+	return {d.item_code: flt(d.quantity) for d in pln.mr_items}
+
+
 def create_production_plan(**args):
 	args = frappe._dict(args)
 
@@ -213,11 +223,11 @@ def create_production_plan(**args):
 		"company": args.company or "_Test Company",
 		"customer": args.customer or "_Test Customer",
 		"posting_date": nowdate(),
-		"include_non_stock_items": args.include_non_stock_items or 1,
-		"include_subcontracted_items": args.include_subcontracted_items or 1,
-		"ignore_existing_ordered_qty": args.ignore_existing_ordered_qty or 1,
+		"include_non_stock_items": args.get("include_non_stock_items", 1),
+		"include_subcontracted_items": args.get("include_subcontracted_items", 1),
+		"ignore_existing_ordered_qty": args.get("ignore_existing_ordered_qty", 1),
 		"po_items": [{
-			"use_multi_level_bom": args.use_multi_level_bom or 1,
+			"include_exploded_items": args.get("include_exploded_items", 1),
 			"item_code": args.item_code,
 			"stock_uom": frappe.db.get_value("Item", args.item_code, "stock_uom"),
 			"bom_no": frappe.db.get_value("Item", args.item_code, "default_bom"),

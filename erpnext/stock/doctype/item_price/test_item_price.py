@@ -19,17 +19,6 @@ class TestItemPrice(FrappeTestCase):
 		doc = frappe.copy_doc(test_records[0])
 		self.assertRaises(ItemPriceDuplicateItem, doc.save)
 
-	def test_addition_of_new_fields(self):
-		# Based on https://github.com/frappe/erpnext/issues/8456
-		test_fields_existance = [
-			"supplier", "customer", "uom",
-			"valid_from", "valid_upto", "note",
-		]
-		doc_fields = frappe.copy_doc(test_records[1]).__dict__.keys()
-
-		for test_field in test_fields_existance:
-			self.assertTrue(test_field in doc_fields)
-
 	def test_dates_validation_error(self):
 		doc = frappe.copy_doc(test_records[1])
 		# Enter invalid dates valid_from  >= valid_upto

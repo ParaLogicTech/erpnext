@@ -40,7 +40,7 @@ class TestSerialNo(FrappeTestCase):
 		self.assertTrue(sr.name)
 
 		sr.warehouse = "_Test Warehouse - _TC"
-		self.assertTrue(SerialNoCannotCannotChangeError, sr.save)
+		self.assertRaises(SerialNoCannotCannotChangeError, sr.save)
 
 	def test_inter_company_transfer(self):
 		set_perpetual_inventory(0, "_Test Company 1")
