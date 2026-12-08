@@ -143,7 +143,6 @@ def make_sales_invoice_from_orders(
 	if not bill_multiple_projects:
 		remove_taxes_from_transaction(target_doc)
 		set_project_details_in_transaction(target_doc, project_details, project, bill_to=bill_to)
-		set_depreciation_and_excess(target_doc, project)
 		set_cash_or_credit(target_doc, project)
 		set_contact_and_address_in_transaction(target_doc, project)
 		set_po_no_in_transaction(target_doc, project)
@@ -153,6 +152,7 @@ def make_sales_invoice_from_orders(
 		set_invoice_remarks(target_doc, project)
 
 		target_doc.run_method("set_missing_values")
+		set_depreciation_and_excess(target_doc, project)
 		set_depreciation_in_invoice_items(target_doc.get("items"), project, force=True)
 		target_doc.run_method("postprocess_after_mapping", reset_taxes=True)
 
@@ -191,7 +191,6 @@ def make_proforma_invoice(
 
 	remove_taxes_from_transaction(target_doc)
 	set_project_details_in_transaction(target_doc, project_details, project, bill_to=bill_to)
-	set_depreciation_and_excess(target_doc, project)
 	set_contact_and_address_in_transaction(target_doc, project)
 	set_po_no_in_transaction(target_doc, project)
 	set_missing_insurance_details(target_doc)
@@ -199,6 +198,7 @@ def make_proforma_invoice(
 	set_invoice_remarks(target_doc, project)
 
 	target_doc.run_method("set_missing_values")
+	set_depreciation_and_excess(target_doc, project)
 	set_depreciation_in_invoice_items(target_doc.get("items"), project, force=True)
 	target_doc.run_method("postprocess_after_mapping", reset_taxes=True)
 
@@ -210,52 +210,42 @@ def make_proforma_invoice(
 
 
 def set_depreciation_and_excess(target_doc, project):
+	# Called after set_missing_values: the excess is in company currency and needs the conversion rate
 	depreciation_type, has_depreciation_rate, has_excess_amount = determine_depreciation_type(target_doc, project)
+	if not depreciation_type or not (has_depreciation_rate or has_excess_amount):
+		return
 
-	if depreciation_type and (has_depreciation_rate or has_excess_amount):
-		if has_depreciation_rate:
-			target_doc.depreciation_type = depreciation_type
+	if has_depreciation_rate:
+		target_doc.depreciation_type = depreciation_type
 
-		insurance_excess_item = frappe.get_cached_value("Projects Settings", None, "insurance_excess_item")
-		frappe.get_cached_value("Item", insurance_excess_item, "item_name") or _("Insurance Excess")
+	insurance_excess_item = frappe.get_cached_value("Projects Settings", None, "insurance_excess_item")
 
-		total_excess = flt(project.insurance_excess_amount) + flt(project.additional_insurance_excess_amount)
-		positive_excess, negative_excess = project.get_insurance_excess_billed(
-			include_proforma_invoices=target_doc.doctype == "Proforma Invoice",
-		)
-		billed_excess = negative_excess if depreciation_type == "After Depreciation Amount" else positive_excess
-		balance_excess = flt(total_excess - billed_excess, project.precision("insurance_excess_amount"))
+	def append_excess_row(base_amount):
+		row = target_doc.append("items", frappe.new_doc(target_doc.doctype + " Item"))
+		row.item_code = insurance_excess_item
+		row.ignore_depreciation = 1
+		row.qty = 1
+		row.price_list_rate = 0
+		row.rate = flt(base_amount / (flt(target_doc.conversion_rate) or 1), row.precision("rate"))
+		# The insurance company's invoice takes the excess off
+		if depreciation_type == "After Depreciation Amount":
+			row.rate *= -1
 
-		if billed_excess:
-			if balance_excess > 0:
-				row = target_doc.append("items", frappe.new_doc(target_doc.doctype + " Item"))
-				row.item_code = insurance_excess_item
-				row.ignore_depreciation = 1
-				row.qty = 1
-				row.price_list_rate = 0
-				row.rate = balance_excess
-				if depreciation_type == "After Depreciation Amount":
-					row.rate *= -1
-		else:
-			if flt(project.insurance_excess_amount):
-				row = target_doc.append("items", frappe.new_doc(target_doc.doctype + " Item"))
-				row.item_code = insurance_excess_item
-				row.ignore_depreciation = 1
-				row.qty = 1
-				row.price_list_rate = 0
-				row.rate = flt(project.insurance_excess_amount)
-				if depreciation_type == "After Depreciation Amount":
-					row.rate *= -1
+	total_excess = flt(project.insurance_excess_amount) + flt(project.additional_insurance_excess_amount)
+	positive_excess, negative_excess = project.get_insurance_excess_billed(
+		include_proforma_invoices=target_doc.doctype == "Proforma Invoice",
+	)
+	billed_excess = negative_excess if depreciation_type == "After Depreciation Amount" else positive_excess
+	balance_excess = flt(total_excess - billed_excess, project.precision("insurance_excess_amount"))
 
-			if flt(project.additional_insurance_excess_amount):
-				row = target_doc.append("items", frappe.new_doc(target_doc.doctype + " Item"))
-				row.item_code = insurance_excess_item
-				row.ignore_depreciation = 1
-				row.qty = 1
-				row.price_list_rate = 0
-				row.rate = flt(project.additional_insurance_excess_amount)
-				if depreciation_type == "After Depreciation Amount":
-					row.rate *= -1
+	if billed_excess:
+		if balance_excess > 0:
+			append_excess_row(balance_excess)
+	else:
+		if flt(project.insurance_excess_amount):
+			append_excess_row(flt(project.insurance_excess_amount))
+		if flt(project.additional_insurance_excess_amount):
+			append_excess_row(flt(project.additional_insurance_excess_amount))
 
 
 def determine_depreciation_type(target_doc, project):

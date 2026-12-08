@@ -31,6 +31,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 
 STOCK_ITEM = "_Test Project Stock Item"
 SERVICE_ITEM = "_Test Project Service Item"
+EXCESS_ITEM = "_Test Project Insurance Excess"
 
 
 class TestProject(FrappeTestCase):
@@ -39,6 +40,7 @@ class TestProject(FrappeTestCase):
 		super().setUpClass()
 		make_item(STOCK_ITEM, {"is_stock_item": 1})
 		make_item(SERVICE_ITEM, {"is_stock_item": 0})
+		make_item(EXCESS_ITEM, {"is_stock_item": 0})
 
 	def setUp(self):
 		make_test_stock_entry(item_code=STOCK_ITEM, target=WAREHOUSE, qty=50, basic_rate=60)
@@ -352,6 +354,64 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(get_item_depreciation(customer_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
 		self.assertLess(customer_invoice.grand_total, insurance_invoice.grand_total)
 
+	def test_insurance_excess_billing(self):
+		self.enterContext(change_settings("Projects Settings", {"insurance_excess_item": EXCESS_ITEM}))
+		project = create_project(
+			insurance_company=INSURANCE_COMPANY,
+			bill_to=INSURANCE_COMPANY,
+			insurance_excess_amount=100,
+			additional_insurance_excess_amount=50,
+		)
+		make_project_sales_order(project, [{"item_code": SERVICE_ITEM, "qty": 1, "rate": 500}], bill_to=INSURANCE_COMPANY)
+
+		def make_invoice(bill_to, currency="INR", price_list="_Test Price List"):
+			target = frappe.new_doc("Sales Invoice")
+			target.currency = currency
+			target.selling_price_list = price_list
+			return make_sales_invoice(project.name, target_doc=target, bill_to=bill_to, bill_to_filter=bill_to)
+
+		# The insurance company's invoice takes the excess off
+		insurance_invoice = make_invoice(INSURANCE_COMPANY)
+		self.assertEqual(get_excess_rates(insurance_invoice), [-100, -50])
+		self.assertEqual(insurance_invoice.total, 350)
+		insurance_invoice.insert()
+		insurance_invoice.submit()
+
+		# Until the customer pays the excess, the project isn't fully billed
+		project.reload()
+		self.assertEqual(project.billing_status, "Partly Billed")
+
+		# The excess is in company currency, so an invoice in another currency gets it converted
+		usd_invoice = make_invoice(CUSTOMER, currency="USD", price_list="_Test Price List Rest of the World")
+		self.assertEqual(usd_invoice.currency, "USD")
+		self.assertAlmostEqual(get_excess_rates(usd_invoice)[0] * usd_invoice.conversion_rate, 100,
+			delta=usd_invoice.conversion_rate / 100)
+
+		# The customer is billed the excess, here only the first part
+		customer_invoice = make_invoice(CUSTOMER)
+		self.assertEqual(get_excess_rates(customer_invoice), [100, 50])
+		customer_invoice.items = customer_invoice.items[:1]
+		customer_invoice.insert()
+		customer_invoice.submit()
+
+		# The next invoice bills the balance, and no more than the total excess
+		customer_invoice = make_invoice(CUSTOMER)
+		self.assertEqual(get_excess_rates(customer_invoice), [50])
+		customer_invoice.items[0].rate = 60
+		customer_invoice.insert()
+		assert_raises_and_rollback(self, frappe.ValidationError, customer_invoice.submit)
+
+		customer_invoice.reload()
+		customer_invoice.items[0].rate = 50
+		customer_invoice.save()
+		customer_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Fully Billed")
+
+		# Nothing is left to take off a later insurance invoice
+		self.assertEqual(get_excess_rates(make_invoice(INSURANCE_COMPANY)), [])
+
 	def test_project_type_mandatory_fields(self):
 		project_type = make_project_type("_Test Project Type Bill To", bill_to_mandatory=1)
 		project = create_project(project_type=project_type, do_not_save=True)
@@ -460,6 +520,10 @@ def make_project_type(name, **args):
 	doc.update(args)
 	doc.insert()
 	return doc.name
+
+
+def get_excess_rates(invoice):
+	return [d.rate for d in invoice.items if d.item_code == EXCESS_ITEM]
 
 
 def get_item_depreciation(invoice):

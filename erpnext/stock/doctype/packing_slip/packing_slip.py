@@ -1741,6 +1741,9 @@ def make_pallet_packing_slip(
 
 	if not target_doc:
 		target_doc = frappe.new_doc("Packing Slip")
+		# Otherwise it keeps the user's default company
+		if secondary_packages:
+			target_doc.company = frappe.db.get_value("Packing Slip", secondary_packages[0].name, "company")
 
 	if pallet_type and not target_doc.package_type:
 		target_doc.package_type = pallet_type
@@ -1749,7 +1752,7 @@ def make_pallet_packing_slip(
 	if not secondary_packages:
 		return target_doc
 
-	target_doc = make_target_packing_slip(secondary_packages, target_doc)
+	target_doc = make_target_packing_slip([d.name for d in secondary_packages], target_doc)
 	return target_doc
 
 

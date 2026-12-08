@@ -10,6 +10,7 @@ from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_orde
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import (
 	make_delivery_note,
+	make_pallet_packing_slip,
 	make_sales_invoice,
 	make_target_packing_slip,
 	make_unpack_packing_slip,
@@ -423,6 +424,30 @@ class TestPackingSlip(FrappeTestCase):
 
 		other_item_so = make_sales_order(item_code="_Test Item", qty=50, warehouse=SOURCE_WAREHOUSE)
 		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name], other_item_so.name)
+
+	def test_pallet_packing_from_sales_order(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		cartons = [create_packing_slip_from_sales_order(so, qty=2) for i in range(3)]
+
+		def make_pallet_for_order(carton_type=PACKAGE_TYPE, **args):
+			return make_pallet_packing_slip(sales_order_items=[so.items[0].name], carton_type=carton_type,
+				pallet_type=PALLET_TYPE, **args)
+
+		# The oldest cartons, as many as fit on a pallet
+		pallet = make_pallet_for_order(carton_per_pallet=2)
+		self.assertEqual(pallet.package_type, PALLET_TYPE)
+		self.assertEqual([d.source_packing_slip for d in pallet.packing_slips], [cartons[0].name, cartons[1].name])
+		self.assertEqual(sum(d.qty for d in pallet.items), 4)
+		pallet.insert()
+		pallet.submit()
+
+		# Cartons already on a pallet, and the pallet itself, aren't packed again
+		pallet = make_pallet_for_order(carton_per_pallet=2)
+		self.assertEqual([d.source_packing_slip for d in pallet.packing_slips], [cartons[2].name])
+
+		# Nothing for another carton type
+		self.assertEqual(make_pallet_for_order(carton_type=PALLET_TYPE).get("packing_slips"), [])
+		self.assertRaises(frappe.ValidationError, make_pallet_packing_slip, carton_type=PACKAGE_TYPE)
 
 
 def make_test_packing_items():
