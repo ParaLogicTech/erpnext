@@ -2044,6 +2044,8 @@ def make_packing_slip(work_orders: str | list, package_type: str | None = None, 
 			target_doc.company = wo_doc.company
 		if wo_doc.customer and not target_doc.customer:
 			target_doc.customer = wo_doc.customer
+		if wo_doc.project and not target_doc.get("project"):
+			target_doc.project = wo_doc.project
 		if wo_doc.fg_warehouse and not target_doc.target_warehouse:
 			target_doc.target_warehouse = wo_doc.fg_warehouse
 		if target_doc.meta.has_field("cost_center") and wo_doc.get("cost_center") and not target_doc.get("cost_center"):

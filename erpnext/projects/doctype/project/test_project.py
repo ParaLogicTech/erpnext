@@ -6,6 +6,8 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
+from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
+from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.projects.doctype.project.project import get_project_details_for_form, set_project_ready_to_close
 from erpnext.projects.doctype.project.project_mappers import (
 	get_billable_customers,
@@ -19,6 +21,8 @@ from erpnext.projects.doctype.project.project_mappers import (
 	make_stock_entry,
 )
 from erpnext.projects.doctype.task.test_task import create_task, make_service_template
+from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
+from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_sales_invoice_from_sales_order
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order as make_test_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
@@ -32,6 +36,7 @@ CUSTOMER = "_Test Customer"
 INSURANCE_COMPANY = "_Test Customer 1"
 CLAIM_CUSTOMER = "_Test Customer 2"
 WAREHOUSE = "_Test Warehouse - _TC"
+SALES_TAX_ACCOUNT = "_Test Account VAT - _TC"
 
 STOCK_ITEM = "_Test Project Stock Item"
 SERVICE_ITEM = "_Test Project Service Item"
@@ -493,6 +498,102 @@ class TestProject(FrappeTestCase):
 		self.assertEqual([d.has_material_request for d in project.service_templates], [1, 0])
 		self.assertEqual(make_material_request(project.name).items, [])
 
+	def test_project_sales_data(self):
+		frappe.db.set_value("Company", COMPANY, "sales_tax_account", SALES_TAX_ACCOUNT)
+		self.addCleanup(frappe.db.set_value, "Company", COMPANY, "sales_tax_account", None)
+		project = create_project()
+
+		# Half the services invoiced, a quarter of the materials delivered
+		service_so = make_project_sales_order(project, [{"item_code": SERVICE_ITEM, "qty": 2, "rate": 500}],
+			taxes=True)
+		si = make_sales_invoice_from_sales_order(service_so.name)
+		si.items[0].qty = 1
+		si.append("taxes", {"charge_type": "On Net Total", "account_head": SALES_TAX_ACCOUNT, "rate": 10,
+			"description": "Sales Tax"})
+		si.insert()
+		si.submit()
+
+		material_so = make_project_sales_order(project, [{"item_code": STOCK_ITEM, "qty": 4, "rate": 100}],
+			taxes=True)
+		dn = make_delivery_note_from_sales_order(material_so.name)
+		dn.items[0].qty = 1
+		dn.insert()
+		dn.submit()
+
+		project.reload()
+		data = project.get_project_sales_data(cache=False)
+
+		# What's left of an order is listed next to what's delivered
+		self.assertEqual([(d.qty, d.net_amount, d.delivery_note) for d in data.material_items["items"]],
+			[(3, 300, None), (1, 100, dn.name)])
+		# An order's invoiced and uninvoiced parts make one line
+		self.assertEqual([(d.qty, d.net_amount, d.invoice) for d in data.service_items["items"]],
+			[(2, 1000, [("Sales Invoice", si.name)])])
+
+		# Taxes count once invoiced, or before that if the project has STIN
+		self.assertEqual(data.material_items.taxes, {})
+		self.assertEqual(data.service_items.taxes, {SALES_TAX_ACCOUNT: 50})
+		self.assertEqual(data.totals.grand_total, 1450)
+
+		project.has_stin = 1
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual(data.material_items.taxes, {SALES_TAX_ACCOUNT: 40})
+		self.assertEqual(data.service_items.taxes, {SALES_TAX_ACCOUNT: 100})
+		self.assertEqual(data.totals.sales_tax_rate, 10)
+		self.assertEqual(data.totals.grand_total, 1540)
+
+	def test_procurement_status(self):
+		project = create_project()
+
+		po = create_purchase_order(item_code=STOCK_ITEM, qty=4, rate=50, do_not_save=True)
+		po.items[0].project = project.name
+		po.insert()
+		po.submit()
+
+		project.reload()
+		self.assertEqual(project.procurement_status, "Not Received")
+		self.assertEqual(project.to_receive_materials, 1)
+		self.assertEqual(project.last_purchase_order_date, getdate(po.transaction_date))
+
+		pr = make_purchase_receipt(po.name)
+		pr.items[0].qty = 1
+		pr.items[0].received_qty = 1
+		pr.insert()
+		pr.submit()
+
+		project.reload()
+		self.assertEqual(project.procurement_status, "Partly Received")
+		self.assertEqual(project.to_receive_materials, 1)
+		self.assertEqual(project.last_purchase_receipt_date, getdate(pr.posting_date))
+
+		pr = make_purchase_receipt(po.name)
+		pr.insert()
+		pr.submit()
+
+		project.reload()
+		self.assertEqual(project.procurement_status, "Fully Received")
+		self.assertEqual(project.to_receive_materials, 0)
+
+	@change_settings("Projects Settings", {"validate_gross_margin": 1})
+	def test_margin_check_on_ready_to_close(self):
+		project = create_project()
+		make_project_sales_order(project, [{"item_code": SERVICE_ITEM, "qty": 1, "rate": 100}])
+
+		ste = make_stock_entry(project.name, "Material Issue")
+		ste.append("items", {"item_code": STOCK_ITEM, "qty": 3, "s_warehouse": WAREHOUSE, "uom": "Nos"})
+		ste.insert()
+		ste.submit()
+
+		# Sold for 100, cost 180
+		self.assertRaisesRegex(frappe.ValidationError, "Gross Margin is negative", set_project_ready_to_close,
+			project.name)
+
+		# Users with the override role can close it anyway
+		frappe.db.set_single_value("Projects Settings", "margin_validation_override_role", "System Manager")
+		self.addCleanup(frappe.db.set_single_value, "Projects Settings", "margin_validation_override_role", None)
+		set_project_ready_to_close(project.name)
+		self.assertEqual(frappe.db.get_value("Project", project.name, "ready_to_close"), 1)
+
 	def test_project_type_mandatory_fields(self):
 		project_type = make_project_type("_Test Project Type Bill To", bill_to_mandatory=1)
 		project = create_project(project_type=project_type, do_not_save=True)
@@ -579,13 +680,17 @@ def create_project(**args):
 	return project
 
 
-def make_project_sales_order(project, items, bill_to=None):
+def make_project_sales_order(project, items, bill_to=None, taxes=False):
 	so = make_test_sales_order(item_list=items, do_not_save=True)
 	so.project = project.name
 	so.bill_to = bill_to
 	for d in so.items:
 		d.warehouse = WAREHOUSE
 		d.delivery_date = so.delivery_date
+
+	if taxes:
+		so.append("taxes", {"charge_type": "On Net Total", "account_head": SALES_TAX_ACCOUNT, "rate": 10,
+			"description": "Sales Tax"})
 
 	so.insert()
 	so.submit()
