@@ -99,7 +99,6 @@ frappe.query_reports["Item Reorder Summary"] = {
 					"On Order": "blue",
 					"OK": "green",
 					"Excess": "purple",
-					"No Rate": "red",
 				};
 				if (status_colors[data.group_value]) {
 					options.css["color"] = theme_color(status_colors[data.group_value]);

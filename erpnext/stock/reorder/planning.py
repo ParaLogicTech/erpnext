@@ -39,9 +39,15 @@ DEMAND_CONDITION = """(
 	)
 )"""
 
+# Bin quantities that make an item part of the area: in stock, incoming or reserved
+STOCK_POSITION_FIELDS = (
+	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
+	"reserved_qty_for_sub_contract",
+)
+
 PLAN_FIELDS = (
 	["item_code", "item_name", "stock_uom", "item_group", "brand", "movement_class", "reorder_area", "company", "branch",
-		"reorder_policy", "picks_12m", "qty_12m"]
+		"reorder_policy", "picks_12m", "returned_picks_12m", "qty_12m"]
 	+ [f"m{i:02}" for i in range(1, MONTHS + 1)]
 	+ [f"p{i:02}" for i in range(1, MONTHS + 1)]
 	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier",
@@ -140,7 +146,9 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	progress(15, _("Reading stock"))
 	stock = get_stock(warehouses, item_condition)
 
-	item_codes = sorted(set(demand) | {item_code for item_code, d in stock.items() if flt(d.actual_qty) > 0})
+	# Items with demand in the year (even if returns cancel it), or with stock, open orders or reservations: on order
+	# or backordered items show too
+	item_codes = sorted(set(demand) | {item_code for item_code, d in stock.items() if has_stock_position(d)})
 	if not item_codes:
 		save_plans(area, [])
 		return []
@@ -159,6 +167,9 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 
 		item = items.get(item_code)
 		if not item:
+			continue
+		# Disabled items show only while they have a stock position, without levels
+		if item.disabled and not has_stock_position(stock.get(item_code)):
 			continue
 
 		plan = calculate_item_plan(
@@ -206,6 +217,7 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 		"branch": area.branch,
 		"reorder_policy": policy.name,
 		"picks_12m": picks,
+		"returned_picks_12m": cint(demand.returned_picks) if demand else 0,
 		"qty_12m": flt(sum(months), 6),
 		"valuation_rate": get_valuation_rate(item, stock),
 	})
@@ -244,7 +256,8 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	plan.movement_class = policy_class.movement_class if policy_class else None
 	plan.forecast = get_forecast(used_months, policy.get_forecast_weights())
 
-	if not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0:
+	# A disabled item isn't reordered: its stock is to clear
+	if not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0 or item.disabled:
 		return set_no_levels(plan, keep_forecast=True)
 
 	set_levels(plan, policy, policy_class, area, pack=get_purchase_pack(item))
@@ -386,23 +399,45 @@ def get_area_warehouses(area):
 
 
 def get_item_condition(area):
-	"""SQL condition on `item_code` for stock items matching the area's item filters"""
-	filters = [["Item", "is_stock_item", "=", 1], ["Item", "disabled", "=", 0], ["Item", "has_variants", "=", 0]]
+	"""SQL condition on `item_code` for stock items matching the area's item filters, disabled ones included"""
+	filters = [["Item", "is_stock_item", "=", 1], ["Item", "has_variants", "=", 0]]
 	filters += area.get_item_filters()
 
 	query = frappe.get_all("Item", filters=filters, fields=["`tabItem`.`name`"], order_by=None, run=0)
 	return f"item_code in ({query})"
 
 
+# 1 for a customer's return of all that its delivery took of the item, else 0. Needs the dn / si joins.
+WHOLE_RETURN = """(
+	sle.actual_qty > 0 and (
+		ifnull(coalesce(dn.return_against, si.return_against), '') = ''
+		or sle.actual_qty >= ifnull((
+			select -sum(delivery.actual_qty)
+			from `tabStock Ledger Entry` delivery
+			where delivery.voucher_type = sle.voucher_type
+				and delivery.voucher_no = coalesce(dn.return_against, si.return_against)
+				and delivery.item_code = sle.item_code
+				and delivery.is_cancelled = 0
+				and delivery.actual_qty < 0
+		), 0)
+	)
+)"""
+
+
 def get_monthly_demand(warehouses, period, item_condition):
-	"""Picks and qty per item, in total and per closed month. A return is a negative pick."""
+	"""Picks and qty per item, in total and per closed month. A return of all that its delivery took is a negative
+	pick, also counted apart as a returned pick, so demand that returns cancelled still shows. A partial return takes
+	no pick off, and a return not made against a delivery always does."""
 	rows = frappe.db.sql(f"""
 		select sle.item_code,
 			period_diff(%(to_period)s, date_format(sle.posting_date, '%%Y%%m')) as month_index,
-			sum(if(sle.actual_qty < 0, 1, -1)) as picks,
+			sum(if(sle.actual_qty < 0, 1, 0)) - sum({WHOLE_RETURN}) as picks,
+			sum({WHOLE_RETURN}) as returned_picks,
 			-sum(sle.actual_qty) as qty
 		from `tabStock Ledger Entry` sle
 		{DEMAND_JOINS}
+		left join `tabDelivery Note` dn on sle.voucher_type = 'Delivery Note' and dn.name = sle.voucher_no
+		left join `tabSales Invoice` si on sle.voucher_type = 'Sales Invoice' and si.name = sle.voucher_no
 		where sle.is_cancelled = 0
 			and sle.posting_date between %(from_date)s and %(to_date)s
 			and sle.warehouse in %(warehouses)s
@@ -419,8 +454,10 @@ def get_monthly_demand(warehouses, period, item_condition):
 
 	demand = {}
 	for d in rows:
-		item_demand = demand.setdefault(d.item_code, frappe._dict(picks=0, months=[0.0] * MONTHS, month_picks=[0] * MONTHS))
+		item_demand = demand.setdefault(d.item_code, frappe._dict(picks=0, returned_picks=0, months=[0.0] * MONTHS,
+			month_picks=[0] * MONTHS))
 		item_demand.picks += cint(d.picks)
+		item_demand.returned_picks += cint(d.returned_picks)
 		item_demand.months[cint(d.month_index)] += flt(d.qty)
 		item_demand.month_picks[cint(d.month_index)] += cint(d.picks)
 
@@ -465,7 +502,7 @@ def get_lapsed_dismissals(plans, warehouses):
 def get_stock(warehouses, item_condition):
 	rows = frappe.db.sql(f"""
 		select item_code,
-			sum(actual_qty) as actual_qty,
+			{", ".join(f"sum({f}) as {f}" for f in STOCK_POSITION_FIELDS)},
 			sum(stock_value) as stock_value,
 			max(valuation_rate) as valuation_rate
 		from `tabBin`
@@ -477,10 +514,15 @@ def get_stock(warehouses, item_condition):
 	return {d.item_code: d for d in rows}
 
 
+def has_stock_position(stock):
+	"""In stock (or below 0), ordered, requested, reserved or planned in the area"""
+	return bool(stock) and any(flt(stock.get(f)) for f in STOCK_POSITION_FIELDS)
+
+
 def get_item_details(item_codes):
 	fields = {
 		"name", "item_name", "stock_uom", "purchase_uom", "valuation_rate", "lead_time_days",
-		"default_material_request_type", "default_supplier",
+		"default_material_request_type", "default_supplier", "disabled",
 	}
 	fields.update(get_item_filter_fields())
 	fields.discard("item_code")
@@ -521,16 +563,16 @@ def get_first_stocked_dates(item_codes, warehouses):
 
 
 def save_plans(area, plans, warehouses=None):
-	"""Replace the area's plans, keeping names and dismissals of items still planned. Dismissals that lapsed (demand
-	since) are cleared."""
+	"""Update the area's plans in place and add new ones (one upsert per chunk), then delete the plans of items no
+	longer planned. Plans keep their name, creation and dismissal; dismissals that lapsed (demand since) are cleared."""
+	from pypika.terms import Values
+
 	existing = {
 		d.item_code: d for d in frappe.get_all("Item Reorder Plan",
 			filters={"reorder_area": area.name},
 			fields=["name", "item_code", "dismissed_until_movement", "dismissed_on"])
 	}
 	lapsed = get_lapsed_dismissals(list(existing.values()), warehouses) if warehouses else set()
-
-	frappe.db.delete("Item Reorder Plan", {"reorder_area": area.name})
 
 	meta = frappe.get_meta("Item Reorder Plan")
 	numeric_fields = {f for f in PLAN_FIELDS if meta.get_field(f).fieldtype in ("Int", "Float", "Currency", "Check")}
@@ -550,8 +592,26 @@ def save_plans(area, plans, warehouses=None):
 			for f in PLAN_FIELDS
 		])
 
-	frappe.db.bulk_insert("Item Reorder Plan", ["name", "creation", "modified", "owner", "modified_by"] + PLAN_FIELDS,
-		values)
+	# Existing plans are updated (all but name, creation and owner), new ones inserted
+	table = frappe.qb.DocType("Item Reorder Plan")
+	update_fields = ["modified", "modified_by", *PLAN_FIELDS]
+	for chunk in chunks(values, 5000):
+		query = frappe.qb.into(table).columns(["name", "creation", "modified", "owner", "modified_by", *PLAN_FIELDS])
+		query = query.insert(*chunk)
+		if frappe.db.db_type == "postgres":
+			query = query.on_conflict(table.name)
+		for field in update_fields:
+			if frappe.db.db_type == "postgres":
+				query = query.do_update(table[field])
+			else:
+				query = query.on_duplicate_key_update(table[field], Values(field))
+		query.run()
+
+	# Plans of items no longer planned, by name: a primary key lookup each
+	planned = {plan.item_code for plan in plans}
+	stale = [d.name for item_code, d in existing.items() if item_code not in planned]
+	for chunk in chunks(stale, 5000):
+		frappe.db.delete("Item Reorder Plan", {"name": ["in", chunk]})
 
 
 def chunks(values, size):

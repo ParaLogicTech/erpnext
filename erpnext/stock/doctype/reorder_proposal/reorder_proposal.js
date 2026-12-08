@@ -11,7 +11,6 @@ erpnext.stock.reorder_proposal.status_colors = {
 	"On Order": "blue",
 	"OK": "green",
 	"Excess": "purple",
-	"No Rate": "red",
 };
 
 // Green and blue need darker shades to read as text, as in Item Reorder Status

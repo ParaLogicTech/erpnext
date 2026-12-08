@@ -4,6 +4,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -16,6 +17,7 @@ from erpnext.stock.reorder.planning import (
 	get_purchase_pack,
 	set_levels,
 )
+from erpnext.stock.utils import get_bin
 
 COMPANY = "_Test Company"
 POLICY = "_Test Reorder Policy"
@@ -182,13 +184,15 @@ class TestReorderPlanning(FrappeTestCase):
 
 		self.assertEqual(plans[NEW_ITEM].movement_class, "New")
 
-		# Recalculating keeps a plan's name and dismissal
+		# Recalculating keeps a plan's name, creation and dismissal
 		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
-		frappe.db.set_value("Item Reorder Plan", name, {"dismissed_until_movement": 1, "dismissed_on": "2026-07-01 10:00:00"})
+		frappe.db.set_value("Item Reorder Plan", name, {"dismissed_until_movement": 1, "dismissed_on": "2026-07-01 10:00:00",
+			"creation": "2026-01-01 10:00:00"}, update_modified=False)
 		calculate_area(AREA, as_of_date=AS_OF_DATE)
 
 		plan = frappe.get_doc("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
-		self.assertEqual((plan.name, plan.dismissed_until_movement, str(plan.dismissed_on)), (name, 1, "2026-07-01 10:00:00"))
+		self.assertEqual((plan.name, plan.dismissed_until_movement, str(plan.dismissed_on), str(plan.creation)),
+			(name, 1, "2026-07-01 10:00:00", "2026-01-01 10:00:00"))
 
 		# Issued again since an earlier dismissal: it no longer applies, and goes
 		frappe.db.set_value("Item Reorder Plan", name, "dismissed_on", "2026-06-01 10:00:00")
@@ -196,6 +200,62 @@ class TestReorderPlanning(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Item Reorder Plan", name, ["dismissed_until_movement", "dismissed_on"]),
 			(0, None))
 		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
+
+		# A plan for an item no longer planned goes
+		stale = frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": "_Test Item", "reorder_area": AREA,
+			"company": COMPANY, "reorder_policy": POLICY})
+		stale.db_insert()
+		calculate_area(AREA, as_of_date=AS_OF_DATE)
+		self.assertFalse(frappe.db.exists("Item Reorder Plan", stale.name))
+		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
+
+	def test_items_with_a_stock_position(self):
+		make_demand()
+		reserved, on_order, returned = (
+			"_Test Reorder Item Reserved", "_Test Reorder Item On Order", "_Test Reorder Item Returned",
+		)
+		for item_code in (reserved, on_order, returned):
+			make_item(item_code, {"is_stock_item": 1})
+
+		# Delivered and returned, then moved out of the area: demand that nets to 0 still shows the year's activity
+		make_stock_entry(item_code=returned, target=WAREHOUSE, qty=1, rate=10, posting_date="2026-03-01")
+		delivery = create_delivery_note(item_code=returned, warehouse=WAREHOUSE, qty=1, posting_date="2026-03-05")
+		sales_return = make_sales_return(delivery.name)
+		sales_return.posting_date = "2026-03-10"
+		sales_return.set_posting_time = 1
+		sales_return.submit()
+		make_stock_entry(item_code=returned, source=WAREHOUSE, target=OUTSIDE_WAREHOUSE, qty=1, posting_date="2026-03-15")
+
+		# No stock or demand: reserved for a customer, or ordered
+		get_bin(reserved, WAREHOUSE).db_set({"reserved_qty": 2, "projected_qty": -2})
+		get_bin(on_order, WAREHOUSE).db_set({"ordered_qty": 3, "projected_qty": 3})
+
+		# Disabled: shown while it has stock, without levels
+		frappe.db.set_value("Item", FAST_ITEM, "disabled", 1)
+
+		plans = {d.item_code: d for d in calculate_area(AREA, as_of_date=AS_OF_DATE)}
+		self.assertEqual(set(plans), {FAST_ITEM, SLOW_ITEM, NEW_ITEM, reserved, on_order, returned})
+		self.assertEqual({plans[d].movement_class for d in (reserved, on_order, returned)}, {"Inactive"})
+		# The delivery and its return cancel out, and the return is counted apart
+		self.assertEqual((plans[returned].picks_12m, plans[returned].returned_picks_12m), (0, 1))
+		self.assertEqual((plans[FAST_ITEM].movement_class, plans[FAST_ITEM].reorder_level, plans[FAST_ITEM].max_level),
+			("Fast", 0, 0))
+
+	def test_partial_return(self):
+		item_code = "_Test Reorder Item Partly Returned"
+		make_item(item_code, {"is_stock_item": 1})
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=5, rate=10, posting_date="2026-03-01")
+		delivery = create_delivery_note(item_code=item_code, warehouse=WAREHOUSE, qty=5, posting_date="2026-03-05")
+
+		# 2 of the 5 back: still a pick
+		sales_return = make_sales_return(delivery.name)
+		sales_return.items[0].qty = -2
+		sales_return.posting_date = "2026-03-10"
+		sales_return.set_posting_time = 1
+		sales_return.submit()
+
+		plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
+		self.assertEqual((plan.picks_12m, plan.returned_picks_12m, plan.qty_12m), (1, 0, 3))
 
 
 def make_reorder_setup():

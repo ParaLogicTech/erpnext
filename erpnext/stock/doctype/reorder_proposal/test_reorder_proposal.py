@@ -7,8 +7,10 @@ from frappe.utils import add_days, nowdate
 
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form, get_order_qty
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.reorder.planning import calculate_area
 from erpnext.stock.reorder.test_planning import (
 	AREA,
 	FAST_ITEM,
@@ -18,6 +20,7 @@ from erpnext.stock.reorder.test_planning import (
 	make_reorder_setup,
 )
 from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
+from erpnext.stock.utils import get_bin
 
 
 class TestReorderProposal(FrappeTestCase):
@@ -272,6 +275,34 @@ class TestReorderProposal(FrappeTestCase):
 		proposal = make_proposal(get_items=False)
 		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
 		self.assertRaisesRegex(frappe.ValidationError, "provided by the customer", proposal.insert)
+
+	def test_disabled_item(self):
+		frappe.db.set_value("Item", FAST_ITEM, "disabled", 1)
+		frappe.clear_document_cache("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+		self.assertEqual(make_proposal().items, [])
+
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
+		self.assertRaisesRegex(frappe.ValidationError, "is disabled", proposal.insert)
+
+	def test_backorder_without_demand(self):
+		# Reserved for a customer, never stocked or used here: ordered for the customer
+		item_code = "_Test Reorder Item Reserved"
+		make_item(item_code, {"is_stock_item": 1, "valuation_rate": 10})
+		get_bin(item_code, WAREHOUSE).db_set({"reserved_qty": 2, "projected_qty": -2})
+		calculate_area(AREA)
+
+		# Left out unless asked for, and said so
+		frappe.clear_messages()
+		self.assertNotIn(item_code, [d.item_code for d in make_proposal().items])
+		self.assertIn("1 backordered", str(frappe.message_log))
+
+		proposal = make_proposal(get_items=False)
+		proposal.include_backorders = 1
+		proposal.get_items()
+		row = next(d for d in proposal.items if d.item_code == item_code)
+		self.assertEqual((row.reorder_status, row.reserved_qty, row.suggested_qty, row.qty), ("Backorder", 2, 2, 2))
 
 	def test_item_details_permission(self):
 		frappe.set_user("Guest")

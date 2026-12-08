@@ -21,6 +21,8 @@
   "reorder_policy",
   "section_break_demand",
   "picks_12m",
+  "column_break_returns",
+  "returned_picks_12m",
   "column_break_m01",
   "qty_12m",
   "m01",
@@ -188,6 +190,16 @@
    "fieldname": "picks_12m",
    "fieldtype": "Int",
    "label": "Picks (12 Months)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_returns",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "returned_picks_12m",
+   "fieldtype": "Int",
+   "label": "Returned Picks (12 Months)",
    "read_only": 1
   },
   {
@@ -615,7 +627,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-07 18:31:36.404325",
+ "modified": "2026-12-08 01:08:59.830837",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Reorder Plan",

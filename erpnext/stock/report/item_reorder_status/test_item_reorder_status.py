@@ -40,7 +40,8 @@ class TestItemReorderStatus(FrappeTestCase):
 		no_levels = dict(levels, reorder_level=0, max_level=0)
 
 		for row, status, suggested_qty, excess_qty in (
-			(dict(levels, valuation_rate=0, actual_qty=0, projected_qty=0), "No Rate", 8, 0),
+			# No rate is shown on the rate, not the status
+			(dict(levels, valuation_rate=0, actual_qty=0, projected_qty=0), "Out of Stock", 8, 0),
 			# Projected after customers' reservations, with no levels: order only what they need
 			(dict(no_levels, actual_qty=0, projected_qty=-2), "Backorder", 2, 0),
 			(dict(levels, actual_qty=0, projected_qty=3), "Out of Stock", 5, 0),
@@ -50,6 +51,8 @@ class TestItemReorderStatus(FrappeTestCase):
 			(dict(levels, actual_qty=0, reserved_qty=2, projected_qty=9), "On Order", 0, 0),
 			(dict(levels, actual_qty=4, projected_qty=6), "On Order", 0, 0),
 			(dict(no_levels, actual_qty=0, reserved_qty=2, projected_qty=1), "On Order", 0, 0),
+			# Without levels: requested or ordered with nothing on hand
+			(dict(no_levels, actual_qty=0, projected_qty=1), "On Order", 0, 0),
 			(dict(levels, actual_qty=5, projected_qty=5), "OK", 0, 0),
 			(dict(levels, actual_qty=10, projected_qty=10), "Excess", 0, 2),
 			(dict(no_levels, actual_qty=0, projected_qty=0), "No Levels", 0, 0),

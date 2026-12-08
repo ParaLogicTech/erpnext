@@ -20,6 +20,7 @@
   "amended_from",
   "section_break_filters",
   "movement_class",
+  "include_backorders",
   "column_break_filters",
   "item_group",
   "column_break_filters_2",
@@ -40,6 +41,15 @@
    "options": "RORD-",
    "print_hide": 1,
    "reqd": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Title",
+   "no_copy": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "reorder_area",
@@ -110,7 +120,7 @@
   },
   {
    "collapsible": 1,
-   "collapsible_depends_on": "eval:doc.movement_class || doc.item_group || doc.brand",
+   "collapsible_depends_on": "eval:doc.movement_class || doc.include_backorders || doc.item_group || doc.brand",
    "fieldname": "section_break_filters",
    "fieldtype": "Section Break",
    "label": "Items Filter"
@@ -120,6 +130,13 @@
    "fieldtype": "Link",
    "label": "Movement Class",
    "options": "Item Movement Class"
+  },
+  {
+   "default": "0",
+   "description": "Items the area doesn't stock, reserved for customers and not covered by stock or orders",
+   "fieldname": "include_backorders",
+   "fieldtype": "Check",
+   "label": "Include Backorders"
   },
   {
    "fieldname": "column_break_filters",
@@ -163,22 +180,13 @@
    "label": "Total Value",
    "options": "Company:company:default_currency",
    "read_only": 1
-  },
-  {
-   "allow_on_submit": 1,
-   "fieldname": "title",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Title",
-   "no_copy": 1,
-   "print_hide": 1
   }
  ],
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-07 12:24:29.326008",
+ "modified": "2026-12-08 00:50:37.297609",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Proposal",

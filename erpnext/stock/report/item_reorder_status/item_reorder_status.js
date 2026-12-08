@@ -73,7 +73,7 @@ frappe.query_reports["Item Reorder Status"] = {
 			label: __("Status"),
 			fieldtype: "Select",
 			// Values stay fixed keys for the server; only the labels are translated
-			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels", "No Rate"]
+			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
 				.map((status) => (status ? {value: status, label: __(status)} : "")),
 		},
 		{
@@ -119,7 +119,6 @@ frappe.query_reports["Item Reorder Status"] = {
 				"On Order": "blue",
 				"OK": "green",
 				"Excess": "purple",
-				"No Rate": "red",
 			};
 			if (colors[data.status]) {
 				style["color"] = theme_color(colors[data.status]);
@@ -129,9 +128,9 @@ frappe.query_reports["Item Reorder Status"] = {
 			value = data.status ? __(data.status) : value;
 		}
 
-		// The plan explains the status and the suggested qty: its demand, calculation and live stock.
+		// The plan explains the class, the status and the suggested qty: its demand, calculation and live stock.
 		// Group rows have no single plan.
-		if (data && data.name && data.status && ["status", "suggested_qty"].includes(column.fieldname)) {
+		if (data && data.name && data.status && ["movement_class", "status", "suggested_qty"].includes(column.fieldname)) {
 			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
 			options.link_target = "_blank";
 		}
@@ -168,7 +167,7 @@ frappe.query_reports["Item Reorder Status"] = {
 			}
 		}
 
-		// Without a rate the item gets no cost band and isn't proposed
+		// Without a rate the item gets the cheapest cost band and its stock and orders have no value
 		if (data && column.fieldname == "valuation_rate" && flt(value) <= 0) {
 			style["color"] = "var(--red-600)";
 		}

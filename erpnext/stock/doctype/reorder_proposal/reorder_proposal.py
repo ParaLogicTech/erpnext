@@ -69,7 +69,10 @@ class ReorderProposal(TransactionBase):
 		dismissed_items = {d.item_code for d in dismissed}
 		# Draft requests (transfers waiting for a source) aren't in projected qty yet
 		in_draft_requests = get_items_in_draft_requests(self.reorder_area, [d.item_code for d in plans])
-		to_order = {d.item_code for d in plans if d.item_code not in dismissed_items and d.item_code not in in_draft_requests}
+		# Items the area doesn't stock, ordered only for customers: when asked for
+		backorders = [] if cint(self.include_backorders) else [d.item_code for d in plans if d.reorder_status == "Backorder"]
+		left_out = dismissed_items | set(in_draft_requests) | set(backorders)
+		to_order = {d.item_code for d in plans if d.item_code not in left_out}
 
 		existing = {d.item_code for d in self.items if d.item_code}
 		dropped = [d.item_code for d in self.items if d.item_code and d.item_code not in to_order and not is_touched(d)]
@@ -95,9 +98,9 @@ class ReorderProposal(TransactionBase):
 
 		self.calculate_totals()
 		# On a refresh, what changed; on a new draft the rows speak for themselves
-		self.show_get_items_summary(added if existing else [], dropped, dismissed, in_draft_requests)
+		self.show_get_items_summary(added if existing else [], dropped, dismissed, in_draft_requests, backorders)
 
-	def show_get_items_summary(self, added, dropped, dismissed, in_draft_requests):
+	def show_get_items_summary(self, added, dropped, dismissed, in_draft_requests, backorders):
 		"""One line of counts: the rows show what was added, Item Reorder Status shows the rest"""
 		parts = []
 		if added:
@@ -110,6 +113,8 @@ class ReorderProposal(TransactionBase):
 			left_out.append(_("{0} dismissed").format(len(dismissed)))
 		if in_draft_requests:
 			left_out.append(_("{0} in draft Material Requests").format(len(in_draft_requests)))
+		if backorders:
+			left_out.append(_("{0} backordered").format(len(backorders)))
 		if left_out:
 			parts.append(_("left out: {0}").format(", ".join(left_out)))
 
@@ -131,21 +136,20 @@ class ReorderProposal(TransactionBase):
 			order_by="item_code")
 
 		stock = get_area_stock(plans)
-		customer_provided = set(frappe.get_all("Item", filters={
-			"name": ["in", [d.item_code for d in plans] or [""]],
-			"default_material_request_type": "Customer Provided",
-		}, pluck="name"))
+		# Customer provided items are requested from the customer, and disabled items aren't ordered
+		not_ordered = set(frappe.get_all("Item", filters={"name": ["in", [d.item_code for d in plans] or [""]]},
+			or_filters={"default_material_request_type": "Customer Provided", "disabled": 1}, pluck="name"))
 
 		out = []
 		for plan in plans:
-			# Customer provided items are requested from the customer, not ordered
-			if plan.item_code in customer_provided:
+			if plan.item_code in not_ordered:
 				continue
 
-			row = frappe._dict(plan, valuation_rate=1)
+			row = frappe._dict(plan)
 			row.update(stock.get((plan.reorder_area, plan.item_code)) or {f: 0 for f in BIN_FIELDS})
 			set_status(row)
 			if row.suggested_qty > 0:
+				plan.reorder_status = row.status
 				out.append(plan)
 
 		return out
@@ -361,6 +365,9 @@ def get_proposal_items_details(proposal, rows):
 		if item.default_material_request_type == "Customer Provided":
 			frappe.throw(_("Item {0} is provided by the customer and isn't ordered").format(frappe.bold(row.item_code)))
 
+		if item.disabled:
+			frappe.throw(_("Item {0} is disabled and isn't ordered").format(frappe.bold(row.item_code)))
+
 		material_request_type = row.material_request_type or item.default_material_request_type or "Purchase"
 		details = frappe._dict({
 			"item_name": item.item_name,
@@ -389,6 +396,7 @@ def get_proposal_items_details(proposal, rows):
 
 		# Status and suggested qty as in Item Reorder Status, from live stock
 		item_stock = stock.get((area.name, row.item_code)) or {}
+		details.reserved_qty = flt(item_stock.get("reserved_qty"))
 		details.projected_qty = flt(item_stock.get("projected_qty"))
 		status = frappe._dict(details, actual_qty=flt(item_stock.get("actual_qty")), valuation_rate=valuation_rate)
 		set_status(status)

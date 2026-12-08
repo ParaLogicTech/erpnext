@@ -11,7 +11,6 @@ erpnext.stock.item_reorder_plan.status_colors = {
 	"On Order": "blue",
 	"OK": "green",
 	"Excess": "purple",
-	"No Rate": "red",
 };
 
 // Green and blue need darker shades to read as text
@@ -35,6 +34,9 @@ erpnext.stock.item_reorder_plan.get_field_style = function(fieldname, doc) {
 		case "lead_time_source":
 			// A fallback: neither the item nor its supplier has a lead time
 			return doc.lead_time_source == "Policy" ? {color: "var(--yellow-700)"} : {};
+		case "returned_picks_12m":
+			// Customer returns, already taken off the picks
+			return flt(doc.returned_picks_12m) > 0 ? {color: "var(--red-600)"} : {};
 		case "picks_12m":
 		case "qty_12m":
 		case "valuation_rate":
@@ -85,7 +87,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 
 	setup_formatters(frm) {
 		let fieldnames = [
-			"status", "movement_class", "lead_time_source", "picks_12m", "qty_12m", "valuation_rate",
+			"status", "movement_class", "lead_time_source", "picks_12m", "returned_picks_12m", "qty_12m", "valuation_rate",
 			"actual_qty", "projected_qty", "suggested_qty", "excess_qty", "excess_value", "stock_value",
 		];
 		for (let fieldname of fieldnames) {
