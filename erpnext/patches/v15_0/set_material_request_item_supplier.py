@@ -27,7 +27,7 @@ def execute():
 			continue
 
 		# The Item's own, else its rules': only rules that set a supplier are matched, to keep it fast for many items
-		item = frappe.get_cached_doc("Item", item_code)
+		item = frappe.get_doc("Item", item_code)
 		supplier = item.default_supplier or get_item_default_values(item, {"company": company},
 			fieldname="default_supplier").get("default_supplier")
 		if supplier:
