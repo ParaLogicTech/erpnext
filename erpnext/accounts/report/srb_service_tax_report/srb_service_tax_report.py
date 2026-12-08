@@ -123,7 +123,6 @@ class FBRInvoiceWiseTaxes:
 				"fieldtype": "Data",
 				"fieldname": "hscode",
 				"width": 80,
-				"hide_for_view": 1,
 			},
 			{
 				"label": _("Sale Type"),
