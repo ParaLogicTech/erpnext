@@ -12,7 +12,7 @@
  "idx": 0,
  "is_standard": "Yes",
  "letter_head": null,
- "modified": "2026-12-06 22:39:34.852044",
+ "modified": "2026-12-08 23:27:34.407337",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Supplier Lead Time",
@@ -30,9 +30,6 @@
   },
   {
    "role": "Stock Manager"
-  },
-  {
-   "role": "Stock User"
   }
  ],
  "snapshot_report": 0,
