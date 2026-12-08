@@ -282,9 +282,9 @@ class FBRInvoiceWiseTaxes:
 				# if self.filters.for_export and d.registration_no:
 				# 	d.registration_no = d.registration_no.replace('-', '')
 
-			d.has_third_schedule_goods = False
 			d.qty = 0
 			d.base_taxable_total = 0
+			d.retail_price = 0
 			d.base_total_after_taxes = 0
 			d.sales_tax = 0
 			d.extra_tax = 0
@@ -298,8 +298,8 @@ class FBRInvoiceWiseTaxes:
 
 		if invoice_names:
 			invoice_items = frappe.db.sql(f"""
-				select i.parent as invoice, i.item_code, i.base_taxable_amount, i.item_tax_detail, i.qty,
-					i.apply_taxes_on_retail {get_row_hscode_field()}
+				select i.parent as invoice, i.item_code, i.base_net_amount, i.base_taxable_amount, i.item_tax_detail,
+					i.item_tax_rate, i.qty, i.apply_taxes_on_retail {get_row_hscode_field()}
 				from `tabSales Invoice Item` i
 				where i.parent in %s
 				order by i.parent, i.idx
@@ -330,54 +330,62 @@ class FBRInvoiceWiseTaxes:
 		total_precision = get_field_precision(frappe.get_meta("Sales Invoice").get_field("base_total_after_taxes"),
 			currency=company_currency)
 
-		# One row for each HS code of an invoice's taxed items
+		# One row for each HS code, sale type and sales tax rate of an invoice's taxed items
 		self.invoices = []
 		for inv_obj in self.invoices_map.values():
 			invoice = inv_obj["invoice"]
-			hscode_rows = {}
+			item_rows = {}
 
 			for item in inv_obj["items"]:
 				item_tax_detail = json.loads(item.item_tax_detail or "{}")
+				item_tax_rates = json.loads(item.item_tax_rate or "{}")
 				item_taxes = {}
+				sales_tax_rate = 0
 
 				for tax in inv_obj["taxes"]:
 					tax_field = self.get_tax_field(tax.account_head)
 					if tax_field and item_tax_detail.get(tax.name):
 						item_taxes.setdefault(tax_field, 0)
 						item_taxes[tax_field] += flt(item_tax_detail.get(tax.name))
+						if tax_field == "sales_tax":
+							sales_tax_rate = flt(item_tax_rates.get(tax.account_head, tax.rate))
 
 				if not item_taxes:
 					continue
 
 				# The Cost Center's tax description when the item has no HS code
 				hscode = get_hscode(item, invoice.party, self.filters.company, self.item_hscodes) or invoice.hscode
-				if hscode not in hscode_rows:
-					hscode_rows[hscode] = frappe._dict(invoice.copy())
-					hscode_rows[hscode].hscode = hscode
+				is_third_schedule = cint(item.apply_taxes_on_retail)
+				sale_type = "3rd Schedule Goods" if is_third_schedule else invoice.sale_type
 
-				row = hscode_rows[hscode]
+				key = (hscode, sale_type, sales_tax_rate)
+				if key not in item_rows:
+					item_rows[key] = frappe._dict(invoice.copy())
+					item_rows[key].update({"hscode": hscode, "sale_type": sale_type, "rate": sales_tax_rate})
+
+				row = item_rows[key]
 				for tax_field, tax_amount in item_taxes.items():
 					row[tax_field] += tax_amount
 
-				row.base_taxable_total += item.base_taxable_amount
+				row.base_taxable_total += item.base_net_amount
 				row.qty += item.qty
 
 				# Taxed on the retail price
-				if cint(item.apply_taxes_on_retail):
-					row.has_third_schedule_goods = True
-					row.sale_type = "3rd Schedule Goods"
+				if is_third_schedule:
+					row.retail_price += item.base_taxable_amount
 
-			if not hscode_rows:
-				hscode_rows[invoice.hscode] = invoice
+			if not item_rows:
+				invoice.rate = 0
+				item_rows[None] = invoice
 
-			for row in hscode_rows.values():
+			for row in item_rows.values():
 				for tax_field in ("sales_tax", "extra_tax", "further_tax"):
 					row[tax_field] = flt(flt(row[tax_field], tax_precision) * invoice.conversion_rate, tax_precision)
 
-				row.rate = flt(row.sales_tax / row.base_taxable_total * 100 if row.base_taxable_total else 0, 2)
 				row.base_total_after_taxes = flt(row.base_taxable_total + row.sales_tax + row.extra_tax + row.further_tax,
 					total_precision)
 				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
+				row.retail_price = flt(row.retail_price, taxable_precision)
 				self.invoices.append(row)
 
 	def get_tax_field(self, account_head):

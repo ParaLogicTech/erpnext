@@ -72,10 +72,15 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 				[(SALES_TAX, 17)])
 
 		rows = {d.invoice: d for d in get_report_rows(execute)}
-		self.assertEqual(rows[standard_invoice.name].sale_type, " Goods at standard rate (default)")
+		standard_row = rows[standard_invoice.name]
+		self.assertEqual((standard_row.sale_type, standard_row.retail_price), (" Goods at standard rate (default)", 0))
+		# The sale value and the retail price the tax is charged on
 		retail_row = rows[retail_invoice.name]
-		self.assertEqual((retail_row.sale_type, retail_row.base_taxable_total, retail_row.sales_tax),
-			("3rd Schedule Goods", 300, 51))
+		self.assertEqual(
+			(retail_row.sale_type, retail_row.base_taxable_total, retail_row.retail_price, retail_row.sales_tax),
+			("3rd Schedule Goods", 200, 300, 51),
+		)
+		self.assertEqual(retail_row.base_total_after_taxes, 251)
 
 	def test_rows_by_hs_code(self):
 		frappe.db.set_value("Cost Center", "_Test Cost Center - _TC", "tax_description", "9999.0000")
@@ -97,6 +102,28 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 			(3, invoice.name, "9999.0000", 1, 40, 6.8, 1.2, " Goods at standard rate (default)"),
 		])
 		self.assertEqual((rows[0].rate, rows[0].base_total_after_taxes), (17, 300))
+
+	def test_rows_by_sale_type_and_rate(self):
+		frappe.get_doc({
+			"doctype": "Item Price", "price_list": RETAIL_PRICE_LIST, "item_code": SAME_CODE_ITEM, "price_list_rate": 250,
+		}).insert()
+		reduced_rate = make_item_tax_template("_Test Tax Report Reduced Rate", {SALES_TAX: 10})
+		with change_settings("Selling Settings", {"retail_price_list": RETAIL_PRICE_LIST}):
+			invoice = make_taxed_invoice(REGISTERED, [
+				(ITEM_CODE_ITEM, 1, 100),
+				(SAME_CODE_ITEM, 1, 200, {"apply_taxes_on_retail": 1}),
+				(ITEM_CODE_ITEM, 1, 100, {"item_tax_template": reduced_rate}),
+			], [(SALES_TAX, 17)])
+
+		# Items under one HS code, apart by sale type and sales tax rate
+		self.assertEqual([
+			(d.invoice, d.hscode, d.sale_type, d.rate, d.base_taxable_total, d.retail_price, d.sales_tax)
+			for d in get_report_rows(execute)
+		], [
+			(invoice.name, "9805.2000", " Goods at standard rate (default)", 17, 100, 0, 17),
+			(invoice.name, "9805.2000", "3rd Schedule Goods", 17, 200, 250, 42.5),
+			(invoice.name, "9805.2000", " Goods at standard rate (default)", 10, 100, 0, 10),
+		])
 
 	def test_foreign_currency_invoice(self):
 		make_taxed_invoice("_Test Customer USD", [("_Test Item", 1, 10)], [(SALES_TAX, 17), (FURTHER_TAX, 3)],
@@ -189,12 +216,15 @@ def make_hscode_test_items():
 
 
 def make_exempt_template(accounts):
-	title = "_Test Tax Report Exempt"
+	return make_item_tax_template("_Test Tax Report Exempt", {account: 0 for account in accounts})
+
+
+def make_item_tax_template(title, tax_rates):
 	if not frappe.db.exists("Item Tax Template", title):
 		frappe.get_doc({
 			"doctype": "Item Tax Template",
 			"title": title,
-			"taxes": [{"tax_type": account, "tax_rate": 0} for account in accounts],
+			"taxes": [{"tax_type": account, "tax_rate": rate} for account, rate in tax_rates.items()],
 		}).insert()
 
 	return title
