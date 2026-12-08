@@ -484,6 +484,70 @@ class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
 		self.assertEqual(ps.customer, "_Test Customer")
 		self.assertEqual(sorted(d.work_order for d in ps.items), sorted([wo_1.name, wo_2.name]))
 
+	def test_packing_slip_work_order_validations(self):
+		from erpnext.projects.doctype.project.test_project import create_project
+
+		wo = make_packed_test_work_order(10, produced_qty=6)
+		wo.db_set("customer", "_Test Customer")
+
+		def make_wo_packing_slip():
+			ps = make_packing_slip([wo.name])
+			ps.package_type = self.package_type
+			return ps
+
+		ps = make_wo_packing_slip()
+		ps.items[0].item_code = RM_ITEM
+		self.assertRaisesRegex(frappe.ValidationError, "Item Code does not match", ps.insert)
+
+		ps = make_wo_packing_slip()
+		ps.items[0].work_order = make_wo_order_test_record(production_item=FG_ITEM, bom_no=self.bom, qty=5,
+			stock_uom="Nos", do_not_submit=True).name
+		self.assertRaisesRegex(frappe.ValidationError, "is not submitted", ps.insert)
+
+		so = make_sales_order(item_code=FG_ITEM, qty=10, rate=100)
+		ps = make_wo_packing_slip()
+		ps.items[0].sales_order = so.name
+		ps.items[0].sales_order_item = so.items[0].name
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Order does not match", ps.insert)
+
+		ps = make_wo_packing_slip()
+		ps.customer = "_Test Customer 1"
+		self.assertRaisesRegex(frappe.ValidationError, "Customer .* does not match", ps.insert)
+
+		# The Work Order's project comes along and must stay
+		wo.db_set("project", create_project().name)
+		ps = make_wo_packing_slip()
+		self.assertEqual(ps.project, wo.project)
+		ps.project = None
+		self.assertRaisesRegex(frappe.ValidationError, "Project .* does not match", ps.insert)
+		ps.project = wo.project
+		ps.insert()
+
+	def test_reassigned_packing_slip_can_be_nested_and_unpacked(self):
+		from erpnext.stock.doctype.packing_slip.packing_slip import (
+			make_unpack_packing_slip,
+			reassign_sales_order,
+		)
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import make_pallet
+
+		wo = make_packed_test_work_order(10, produced_qty=6)
+		ps = make_packing_slip([wo.name])
+		ps.package_type = self.package_type
+		ps.insert()
+		ps.submit()
+
+		# Packed for stock, then given to a customer's order
+		so = make_sales_order(item_code=FG_ITEM, qty=10, rate=100)
+		reassign_sales_order([ps.name], so.name)
+
+		unpack = make_unpack_packing_slip(ps.name)
+		self.assertEqual((unpack.items[0].work_order, unpack.items[0].sales_order), (wo.name, so.name))
+		unpack.insert()
+
+		pallet = make_pallet(ps.name)
+		self.assertEqual((pallet.items[0].work_order, pallet.items[0].sales_order), (wo.name, so.name))
+		pallet.insert()
+
 	def test_create_bulk_packing_slips(self):
 		wo = make_packed_test_work_order(10, produced_qty=6)
 

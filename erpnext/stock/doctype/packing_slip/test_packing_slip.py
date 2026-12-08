@@ -5,8 +5,14 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
+from erpnext.buying.doctype.purchase_order.purchase_order import (
+	make_packing_slip as make_packing_slip_from_purchase_order,
+)
+from erpnext.buying.doctype.purchase_order.purchase_order import make_rm_stock_entry
+from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.selling.doctype.sales_order.sales_order import make_packing_slip as make_packing_slip_from_sales_order
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import (
 	_get_packing_slips_for_reassignment,
@@ -203,6 +209,75 @@ class TestPackingSlip(FrappeTestCase):
 		self.assertEqual(ps.status, "In Stock")
 		self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
 
+	def test_delivery_return(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip_from_sales_order(so)
+		dn = make_delivery_note(ps.name)
+		dn.insert()
+		dn.submit()
+
+		# The whole package comes back into stock
+		full_return = make_sales_return(dn.name)
+		self.assertEqual(full_return.items[0].packing_slip, ps.name)
+		full_return.insert()
+		full_return.submit()
+
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+		self.assertEqual(ps.warehouse, PACKED_WAREHOUSE)
+
+		full_return.cancel()
+		ps.reload()
+		self.assertEqual(ps.status, "Delivered")
+
+		# Part of a package comes back loose, outside the package
+		partial_return = make_sales_return(dn.name)
+		partial_return.items[0].qty = -4
+		partial_return.reopen_order = 1
+		partial_return.insert()
+		partial_return.submit()
+		self.assertFalse(partial_return.items[0].packing_slip)
+
+		ps.reload()
+		self.assertEqual(ps.status, "Delivered")
+		self.assertEqual(ps.items[0].unpacked_return_qty, 4)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 6)
+
+		partial_return.cancel()
+		ps.reload()
+		self.assertEqual(ps.items[0].unpacked_return_qty, 0)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 10)
+
+	def test_delivery_return_from_pallet(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		cartons = [create_packing_slip_from_sales_order(so, qty=5) for i in range(2)]
+		pallet = make_pallet([d.name for d in cartons])
+		pallet.insert()
+		pallet.submit()
+
+		dn = make_delivery_note(pallet.name)
+		dn.insert()
+		dn.submit()
+
+		partial_return = make_sales_return(dn.name)
+		partial_return.items[0].qty = -3
+		partial_return.remove(partial_return.items[1])
+		partial_return.reopen_order = 1
+		partial_return.insert()
+		partial_return.submit()
+
+		# The loose qty is out of the pallet and out of the carton it was in
+		pallet.reload()
+		cartons[0].reload()
+		cartons[1].reload()
+		self.assertEqual([d.unpacked_return_qty for d in pallet.items], [3, 0])
+		self.assertEqual(cartons[0].items[0].unpacked_return_qty, 3)
+		self.assertEqual(cartons[1].items[0].unpacked_return_qty, 0)
+		so.reload()
+		self.assertEqual(so.items[0].packed_qty, 7)
+
 	def test_partial_delivery_not_allowed(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
 		ps = create_packing_slip_from_sales_order(so)
@@ -279,6 +354,18 @@ class TestPackingSlip(FrappeTestCase):
 		pallet.customer = "_Test Customer 1"
 		self.assertRaises(frappe.ValidationError, pallet.insert)
 
+		pallet = make_pallet(ps.name)
+		pallet.insert()
+		pallet.items[0].source_packing_slip = pallet.name
+		self.assertRaisesRegex(frappe.ValidationError, "Row #1: Source Packing Slip cannot be the same", pallet.save)
+
+		# Nested rows keep the source row's orders
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		pallet = make_pallet(create_packing_slip_from_sales_order(so, qty=2).name)
+		pallet.items[0].sales_order = None
+		pallet.items[0].sales_order_item = None
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Order does not match with Source", pallet.insert)
+
 	def test_unpack_packing_slip(self):
 		packed_qty = get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE)
 		material_qty = get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE)
@@ -326,6 +413,13 @@ class TestPackingSlip(FrappeTestCase):
 		unpack = make_unpack_packing_slip(ps.name)
 		unpack.package_type = PALLET_TYPE
 		self.assertRaises(frappe.ValidationError, unpack.insert)
+
+		# Unpacked rows keep the packed row's orders, or they'd take packed qty off another order
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		unpack = make_unpack_packing_slip(ps.name)
+		unpack.items[0].sales_order = so.name
+		unpack.items[0].sales_order_item = so.items[0].name
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Order does not match with Unpack Against", unpack.insert)
 
 	def test_transfer_and_issue_packing_slip(self):
 		ps = create_packing_slip(qty=5)
@@ -387,6 +481,81 @@ class TestPackingSlip(FrappeTestCase):
 		self.assertEqual(get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE), source_qty - 10)
 		self.assertEqual(get_bin_qty(PACKED_ITEM, REJECTED_WAREHOUSE), rejected_qty + 2)
 		self.assertEqual(get_packed_qty_in_warehouse(ps.name, PACKED_WAREHOUSE), 8)
+
+	def test_packing_for_subcontracting(self):
+		po = create_purchase_order(item_code="_Test FG Item", qty=2, is_subcontracted=1,
+			supplier_warehouse=OTHER_WAREHOUSE)
+		for d in po.supplied_items:
+			make_stock_entry(item_code=d.rm_item_code, target=SOURCE_WAREHOUSE, qty=d.required_qty, basic_rate=100)
+
+		ps = make_packing_slip_from_purchase_order(po.name)
+		self.assertEqual(ps.purchase_order, po.name)
+		self.assertEqual(ps.supplier, po.supplier)
+		self.assertEqual(
+			[(d.item_code, d.qty, d.subcontracted_item, d.purchase_order_item) for d in ps.items],
+			[(d.rm_item_code, d.required_qty, d.main_item_code, d.name) for d in po.supplied_items],
+		)
+		ps.package_type = PACKAGE_TYPE
+		ps.target_warehouse = PACKED_WAREHOUSE
+		ps.insert()
+		ps.submit()
+		self.assertEqual(ps.title, f"{PACKAGE_TYPE} for {po.supplier_name}")
+
+		po.reload()
+		self.assertEqual([d.packed_qty for d in po.supplied_items], [d.required_qty for d in po.supplied_items])
+		self.assertEqual([d.qty for d in make_packing_slip_from_purchase_order(po.name).items], [0, 0])
+
+		# Sending the raw materials to the subcontractor delivers the package
+		ste = frappe.get_doc(make_rm_stock_entry(po.name))
+		self.assertEqual([d.packing_slip for d in ste.items], [ps.name, ps.name])
+		self.assertEqual({d.s_warehouse for d in ste.items}, {PACKED_WAREHOUSE})
+		ste.insert()
+		ste.submit()
+
+		ps.reload()
+		self.assertEqual(ps.status, "Delivered")
+		self.assertFalse(ps.warehouse)
+
+		ste.cancel()
+		ps.reload()
+		self.assertEqual(ps.status, "In Stock")
+
+		ps.cancel()
+		po.reload()
+		self.assertEqual([d.packed_qty for d in po.supplied_items], [0, 0])
+
+	def test_subcontracting_validations(self):
+		po = create_purchase_order(item_code="_Test FG Item", qty=2, is_subcontracted=1,
+			supplier_warehouse=OTHER_WAREHOUSE)
+		ps = make_packing_slip_from_purchase_order(po.name)
+		ps.package_type = PACKAGE_TYPE
+		ps.target_warehouse = PACKED_WAREHOUSE
+
+		ps.supplier = "_Test Supplier 1"
+		self.assertRaises(frappe.ValidationError, ps.insert)
+		ps.supplier = po.supplier
+
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps.items[0].sales_order = so.name
+		self.assertRaises(frappe.ValidationError, ps.insert)
+		ps.items[0].sales_order = None
+
+		po.update_status("On Hold")
+		self.assertRaises(frappe.ValidationError, ps.insert)
+		po.update_status("Submitted")
+
+		ps.purchase_order = create_purchase_order(do_not_submit=True).name
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		ps.purchase_order = create_purchase_order().name
+		self.assertRaises(frappe.ValidationError, ps.insert)
+
+		# Without a Purchase Order the subcontracting details are cleared
+		ps.purchase_order = None
+		ps.insert()
+		self.assertFalse(ps.supplier)
+		self.assertFalse(ps.items[0].subcontracted_item)
+		self.assertFalse(ps.items[0].purchase_order_item)
 
 	def test_reassign_sales_order(self):
 		ps = create_packing_slip(qty=4)
