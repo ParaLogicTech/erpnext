@@ -9,7 +9,11 @@ from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, getdate, nowdate
 
 from erpnext import get_company_currency, get_default_company
-from erpnext.accounts.report.fbr_sales_tax_report.fbr_sales_tax_report import get_hscode, get_row_hscode_field
+from erpnext.accounts.report.fbr_sales_tax_report.fbr_sales_tax_report import (
+	get_hscode,
+	get_item_tax_rate,
+	get_row_hscode_field,
+)
 
 
 class FBRInvoiceWiseTaxes:
@@ -227,7 +231,7 @@ class FBRInvoiceWiseTaxes:
 		if invoice_names and self.filters.tax_accounts:
 			taxes = frappe.db.sql("""
 				select
-					name, parent as invoice, rate, account_head
+					name, parent as invoice, rate, charge_type, account_head
 				from `tabSales Taxes and Charges`
 				where parent in %s and account_head in %s
 					and abs(base_tax_amount_after_discount_amount) > 0
@@ -257,13 +261,13 @@ class FBRInvoiceWiseTaxes:
 				item_tax_rates = json.loads(item.item_tax_rate or "{}")
 				has_tax = False
 				service_tax = 0
-				service_tax_rate = 0
+				service_tax_rate = 0.0
 
 				for tax in inv_obj["taxes"]:
 					if self.get_tax_field(tax.account_head) and item_tax_detail.get(tax.name):
 						has_tax = True
 						service_tax += flt(item_tax_detail.get(tax.name))
-						service_tax_rate = flt(item_tax_rates.get(tax.account_head, tax.rate))
+						service_tax_rate = get_item_tax_rate(tax, item_tax_rates)
 
 				if not has_tax:
 					continue
@@ -284,6 +288,9 @@ class FBRInvoiceWiseTaxes:
 
 			for row in item_rows.values():
 				row.service_tax = flt(flt(row.service_tax, tax_precision) * invoice.conversion_rate, tax_precision)
+				if row.rate is None:
+					row.rate = flt(row.service_tax / row.base_taxable_total * 100 if row.base_taxable_total else 0, 2)
+
 				row.base_total_after_taxes = flt(row.base_taxable_total + row.service_tax, total_precision)
 				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
 				self.invoices.append(row)
