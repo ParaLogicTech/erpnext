@@ -507,7 +507,9 @@ def set_missing_values(source_doc, target_doc):
 
 def update_item(obj, target, source_parent, target_parent):
 	target.conversion_factor = obj.conversion_factor
-	target.qty = flt(flt(obj.stock_qty) - flt(obj.ordered_qty)) / target.conversion_factor
+	# What's left; a ticked row that's fully ordered comes in as 0, for the buyer to enter
+	remaining_qty = max(flt(obj.stock_qty) - flt(obj.ordered_qty), 0)
+	target.qty = remaining_qty / target.conversion_factor if target.conversion_factor else 0
 	target.stock_qty = flt(target.qty * target.conversion_factor, 6)
 	if getdate(target.schedule_date) < getdate(nowdate()):
 		target.schedule_date = None
@@ -526,11 +528,14 @@ def make_purchase_order(
 	target_doc: str | Document | None = None,
 	args: dict | str | None = None,
 ):
-	"""A Purchase Order for the request's rows still to order. The rows can be narrowed by their supplier, with args
-	(from the form, the mapper's frappe.flags.args):
+	"""A Purchase Order for the request's rows still to order, or for the rows ticked on the form even when they're
+	fully ordered. The rows can be narrowed by their supplier, with args (from the form, the mapper's
+	frappe.flags.args):
 	- supplier: only that supplier's rows, plus the rows without a supplier when include_without_supplier is set
 	- without_supplier: only the rows without a supplier"""
 	args = frappe._dict((frappe.parse_json(args) if args is not None else frappe.flags.args) or {})
+	ticked_rows = set((frappe.flags.selected_children or {}).get("items") or [])
+	is_new_order = not target_doc
 	row_suppliers = {}
 
 	def postprocess(source, target_doc):
@@ -551,7 +556,7 @@ def make_purchase_order(
 			return False
 
 		row_suppliers[source.name] = source.supplier or None
-		return flt(source.ordered_qty) < flt(source.stock_qty)
+		return source.name in ticked_rows or flt(source.ordered_qty) < flt(source.stock_qty)
 
 	doclist = get_mapped_doc("Material Request", source_name, {
 		"Material Request": {
@@ -579,6 +584,12 @@ def make_purchase_order(
 			"condition": item_condition,
 		},
 	}, target_doc, postprocess)
+
+	# Get Items From on an order says so by itself when nothing came in
+	if is_new_order and not any(d.material_request == source_name for d in doclist.items):
+		if args.supplier:
+			frappe.throw(_("Nothing left to order for Supplier {0} in {1}").format(frappe.bold(args.supplier), source_name))
+		frappe.throw(_("Nothing left to order in {0}").format(source_name))
 
 	return doclist
 

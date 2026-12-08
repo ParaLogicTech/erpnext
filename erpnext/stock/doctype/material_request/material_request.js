@@ -493,10 +493,10 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 	}
 
 	make_purchase_order() {
-		// Rows still to order, of the ticked ones when rows are ticked (the mapper also maps only those)
+		// The ticked rows even when fully ordered (the mapper maps them as ticked), else the rows still to order
 		let selected = this.frm.get_selected().items || [];
 		let rows = (this.frm.doc.items || []).filter((d) => {
-			return (!selected.length || selected.includes(d.name)) && flt(d.ordered_qty) < flt(d.stock_qty);
+			return selected.length ? selected.includes(d.name) : flt(d.ordered_qty) < flt(d.stock_qty);
 		});
 
 		let counts = {};
