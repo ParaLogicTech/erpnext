@@ -46,6 +46,8 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 		])
 		self.assertEqual(rows[0].base_total_after_taxes, 1356)
 
+		self.assertEqual([d.hscode for d in get_report_rows(execute, sales_invoice=other_invoice.name)], ["9815.6000"])
+
 	def test_rows_by_rate(self):
 		reduced_rate = make_item_tax_template("_Test Tax Report Reduced Service Tax", {SERVICE_TAX: 8})
 		invoice = make_taxed_invoice("_Test Customer", [

@@ -50,6 +50,9 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 		)
 		self.assertEqual(retail_row.base_total_after_taxes, 251)
 
+		self.assertEqual([d.invoice for d in get_report_rows(execute, sales_invoice=retail_invoice.name)],
+			[retail_invoice.name])
+
 	def test_rows_by_hs_code(self):
 		frappe.db.set_value("Cost Center", "_Test Cost Center - _TC", "tax_description", "9999.0000")
 		invoice = make_taxed_invoice(REGISTERED, [
