@@ -10,12 +10,15 @@ from erpnext.projects.doctype.project.project import get_project_details_for_for
 from erpnext.projects.doctype.project.project_mappers import (
 	get_billable_customers,
 	make_delivery_note,
+	make_material_request,
 	make_payment_entry,
+	make_proforma_invoice,
+	make_quotation,
 	make_sales_invoice,
 	make_sales_order,
 	make_stock_entry,
 )
-from erpnext.projects.doctype.task.test_task import create_task
+from erpnext.projects.doctype.task.test_task import create_task, make_service_template
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order as make_test_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
@@ -27,6 +30,7 @@ test_ignore = ["Sales Order"]
 COMPANY = "_Test Company"
 CUSTOMER = "_Test Customer"
 INSURANCE_COMPANY = "_Test Customer 1"
+CLAIM_CUSTOMER = "_Test Customer 2"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 STOCK_ITEM = "_Test Project Stock Item"
@@ -354,6 +358,42 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(get_item_depreciation(customer_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
 		self.assertLess(customer_invoice.grand_total, insurance_invoice.grand_total)
 
+	def test_billing_through_proforma_invoice(self):
+		project = create_project()
+		make_project_sales_order(project, [
+			{"item_code": STOCK_ITEM, "qty": 2, "rate": 100},
+			{"item_code": SERVICE_ITEM, "qty": 1, "rate": 500},
+		])
+		delivery = make_delivery_note(project.name)
+		delivery.insert()
+		delivery.submit()
+
+		# Delivered stock items come from the Delivery Note, services from the Sales Order
+		proforma = make_proforma_invoice(project.name)
+		self.assertEqual(sorted((d.item_code, d.qty, bool(d.delivery_note)) for d in proforma.items),
+			[(SERVICE_ITEM, 1, False), (STOCK_ITEM, 2, True)])
+		proforma.insert()
+		proforma.submit()
+
+		# A later order is billed with the proforma, and what the proforma has isn't billed twice
+		make_project_sales_order(project, [{"item_code": SERVICE_ITEM, "qty": 1, "rate": 200}])
+		self.assertEqual([(d.item_code, d.rate) for d in make_proforma_invoice(project.name).items], [(SERVICE_ITEM, 200)])
+
+		invoice = make_sales_invoice(project.name)
+		self.assertEqual(sorted((d.item_code, d.rate, d.proforma_invoice) for d in invoice.items), [
+			(SERVICE_ITEM, 200, None),
+			(SERVICE_ITEM, 500, proforma.name),
+			(STOCK_ITEM, 100, proforma.name),
+		])
+		self.assertEqual(invoice.total, 900)
+		invoice.insert()
+		invoice.submit()
+
+		proforma.reload()
+		project.reload()
+		self.assertEqual(proforma.billing_status, "Billed")
+		self.assertEqual(project.billing_status, "Fully Billed")
+
 	def test_insurance_excess_billing(self):
 		self.enterContext(change_settings("Projects Settings", {"insurance_excess_item": EXCESS_ITEM}))
 		project = create_project(
@@ -411,6 +451,47 @@ class TestProject(FrappeTestCase):
 
 		# Nothing is left to take off a later insurance invoice
 		self.assertEqual(get_excess_rates(make_invoice(INSURANCE_COMPANY)), [])
+
+	def test_service_template_documents(self):
+		template = make_service_template(
+			sales_items=[{"applicable_item_code": SERVICE_ITEM, "applicable_qty": 1}],
+			consumable_items=[{"applicable_item_code": STOCK_ITEM, "applicable_qty": 2}],
+		)
+		claim_template = make_service_template(claim_customer=CLAIM_CUSTOMER,
+			sales_items=[{"applicable_item_code": SERVICE_ITEM, "applicable_qty": 3}])
+		project = create_project(expected_delivery_date=add_days(nowdate(), 5), service_templates=[
+			{"service_template": template.name},
+			{"service_template": claim_template.name},
+		])
+		template_row, claim_row = project.service_templates
+
+		# Quotations get the templates' items, and a claim template's only when billed to its claim customer
+		quotation = make_quotation(project.name)
+		self.assertEqual([(d.item_code, d.qty, d.service_template_detail) for d in quotation.items],
+			[(SERVICE_ITEM, 1, template_row.name)])
+		claim_quotation = make_quotation(project.name, bill_to=CLAIM_CUSTOMER)
+		self.assertEqual([(d.item_code, d.qty, d.service_template_detail) for d in claim_quotation.items],
+			[(SERVICE_ITEM, 3, claim_row.name)])
+
+		# A template already quoted isn't quoted again
+		quotation.items[0].update({"rate": 100, "warehouse": WAREHOUSE})
+		quotation.insert()
+		quotation.submit()
+		self.assertEqual(make_quotation(project.name).items, [])
+
+		# Material Requests get the consumables, once
+		material_request = make_material_request(project.name)
+		self.assertEqual(material_request.material_request_type, "Material Issue")
+		self.assertEqual([(d.item_code, d.qty, d.service_template_detail) for d in material_request.items],
+			[(STOCK_ITEM, 2, template_row.name)])
+		for d in material_request.items:
+			d.warehouse = WAREHOUSE
+		material_request.insert()
+		material_request.submit()
+
+		project.reload()
+		self.assertEqual([d.has_material_request for d in project.service_templates], [1, 0])
+		self.assertEqual(make_material_request(project.name).items, [])
 
 	def test_project_type_mandatory_fields(self):
 		project_type = make_project_type("_Test Project Type Bill To", bill_to_mandatory=1)

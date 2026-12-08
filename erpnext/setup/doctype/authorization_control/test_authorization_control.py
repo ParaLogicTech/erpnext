@@ -23,6 +23,57 @@ class TestAuthorizationControl(FrappeTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.db.delete("Authorization Rule")
 
+	def test_grand_total_rule(self):
+		make_rule("Grand Total", 1000, approving_role=APPROVING_ROLE)
+		# Rules of another company don't apply
+		make_rule("Grand Total", 100, approving_user=OTHER_USER, company="_Test Company 1")
+
+		small_order = make_order([("_Test Item", 5, 100)])
+		large_order = make_order([("_Test Item", 20, 100)])
+
+		self.assertApproved(small_order, USER)
+		self.assertBlocked(large_order, USER)
+		self.assertApproved(large_order, APPROVER)
+
+	def test_higher_rule_approvers_can_approve_lower_amounts(self):
+		make_rule("Grand Total", 1000, approving_role=APPROVING_ROLE)
+		make_rule("Grand Total", 5000, approving_user=OTHER_USER)
+
+		# Above 1000: the 1000 and 5000 rules' approvers can approve
+		order = make_order([("_Test Item", 20, 100)])
+		self.assertApproved(order, APPROVER)
+		self.assertApproved(order, OTHER_USER)
+
+		# Above 5000: only the 5000 rule's approver
+		order = make_order([("_Test Item", 60, 100)])
+		self.assertBlocked(order, APPROVER)
+		self.assertApproved(order, OTHER_USER)
+
+	def test_rule_for_a_user_replaces_the_global_rule(self):
+		make_rule("Grand Total", 1000, approving_user=APPROVER)
+		make_rule("Grand Total", 5000, approving_user=APPROVER, system_user=USER)
+
+		order = make_order([("_Test Item", 20, 100)])
+		self.assertApproved(order, USER)
+		self.assertBlocked(order, OTHER_USER)
+
+		order = make_order([("_Test Item", 60, 100)])
+		self.assertBlocked(order, USER)
+
+	def test_average_discount_rule(self):
+		make_rule("Average Discount", 10, approving_role=APPROVING_ROLE)
+
+		self.assertApproved(make_order([("_Test Item", 1, 100, 5)]), USER)
+
+		# 20% off one item and none off the other averages 10%, which reaches the rule
+		order = make_order([("_Test Item", 1, 100, 20), ("_Test Item 2", 1, 100, 0)])
+		self.assertBlocked(order, USER)
+		self.assertApproved(order, APPROVER)
+
+		# A discount on the whole order counts too
+		order = make_order([("_Test Item", 1, 100, 5)], discount_amount=10)
+		self.assertBlocked(order, USER)
+
 	def test_customerwise_discount_rule(self):
 		make_rule("Customerwise Discount", 10, approving_role=APPROVING_ROLE,
 			customer_or_item="Customer", master_name="_Test Customer")
@@ -51,6 +102,21 @@ class TestAuthorizationControl(FrappeTestCase):
 		order = make_order([("_Test Item", 1, 100, 20)])
 		self.assertBlocked(order, USER)
 		self.assertApproved(order, OTHER_USER)
+
+	def test_itemwise_discount_rule(self):
+		make_rule("Itemwise Discount", 10, approving_role=APPROVING_ROLE,
+			customer_or_item="Item", master_name="_Test Item")
+
+		self.assertBlocked(make_order([("_Test Item", 1, 100, 20)]), USER)
+		self.assertApproved(make_order([("_Test Item", 1, 100, 5), ("_Test Item 2", 1, 100, 50)]), USER)
+
+	def test_submit_blocked_without_approval(self):
+		make_rule("Grand Total", 1000, approving_user=APPROVER)
+
+		order = make_order([("_Test Item", 20, 100)])
+		# Administrator has every role, but the rule names only a user
+		with self.assertRaisesRegex(frappe.ValidationError, APPROVER):
+			order.submit()
 
 	def assertApproved(self, order, user):
 		frappe.set_user(user)

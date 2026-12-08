@@ -6,6 +6,7 @@ from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report impo
 	COMPANY,
 	GROUP_CODE_ITEM,
 	ITEM_CODE_ITEM,
+	SALES_TAX,
 	SAME_CODE_ITEM,
 	get_report_rows,
 	make_exempt_template,
@@ -28,6 +29,20 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 	def setUp(self):
 		setup_tax_report_test(self, service_tax_account=SERVICE_TAX)
 		frappe.db.set_value("Customer", "_Test Customer", {"tax_id": "1234567-8"})
+
+	def test_invoice_rows(self):
+		# Only the items charged with service tax make the taxable value
+		exempt = make_exempt_template([SERVICE_TAX])
+		invoice = make_taxed_invoice("_Test Customer", [("_Test Item", 1, 1000), ("_Test Item 2", 1, 500, {"item_tax_template": exempt})],
+			[(SERVICE_TAX, 13)])
+		# Sales tax alone isn't in the report
+		make_taxed_invoice("_Test Customer", [("_Test Item", 1, 1000)], [(SALES_TAX, 17)])
+
+		rows = get_report_rows(execute)
+		self.assertEqual([d.invoice for d in rows], [invoice.name])
+		row = rows[0]
+		self.assertEqual((row.tax_id, row.base_taxable_total, row.service_tax, row.rate, row.base_total_after_taxes),
+			("1234567-8", 1000, 130, 13, 1130))
 
 	def test_rows_by_hs_code(self):
 		# The Item's HS code without the dot, or its Item Group's; items without service tax aren't counted
@@ -68,6 +83,18 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 			(invoice.name, "98052000", 13, 1000, 130),
 			(invoice.name, "98052000", 8, 500, 40),
 		])
+
+	def test_foreign_currency_invoice(self):
+		make_taxed_invoice("_Test Customer USD", [("_Test Item", 1, 10)], [(SERVICE_TAX, 13)],
+			currency="USD", conversion_rate=50, debit_to="_Test Receivable USD - _TC")
+
+		row = get_report_rows(execute)[0]
+		self.assertEqual((row.base_taxable_total, row.service_tax), (500, 65))
+
+	def test_without_service_tax_account(self):
+		frappe.db.set_value("Company", COMPANY, "service_tax_account", None)
+		make_taxed_invoice("_Test Customer", [("_Test Item", 1, 1000)], [(SERVICE_TAX, 13)])
+		self.assertEqual(get_report_rows(execute), [])
 
 	def test_withheld_service_tax(self):
 		# Service tax the customer kept is deducted on the payment, to the service tax account
