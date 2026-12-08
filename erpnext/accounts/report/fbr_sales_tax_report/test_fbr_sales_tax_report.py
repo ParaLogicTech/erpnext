@@ -1,6 +1,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 
+from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.fbr_sales_tax_report.fbr_sales_tax_report import execute
 from erpnext.stock.doctype.item.test_item import make_item
@@ -9,7 +10,9 @@ COMPANY = "_Test Company"
 SALES_TAX = "_Test Account VAT - _TC"
 FURTHER_TAX = "_Test Account CST - _TC"
 EXTRA_TAX = "_Test Account Excise Duty - _TC"
+OTHER_TAX = "_Test Account Customs Duty - _TC"
 REGISTERED = "_Test Customer"
+UNREGISTERED = "_Test Customer 1"
 RETAIL_PRICE_LIST = "_Test Price List 2"
 ITEM_CODE_ITEM = "_Test Tax Report Item"
 SAME_CODE_ITEM = "_Test Tax Report Item 2"
@@ -28,6 +31,35 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 		setup_tax_report_test(self, sales_tax_account=SALES_TAX, further_tax_account=FURTHER_TAX,
 			extra_tax_account=EXTRA_TAX)
 		frappe.db.set_value("Customer", REGISTERED, {"tax_id": "1234567-8", "tax_strn": "3277876175852"})
+		frappe.db.set_value("Customer", UNREGISTERED, {"tax_id": None, "tax_cnic": "35202-1234567-1", "tax_strn": None})
+
+	def test_invoice_rows(self):
+		# Only the items charged with the tax make the taxable value
+		exempt = make_exempt_template([SALES_TAX, FURTHER_TAX, EXTRA_TAX])
+		registered_invoice = make_taxed_invoice(REGISTERED, [("_Test Item", 2, 100), ("_Test Item 2", 1, 50, {"item_tax_template": exempt})],
+			[(SALES_TAX, 17), (FURTHER_TAX, 3), (EXTRA_TAX, 2)])
+		unregistered_invoice = make_taxed_invoice(UNREGISTERED, [("_Test Item", 1, 300)], [(SALES_TAX, 17)])
+		# Not in the report: no sales taxes, a return, another period
+		make_taxed_invoice(REGISTERED, [("_Test Item", 1, 100)], [(OTHER_TAX, 10)])
+		make_return(registered_invoice)
+		make_taxed_invoice(REGISTERED, [("_Test Item", 1, 100)], [(SALES_TAX, 17)], posting_date="2045-08-01")
+
+		rows = get_report_rows(execute)
+		self.assertEqual([d.invoice for d in rows], [registered_invoice.name, unregistered_invoice.name])
+		self.assertEqual([d.sr_no for d in rows], [1, 2])
+
+		registered, unregistered = rows
+		self.assertEqual(
+			(registered.registration_no, registered.buyer_type, registered.qty, registered.base_taxable_total,
+				registered.sales_tax, registered.further_tax, registered.extra_tax, registered.rate),
+			("1234567-8", "Registered", 2, 200, 34, 6, 4, 17),
+		)
+		self.assertEqual(registered.base_total_after_taxes, 244)
+		# Without an NTN, the CNIC is the registration number
+		self.assertEqual((unregistered.registration_no, unregistered.buyer_type, unregistered.sales_tax),
+			("35202-1234567-1", "Unregistered", 51))
+
+		self.assertEqual([d.invoice for d in get_report_rows(execute, party=UNREGISTERED)], [unregistered_invoice.name])
 
 	def test_third_schedule_goods(self):
 		standard_invoice = make_taxed_invoice(REGISTERED, [("_Test Item", 1, 100)], [(SALES_TAX, 17)])
@@ -65,6 +97,31 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 			(3, invoice.name, "9999.0000", 1, 40, 6.8, 1.2, " Goods at standard rate (default)"),
 		])
 		self.assertEqual((rows[0].rate, rows[0].base_total_after_taxes), (17, 300))
+
+	def test_foreign_currency_invoice(self):
+		make_taxed_invoice("_Test Customer USD", [("_Test Item", 1, 10)], [(SALES_TAX, 17), (FURTHER_TAX, 3)],
+			currency="USD", conversion_rate=50, debit_to="_Test Receivable USD - _TC")
+
+		row = get_report_rows(execute)[0]
+		self.assertEqual((row.base_taxable_total, row.sales_tax, row.further_tax, row.rate), (500, 85, 15, 17))
+
+	def test_columns(self):
+		def get_fieldnames(**filters):
+			return [d["fieldname"] for d in execute({**get_filters(), **filters})[0]]
+
+		# The export has FBR's columns, without the links to the Customer and Sales Invoice
+		self.assertIn("invoice", get_fieldnames())
+		self.assertNotIn("hscode", get_fieldnames())
+		self.assertNotIn("invoice", get_fieldnames(for_export=1))
+		self.assertIn("hscode", get_fieldnames(for_export=1))
+
+		self.assertRaises(frappe.ValidationError, execute, get_filters(from_date="2045-07-31", to_date="2045-07-01"))
+
+	def test_without_tax_accounts(self):
+		frappe.db.set_value("Company", COMPANY, {"sales_tax_account": None, "further_tax_account": None,
+			"extra_tax_account": None})
+		make_taxed_invoice(REGISTERED, [("_Test Item", 1, 100)], [(SALES_TAX, 17)])
+		self.assertEqual(get_report_rows(execute), [])
 
 
 def setup_tax_report_test(test_case, **company_accounts):
@@ -141,6 +198,15 @@ def make_exempt_template(accounts):
 		}).insert()
 
 	return title
+
+
+def make_return(invoice):
+	return_invoice = make_sales_return(invoice.name)
+	return_invoice.set_posting_time = 1
+	return_invoice.posting_date = invoice.posting_date
+	return_invoice.insert()
+	return_invoice.submit()
+	return return_invoice
 
 
 def get_filters(**filters):
