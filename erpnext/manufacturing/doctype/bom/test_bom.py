@@ -58,7 +58,7 @@ class TestBOM(FrappeTestCase):
 		bom.is_default = 1
 		bom.save()
 
-		self.assertTrue(_get_default_bom_in_item(), bom.name)
+		self.assertEqual(_get_default_bom_in_item(), bom.name)
 
 	def test_update_bom_cost_in_all_boms(self):
 		# get current rate for '_Test Item 2'

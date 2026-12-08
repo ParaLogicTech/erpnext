@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -18,9 +18,8 @@ from erpnext.tests.utils import get_user_without_roles
 
 
 class TestLandedCostVoucher(FrappeTestCase):
+	@change_settings("Buying Settings", {"allow_multiple_items": 1})
 	def test_landed_cost_voucher(self):
-		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)
-
 		pr = make_purchase_receipt(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1", supplier_warehouse="Work in Progress - TCP1", get_multiple_items=True, get_taxes_and_charges=True)
 
 		last_sle = frappe.db.get_value("Stock Ledger Entry", {

@@ -4,8 +4,7 @@
 
 import frappe
 from frappe.exceptions import ValidationError
-from frappe.tests.utils import FrappeTestCase
-from frappe.utils import cint
+from frappe.tests.utils import FrappeTestCase, change_settings
 
 from erpnext.stock.doctype.batch.batch import get_batch_no, get_batch_qty
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_perpetual_inventory
@@ -246,13 +245,8 @@ class TestBatch(FrappeTestCase):
 		stock_entry.insert()
 		stock_entry.submit()
 
+	@change_settings("Stock Settings", {"use_naming_series": 1})
 	def test_batch_name_with_naming_series(self):
-		stock_settings = frappe.get_single("Stock Settings")
-		use_naming_series = cint(stock_settings.use_naming_series)
-
-		if not use_naming_series:
-			frappe.set_value("Stock Settings", "Stock Settings", "use_naming_series", 1)
-
 		batch = self.make_new_batch("_Test Stock Item For Batch Test1")
 		batch_name = batch.name
 
@@ -262,10 +256,6 @@ class TestBatch(FrappeTestCase):
 		batch = self.make_new_batch("_Test Stock Item For Batch Test2")
 
 		self.assertEqual(batch_name, batch.name)
-
-		# reset Stock Settings
-		if not use_naming_series:
-			frappe.set_value("Stock Settings", "Stock Settings", "use_naming_series", 0)
 
 	def make_new_batch(self, item_name, batch_id=None, do_not_insert=0):
 		batch = frappe.new_doc("Batch")
