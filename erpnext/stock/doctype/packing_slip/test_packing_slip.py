@@ -9,6 +9,8 @@ from erpnext.selling.doctype.sales_order.sales_order import make_packing_slip as
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import (
+	_get_packing_slips_for_reassignment,
+	_get_sales_orders_for_reassignment,
 	make_delivery_note,
 	make_pallet_packing_slip,
 	make_sales_invoice,
@@ -424,6 +426,61 @@ class TestPackingSlip(FrappeTestCase):
 
 		other_item_so = make_sales_order(item_code="_Test Item", qty=50, warehouse=SOURCE_WAREHOUSE)
 		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name], other_item_so.name)
+
+	def test_sales_orders_for_reassignment(self):
+		ps = create_packing_slip(qty=4)
+		large_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		small_order = make_sales_order(item_code=PACKED_ITEM, qty=2, warehouse=SOURCE_WAREHOUSE)
+		make_sales_order(item_code="_Test Item", qty=10, warehouse=SOURCE_WAREHOUSE)
+		closed_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		closed_order.update_status("Closed")
+
+		def get_orders(**filters):
+			# Earlier tests' orders are still there
+			orders = _get_sales_orders_for_reassignment(filters={"packing_slip": ps.name, **filters})
+			return [d.name for d in orders if d.name in (large_order.name, small_order.name, closed_order.name)]
+
+		# Open orders for the same item and UOM
+		self.assertEqual(get_orders(), [large_order.name, small_order.name])
+		# Only orders with enough left to pack the slip
+		self.assertEqual(get_orders(hide_invalid_qty=1), [large_order.name])
+
+		# Orders already packed count what's packed
+		create_packing_slip_from_sales_order(large_order, qty=7)
+		self.assertEqual(get_orders(hide_invalid_qty=1), [])
+
+		# A packing slip made for an order can't be reassigned
+		ps_for_order = create_packing_slip_from_sales_order(small_order, qty=2)
+		self.assertEqual(_get_sales_orders_for_reassignment(filters={"packing_slip": ps_for_order.name}), [])
+		self.assertRaises(frappe.ValidationError, _get_sales_orders_for_reassignment, filters={})
+
+	def test_packing_slips_for_reassignment(self):
+		small_ps = create_packing_slip(qty=2)
+		large_ps = create_packing_slip(qty=5)
+		customer_ps = create_packing_slip(qty=2, customer="_Test Customer")
+		other_item_ps = create_packing_slip(items=[{"item_code": PACKING_MATERIAL, "qty": 2}])
+
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		reassigned_ps = create_packing_slip(qty=1)
+		reassign_sales_order([reassigned_ps.name], so.name)
+
+		# The Sales Order rows the user selected: 10 ordered, 6 already packed leaves 4
+		selected_items = [{
+			"item_code": PACKED_ITEM, "uom": "Nos", "qty": 10, "delivered_qty": 0, "packed_qty": 6, "work_order_qty": 0,
+		}]
+
+		def get_slips(**filters):
+			# Earlier tests' packing slips are still there
+			slips = _get_packing_slips_for_reassignment(filters={"selected_items": selected_items, **filters})
+			return [d.name for d in slips if d.name in (small_ps.name, large_ps.name, customer_ps.name, reassigned_ps.name)]
+
+		self.assertEqual(get_slips(), [small_ps.name, large_ps.name, customer_ps.name])
+		self.assertNotIn(other_item_ps.name, [d.name for d in _get_packing_slips_for_reassignment(
+			filters={"selected_items": selected_items})])
+		self.assertEqual(get_slips(hide_invalid_qty=1), [small_ps.name, customer_ps.name])
+		self.assertEqual(get_slips(no_customer=1), [small_ps.name, large_ps.name])
+		self.assertEqual(get_slips(show_reassigned=1), [small_ps.name, large_ps.name, customer_ps.name, reassigned_ps.name])
+		self.assertEqual(_get_packing_slips_for_reassignment(filters={}), [])
 
 	def test_pallet_packing_from_sales_order(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
