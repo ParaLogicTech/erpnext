@@ -9,6 +9,10 @@ from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, getdate, nowdate
 
 from erpnext import get_company_currency, get_default_company
+from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import (
+	get_adjustment_details,
+	get_adjustment_voucher_entries,
+)
 from erpnext.accounts.report.fbr_sales_tax_report.fbr_sales_tax_report import (
 	get_hscode,
 	get_item_tax_rate,
@@ -154,8 +158,9 @@ class FBRInvoiceWiseTaxes:
 			},
 			{
 				"label": _("ST Withheld at Source"),
-				"fieldtype": "Data",
+				"fieldtype": "Currency",
 				"fieldname": "withheld_amount",
+				"options": "Company:company:default_currency",
 				"width": 80,
 				"hide_for_view": 1,
 			},
@@ -270,6 +275,8 @@ class FBRInvoiceWiseTaxes:
 		total_precision = get_field_precision(frappe.get_meta("Sales Invoice").get_field("base_total_after_taxes"),
 			currency=company_currency)
 
+		withheld_service_tax = self.get_withheld_service_tax()
+
 		# One row for each HS code and service tax rate of an invoice's taxed items
 		self.invoices = []
 		for inv_obj in self.invoices_map.values():
@@ -317,12 +324,81 @@ class FBRInvoiceWiseTaxes:
 				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
 				self.invoices.append(row)
 
+			set_withheld_amount(list(item_rows.values()), withheld_service_tax.get(invoice.invoice), tax_precision)
+
+	def get_withheld_service_tax(self):
+		"""Service tax the customers withheld, by invoice: deducted to the service tax account on Payment Entries
+		against the invoices (shared by the amounts allocated), or on Journal Entries for a single invoice"""
+		if not self.invoices_map or not self.filters.service_tax_account:
+			return {}
+
+		vouchers = frappe.db.sql("""
+			select distinct voucher_type, voucher_no
+			from `tabGL Entry`
+			where against_voucher_type = 'Sales Invoice' and against_voucher in %s
+				and voucher_type in ('Payment Entry', 'Journal Entry')
+		""", [list(self.invoices_map)])
+
+		withheld_service_tax = {}
+
+		payment_entries = [d for d in vouchers if d[0] == "Payment Entry"]
+		adjustment_details = get_adjustment_details(get_adjustment_voucher_entries(payment_entries), "credit", "Customer")
+		for (against_voucher_type, against_voucher), account_amounts in adjustment_details.against_vouchers.items():
+			if against_voucher_type == "Sales Invoice" and against_voucher in self.invoices_map:
+				withheld_service_tax.setdefault(against_voucher, 0)
+				withheld_service_tax[against_voucher] += flt(account_amounts.get(self.filters.service_tax_account))
+
+		journal_entries = [d[1] for d in vouchers if d[0] == "Journal Entry"]
+		if not journal_entries:
+			return withheld_service_tax
+
+		gl_entries = frappe.db.sql("""
+			select voucher_no, account, party, against_voucher_type, against_voucher, debit - credit as amount
+			from `tabGL Entry`
+			where voucher_type = 'Journal Entry' and voucher_no in %s
+		""", [journal_entries], as_dict=1)
+
+		gl_entries_by_voucher = {}
+		for gle in gl_entries:
+			gl_entries_by_voucher.setdefault(gle.voucher_no, []).append(gle)
+
+		# Not shared out: only a Journal Entry whose party lines are all against one invoice is that invoice's
+		for voucher_gl_entries in gl_entries_by_voucher.values():
+			against_vouchers = {(gle.against_voucher_type, gle.against_voucher) for gle in voucher_gl_entries if gle.party}
+			if len(against_vouchers) != 1:
+				continue
+
+			against_voucher_type, against_voucher = against_vouchers.pop()
+			if against_voucher_type != "Sales Invoice" or against_voucher not in self.invoices_map:
+				continue
+
+			withheld_service_tax.setdefault(against_voucher, 0)
+			withheld_service_tax[against_voucher] += sum(flt(gle.amount) for gle in voucher_gl_entries
+				if gle.account == self.filters.service_tax_account)
+
+		return withheld_service_tax
+
 	def get_tax_field(self, account_head):
 		tax_field = ""
 		if account_head == self.filters.service_tax_account:
 			tax_field = "service_tax"
 
 		return tax_field
+
+
+def set_withheld_amount(rows, withheld_amount, precision):
+	"""An invoice's withheld tax over its rows by their service tax, the rounding difference on the last row"""
+	withheld_amount = flt(withheld_amount, precision)
+	if not withheld_amount:
+		return
+
+	total_service_tax = sum(flt(d.service_tax) for d in rows)
+	remaining_amount = withheld_amount
+	for d in rows[:-1]:
+		d.withheld_amount = flt(withheld_amount * d.service_tax / total_service_tax if total_service_tax else 0, precision)
+		remaining_amount -= d.withheld_amount
+
+	rows[-1].withheld_amount = flt(remaining_amount, precision)
 
 
 def execute(filters=None):
