@@ -71,6 +71,33 @@ class TestMaterialRequest(FrappeTestCase):
 		frappe.flags.selected_children = {"items": [rows["_Test Item 2"]]}
 		self.assertEqual(make(), ("_Test Supplier 1", ["_Test Item 2"]))
 
+	def test_purchase_order_for_ordered_rows(self):
+		mr = make_material_request_with_suppliers()
+		rows = {d.item_code: d.name for d in mr.items}
+		self.addCleanup(setattr, frappe.flags, "selected_children", None)
+		# _Test Item fully ordered, _Test Item 2 half
+		frappe.db.set_value("Material Request Item", rows["_Test Item"], "ordered_qty", 2)
+		frappe.db.set_value("Material Request Item", rows["_Test Item 2"], "ordered_qty", 1)
+
+		def make(**args):
+			po = make_purchase_order(mr.name, args=args)
+			return {d.item_code: d.qty for d in po.items}
+
+		# Only what's left
+		self.assertEqual(make(), {"_Test Item 2": 1, "_Test Item Home Desktop 100": 2})
+		self.assertRaisesRegex(frappe.ValidationError, "Nothing left to order", make, supplier="_Test Supplier")
+
+		# Ticked rows come in even when fully ordered, at 0 for the buyer to enter
+		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item 2"]]}
+		self.assertEqual(make(), {"_Test Item": 0, "_Test Item 2": 1})
+
+		# Get Items From on an order: nothing to add, no error
+		frappe.flags.selected_children = None
+		po = frappe.new_doc("Purchase Order")
+		po.company = mr.company
+		po = make_purchase_order(mr.name, target_doc=po, args={"supplier": "_Test Supplier"})
+		self.assertFalse(po.items)
+
 	def test_row_supplier_from_item(self):
 		item = frappe.get_doc("Item", "_Test Item")
 		self.addCleanup(frappe.db.set_value, "Item", item.name, "default_supplier", item.default_supplier)
@@ -104,7 +131,7 @@ class TestMaterialRequest(FrappeTestCase):
 
 		def is_listed(**filters):
 			names = get_material_requests_to_order("Material Request", mr.name, "name", 0, 20,
-				{"docstatus": 1, **filters})
+				{"company": mr.company, **filters})
 			return mr.name in [d[0] for d in names]
 
 		self.assertTrue(is_listed())
@@ -112,6 +139,11 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertFalse(is_listed(supplier="_Test Supplier 2"))
 		# Its row without a supplier
 		self.assertTrue(is_listed(supplier="_Test Supplier 2", include_without_supplier=1))
+
+		# Only requests still to order, whatever the caller sends
+		mr.update_status("Stopped")
+		self.assertFalse(is_listed())
+		self.assertFalse(is_listed(status="Stopped"))
 
 	def test_make_supplier_quotation(self):
 		mr = frappe.copy_doc(test_records[0]).insert()
