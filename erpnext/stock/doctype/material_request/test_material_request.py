@@ -73,6 +73,9 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertEqual(make(), ("_Test Supplier 1", ["_Test Item 2"]))
 		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item 2"]]}
 		self.assertEqual(make(), (None, ["_Test Item", "_Test Item 2"]))
+		# A row without a supplier counts as another
+		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item Home Desktop 100"]]}
+		self.assertEqual(make(), (None, ["_Test Item", "_Test Item Home Desktop 100"]))
 
 	def test_purchase_order_for_ordered_rows(self):
 		mr = make_material_request_with_suppliers()

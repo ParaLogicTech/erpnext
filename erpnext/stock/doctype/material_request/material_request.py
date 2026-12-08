@@ -534,28 +534,34 @@ def make_purchase_order(
 	args = frappe._dict((frappe.parse_json(args) if args is not None else frappe.flags.args) or {})
 	ticked_rows = set((frappe.flags.selected_children or {}).get("items") or [])
 	is_new_order = not target_doc
-	row_suppliers = {}
 
 	def postprocess(source, target_doc):
-		# The supplier the rows were picked for, else the one all the request's mapped rows share, else none: the
-		# rows carry their suppliers, so the first item's default supplier would be a guess
+		# The supplier the rows were picked for, else the one all mapped rows have (rows without one count as another),
+		# else none: the rows carry their suppliers, so the first item's default supplier would be a guess
 		if not target_doc.supplier:
-			mapped = {row_suppliers.get(d.material_request_item) for d in target_doc.items if d.material_request == source.name}
+			mapped_rows = {d.material_request_item for d in target_doc.items if d.material_request == source.name}
+			mapped_suppliers = {cstr(d.supplier) for d in source.items if d.name in mapped_rows}
 			if args.supplier:
 				target_doc.supplier = args.supplier
-			elif len(mapped) == 1 and None not in mapped:
-				target_doc.supplier = mapped.pop()
+			elif len(mapped_suppliers) == 1:
+				target_doc.supplier = mapped_suppliers.pop() or None
 
 		target_doc.flags.ignore_supplier_from_item_default = True
 		set_missing_values(source, target_doc)
 
+	def matches_supplier_filter(row):
+		if cint(args.without_supplier):
+			return not row.supplier
+		if args.supplier:
+			return row.supplier == args.supplier or bool(cint(args.include_without_supplier) and not row.supplier)
+		return True
+
 	def item_condition(source, source_parent, target_parent):
 		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
 			return False
-		if not matches_supplier_filter(source, args):
+		if not matches_supplier_filter(source):
 			return False
 
-		row_suppliers[source.name] = source.supplier or None
 		return source.name in ticked_rows or flt(source.ordered_qty) < flt(source.stock_qty)
 
 	doclist = get_mapped_doc("Material Request", source_name, {
@@ -615,14 +621,6 @@ def make_request_for_quotation(source_name: str, target_doc: str | Document | No
 	}, target_doc)
 
 	return doclist
-
-
-def matches_supplier_filter(row, args):
-	if cint(args.get("without_supplier")):
-		return not row.supplier
-	if args.get("supplier"):
-		return row.supplier == args.supplier or bool(cint(args.get("include_without_supplier")) and not row.supplier)
-	return True
 
 
 @frappe.whitelist()
