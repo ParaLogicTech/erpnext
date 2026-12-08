@@ -1604,6 +1604,10 @@ frappe.ui.form.on("Payment Entry", {
 
 		if (tax.charge_type == "Actual") {
 			current_tax_amount = flt(tax.tax_amount, precision("tax_amount", tax));
+			// A deduction is stored negative after the first calculation, and made negative again below
+			if (tax.add_deduct_tax == "Deduct") {
+				current_tax_amount = Math.abs(current_tax_amount);
+			}
 		} else if (tax.charge_type == "On Paid Amount") {
 			current_tax_amount = flt((tax_rate / 100.0) * amount_before_tax);
 		} else if (tax.charge_type == "On Previous Row Amount") {
@@ -1754,11 +1758,8 @@ function get_included_taxes(frm) {
 	for (const tax of frm.doc.taxes) {
 		if (!tax.included_in_paid_amount) continue;
 
-		if (tax.add_deduct_tax == "Deduct") {
-			included_taxes -= tax.base_tax_amount;
-		} else {
-			included_taxes += tax.base_tax_amount;
-		}
+		// Deducted taxes are negative already
+		included_taxes += flt(tax.base_tax_amount);
 	}
 
 	return included_taxes;
