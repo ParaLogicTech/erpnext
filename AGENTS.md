@@ -98,6 +98,8 @@ runs. So each method checks what it returns or changes:
 - **Data about an employee:** read on that Employee.
 - **Lookups that fill in a form:** `check_form_permission(<the forms that use it>)` (create or write on one of them).
 - **Methods behind a desk page:** `check_page_permission(<page>)`.
+- **Methods behind a report's buttons:** `check_report_permission(<report>)` (allowed to run the report), plus
+  the checks above for what they change.
 - **Dropdown queries** (`doctype, txt, searchfield, start, page_len, filters`): set `doctype` to the table the query
   reads before calling `get_match_cond`/`get_filters_cond`, because the caller chooses that argument. Raw SQL adds
   `get_match_cond(<doctype>)`.

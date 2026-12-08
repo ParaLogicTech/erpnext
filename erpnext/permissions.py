@@ -31,6 +31,17 @@ def has_page_permission(page):
 	return bool(frappe.get_doc("Page", page).is_permitted())
 
 
+def check_report_permission(report):
+	if not has_report_permission(report):
+		frappe.throw(_("You are not permitted to run {0}").format(_(report)), exc=frappe.PermissionError)
+
+
+def has_report_permission(report):
+	# Methods behind a report's buttons: the user must be allowed to run the report, as frappe checks before running it
+	doc = frappe.get_doc("Report", report)
+	return bool(doc.is_permitted() and frappe.has_permission(doc.ref_doctype, "report"))
+
+
 def check_is_system_user(user=None):
 	# e.g. desk form lookups that return stock or prices: portal (website) users have their own APIs
 	if not is_system_user(user):

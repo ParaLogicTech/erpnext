@@ -12,6 +12,7 @@ from erpnext.buying.report.supplier_lead_time.supplier_lead_time import (
 	set_lead_times,
 )
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.tests.utils import get_user_without_roles
 
 ITEM = "_Test Lead Time Item"
 SUPPLIER = "_Test Supplier 2"
@@ -82,6 +83,7 @@ class TestSupplierLeadTime(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, set_lead_times, "Supplier", [{"name": SUPPLIER, "lead_time_days": -1}])
 		self.assertRaises(frappe.ValidationError, set_lead_times, "Customer", [{"name": "_Test Customer", "lead_time_days": 1}])
 
-		frappe.set_user("Guest")
+		# Not allowed to run the report
 		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, set_lead_times, "Item", [{"name": ITEM, "lead_time_days": 3}])

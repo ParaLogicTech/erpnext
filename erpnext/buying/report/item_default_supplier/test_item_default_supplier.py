@@ -12,6 +12,7 @@ from erpnext.buying.report.item_default_supplier.item_default_supplier import (
 	set_status,
 )
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.tests.utils import get_user_without_roles
 
 COMPANY = "_Test Company"
 ITEM = "_Test Default Supplier Item"
@@ -22,7 +23,7 @@ SUPPLIER = "_Test Supplier 1"
 OTHER_SUPPLIER = "_Test Supplier 2"
 
 
-class TestDefaultSupplierSuggestion(FrappeTestCase):
+class TestItemDefaultSupplier(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -114,6 +115,11 @@ class TestDefaultSupplierSuggestion(FrappeTestCase):
 
 		self.assertRaises(frappe.ValidationError, set_default_suppliers, COMPANY, [{"supplier": SUPPLIER}])
 		self.assertRaises(frappe.ValidationError, set_default_suppliers, COMPANY, [{"item_code": ITEM, "supplier": "_No Such Supplier"}])
+
+		# Not allowed to run the report: nothing is set, even on documents the user could edit
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, set_default_suppliers, COMPANY, [{"item_code": ITEM, "supplier": OTHER_SUPPLIER}])
 
 
 def receipt(supplier, qty, posting_date):

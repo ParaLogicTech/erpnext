@@ -9,7 +9,8 @@ from frappe.desk.query_report import group_report_data
 from frappe.utils import add_months, cint, flt, getdate, today
 from frappe.utils.nestedset import get_ancestors_of
 
-from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_receipt_lines, set_value_with_version
+from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_receipt_lines
+from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_filter_fields
 from erpnext.stock.reorder.planning import get_default_supplier, get_item_details
 
@@ -49,6 +50,7 @@ def execute(filters=None):
 @frappe.whitelist()
 def set_default_suppliers(company: str, rows: str | list) -> dict:
 	"""From the report's dialog: an Item's own default supplier, or an Item Default Rule for a brand / item group"""
+	check_report_permission("Item Default Supplier")
 	rows = frappe.parse_json(rows)
 	rules = get_supplier_rules(company)
 	result = {"items": 0, "rules_created": 0, "rules_updated": 0}
@@ -62,7 +64,9 @@ def set_default_suppliers(company: str, rows: str | list) -> dict:
 			item = frappe.get_doc("Item", d["item_code"])
 			item.check_permission("write")
 			if item.default_supplier != supplier:
-				set_value_with_version(item, "default_supplier", supplier)
+				# Only this field: a full save would fail on older items missing fields made mandatory later
+				item.db_set("default_supplier", supplier)
+				item.save_version()
 				result["items"] += 1
 			continue
 

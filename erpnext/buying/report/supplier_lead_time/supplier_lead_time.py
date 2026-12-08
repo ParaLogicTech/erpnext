@@ -1,7 +1,6 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-import copy
 from collections import defaultdict
 
 import frappe
@@ -10,6 +9,7 @@ from frappe.desk.query_report import group_report_data
 from frappe.desk.reportview import build_match_conditions
 from frappe.utils import add_months, cint, flt, today
 
+from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 
 GROUP_FIELDS = {"Group by Supplier": "supplier", "Group by Item": "item_code"}
@@ -32,6 +32,7 @@ def execute(filters=None):
 @frappe.whitelist()
 def set_lead_times(doctype: str, lead_times: str | list) -> int:
 	"""Set Lead Time (Days) on Suppliers or Items from the report's dialog"""
+	check_report_permission("Supplier Lead Time")
 	if doctype not in ("Supplier", "Item"):
 		frappe.throw(_("Lead times can only be set on Suppliers or Items"))
 
@@ -47,22 +48,12 @@ def set_lead_times(doctype: str, lead_times: str | list) -> int:
 		if cint(doc.lead_time_days) == lead_time_days:
 			continue
 
-		set_value_with_version(doc, "lead_time_days", lead_time_days)
+		# Only this field: a full save would fail on older records missing fields made mandatory later
+		doc.db_set("lead_time_days", lead_time_days)
+		doc.save_version()
 		updated += 1
 
 	return updated
-
-
-def set_value_with_version(doc, fieldname, value):
-	"""Only this field, with a Version entry: a full save would fail on older records missing fields made
-	mandatory later. The caller checks permission."""
-	# A full copy, so the Version shows only this change (copy_doc leaves out no-copy fields)
-	previous = copy.deepcopy(doc)
-	doc.db_set(fieldname, value)
-
-	version = frappe.new_doc("Version")
-	if version.update_version_info(previous, doc):
-		version.insert(ignore_permissions=True)
 
 
 def get_group_by(filters):
