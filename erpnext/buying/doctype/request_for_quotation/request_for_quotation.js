@@ -282,7 +282,7 @@ erpnext.buying.RequestforQuotationController = class RequestforQuotationControll
 								fieldname: "transaction_date",
 							},
 						],
-						columns: ["project", "transaction_date"],
+						columns: ["project", "transaction_date", "requested_items"],
 						get_query_filters: {
 							company: me.frm.doc.company,
 							material_request_type: "Purchase",
