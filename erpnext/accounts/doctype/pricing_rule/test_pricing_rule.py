@@ -8,7 +8,7 @@ import frappe
 from frappe import MandatoryError
 from frappe.tests.utils import FrappeTestCase, change_settings
 
-from erpnext.accounts.doctype.pricing_rule.pricing_rule import remove_pricing_rules
+from erpnext.accounts.doctype.pricing_rule.pricing_rule import apply_pricing_rule, remove_pricing_rules
 from erpnext.accounts.doctype.pricing_rule.utils import get_qty_amount_data_for_cumulative
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -557,6 +557,44 @@ class TestPricingRuleApplication(FrappeTestCase):
 			prevent_ignore_pricing_rule=1)
 		so = make_test_sales_order([(ITEM_B, 1, 100)], ignore_pricing_rule=1)
 		self.assertEqual(so.items[0].discount_percentage, 5)
+
+	def test_apply_pricing_rule_from_form(self):
+		discount_rule = create_pricing_rule(discount_percentage=10, min_qty=10)
+		rate_rule = create_pricing_rule(title="_Test Rate Rule", items=[{"item_code": ITEM_B}],
+			rate_or_discount="Rate", rate=70)
+
+		def apply(items, **args):
+			# The form sends both as JSON
+			form_args = get_item_details_args(None, **args)
+			form_args["items"] = [{
+				"doctype": "Sales Order Item",
+				"name": f"row-{i}",
+				"conversion_factor": 1,
+				"price_list_rate": 100,
+				**item,
+			} for i, item in enumerate(items)]
+			return apply_pricing_rule(frappe.as_json(form_args), frappe.as_json({"doctype": "Sales Order"}))
+
+		# The minimum quantity is checked in stock units: 1 box of 12 reaches 10
+		out = apply([
+			{"item_code": ITEM_A, "qty": 1, "conversion_factor": 12},
+			{"item_code": ITEM_B, "qty": 1},
+		])
+		self.assertEqual([d.name for d in out], ["row-0", "row-1"])
+		self.assertEqual((out[0].discount_percentage, out[0].pricing_rules),
+			(10, discount_rule.name))
+		self.assertEqual((out[1].price_list_rate, out[1].pricing_rules), (70, rate_rule.name))
+
+		out = apply([{"item_code": ITEM_A, "qty": 9}])
+		self.assertFalse(out[0].pricing_rules)
+
+		# Ignoring pricing rules takes off the ones already applied
+		out = apply([{"item_code": ITEM_A, "qty": 12, "pricing_rules": discount_rule.name, "discount_percentage": 10}],
+			ignore_pricing_rule=1)
+		self.assertEqual((out[0].discount_percentage, out[0].pricing_rules), (0, ""))
+
+		# Material Requests get no pricing rules
+		self.assertEqual(apply([{"item_code": ITEM_A, "qty": 12}], doctype="Material Request"), [])
 
 	def test_rule_on_other_item(self):
 		# Buy 2 of A, get 10% off B
