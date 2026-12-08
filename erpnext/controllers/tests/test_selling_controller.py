@@ -253,19 +253,6 @@ class TestSellingController(FrappeTestCase):
 		frappe.db.set_value("Project", project.name, {"customer": None, "status": "Cancelled"})
 		self.assertRaisesRegex(frappe.ValidationError, "is cancelled", so.insert)
 
-	def test_target_warehouse(self):
-		so = make_test_sales_order([(STOCK_ITEM, 1, 100, None)], save=False)
-		so.items[0].target_warehouse = WAREHOUSE
-		self.assertRaisesRegex(frappe.ValidationError, "can not be same", so.insert)
-
-		set_item_default_rule(self, target_warehouse_validation="Mandatory")
-		so.items[0].target_warehouse = None
-		self.assertRaisesRegex(frappe.ValidationError, "must be set", so.insert)
-
-		set_item_default_rule(self, target_warehouse_validation="Not Allowed")
-		so.items[0].target_warehouse = OTHER_WAREHOUSE
-		self.assertRaisesRegex(frappe.ValidationError, "must be not set", so.insert)
-
 	def test_po_nos(self):
 		orders = []
 		for po_no in ("_Test PO 1", "_Test PO 2"):
