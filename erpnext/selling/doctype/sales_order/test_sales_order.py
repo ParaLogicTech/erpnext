@@ -433,6 +433,41 @@ class TestSalesOrder(FrappeTestCase):
 		trans_item = json.dumps([{"item_code": "_Test Item", "rate": 200, "qty": 2, "docname": so.items[0].name}])
 		self.assertRaises(frappe.ValidationError, update_child_items, "Sales Order", so.name, trans_item)
 
+	@change_settings("Selling Settings", {"restrict_price_list_rate": 0})
+	def test_update_child_rate_sets_discount_or_margin(self):
+		so = make_sales_order(item_list=[{"item_code": "_Test Item", "qty": 2, "price_list_rate": 100, "rate": 100}])
+		row = so.items[0]
+
+		def update_rate(rate, qty=2):
+			update_child_items("Sales Order", so.name, json.dumps([
+				{"item_code": "_Test Item", "rate": rate, "qty": qty, "docname": row.name},
+			]))
+			so.reload()
+			return so.items[0]
+
+		# Below the price list rate is a discount
+		item = update_rate(80)
+		self.assertEqual((item.rate, item.discount_percentage, item.discount_amount, item.amount), (80, 20, 20, 160))
+
+		# Above it is a margin
+		item = update_rate(120)
+		self.assertEqual((item.rate, item.discount_percentage, item.margin_type, item.margin_rate_or_amount),
+			(120, 0, "Amount", 20))
+
+		self.assertRaises(frappe.ValidationError, update_rate, 120, qty=-1)
+
+		# The amount can't go below what's billed
+		si = make_sales_invoice(so.name)
+		si.insert()
+		si.submit()
+		self.assertRaises(frappe.ValidationError, update_rate, 50)
+
+		# Nor the rate change at all when the rate must stay the same
+		with change_settings("Selling Settings", {"maintain_same_sales_rate": 1}):
+			self.assertRaises(frappe.ValidationError, update_rate, 130)
+
+		self.assertRaises(frappe.ValidationError, update_child_items, "Quotation", so.name, "[]")
+
 	def test_update_child_qty_rate_perm(self):
 		so = make_sales_order(item_code="_Test Item", qty=4)
 
