@@ -4,8 +4,12 @@ import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt
 
+from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
+from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.controllers.transaction_controller import add_multiple_items, get_taxes_and_charges
+from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.stock.doctype.batch.test_batch import make_new_batch
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
@@ -21,6 +25,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 ITEM = "_Test Transaction Controller Item"
 OTHER_ITEM = "_Test Transaction Controller Item 2"
 TAXED_ITEM = "_Test Transaction Controller Item 3"
+BATCH_ITEM = "_Test Transaction Controller Batch Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 VAT_ACCOUNT = "_Test Account VAT - _TC"
 CUSTOMER = "_Test Customer"
@@ -36,6 +41,7 @@ class TestTransactionController(FrappeTestCase):
 		make_item(OTHER_ITEM, {"is_stock_item": 0})
 		make_vat_exempt_template()
 		make_item(TAXED_ITEM, {"is_stock_item": 0})
+		make_item(BATCH_ITEM, {"is_stock_item": 1, "has_batch_no": 1})
 
 	def setUp(self):
 		frappe.db.savepoint("before_test_transaction_controller")
@@ -182,6 +188,36 @@ class TestTransactionController(FrappeTestCase):
 		self.assertEqual([(d.item_code, d.qty) for d in so.items], [(ITEM, 1), (OTHER_ITEM, 0), (TAXED_ITEM, 0)])
 		self.assertTrue(so.items[1].item_name)
 		self.assertTrue(so.items[1].uom)
+
+	def test_delivery_takes_batches_bought_for_the_order(self):
+		for batch_id in ("_TC-BATCH-OLD", "_TC-BATCH-1", "_TC-BATCH-2"):
+			make_new_batch(item_code=BATCH_ITEM, batch_id=batch_id)
+		# Older stock that wasn't bought for the order
+		make_stock_entry(item_code=BATCH_ITEM, target=WAREHOUSE, qty=20, basic_rate=50, batch_no="_TC-BATCH-OLD")
+
+		so = make_sales_order(item_code=BATCH_ITEM, qty=8, rate=100, warehouse=WAREHOUSE)
+		po = create_purchase_order(item_code=BATCH_ITEM, qty=8, warehouse=WAREHOUSE, do_not_save=True)
+		po.items[0].update({"sales_order": so.name, "sales_order_item": so.items[0].name})
+		po.insert()
+		po.submit()
+
+		receipt = make_purchase_receipt(po.name)
+		receipt.items[0].update({"qty": 3, "received_qty": 3, "batch_no": "_TC-BATCH-1"})
+		second_row = receipt.append("items", receipt.items[0].as_dict())
+		second_row.update({"name": None, "idx": 2, "qty": 5, "received_qty": 5, "batch_no": "_TC-BATCH-2"})
+		receipt.insert()
+		receipt.submit()
+
+		# Split into the batches received for the order, in the order they came
+		delivery = make_delivery_note_from_sales_order(so.name)
+		self.assertEqual([(d.batch_no, d.qty) for d in delivery.items], [("_TC-BATCH-1", 3), ("_TC-BATCH-2", 5)])
+
+		# Delivered batches aren't picked again
+		delivery.items = delivery.items[:1]
+		delivery.insert()
+		delivery.submit()
+		delivery = make_delivery_note_from_sales_order(so.name)
+		self.assertEqual([(d.batch_no, d.qty) for d in delivery.items], [("_TC-BATCH-2", 5)])
 
 
 def make_test_sales_order(items, submit=True, save=True, taxes=None):

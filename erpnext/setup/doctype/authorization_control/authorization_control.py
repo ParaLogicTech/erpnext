@@ -90,11 +90,10 @@ class AuthorizationControl(TransactionBase):
 			auth_value = total
 		elif based_on == "Customerwise Discount":
 			if doc_obj:
-				if doc_obj.doctype == "Sales Invoice":
-					customer = doc_obj.customer
-				else:
-					customer = doc_obj.customer_name
-				add_cond = " and master_name = {0}".format(frappe.db.escape(customer))
+				customer = doc_obj.get("customer")
+				if doc_obj.get("quotation_to") == "Customer":
+					customer = doc_obj.party_name
+				add_cond += " and master_name = {0}".format(frappe.db.escape(cstr(customer)))
 		if based_on == "Itemwise Discount":
 			if doc_obj:
 				for t in doc_obj.get("items"):

@@ -8,7 +8,7 @@ import frappe
 from frappe import MandatoryError
 from frappe.tests.utils import FrappeTestCase, change_settings
 
-from erpnext.accounts.doctype.pricing_rule.pricing_rule import remove_pricing_rules
+from erpnext.accounts.doctype.pricing_rule.pricing_rule import apply_pricing_rule, remove_pricing_rules
 from erpnext.accounts.doctype.pricing_rule.utils import get_qty_amount_data_for_cumulative
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -558,6 +558,44 @@ class TestPricingRuleApplication(FrappeTestCase):
 		so = make_test_sales_order([(ITEM_B, 1, 100)], ignore_pricing_rule=1)
 		self.assertEqual(so.items[0].discount_percentage, 5)
 
+	def test_apply_pricing_rule_from_form(self):
+		discount_rule = create_pricing_rule(discount_percentage=10, min_qty=10)
+		rate_rule = create_pricing_rule(title="_Test Rate Rule", items=[{"item_code": ITEM_B}],
+			rate_or_discount="Rate", rate=70)
+
+		def apply(items, **args):
+			# The form sends both as JSON
+			form_args = get_item_details_args(None, **args)
+			form_args["items"] = [{
+				"doctype": "Sales Order Item",
+				"name": f"row-{i}",
+				"conversion_factor": 1,
+				"price_list_rate": 100,
+				**item,
+			} for i, item in enumerate(items)]
+			return apply_pricing_rule(frappe.as_json(form_args), frappe.as_json({"doctype": "Sales Order"}))
+
+		# The minimum quantity is checked in stock units: 1 box of 12 reaches 10
+		out = apply([
+			{"item_code": ITEM_A, "qty": 1, "conversion_factor": 12},
+			{"item_code": ITEM_B, "qty": 1},
+		])
+		self.assertEqual([d.name for d in out], ["row-0", "row-1"])
+		self.assertEqual((out[0].discount_percentage, out[0].pricing_rules),
+			(10, discount_rule.name))
+		self.assertEqual((out[1].price_list_rate, out[1].pricing_rules), (70, rate_rule.name))
+
+		out = apply([{"item_code": ITEM_A, "qty": 9}])
+		self.assertFalse(out[0].pricing_rules)
+
+		# Ignoring pricing rules takes off the ones already applied
+		out = apply([{"item_code": ITEM_A, "qty": 12, "pricing_rules": discount_rule.name, "discount_percentage": 10}],
+			ignore_pricing_rule=1)
+		self.assertEqual((out[0].discount_percentage, out[0].pricing_rules), (0, ""))
+
+		# Material Requests get no pricing rules
+		self.assertEqual(apply([{"item_code": ITEM_A, "qty": 12}], doctype="Material Request"), [])
+
 	def test_rule_on_other_item(self):
 		# Buy 2 of A, get 10% off B
 		create_pricing_rule(apply_rule_on_other="Item Code", other_item_code=ITEM_B, min_qty=2, discount_percentage=10)
@@ -595,6 +633,74 @@ class TestPricingRuleApplication(FrappeTestCase):
 		so.remove(so.items[1])
 		so.save()
 		self.assertEqual([(d.item_code, d.qty, d.is_free_item) for d in so.items], [(ITEM_A, 1, 0), (ITEM_B, 1, 0)])
+
+	def test_mix_and_match_free_qty_modes(self):
+		def get_free_qty(**rule):
+			delete_existing_pricing_rules()
+			create_pricing_rule(items=[{"item_code": ITEM_A}, {"item_code": ITEM_B}], price_or_product_discount="Product",
+				mixed_conditions=1, mix_and_match=1, **rule)
+			so = make_test_sales_order([(ITEM_A, 4, 100), (ITEM_B, 2, 50)])
+			return sum(d.qty for d in so.items if d.is_free_item)
+
+		# 6 items: one free; every other one free; one free for every 2 bought
+		self.assertEqual(get_free_qty(free_qty=1), 1)
+		self.assertEqual(get_free_qty(free_qty=1, free_qty_recursive=1), 3)
+		self.assertEqual(get_free_qty(buy_qty=2, free_qty=1, free_qty_recursive=1), 2)
+
+	def test_free_item_at_a_rate(self):
+		make_item_price(FREE_ITEM, PRICE_LIST, 100)
+		create_pricing_rule(price_or_product_discount="Product", free_item=FREE_ITEM, free_qty=1, free_item_rate=30)
+
+		so = make_test_sales_order([(ITEM_A, 1, 100)])
+		free_row = [d for d in so.items if d.is_free_item][0]
+		self.assertEqual((free_row.price_list_rate, free_row.rate, free_row.discount_percentage, free_row.discount_amount),
+			(100, 30, 70, 70))
+
+	def test_free_rows_removed_with_their_rule(self):
+		create_pricing_rule(price_or_product_discount="Product", free_item=FREE_ITEM, free_qty=1)
+		so = make_test_sales_order([(ITEM_A, 1, 100), (ITEM_B, 1, 100)])
+		self.assertEqual([(d.item_code, d.is_free_item) for d in so.items], [(ITEM_A, 0), (FREE_ITEM, 1), (ITEM_B, 0)])
+
+		# A duplicate free row is merged
+		so.append("items", so.items[1].as_dict(), position=-1).name = None
+		so.save()
+		self.assertEqual([(d.item_code, d.is_free_item) for d in so.items], [(ITEM_A, 0), (FREE_ITEM, 1), (ITEM_B, 0)])
+
+		# Without the item that earned it, the free row goes
+		so.remove(so.items[0])
+		so.save()
+		self.assertEqual([(d.item_code, d.idx) for d in so.items], [(ITEM_B, 1)])
+
+	def test_validate_applied_rule(self):
+		create_pricing_rule(discount_percentage=10, validate_applied_rule=1)
+		create_pricing_rule(title="_Test Rate Rule", items=[{"item_code": ITEM_B}], rate_or_discount="Rate", rate=70,
+			validate_applied_rule=1)
+
+		def make_order(item_code, discount_percentage=0):
+			# Rate and discount as the form sends them
+			so = make_sales_order(item_list=[{"item_code": item_code, "qty": 1, "price_list_rate": 100,
+				"discount_percentage": discount_percentage, "rate": 100 - discount_percentage, "warehouse": WAREHOUSE,
+			}], selling_price_list=PRICE_LIST, do_not_save=True)
+			so.insert()
+			messages = [str(m) for m in frappe.local.message_log]
+			frappe.local.message_log = []
+			return so, any("is not applied" in m for m in messages)
+
+		# The rule isn't applied, only checked: a lower discount or higher rate gets a warning
+		so, warned = make_order(ITEM_A, discount_percentage=5)
+		self.assertEqual((so.items[0].discount_percentage, warned), (5, True))
+		so, warned = make_order(ITEM_A, discount_percentage=15)
+		self.assertEqual((so.items[0].discount_percentage, warned), (15, False))
+		so, warned = make_order(ITEM_B, discount_percentage=20)
+		self.assertEqual((so.items[0].rate, warned), (80, True))
+		so, warned = make_order(ITEM_B, discount_percentage=40)
+		self.assertEqual((so.items[0].rate, warned), (60, False))
+
+		# Free items must be on the order
+		delete_existing_pricing_rules()
+		create_pricing_rule(price_or_product_discount="Product", free_item=FREE_ITEM, free_qty=1, validate_applied_rule=1)
+		so, warned = make_order(ITEM_A)
+		self.assertEqual(([d.item_code for d in so.items], warned), ([ITEM_A], True))
 
 	def test_mix_and_match_validate_applied_rule(self):
 		create_pricing_rule(items=[{"item_code": ITEM_A}, {"item_code": ITEM_B}], price_or_product_discount="Product",

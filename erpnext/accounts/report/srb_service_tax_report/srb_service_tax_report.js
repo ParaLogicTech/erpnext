@@ -33,6 +33,21 @@ frappe.query_reports["SRB Service Tax Report"] = {
 			options: "Customer"
 		},
 		{
+			fieldname: "sales_invoice",
+			label: __("Sales Invoice"),
+			fieldtype: "Link",
+			options: "Sales Invoice",
+			get_query: () => {
+				return {
+					filters: {
+						company: frappe.query_report.get_filter_value("company"),
+						docstatus: 1,
+						is_return: 0,
+					},
+				};
+			},
+		},
+		{
 			fieldname: "for_export",
 			label: __("For Export"),
 			fieldtype: "Check",
