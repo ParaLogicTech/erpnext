@@ -15,7 +15,7 @@ from erpnext.accounts.party import render_address
 from erpnext.buying.utils import check_on_hold_or_closed_status, validate_for_items
 from erpnext.controllers.buying_controller import BuyingController
 from erpnext.manufacturing.doctype.work_order.work_order import create_work_order
-from erpnext.stock.get_item_details import get_default_bom, get_default_supplier
+from erpnext.stock.get_item_details import get_default_bom
 from erpnext.stock.stock_balance import get_indented_qty, update_bin_qty
 
 form_grid_templates = {
@@ -501,25 +501,36 @@ def update_status(name: str, status: str):
 
 
 @frappe.whitelist()
-def make_purchase_order(source_name: str, target_doc: str | Document | None = None):
-	def postprocess(source, target_doc):
-		if frappe.flags.args and frappe.flags.args.default_supplier:
-			target_doc.supplier = frappe.flags.args.default_supplier
+def make_purchase_order(
+	source_name: str,
+	target_doc: str | Document | None = None,
+	args: dict | str | None = None,
+):
+	"""A Purchase Order for the request's rows still to order. The rows can be narrowed by their supplier, with args
+	(from the form, the mapper's frappe.flags.args):
+	- supplier: only that supplier's rows, plus the rows without a supplier when include_without_supplier is set
+	- without_supplier: only the rows without a supplier"""
+	args = frappe._dict((frappe.parse_json(args) if args is not None else frappe.flags.args) or {})
+	row_suppliers = {}
 
-			# items only for given default supplier
-			supplier_items = []
-			for d in target_doc.items:
-				default_supplier = get_default_supplier(frappe.get_cached_doc("Item", d.item_code), {"company": target_doc.company})
-				if frappe.flags.args.default_supplier == default_supplier:
-					supplier_items.append(d)
-			target_doc.items = supplier_items
+	def postprocess(source, target_doc):
+		# The supplier the rows were picked for, else the one all the request's mapped rows share
+		if not target_doc.supplier:
+			mapped = {row_suppliers.get(d.material_request_item) for d in target_doc.items if d.material_request == source.name}
+			if args.supplier:
+				target_doc.supplier = args.supplier
+			elif len(mapped) == 1 and None not in mapped:
+				target_doc.supplier = mapped.pop()
 
 		set_missing_values(source, target_doc)
 
 	def item_condition(source, source_parent, target_parent):
 		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
 			return False
+		if not matches_supplier_filter(source, args):
+			return False
 
+		row_suppliers[source.name] = source.supplier or None
 		return flt(source.ordered_qty) < flt(source.stock_qty)
 
 	doclist = get_mapped_doc("Material Request", source_name, {
@@ -575,90 +586,43 @@ def make_request_for_quotation(source_name: str, target_doc: str | Document | No
 	return doclist
 
 
-@frappe.whitelist()
-def make_purchase_order_based_on_supplier(source_name: str, target_doc: str | Document | None = None):
-	if target_doc:
-		if isinstance(target_doc, str):
-			import json
-			target_doc = frappe.get_doc(json.loads(target_doc))
-		target_doc.set("items", [])
-
-	material_requests, supplier_items = get_material_requests_based_on_supplier(source_name)
-
-	def item_condition(source, source_parent, target_parent):
-		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
-			return False
-
-		return flt(source.ordered_qty) < flt(source.stock_qty)
-
-	def postprocess(source, target_doc):
-		target_doc.supplier = source_name
-		if getdate(target_doc.schedule_date) < getdate(nowdate()):
-			target_doc.schedule_date = None
-		target_doc.set("items", [d for d in target_doc.get("items")
-			if d.get("item_code") in supplier_items and d.get("qty") > 0])
-
-		set_missing_values(source, target_doc)
-
-	for mr in material_requests:
-		target_doc = get_mapped_doc("Material Request", mr, {
-			"Material Request": {
-				"doctype": "Purchase Order",
-			},
-			"Material Request Item": {
-				"doctype": "Purchase Order Item",
-				"field_map": [
-					["name", "material_request_item"],
-					["parent", "material_request"],
-					["uom", "stock_uom"],
-					["uom", "uom"],
-				],
-				"postprocess": update_item,
-				"condition": item_condition,
-			},
-		}, target_doc, postprocess)
-
-	return target_doc
-
-
-def get_material_requests_based_on_supplier(supplier):
-	supplier_items = [d.name for d in frappe.db.get_all("Item", {"default_supplier": supplier}, "name")]
-	if not supplier_items:
-		frappe.throw(_("{0} is not the default supplier for any items.".format(supplier)))
-
-	material_requests = frappe.db.sql_list("""select distinct mr.name
-		from `tabMaterial Request` mr, `tabMaterial Request Item` mr_item
-		where mr.name = mr_item.parent
-			and mr_item.item_code in (%s)
-			and mr.material_request_type = 'Purchase'
-			and mr.order_status = 'To Order'
-			and mr.docstatus = 1
-			and mr.status != 'Stopped'
-		order by mr_item.item_code""" % ", ".join(["%s"] * len(supplier_items)),
-		tuple(supplier_items))
-
-	return material_requests, supplier_items
+def matches_supplier_filter(row, args):
+	if cint(args.get("without_supplier")):
+		return not row.supplier
+	if args.get("supplier"):
+		return row.supplier == args.supplier or bool(cint(args.get("include_without_supplier")) and not row.supplier)
+	return True
 
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
-def get_default_supplier_query(
+def get_material_requests_to_order(
 	doctype: str,
 	txt: str,
 	searchfield: str,
 	start: int,
 	page_len: int,
 	filters: dict | None,
+	as_dict: bool = False,
+	**kwargs,
 ):
-	doc = frappe.get_doc("Material Request", filters.get("doc"))
+	"""Material Requests for a Purchase Order's Get Items From. With a supplier, only the requests with rows for that
+	supplier, or without a supplier when include_without_supplier is set"""
+	filters = frappe._dict(filters or {})
+	supplier = filters.pop("supplier", None)
+	include_without_supplier = cint(filters.pop("include_without_supplier", 0))
 
-	suppliers = []
-	for d in doc.items:
-		default_supplier = get_default_supplier(d.item_code, doc)
-		if default_supplier not in suppliers:
-			suppliers.append(default_supplier)
+	or_filters = []
+	if supplier:
+		or_filters.append(["Material Request Item", "supplier", "=", supplier])
+		if include_without_supplier:
+			or_filters.append(["Material Request Item", "supplier", "is", "not set"])
+	if txt:
+		filters["name"] = ["like", f"%{txt}%"]
 
-	return [[d] for d in suppliers if d]
+	return frappe.get_list("Material Request", filters=filters, or_filters=or_filters,
+		fields=["name", "project", "transaction_date"], distinct=True, order_by="transaction_date desc, name desc",
+		limit_start=start, limit_page_length=page_len, as_list=not as_dict)
 
 
 @frappe.whitelist()
