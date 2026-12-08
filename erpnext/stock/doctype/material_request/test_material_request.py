@@ -65,11 +65,14 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertEqual(make(supplier="_Test Supplier", include_without_supplier=1),
 			("_Test Supplier", ["_Test Item", "_Test Item Home Desktop 100"]))
 		self.assertEqual(make(without_supplier=1)[1], ["_Test Item Home Desktop 100"])
-		self.assertEqual(make()[1], ["_Test Item", "_Test Item 2", "_Test Item Home Desktop 100"])
+		# Rows of several suppliers: none set, not even an item's default supplier
+		self.assertEqual(make(), (None, ["_Test Item", "_Test Item 2", "_Test Item Home Desktop 100"]))
 
 		# Rows ticked in the request: only those, and their supplier when they share one
 		frappe.flags.selected_children = {"items": [rows["_Test Item 2"]]}
 		self.assertEqual(make(), ("_Test Supplier 1", ["_Test Item 2"]))
+		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item 2"]]}
+		self.assertEqual(make(), (None, ["_Test Item", "_Test Item 2"]))
 
 	def test_purchase_order_for_ordered_rows(self):
 		mr = make_material_request_with_suppliers()
@@ -85,25 +88,19 @@ class TestMaterialRequest(FrappeTestCase):
 
 		# Only what's left
 		self.assertEqual(make(), {"_Test Item 2": 1, "_Test Item Home Desktop 100": 2})
-		self.assertRaisesRegex(frappe.ValidationError, "Nothing left to order", make, supplier="_Test Supplier")
+		self.assertEqual(make(supplier="_Test Supplier"), {})
 
 		# Ticked rows come in even when fully ordered, at 0 for the buyer to enter
 		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item 2"]]}
 		self.assertEqual(make(), {"_Test Item": 0, "_Test Item 2": 1})
 
-		# Get Items From on an order: nothing to add, no error
-		frappe.flags.selected_children = None
-		po = frappe.new_doc("Purchase Order")
-		po.company = mr.company
-		po = make_purchase_order(mr.name, target_doc=po, args={"supplier": "_Test Supplier"})
-		self.assertFalse(po.items)
-
 	def test_row_supplier_from_item(self):
 		item = frappe.get_doc("Item", "_Test Item")
+		# Cleanups run in reverse: restore the value, then clear the cache
+		self.addCleanup(frappe.clear_document_cache, "Item", item.name)
 		self.addCleanup(frappe.db.set_value, "Item", item.name, "default_supplier", item.default_supplier)
 		frappe.db.set_value("Item", item.name, "default_supplier", "_Test Supplier 2")
 		frappe.clear_document_cache("Item", item.name)
-		self.addCleanup(frappe.clear_document_cache, "Item", item.name)
 
 		mr = make_material_request(do_not_submit=1)
 		self.assertEqual(mr.items[0].supplier, "_Test Supplier 2")

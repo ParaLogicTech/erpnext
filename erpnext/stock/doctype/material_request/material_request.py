@@ -99,10 +99,8 @@ class MaterialRequest(BuyingController):
 		self.set_warehouse_address()
 
 	def set_supplier_names(self):
-		# A supplier filled from the item here comes after frappe has fetched the linked names
 		for d in self.items:
-			if d.supplier and not d.supplier_name:
-				d.supplier_name = frappe.get_cached_value("Supplier", d.supplier, "supplier_name")
+			d.supplier_name = frappe.get_cached_value("Supplier", d.supplier, "supplier_name") if d.supplier else None
 
 	def set_warehouse_address(self):
 		self.warehouse_address = (self.warehouse_address or get_primary_address("Warehouse", self.set_warehouse)) if self.set_warehouse else None
@@ -535,11 +533,11 @@ def make_purchase_order(
 	- without_supplier: only the rows without a supplier"""
 	args = frappe._dict((frappe.parse_json(args) if args is not None else frappe.flags.args) or {})
 	ticked_rows = set((frappe.flags.selected_children or {}).get("items") or [])
-	is_new_order = not target_doc
 	row_suppliers = {}
 
 	def postprocess(source, target_doc):
-		# The supplier the rows were picked for, else the one all the request's mapped rows share
+		# The supplier the rows were picked for, else the one all the request's mapped rows share, else none: the
+		# rows carry their suppliers, so the first item's default supplier would be a guess
 		if not target_doc.supplier:
 			mapped = {row_suppliers.get(d.material_request_item) for d in target_doc.items if d.material_request == source.name}
 			if args.supplier:
@@ -547,6 +545,7 @@ def make_purchase_order(
 			elif len(mapped) == 1 and None not in mapped:
 				target_doc.supplier = mapped.pop()
 
+		target_doc.flags.ignore_supplier_from_item_default = True
 		set_missing_values(source, target_doc)
 
 	def item_condition(source, source_parent, target_parent):
@@ -584,12 +583,6 @@ def make_purchase_order(
 			"condition": item_condition,
 		},
 	}, target_doc, postprocess)
-
-	# Get Items From on an order says so by itself when nothing came in
-	if is_new_order and not any(d.material_request == source_name for d in doclist.items):
-		if args.supplier:
-			frappe.throw(_("Nothing left to order for Supplier {0} in {1}").format(frappe.bold(args.supplier), source_name))
-		frappe.throw(_("Nothing left to order in {0}").format(source_name))
 
 	return doclist
 
