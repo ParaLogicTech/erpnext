@@ -31,6 +31,12 @@ PLAN_ROW_FIELDS = ("movement_class", "reorder_level", "max_level", "forecast", "
 
 
 class ReorderProposal(TransactionBase):
+	def onload(self):
+		# As on transactions: a draft shows today's area details, stock, levels and rates without being saved
+		if self.docstatus == 0:
+			self.set_missing_values()
+			self.calculate_totals()
+
 	def before_print(self, print_settings=None):
 		# As on transactions, for print formats that show the company's address
 		self.company_address_doc = erpnext.get_company_address_doc(self)
@@ -167,17 +173,16 @@ class ReorderProposal(TransactionBase):
 		if not self.reorder_area:
 			frappe.throw(_("Please select a Reorder Area"))
 
-		area = frappe.get_cached_value("Reorder Area", self.reorder_area,
-			["company", "branch", "receiving_warehouse", "disabled"], as_dict=1)
-		if area.disabled:
+		if frappe.get_cached_value("Reorder Area", self.reorder_area, "disabled"):
 			frappe.throw(_("Reorder Area {0} is disabled").format(frappe.bold(self.reorder_area)))
 
-		self.company = area.company
-		self.branch = area.branch
-		self.receiving_warehouse = area.receiving_warehouse
-
 	def set_missing_values(self):
-		"""Each row's plan, levels, live stock and rate. Quantities, types and UOMs the user chose are kept."""
+		"""The area's details, and each row's plan, levels, live stock and rate. Quantities, types and UOMs the user
+		chose are kept."""
+		area = frappe.get_cached_value("Reorder Area", self.reorder_area,
+			["company", "branch", "receiving_warehouse"], as_dict=1)
+		self.update(area)
+
 		rows = [d for d in self.items if d.item_code]
 		details = get_proposal_items_details(self, rows)
 		for d in rows:

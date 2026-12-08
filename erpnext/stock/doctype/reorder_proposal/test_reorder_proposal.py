@@ -147,6 +147,20 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.get_items()
 		self.assertEqual([(d.idx, d.item_code) for d in proposal.items], [(1, SLOW_ITEM), (2, FAST_ITEM)])
 
+	def test_onload(self):
+		proposal = make_proposal()
+		proposal.insert()
+		row = proposal.items[0]
+		self.assertEqual((row.projected_qty, row.rate, proposal.total_value), (3, 10, 50))
+
+		# Opened later: today's stock and rate, the buyer's qty kept, nothing saved
+		make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=1, rate=20)
+		loaded = frappe.get_doc("Reorder Proposal", proposal.name)
+		loaded.run_method("onload")
+		row = loaded.items[0]
+		self.assertEqual((row.projected_qty, row.qty, row.rate, loaded.total_value), (4, 5, 12.5, 62.5))
+		self.assertEqual(frappe.db.get_value("Reorder Proposal Item", row.name, "projected_qty"), 3)
+
 	def test_items_already_covered(self):
 		proposal = make_proposal()
 		proposal.insert()
