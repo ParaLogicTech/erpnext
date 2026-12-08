@@ -88,11 +88,18 @@ class TestMaterialRequest(FrappeTestCase):
 
 		# Only what's left
 		self.assertEqual(make(), {"_Test Item 2": 1, "_Test Item Home Desktop 100": 2})
-		self.assertEqual(make(supplier="_Test Supplier"), {})
+		self.assertRaisesRegex(frappe.ValidationError, "Nothing left to order", make, supplier="_Test Supplier")
 
 		# Ticked rows come in even when fully ordered, at 0 for the buyer to enter
 		frappe.flags.selected_children = {"items": [rows["_Test Item"], rows["_Test Item 2"]]}
 		self.assertEqual(make(), {"_Test Item": 0, "_Test Item 2": 1})
+
+		# Get Items From on an order: nothing to add, no error
+		frappe.flags.selected_children = None
+		po = frappe.new_doc("Purchase Order")
+		po.company = mr.company
+		po = make_purchase_order(mr.name, target_doc=po, args={"supplier": "_Test Supplier"})
+		self.assertFalse(po.items)
 
 	def test_row_supplier_from_item(self):
 		item = frappe.get_doc("Item", "_Test Item")
