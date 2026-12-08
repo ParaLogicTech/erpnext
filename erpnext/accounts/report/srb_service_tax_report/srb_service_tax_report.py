@@ -108,7 +108,8 @@ class FBRInvoiceWiseTaxes:
 			},
 			{
 				"label": _("Document Number"),
-				"fieldtype": "Int",
+				# The export numbers an invoice's rows: 101-1, 101-2
+				"fieldtype": "Data" if cint(self.filters.for_export) else "Int",
 				"fieldname": "stin",
 				"width": 60,
 			},
@@ -177,7 +178,22 @@ class FBRInvoiceWiseTaxes:
 		for i, d in enumerate(self.invoices):
 			d.sr_no = i + 1
 
+		if cint(self.filters.for_export):
+			self.number_invoice_rows()
+
 		return self.invoices
+
+	def number_invoice_rows(self):
+		rows_by_invoice = {}
+		for d in self.invoices:
+			rows_by_invoice.setdefault(d.invoice, []).append(d)
+
+		for rows in rows_by_invoice.values():
+			if len(rows) < 2 or not rows[0].stin:
+				continue
+
+			for i, d in enumerate(rows):
+				d.stin = f"{d.stin}-{i + 1}"
 
 	def get_invoices(self):
 		conditions = []
@@ -276,7 +292,9 @@ class FBRInvoiceWiseTaxes:
 				if not has_tax:
 					continue
 
+				# SRB takes HS codes without the dot: 9805.2000 as 98052000
 				hscode = get_hscode(item, invoice.party, self.filters.company, self.item_hscodes)
+				hscode = hscode.replace(".", "") if hscode else None
 				key = (hscode, service_tax_rate)
 				if key not in item_rows:
 					item_rows[key] = frappe._dict(invoice.copy())
