@@ -15,7 +15,7 @@ from erpnext.stock.reorder.planning import get_default_supplier, get_item_detail
 
 GROUP_FIELDS = {"Group by Item": "item_code", "Group by Brand": "brand", "Group by Item Group": "item_group"}
 STATUS_ORDER = ["Changed", "Suggest", "Mixed", "Matches"]
-SUPPLIER_FIELDS = ("suggested_supplier", "current_supplier", "main_supplier", "recent_supplier", "last_supplier")
+SUPPLIER_FIELDS = ("suggested_supplier", "current_supplier")
 GROUP_DOCTYPES = {"item_code": "Item", "brand": "Brand", "item_group": "Item Group"}
 
 # Fewer items than this are exceptions for the items themselves, not a rule
@@ -132,8 +132,8 @@ def calculate_group_totals(lines, group_field, group_value, grouped_by, recent_f
 	# Recent purchases decide once there are enough of them, so a change of supplier shows up,
 	# and recently split buying isn't hidden by an older single supplier
 	totals.based_on_recent = totals.recent_receipts >= 3
-	share = totals.recent_share if totals.based_on_recent else main_share
-	if share >= threshold:
+	totals.share = totals.recent_share if totals.based_on_recent else main_share
+	if totals.share >= threshold:
 		totals.suggested_supplier = totals.recent_supplier if totals.based_on_recent else main
 
 	return totals
@@ -176,8 +176,7 @@ def sort_rows(data):
 
 	def sort_key(d):
 		row = d.totals if d.get("_isGroup") else d
-		share = row.recent_share if row.based_on_recent else row.main_share
-		return (STATUS_ORDER.index(row.status) if row.status in STATUS_ORDER else 99, -flt(share), -row.receipts)
+		return (STATUS_ORDER.index(row.status) if row.status in STATUS_ORDER else 99, -flt(row.share), -row.receipts)
 
 	return sorted(data, key=sort_key)
 
@@ -334,17 +333,12 @@ def get_columns(group_by):
 	return columns + [
 		{"label": _("Receipts"), "fieldname": "receipts", "fieldtype": "Int", "width": 75},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 85},
-		{"label": _("Action"), "fieldname": "action", "fieldtype": "Data", "width": 100},
-		{"label": _("Action Note"), "fieldname": "action_note", "fieldtype": "Data", "width": 160},
+		# Shows the action note when there's no action
+		{"label": _("Action"), "fieldname": "action", "fieldtype": "Data", "width": 160},
 		*supplier_columns("suggested_supplier", _("Suggested")),
+		# The share that decided the suggestion: of recent receipts once there are enough, else of all of them
+		{"label": _("Share"), "fieldname": "share", "fieldtype": "Percent", "width": 110},
 		*supplier_columns("current_supplier", _("Current Default")),
-		*supplier_columns("main_supplier", _("Main Supplier")),
-		{"label": _("Share"), "fieldname": "main_share", "fieldtype": "Percent", "width": 70},
-		*supplier_columns("recent_supplier", _("Recent Supplier")),
-		{"label": _("Recent Share"), "fieldname": "recent_share", "fieldtype": "Percent", "width": 95},
-		{"label": _("Recent Receipts"), "fieldname": "recent_receipts", "fieldtype": "Int", "width": 105},
-		*supplier_columns("last_supplier", _("Last Supplier")),
 		{"label": _("Last Receipt"), "fieldname": "last_receipt", "fieldtype": "Date", "width": 95},
-		{"label": _("Suppliers"), "fieldname": "supplier_count", "fieldtype": "Int", "width": 75},
 		{"label": _("Supplier Shares"), "fieldname": "supplier_shares", "fieldtype": "Data", "width": 320},
 	]

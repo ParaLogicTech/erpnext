@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 // For license information, please see license.txt
 
-frappe.query_reports["Default Supplier Suggestion"] = {
+frappe.query_reports["Item Default Supplier"] = {
 	filters: [
 		{
 			fieldname: "company",
@@ -114,7 +114,7 @@ frappe.query_reports["Default Supplier Suggestion"] = {
 		}
 
 		report.page.add_inner_button(__("Set Default Suppliers"), () => {
-			frappe.query_reports["Default Supplier Suggestion"].show_set_default_suppliers_dialog(report);
+			frappe.query_reports["Item Default Supplier"].show_set_default_suppliers_dialog(report);
 		});
 	},
 
@@ -165,7 +165,7 @@ frappe.query_reports["Default Supplier Suggestion"] = {
 						item_group: d.item_group,
 						action: __(d.action),
 						items: d.items || 1,
-						share: d.based_on_recent ? d.recent_share : d.main_share,
+						share: d.share,
 						supplier: d.suggested_supplier,
 					})),
 					fields: [
@@ -187,7 +187,7 @@ frappe.query_reports["Default Supplier Suggestion"] = {
 				}
 
 				frappe.call({
-					method: "erpnext.buying.report.default_supplier_suggestion.default_supplier_suggestion.set_default_suppliers",
+					method: "erpnext.buying.report.item_default_supplier.item_default_supplier.set_default_suppliers",
 					args: {company: filters.company, rows: selected},
 					freeze: true,
 					callback(r) {
@@ -232,13 +232,23 @@ frappe.query_reports["Default Supplier Suggestion"] = {
 		if (data && column.fieldname == "action" && data.action) {
 			options.css["color"] = "var(--blue-700)";
 			value = __(data.action);
+		} else if (data && column.fieldname == "action" && data.action_note) {
+			options.css["color"] = "var(--gray-500)";
+			value = data.action_note;
 		}
 
 		if (data && column.fieldname == "suggested_supplier") {
 			options.css["font-weight"] = "bold";
 		}
 
-		return default_formatter(value, row, column, data, options);
+		let html = default_formatter(value, row, column, data, options);
+
+		if (data?.based_on_recent && column.fieldname == "share") {
+			let title = __("Share of the last {0} receipts", [data.recent_receipts]);
+			html = `<span class="text-muted small float-left" title="${title}">${__("recent")}</span>${html}`;
+		}
+
+		return html;
 	},
 
 	initial_depth: 0,

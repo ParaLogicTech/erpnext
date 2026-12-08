@@ -723,9 +723,9 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Default Supplier Suggestion",
+   "label": "Item Default Supplier",
    "link_count": 0,
-   "link_to": "Default Supplier Suggestion",
+   "link_to": "Item Default Supplier",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"

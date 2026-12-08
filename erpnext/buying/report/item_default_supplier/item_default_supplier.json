@@ -15,11 +15,11 @@
  "modified": "2026-12-06 23:23:34.209474",
  "modified_by": "Administrator",
  "module": "Buying",
- "name": "Default Supplier Suggestion",
+ "name": "Item Default Supplier",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "Purchase Receipt",
- "report_name": "Default Supplier Suggestion",
+ "report_name": "Item Default Supplier",
  "report_type": "Script Report",
  "roles": [
   {

@@ -71,7 +71,7 @@ under [Hooks for other apps](#hooks-for-other-apps).
   default lead times. Monthly **Item Reorder Plans** hold each item's forecast and reorder and max levels (in purchase
   packs smaller than a stock unit); the Item Reorder Status and Summary reports compare them with live stock, and a
   **Reorder Proposal** turns what's needed into Material Requests per request type. Supplier lead times and default
-  suppliers come from the Supplier Lead Time and Default Supplier Suggestion reports.
+  suppliers come from the Supplier Lead Time and Item Default Supplier reports.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.

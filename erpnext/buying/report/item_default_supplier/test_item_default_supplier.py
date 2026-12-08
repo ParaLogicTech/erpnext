@@ -5,7 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
-from erpnext.buying.report.default_supplier_suggestion.default_supplier_suggestion import (
+from erpnext.buying.report.item_default_supplier.item_default_supplier import (
 	calculate_group_totals,
 	set_actions,
 	set_default_suppliers,
@@ -35,8 +35,8 @@ class TestDefaultSupplierSuggestion(FrappeTestCase):
 				"parent_item_group": "_Test Item Group"}).insert()
 
 	def setUp(self):
-		frappe.db.savepoint("before_test_default_supplier_suggestion")
-		self.addCleanup(frappe.db.rollback, save_point="before_test_default_supplier_suggestion")
+		frappe.db.savepoint("before_test_item_default_supplier")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_default_supplier")
 
 	def test_suggestion(self):
 		old = [receipt(SUPPLIER, 10, f"2025-{month:02}-10") for month in range(6, 12)]

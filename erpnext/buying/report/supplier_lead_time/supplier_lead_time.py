@@ -77,7 +77,7 @@ def get_group_by(filters):
 
 def get_receipt_lines(filters):
 	"""One row per received purchase line: days from the order to the receipt, weighted by stock qty.
-	Also used by Default Supplier Suggestion, for who each item is bought from."""
+	Also used by Item Default Supplier, for who each item is bought from."""
 	conditions = []
 	values = {
 		"company": filters.company,
