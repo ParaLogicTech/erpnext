@@ -1,0 +1,46 @@
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report import (
+	GROUP_CODE_ITEM,
+	ITEM_CODE_ITEM,
+	SAME_CODE_ITEM,
+	get_report_rows,
+	make_exempt_template,
+	make_hscode_test_items,
+	make_taxed_invoice,
+	setup_tax_report_test,
+)
+from erpnext.accounts.report.srb_service_tax_report.srb_service_tax_report import execute
+
+SERVICE_TAX = "_Test Account Service Tax - _TC"
+
+
+class TestSRBServiceTaxReport(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_hscode_test_items()
+
+	def setUp(self):
+		setup_tax_report_test(self, service_tax_account=SERVICE_TAX)
+		frappe.db.set_value("Customer", "_Test Customer", {"tax_id": "1234567-8"})
+
+	def test_rows_by_hs_code(self):
+		# The Item's HS code, or its Item Group's; items without service tax aren't counted
+		exempt = make_exempt_template([SERVICE_TAX])
+		invoice = make_taxed_invoice("_Test Customer", [
+			(ITEM_CODE_ITEM, 1, 1000),
+			(GROUP_CODE_ITEM, 1, 500),
+			(SAME_CODE_ITEM, 1, 200),
+			("_Test Item 2", 1, 300, {"item_tax_template": exempt}),
+		], [(SERVICE_TAX, 13)])
+		other_invoice = make_taxed_invoice("_Test Customer", [(GROUP_CODE_ITEM, 1, 100)], [(SERVICE_TAX, 13)])
+
+		rows = get_report_rows(execute)
+		self.assertEqual([(d.sr_no, d.invoice, d.hscode, d.base_taxable_total, d.service_tax, d.rate) for d in rows], [
+			(1, invoice.name, "9805.2000", 1200, 156, 13),
+			(2, invoice.name, "9815.6000", 500, 65, 13),
+			(3, other_invoice.name, "9815.6000", 100, 13, 13),
+		])
+		self.assertEqual(rows[0].base_total_after_taxes, 1356)

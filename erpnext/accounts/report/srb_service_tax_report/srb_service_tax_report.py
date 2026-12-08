@@ -9,6 +9,7 @@ from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, getdate, nowdate
 
 from erpnext import get_company_currency, get_default_company
+from erpnext.accounts.report.fbr_sales_tax_report.fbr_sales_tax_report import get_hscode, get_row_hscode_field
 
 
 class FBRInvoiceWiseTaxes:
@@ -21,6 +22,7 @@ class FBRInvoiceWiseTaxes:
 			self.filters["company"] = get_default_company()
 
 		self.filters.service_tax_account = frappe.get_cached_value("Company", self.filters.company, "service_tax_account")
+		self.item_hscodes = {}
 
 		self.filters.tax_accounts = []
 		if self.filters.service_tax_account:
@@ -204,7 +206,6 @@ class FBRInvoiceWiseTaxes:
 			d.buyer_type = "End_Consumer"
 			d.sale_type = "Services"
 			d.document_type = "SI"
-			# d.hscode = "98201000"
 			self.invoices_map[d.invoice] = frappe._dict({
 				"invoice": d, "items": [], "taxes": [],
 			})
@@ -212,10 +213,11 @@ class FBRInvoiceWiseTaxes:
 		invoice_names = list(self.invoices_map.keys())
 
 		if invoice_names:
-			invoice_items = frappe.db.sql("""
-				select i.parent as invoice, i.base_taxable_amount, i.item_tax_detail
+			invoice_items = frappe.db.sql(f"""
+				select i.parent as invoice, i.item_code, i.base_taxable_amount, i.item_tax_detail {get_row_hscode_field()}
 				from `tabSales Invoice Item` i
 				where i.parent in %s
+				order by i.parent, i.idx
 			""", [invoice_names], as_dict=1)
 
 			for d in invoice_items:
@@ -243,36 +245,43 @@ class FBRInvoiceWiseTaxes:
 		total_precision = get_field_precision(frappe.get_meta("Sales Invoice").get_field("base_total_after_taxes"),
 			currency=company_currency)
 
+		# One row for each HS code of an invoice's taxed items
+		self.invoices = []
 		for inv_obj in self.invoices_map.values():
+			invoice = inv_obj["invoice"]
+			hscode_rows = {}
+
 			for item in inv_obj["items"]:
 				item_tax_detail = json.loads(item.item_tax_detail or "{}")
 				has_tax = False
+				service_tax = 0
 
 				for tax in inv_obj["taxes"]:
-					tax_field = self.get_tax_field(tax.account_head)
-					if tax_field and item_tax_detail.get(tax.name):
+					if self.get_tax_field(tax.account_head) and item_tax_detail.get(tax.name):
 						has_tax = True
-						inv_obj["invoice"][tax_field] += flt(item_tax_detail.get(tax.name))
+						service_tax += flt(item_tax_detail.get(tax.name))
 
-				if has_tax:
-					inv_obj["invoice"]["base_taxable_total"] += item.base_taxable_amount
+				if not has_tax:
+					continue
 
-			for tax in inv_obj["taxes"]:
-				tax_field = self.get_tax_field(tax.account_head)
+				hscode = get_hscode(item, invoice.party, self.filters.company, self.item_hscodes)
+				if hscode not in hscode_rows:
+					hscode_rows[hscode] = frappe._dict(invoice.copy())
+					hscode_rows[hscode].hscode = hscode
 
-				if tax_field:
-					inv_obj["invoice"][tax_field] = flt(inv_obj["invoice"][tax_field], tax_precision)
-					inv_obj["invoice"][tax_field] = flt(inv_obj["invoice"][tax_field] * inv_obj["invoice"].conversion_rate,
-						tax_precision)
+				row = hscode_rows[hscode]
+				row.service_tax += service_tax
+				row.base_taxable_total += item.base_taxable_amount
 
-					inv_obj["invoice"]["base_total_after_taxes"] += inv_obj["invoice"][tax_field]
+			if not hscode_rows:
+				hscode_rows[None] = invoice
 
-			inv_obj["invoice"]["rate"] = flt(inv_obj["invoice"]["service_tax"] / inv_obj["invoice"]["base_taxable_total"] * 100
-				if inv_obj["invoice"]["base_taxable_total"] else 0, 2)
-
-			inv_obj["invoice"]["base_total_after_taxes"] += inv_obj["invoice"]["base_taxable_total"]
-			inv_obj["invoice"]["base_taxable_total"] = flt(inv_obj["invoice"]["base_taxable_total"], taxable_precision)
-			inv_obj["invoice"]["base_total_after_taxes"] = flt(inv_obj["invoice"]["base_total_after_taxes"], total_precision)
+			for row in hscode_rows.values():
+				row.service_tax = flt(flt(row.service_tax, tax_precision) * invoice.conversion_rate, tax_precision)
+				row.rate = flt(row.service_tax / row.base_taxable_total * 100 if row.base_taxable_total else 0, 2)
+				row.base_total_after_taxes = flt(row.base_taxable_total + row.service_tax, total_precision)
+				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
+				self.invoices.append(row)
 
 	def get_tax_field(self, account_head):
 		tax_field = ""
