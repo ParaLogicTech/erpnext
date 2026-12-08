@@ -214,7 +214,8 @@ class FBRInvoiceWiseTaxes:
 
 		if invoice_names:
 			invoice_items = frappe.db.sql(f"""
-				select i.parent as invoice, i.item_code, i.base_taxable_amount, i.item_tax_detail {get_row_hscode_field()}
+				select i.parent as invoice, i.item_code, i.base_taxable_amount, i.item_tax_detail, i.item_tax_rate
+					{get_row_hscode_field()}
 				from `tabSales Invoice Item` i
 				where i.parent in %s
 				order by i.parent, i.idx
@@ -245,40 +246,44 @@ class FBRInvoiceWiseTaxes:
 		total_precision = get_field_precision(frappe.get_meta("Sales Invoice").get_field("base_total_after_taxes"),
 			currency=company_currency)
 
-		# One row for each HS code of an invoice's taxed items
+		# One row for each HS code and service tax rate of an invoice's taxed items
 		self.invoices = []
 		for inv_obj in self.invoices_map.values():
 			invoice = inv_obj["invoice"]
-			hscode_rows = {}
+			item_rows = {}
 
 			for item in inv_obj["items"]:
 				item_tax_detail = json.loads(item.item_tax_detail or "{}")
+				item_tax_rates = json.loads(item.item_tax_rate or "{}")
 				has_tax = False
 				service_tax = 0
+				service_tax_rate = 0
 
 				for tax in inv_obj["taxes"]:
 					if self.get_tax_field(tax.account_head) and item_tax_detail.get(tax.name):
 						has_tax = True
 						service_tax += flt(item_tax_detail.get(tax.name))
+						service_tax_rate = flt(item_tax_rates.get(tax.account_head, tax.rate))
 
 				if not has_tax:
 					continue
 
 				hscode = get_hscode(item, invoice.party, self.filters.company, self.item_hscodes)
-				if hscode not in hscode_rows:
-					hscode_rows[hscode] = frappe._dict(invoice.copy())
-					hscode_rows[hscode].hscode = hscode
+				key = (hscode, service_tax_rate)
+				if key not in item_rows:
+					item_rows[key] = frappe._dict(invoice.copy())
+					item_rows[key].update({"hscode": hscode, "rate": service_tax_rate})
 
-				row = hscode_rows[hscode]
+				row = item_rows[key]
 				row.service_tax += service_tax
 				row.base_taxable_total += item.base_taxable_amount
 
-			if not hscode_rows:
-				hscode_rows[None] = invoice
+			if not item_rows:
+				invoice.rate = 0
+				item_rows[None] = invoice
 
-			for row in hscode_rows.values():
+			for row in item_rows.values():
 				row.service_tax = flt(flt(row.service_tax, tax_precision) * invoice.conversion_rate, tax_precision)
-				row.rate = flt(row.service_tax / row.base_taxable_total * 100 if row.base_taxable_total else 0, 2)
 				row.base_total_after_taxes = flt(row.base_taxable_total + row.service_tax, total_precision)
 				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
 				self.invoices.append(row)

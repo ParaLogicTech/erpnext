@@ -8,6 +8,7 @@ from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report impo
 	get_report_rows,
 	make_exempt_template,
 	make_hscode_test_items,
+	make_item_tax_template,
 	make_taxed_invoice,
 	setup_tax_report_test,
 )
@@ -44,3 +45,16 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 			(3, other_invoice.name, "9815.6000", 100, 13, 13),
 		])
 		self.assertEqual(rows[0].base_total_after_taxes, 1356)
+
+	def test_rows_by_rate(self):
+		reduced_rate = make_item_tax_template("_Test Tax Report Reduced Service Tax", {SERVICE_TAX: 8})
+		invoice = make_taxed_invoice("_Test Customer", [
+			(ITEM_CODE_ITEM, 1, 1000),
+			(SAME_CODE_ITEM, 1, 500, {"item_tax_template": reduced_rate}),
+		], [(SERVICE_TAX, 13)])
+
+		# One HS code, apart by service tax rate
+		self.assertEqual([(d.invoice, d.hscode, d.rate, d.base_taxable_total, d.service_tax) for d in get_report_rows(execute)], [
+			(invoice.name, "9805.2000", 13, 1000, 130),
+			(invoice.name, "9805.2000", 8, 500, 40),
+		])
