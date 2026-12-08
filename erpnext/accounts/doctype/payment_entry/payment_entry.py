@@ -531,7 +531,7 @@ class PaymentEntry(AccountsController):
 			reverse_payment_type = "Pay" if self.payment_type == "Receive" else "Receive"
 			if ref_doc.payment_type != reverse_payment_type:
 				frappe.throw(
-					_("Payment Entry {0} is of type {1}. Can only {2} against Payment Entry of type {1}").format(
+					_("Payment Entry {0} is of type {1}. Can only {2} against Payment Entry of type {3}").format(
 						row.reference_name, ref_doc.payment_type, self.payment_type, reverse_payment_type,
 					))
 
@@ -792,10 +792,8 @@ class PaymentEntry(AccountsController):
 			if not tax.included_in_paid_amount:
 				continue
 
-			if tax.add_deduct_tax == "Deduct":
-				included_taxes -= tax.base_tax_amount
-			else:
-				included_taxes += tax.base_tax_amount
+			# Deducted taxes are negative already
+			included_taxes += flt(tax.base_tax_amount)
 
 		return included_taxes
 
@@ -1013,33 +1011,33 @@ class PaymentEntry(AccountsController):
 			)
 
 	def add_tax_gl_entries(self, gl_entries):
+		# Taxes are in the party account's currency, base amounts in the company's
+		payment_account = self.get_party_account_for_taxes()
+		payment_account_currency = get_account_currency(payment_account)
+		payment_account_exchange_rate = flt(
+			self.target_exchange_rate if self.payment_type == "Receive" else self.source_exchange_rate,
+		)
+
 		for d in self.get("taxes"):
 			account_currency = get_account_currency(d.account_head)
 			if account_currency != self.company_currency:
 				frappe.throw(_("Currency for {0} must be {1}").format(d.account_head, self.company_currency))
 
+			# Deducted taxes are negative, and post the other way
 			if self.payment_type == "Receive":
-				dr_or_cr = "credit" if d.add_deduct_tax == "Add" else "debit"
-				rev_dr_or_cr = "credit" if dr_or_cr == "debit" else "debit"
+				dr_or_cr, rev_dr_or_cr = "credit", "debit"
 				against = self.party_name or self.party or self.paid_to
 			else:
-				dr_or_cr = "debit" if d.add_deduct_tax == "Add" else "credit"
-				rev_dr_or_cr = "credit" if dr_or_cr == "debit" else "debit"
+				dr_or_cr, rev_dr_or_cr = "debit", "credit"
 				against = self.party_name or self.party or self.paid_from
-
-			payment_account = self.get_party_account_for_taxes()
-			tax_amount = d.tax_amount
-			base_tax_amount = d.base_tax_amount
 
 			gl_entries.append(
 				self.get_gl_dict(
 					{
 						"account": d.account_head,
 						"against": against,
-						dr_or_cr: tax_amount,
-						dr_or_cr + "_in_account_currency": base_tax_amount
-						if account_currency == self.company_currency
-						else d.tax_amount,
+						dr_or_cr: d.base_tax_amount,
+						dr_or_cr + "_in_account_currency": d.base_tax_amount,
 						"cost_center": d.cost_center or self.cost_center,
 						"post_net_value": True,
 					},
@@ -1048,27 +1046,27 @@ class PaymentEntry(AccountsController):
 				),
 			)
 
+			# A tax not included in the paid amount is paid through the bank or cash account too
 			if not d.included_in_paid_amount:
-				if get_account_currency(payment_account) != self.company_currency:
-					if self.payment_type == "Receive":
-						exchange_rate = self.target_exchange_rate
-					else:
-						exchange_rate = self.source_exchange_rate
-					base_tax_amount = flt((tax_amount / exchange_rate), self.precision("paid_amount"))
+				if payment_account_currency == self.company_currency:
+					tax_amount_in_account_currency = d.base_tax_amount
+				else:
+					tax_amount_in_account_currency = flt(
+						d.base_tax_amount / payment_account_exchange_rate if payment_account_exchange_rate else 0,
+						self.precision("paid_amount"),
+					)
 
 				gl_entries.append(
 					self.get_gl_dict(
 						{
 							"account": payment_account,
 							"against": against,
-							rev_dr_or_cr: tax_amount,
-							rev_dr_or_cr + "_in_account_currency": base_tax_amount
-							if account_currency == self.company_currency
-							else d.tax_amount,
+							rev_dr_or_cr: d.base_tax_amount,
+							rev_dr_or_cr + "_in_account_currency": tax_amount_in_account_currency,
 							"cost_center": self.cost_center,
 							"post_net_value": True,
 						},
-						account_currency,
+						payment_account_currency,
 						item=d,
 					),
 				)
@@ -1254,7 +1252,8 @@ class PaymentEntry(AccountsController):
 		amount_before_tax = self.paid_amount_before_tax if self.payment_type == "Receive" else self.received_amount_before_tax
 
 		if tax.charge_type == "Actual":
-			current_tax_amount = flt(tax.tax_amount, self.precision("tax_amount", tax))
+			# The amount as entered: a deducted charge is stored negative after the first calculation
+			current_tax_amount = abs(flt(tax.tax_amount, self.precision("tax_amount", tax)))
 		elif tax.charge_type == "On Paid Amount":
 			current_tax_amount = (tax_rate / 100.0) * amount_before_tax
 		elif tax.charge_type == "On Previous Row Amount":
@@ -1535,10 +1534,11 @@ def get_outstanding_orders_for_payment(
 	if filters.get("to_due_date"):
 		filter_conditions.append("transaction_date <= %(to_due_date)s")
 
-	if filters.get("min_invoice_amount"):
-		having_conditions.append("invoice_amount >= %(min_invoice_amount)s")
-	if filters.get("max_invoice_amount"):
-		having_conditions.append("invoice_amount <= %(max_invoice_amount)s")
+	# The same amount filters as invoices
+	if flt(filters.get("min_outstanding_amount")):
+		having_conditions.append("outstanding_amount >= %(min_outstanding_amount)s")
+	if flt(filters.get("max_outstanding_amount")):
+		having_conditions.append("outstanding_amount <= %(max_outstanding_amount)s")
 
 	for f in valid_dimension_fields:
 		if filters.get(f):
