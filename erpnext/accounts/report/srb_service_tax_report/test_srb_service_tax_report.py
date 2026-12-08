@@ -44,7 +44,7 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 			("1234567-8", 1000, 130, 13, 1130))
 
 	def test_rows_by_hs_code(self):
-		# The Item's HS code, or its Item Group's; items without service tax aren't counted
+		# The Item's HS code without the dot, or its Item Group's; items without service tax aren't counted
 		exempt = make_exempt_template([SERVICE_TAX])
 		invoice = make_taxed_invoice("_Test Customer", [
 			(ITEM_CODE_ITEM, 1, 1000),
@@ -56,13 +56,19 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 
 		rows = get_report_rows(execute)
 		self.assertEqual([(d.sr_no, d.invoice, d.hscode, d.base_taxable_total, d.service_tax, d.rate) for d in rows], [
-			(1, invoice.name, "9805.2000", 1200, 156, 13),
-			(2, invoice.name, "9815.6000", 500, 65, 13),
-			(3, other_invoice.name, "9815.6000", 100, 13, 13),
+			(1, invoice.name, "98052000", 1200, 156, 13),
+			(2, invoice.name, "98156000", 500, 65, 13),
+			(3, other_invoice.name, "98156000", 100, 13, 13),
 		])
 		self.assertEqual(rows[0].base_total_after_taxes, 1356)
 
-		self.assertEqual([d.hscode for d in get_report_rows(execute, sales_invoice=other_invoice.name)], ["9815.6000"])
+		self.assertEqual([d.hscode for d in get_report_rows(execute, sales_invoice=other_invoice.name)], ["98156000"])
+
+		# The export numbers the rows of an invoice split in several, by its tax invoice number
+		frappe.db.set_value("Sales Invoice", invoice.name, "stin", 101)
+		frappe.db.set_value("Sales Invoice", other_invoice.name, "stin", 102)
+		self.assertEqual([d.stin for d in get_report_rows(execute, for_export=1)], ["101-1", "101-2", 102])
+		self.assertEqual([d.stin for d in get_report_rows(execute)], [101, 101, 102])
 
 	def test_rows_by_rate(self):
 		reduced_rate = make_item_tax_template("_Test Tax Report Reduced Service Tax", {SERVICE_TAX: 8})
@@ -73,8 +79,8 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 
 		# One HS code, apart by service tax rate
 		self.assertEqual([(d.invoice, d.hscode, d.rate, d.base_taxable_total, d.service_tax) for d in get_report_rows(execute)], [
-			(invoice.name, "9805.2000", 13, 1000, 130),
-			(invoice.name, "9805.2000", 8, 500, 40),
+			(invoice.name, "98052000", 13, 1000, 130),
+			(invoice.name, "98052000", 8, 500, 40),
 		])
 
 	def test_foreign_currency_invoice(self):
