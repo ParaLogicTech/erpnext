@@ -104,7 +104,7 @@ class TestMaterialRequest(FrappeTestCase):
 
 		def is_listed(**filters):
 			names = get_material_requests_to_order("Material Request", mr.name, "name", 0, 20,
-				{"docstatus": 1, **filters})
+				{"company": mr.company, **filters})
 			return mr.name in [d[0] for d in names]
 
 		self.assertTrue(is_listed())
@@ -112,6 +112,11 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertFalse(is_listed(supplier="_Test Supplier 2"))
 		# Its row without a supplier
 		self.assertTrue(is_listed(supplier="_Test Supplier 2", include_without_supplier=1))
+
+		# Only requests still to order, whatever the caller sends
+		mr.update_status("Stopped")
+		self.assertFalse(is_listed())
+		self.assertFalse(is_listed(status="Stopped"))
 
 	def test_make_supplier_quotation(self):
 		mr = frappe.copy_doc(test_records[0]).insert()

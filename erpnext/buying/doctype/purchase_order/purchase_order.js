@@ -489,10 +489,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 							query: "erpnext.stock.doctype.material_request.material_request.get_material_requests_to_order",
 							filters: {
 								company: me.frm.doc.company,
-								docstatus: 1,
 								material_request_type: "Purchase",
-								status: ["!=", "Stopped"],
-								order_status: "To Order",
 							},
 						};
 					},

@@ -626,11 +626,18 @@ def get_material_requests_to_order(
 	as_dict: bool = False,
 	**kwargs,
 ):
-	"""Material Requests for a Purchase Order's Get Items From. With a supplier, only the requests with rows for that
-	supplier, or without a supplier when include_without_supplier is set"""
+	"""Submitted Material Requests still to order, for a Purchase Order's Get Items From. The caller adds filters such
+	as company and type. With a supplier, only the requests with rows for that supplier, or without a supplier when
+	include_without_supplier is set"""
 	filters = frappe._dict(filters or {})
 	supplier = filters.pop("supplier", None)
 	include_without_supplier = cint(filters.pop("include_without_supplier", 0))
+
+	filters.update({
+		"docstatus": 1,
+		"status": ["!=", "Stopped"],
+		"order_status": "To Order",
+	})
 
 	or_filters = []
 	if supplier:
