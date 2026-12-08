@@ -1414,7 +1414,7 @@ def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
 
 
 @frappe.whitelist()
-def get_bin_details(item_code: str, warehouse: str | None):
+def get_bin_details(item_code: str | None, warehouse: str | None):
 	empty = frappe._dict({"projected_qty": 0, "actual_qty": 0, "reserved_qty": 0})
 
 	def generator():
