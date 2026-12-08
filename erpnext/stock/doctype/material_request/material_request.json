@@ -10,6 +10,7 @@
   "type_section",
   "naming_series",
   "title",
+  "requested_items",
   "material_request_type",
   "customer",
   "customer_name",
@@ -451,7 +452,8 @@
    "no_copy": 1,
    "options": "To Order\nOrdered\nNot Applicable",
    "print_hide": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "default": "To Receive",
@@ -528,6 +530,14 @@
    "label": "Total Net Weight",
    "print_hide": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "requested_items",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "in_list_view": 1,
+   "label": "Requested Items",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
@@ -535,7 +545,7 @@
  "idx": 70,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-10-06 20:58:07.304680",
+ "modified": "2026-12-08 19:08:39.341689",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Material Request",

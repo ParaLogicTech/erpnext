@@ -59,6 +59,7 @@ class MaterialRequest(BuyingController):
 		self.set_po_created()
 		self.set_status()
 		self.set_title()
+		self.set_requested_items()
 		# self.validate_qty_against_so()
 		# NOTE: Since Item BOM and FG quantities are combined, using current data, it cannot be validated
 		# Though the creation of Material Request from a Production Plan can be rethought to fix this
@@ -84,6 +85,9 @@ class MaterialRequest(BuyingController):
 		"""Set title as comma separated list of items"""
 		self.title = _("{0} Request").format(self.material_request_type)
 
+	def set_requested_items(self):
+		self.requested_items = get_requested_items([d.item_name or d.item_code for d in self.items])
+
 	def postprocess_after_mapping(self, reset_taxes=False):
 		self.run_method("set_missing_values")
 		self.run_method("sort_items")
@@ -91,7 +95,14 @@ class MaterialRequest(BuyingController):
 
 	def set_missing_values(self, for_validate=False):
 		super().set_missing_values(for_validate)
+		self.set_supplier_names()
 		self.set_warehouse_address()
+
+	def set_supplier_names(self):
+		# A supplier filled from the item here comes after frappe has fetched the linked names
+		for d in self.items:
+			if d.supplier and not d.supplier_name:
+				d.supplier_name = frappe.get_cached_value("Supplier", d.supplier, "supplier_name")
 
 	def set_warehouse_address(self):
 		self.warehouse_address = (self.warehouse_address or get_primary_address("Warehouse", self.set_warehouse)) if self.set_warehouse else None
@@ -478,6 +489,15 @@ class MaterialRequest(BuyingController):
 		self.calculate_totals()
 
 
+def get_requested_items(item_names):
+	"""The distinct item names in row order, shortened to fit a Data field, to show in lists"""
+	requested_items = ", ".join(dict.fromkeys(d for d in item_names if d))
+	if len(requested_items) > 140:
+		requested_items = requested_items[:137] + "..."
+
+	return requested_items
+
+
 def set_missing_values(source_doc, target_doc):
 	if target_doc.meta.has_field("schedule_date") and getdate(target_doc.schedule_date) < getdate(nowdate()):
 		target_doc.schedule_date = None
@@ -621,7 +641,8 @@ def get_material_requests_to_order(
 		filters["name"] = ["like", f"%{txt}%"]
 
 	return frappe.get_list("Material Request", filters=filters, or_filters=or_filters,
-		fields=["name", "project", "transaction_date"], distinct=True, order_by="transaction_date desc, name desc",
+		fields=["name", "project", "transaction_date", "requested_items"], distinct=True,
+		order_by="`tabMaterial Request`.transaction_date desc, `tabMaterial Request`.creation desc",
 		limit_start=start, limit_page_length=page_len, as_list=not as_dict)
 
 

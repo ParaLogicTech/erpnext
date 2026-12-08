@@ -492,7 +492,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 		});
 	}
 
-	async make_purchase_order() {
+	make_purchase_order() {
 		// Rows still to order, of the ticked ones when rows are ticked (the mapper also maps only those)
 		let selected = this.frm.get_selected().items || [];
 		let rows = (this.frm.doc.items || []).filter((d) => {
@@ -500,8 +500,12 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 		});
 
 		let counts = {};
+		let names = {};
 		for (let d of rows) {
 			counts[d.supplier || ""] = (counts[d.supplier || ""] || 0) + 1;
+			if (d.supplier) {
+				names[d.supplier] = d.supplier_name;
+			}
 		}
 
 		let open_purchase_order = (args) => {
@@ -520,16 +524,6 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 
 		// Suppliers named by code read better with their names
 		let suppliers = Object.keys(counts).filter((d) => d).sort();
-		let names = {};
-		let supplier_list = await frappe.db.get_list("Supplier", {
-			filters: {name: ["in", suppliers]},
-			fields: ["name", "supplier_name"],
-			limit: 0,
-		});
-		for (let d of supplier_list) {
-			names[d.name] = d.supplier_name;
-		}
-
 		let options = [{value: "", label: __("All Items ({0})", [rows.length])}];
 		for (let supplier of suppliers) {
 			let name = names[supplier] && names[supplier] != supplier ? `: ${names[supplier]}` : "";

@@ -483,7 +483,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 							fieldname: "include_without_supplier",
 						},
 					],
-					columns: ["project", "transaction_date"],
+					columns: ["project", "transaction_date", "requested_items"],
 					get_query() {
 						return {
 							query: "erpnext.stock.doctype.material_request.material_request.get_material_requests_to_order",

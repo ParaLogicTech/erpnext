@@ -13,6 +13,7 @@ import erpnext
 from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.material_request.material_request import (
 	get_material_requests_to_order,
+	get_requested_items,
 	make_purchase_order,
 	make_stock_entry,
 	make_supplier_quotation,
@@ -79,6 +80,24 @@ class TestMaterialRequest(FrappeTestCase):
 
 		mr = make_material_request(do_not_submit=1)
 		self.assertEqual(mr.items[0].supplier, "_Test Supplier 2")
+		self.assertEqual(mr.items[0].supplier_name, frappe.db.get_value("Supplier", "_Test Supplier 2", "supplier_name"))
+
+		# Changed after submit, the name follows
+		mr.submit()
+		mr.items[0].supplier = "_Test Supplier"
+		mr.save()
+		self.assertEqual(mr.items[0].supplier_name, frappe.db.get_value("Supplier", "_Test Supplier", "supplier_name"))
+
+	def test_requested_items(self):
+		mr = make_material_request_with_suppliers()
+		self.assertEqual(mr.requested_items, get_requested_items([d.item_name for d in mr.items]))
+		self.assertTrue(mr.requested_items)
+
+		# Distinct, in row order, shortened to fit
+		self.assertEqual(get_requested_items(["B", "A", "B", None]), "B, A")
+		long_list = get_requested_items([f"Item {i:03}" for i in range(20)])
+		self.assertEqual(len(long_list), 140)
+		self.assertTrue(long_list.endswith("..."))
 
 	def test_material_requests_to_order(self):
 		mr = make_material_request_with_suppliers()

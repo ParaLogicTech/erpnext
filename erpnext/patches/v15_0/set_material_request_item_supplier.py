@@ -34,6 +34,7 @@ def execute():
 			rows_by_supplier.setdefault(supplier, []).extend(names)
 
 	for supplier, names in rows_by_supplier.items():
+		supplier_name = frappe.db.get_value("Supplier", supplier, "supplier_name")
 		for i in range(0, len(names), 1000):
-			frappe.db.sql("update `tabMaterial Request Item` set supplier = %s where name in %s",
-				(supplier, names[i:i + 1000]))
+			frappe.db.sql("update `tabMaterial Request Item` set supplier = %s, supplier_name = %s where name in %s",
+				(supplier, supplier_name, names[i:i + 1000]))
