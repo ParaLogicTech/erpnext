@@ -12,6 +12,7 @@ from frappe.utils import flt, today
 import erpnext
 from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.material_request.material_request import (
+	get_material_requests_to_order,
 	make_purchase_order,
 	make_stock_entry,
 	make_supplier_quotation,
@@ -48,6 +49,50 @@ class TestMaterialRequest(FrappeTestCase):
 
 		self.assertEqual(po.doctype, "Purchase Order")
 		self.assertEqual(len(po.get("items")), len(mr.get("items")))
+
+	def test_purchase_order_by_supplier(self):
+		mr = make_material_request_with_suppliers()
+		rows = {d.item_code: d.name for d in mr.items}
+		self.addCleanup(setattr, frappe.flags, "selected_children", None)
+
+		def make(**args):
+			po = make_purchase_order(mr.name, args=args)
+			return po.supplier, sorted(d.item_code for d in po.items)
+
+		# A supplier's rows, for that supplier
+		self.assertEqual(make(supplier="_Test Supplier"), ("_Test Supplier", ["_Test Item"]))
+		self.assertEqual(make(supplier="_Test Supplier", include_without_supplier=1),
+			("_Test Supplier", ["_Test Item", "_Test Item Home Desktop 100"]))
+		self.assertEqual(make(without_supplier=1)[1], ["_Test Item Home Desktop 100"])
+		self.assertEqual(make()[1], ["_Test Item", "_Test Item 2", "_Test Item Home Desktop 100"])
+
+		# Rows ticked in the request: only those, and their supplier when they share one
+		frappe.flags.selected_children = {"items": [rows["_Test Item 2"]]}
+		self.assertEqual(make(), ("_Test Supplier 1", ["_Test Item 2"]))
+
+	def test_row_supplier_from_item(self):
+		item = frappe.get_doc("Item", "_Test Item")
+		self.addCleanup(frappe.db.set_value, "Item", item.name, "default_supplier", item.default_supplier)
+		frappe.db.set_value("Item", item.name, "default_supplier", "_Test Supplier 2")
+		frappe.clear_document_cache("Item", item.name)
+		self.addCleanup(frappe.clear_document_cache, "Item", item.name)
+
+		mr = make_material_request(do_not_submit=1)
+		self.assertEqual(mr.items[0].supplier, "_Test Supplier 2")
+
+	def test_material_requests_to_order(self):
+		mr = make_material_request_with_suppliers()
+
+		def is_listed(**filters):
+			names = get_material_requests_to_order("Material Request", mr.name, "name", 0, 20,
+				{"docstatus": 1, **filters})
+			return mr.name in [d[0] for d in names]
+
+		self.assertTrue(is_listed())
+		self.assertTrue(is_listed(supplier="_Test Supplier"))
+		self.assertFalse(is_listed(supplier="_Test Supplier 2"))
+		# Its row without a supplier
+		self.assertTrue(is_listed(supplier="_Test Supplier 2", include_without_supplier=1))
 
 	def test_make_supplier_quotation(self):
 		mr = frappe.copy_doc(test_records[0]).insert()
@@ -691,6 +736,31 @@ def make_material_request(**args):
 	mr.insert()
 	if not args.do_not_submit:
 		mr.submit()
+	return mr
+
+
+def make_material_request_with_suppliers():
+	"""A submitted purchase request: _Test Item for _Test Supplier, _Test Item 2 for _Test Supplier 1, and
+	_Test Item Home Desktop 100 without a supplier"""
+	mr = frappe.new_doc("Material Request")
+	mr.material_request_type = "Purchase"
+	mr.company = "_Test Company"
+	for item_code, supplier in (
+		("_Test Item", "_Test Supplier"),
+		("_Test Item 2", "_Test Supplier 1"),
+		("_Test Item Home Desktop 100", ""),
+	):
+		mr.append("items", {
+			"item_code": item_code,
+			"qty": 2,
+			"uom": frappe.get_cached_value("Item", item_code, "stock_uom"),
+			"conversion_factor": 1,
+			"schedule_date": today(),
+			"warehouse": "_Test Warehouse - _TC",
+			"supplier": supplier,
+		})
+	mr.insert()
+	mr.submit()
 	return mr
 
 
