@@ -73,7 +73,7 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 
 		rows = {d.invoice: d for d in get_report_rows(execute)}
 		standard_row = rows[standard_invoice.name]
-		self.assertEqual((standard_row.sale_type, standard_row.retail_price), (" Goods at standard rate (default)", 0))
+		self.assertEqual((standard_row.sale_type, standard_row.retail_price), (" Goods at standard rate (default)", None))
 		# The sale value and the retail price the tax is charged on
 		retail_row = rows[retail_invoice.name]
 		self.assertEqual(
@@ -120,10 +120,18 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 			(d.invoice, d.hscode, d.sale_type, d.rate, d.base_taxable_total, d.retail_price, d.sales_tax)
 			for d in get_report_rows(execute)
 		], [
-			(invoice.name, "9805.2000", " Goods at standard rate (default)", 17, 100, 0, 17),
+			(invoice.name, "9805.2000", " Goods at standard rate (default)", 17, 100, None, 17),
 			(invoice.name, "9805.2000", "3rd Schedule Goods", 17, 200, 250, 42.5),
-			(invoice.name, "9805.2000", " Goods at standard rate (default)", 10, 100, 0, 10),
+			(invoice.name, "9805.2000", " Goods at standard rate (default)", 10, 100, None, 10),
 		])
+
+	def test_sales_tax_as_an_amount(self):
+		# Charged as an amount, the items stay together and the rate comes from the amounts
+		make_taxed_invoice(REGISTERED, [(ITEM_CODE_ITEM, 1, 100), (SAME_CODE_ITEM, 1, 300)],
+			[(SALES_TAX, 0, "Actual", None, {"tax_amount": 60})])
+
+		self.assertEqual([(d.hscode, d.base_taxable_total, d.sales_tax, d.rate) for d in get_report_rows(execute)],
+			[("9805.2000", 400, 60, 15)])
 
 	def test_foreign_currency_invoice(self):
 		make_taxed_invoice("_Test Customer USD", [("_Test Item", 1, 10)], [(SALES_TAX, 17), (FURTHER_TAX, 3)],
@@ -160,7 +168,7 @@ def setup_tax_report_test(test_case, **company_accounts):
 
 
 def make_taxed_invoice(customer, items, taxes, **args):
-	"""items: (item_code, qty, rate[, other row fields]); taxes: (account, rate[, charge type, row id])"""
+	"""items: (item_code, qty, rate[, other row fields]); taxes: (account, rate[, charge type, row id, other fields])"""
 	cost_center = args.pop("cost_center", None)
 	si = create_sales_invoice(customer=customer, posting_date=args.pop("posting_date", "2045-07-15"), do_not_save=1,
 		**args)
@@ -185,6 +193,7 @@ def make_taxed_invoice(customer, items, taxes, **args):
 			"row_id": tax[3] if len(tax) > 3 else None,
 			"description": tax[0],
 			"cost_center": "_Test Cost Center - _TC",
+			**(tax[4] if len(tax) > 4 else {}),
 		})
 
 	si.insert()

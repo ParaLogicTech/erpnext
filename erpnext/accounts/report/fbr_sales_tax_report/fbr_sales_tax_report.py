@@ -311,7 +311,7 @@ class FBRInvoiceWiseTaxes:
 		if invoice_names and self.filters.tax_accounts:
 			taxes = frappe.db.sql("""
 				select
-					name, parent as invoice, rate, account_head
+					name, parent as invoice, rate, charge_type, account_head
 				from `tabSales Taxes and Charges`
 				where parent in %s and account_head in %s
 					and abs(base_tax_amount_after_discount_amount) > 0
@@ -340,7 +340,7 @@ class FBRInvoiceWiseTaxes:
 				item_tax_detail = json.loads(item.item_tax_detail or "{}")
 				item_tax_rates = json.loads(item.item_tax_rate or "{}")
 				item_taxes = {}
-				sales_tax_rate = 0
+				sales_tax_rate = 0.0
 
 				for tax in inv_obj["taxes"]:
 					tax_field = self.get_tax_field(tax.account_head)
@@ -348,7 +348,7 @@ class FBRInvoiceWiseTaxes:
 						item_taxes.setdefault(tax_field, 0)
 						item_taxes[tax_field] += flt(item_tax_detail.get(tax.name))
 						if tax_field == "sales_tax":
-							sales_tax_rate = flt(item_tax_rates.get(tax.account_head, tax.rate))
+							sales_tax_rate = get_item_tax_rate(tax, item_tax_rates)
 
 				if not item_taxes:
 					continue
@@ -367,12 +367,14 @@ class FBRInvoiceWiseTaxes:
 				for tax_field, tax_amount in item_taxes.items():
 					row[tax_field] += tax_amount
 
-				row.base_taxable_total += item.base_net_amount
 				row.qty += item.qty
 
-				# Taxed on the retail price
+				# Taxed on the retail price: the sale value and the retail price apart
 				if is_third_schedule:
+					row.base_taxable_total += item.base_net_amount
 					row.retail_price += item.base_taxable_amount
+				else:
+					row.base_taxable_total += item.base_taxable_amount
 
 			if not item_rows:
 				invoice.rate = 0
@@ -382,10 +384,13 @@ class FBRInvoiceWiseTaxes:
 				for tax_field in ("sales_tax", "extra_tax", "further_tax"):
 					row[tax_field] = flt(flt(row[tax_field], tax_precision) * invoice.conversion_rate, tax_precision)
 
+				if row.rate is None:
+					row.rate = flt(row.sales_tax / row.base_taxable_total * 100 if row.base_taxable_total else 0, 2)
+
 				row.base_total_after_taxes = flt(row.base_taxable_total + row.sales_tax + row.extra_tax + row.further_tax,
 					total_precision)
 				row.base_taxable_total = flt(row.base_taxable_total, taxable_precision)
-				row.retail_price = flt(row.retail_price, taxable_precision)
+				row.retail_price = flt(row.retail_price, taxable_precision) or None
 				self.invoices.append(row)
 
 	def get_tax_field(self, account_head):
@@ -415,13 +420,23 @@ def get_hscode(item, customer, company, cache):
 	if not item.item_code:
 		return None
 
-	if item.item_code not in cache:
-		cache[item.item_code] = get_customs_tariff_number(
+	# Item default rules can depend on the customer
+	key = (item.item_code, customer)
+	if key not in cache:
+		cache[key] = get_customs_tariff_number(
 			frappe.get_cached_doc("Item", item.item_code),
 			frappe._dict({"doctype": "Sales Invoice", "company": company, "customer": customer}),
-		)
+		) or None
 
-	return cache[item.item_code]
+	return cache[key]
+
+
+def get_item_tax_rate(tax, item_tax_rates):
+	"""The item's rate for a tax, or None for amounts not charged at a rate"""
+	if tax.charge_type in ("Actual", "Weighted Distribution"):
+		return None
+
+	return flt(item_tax_rates.get(tax.account_head, tax.rate))
 
 
 def execute(filters=None):
