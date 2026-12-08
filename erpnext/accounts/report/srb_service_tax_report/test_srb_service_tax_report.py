@@ -1,6 +1,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report import (
 	COMPANY,
 	GROUP_CODE_ITEM,
@@ -94,3 +95,53 @@ class TestSRBServiceTaxReport(FrappeTestCase):
 		frappe.db.set_value("Company", COMPANY, "service_tax_account", None)
 		make_taxed_invoice("_Test Customer", [("_Test Item", 1, 1000)], [(SERVICE_TAX, 13)])
 		self.assertEqual(get_report_rows(execute), [])
+
+	def test_withheld_service_tax(self):
+		# Service tax the customer kept is deducted on the payment, to the service tax account
+		split_invoice = make_taxed_invoice("_Test Customer", [(ITEM_CODE_ITEM, 1, 1000), (GROUP_CODE_ITEM, 1, 500)],
+			[(SERVICE_TAX, 13)])
+		pe = get_payment_entry("Sales Invoice", split_invoice.name, bank_account="_Test Bank - _TC")
+		pe.update({"posting_date": "2045-07-20", "reference_no": "1", "reference_date": "2045-07-20"})
+		pe.paid_amount = pe.received_amount = 1651
+		pe.append("deductions", {"account": SERVICE_TAX, "cost_center": "_Test Cost Center - _TC", "amount": 39})
+		# Other deductions aren't withheld tax
+		pe.append("deductions", {"account": "_Test Write Off - _TC", "cost_center": "_Test Cost Center - _TC", "amount": 5})
+		pe.insert()
+		pe.submit()
+
+		# Or on a Journal Entry for the invoice
+		journal_invoice = make_taxed_invoice("_Test Customer", [(ITEM_CODE_ITEM, 1, 1000)], [(SERVICE_TAX, 13)])
+		make_payment_journal_entry([(journal_invoice, 1130)], 26)
+
+		# Not on a Journal Entry for several invoices: which invoice it belongs to isn't known
+		first_invoice = make_taxed_invoice("_Test Customer", [(ITEM_CODE_ITEM, 1, 100)], [(SERVICE_TAX, 13)])
+		second_invoice = make_taxed_invoice("_Test Customer", [(ITEM_CODE_ITEM, 1, 200)], [(SERVICE_TAX, 13)])
+		make_payment_journal_entry([(first_invoice, 113), (second_invoice, 226)], 13)
+
+		# A split invoice's withheld tax by its rows' service tax
+		self.assertEqual([(d.invoice, d.service_tax, d.withheld_amount) for d in get_report_rows(execute)], [
+			(split_invoice.name, 130, 26),
+			(split_invoice.name, 65, 13),
+			(journal_invoice.name, 130, 26),
+			(first_invoice.name, 13, None),
+			(second_invoice.name, 26, None),
+		])
+
+
+def make_payment_journal_entry(invoice_amounts, withheld_amount):
+	frappe.get_doc({
+		"doctype": "Journal Entry",
+		"company": COMPANY,
+		"posting_date": "2045-07-20",
+		"accounts": [
+			{"account": "_Test Bank - _TC", "debit_in_account_currency": sum(d[1] for d in invoice_amounts) - withheld_amount},
+			{"account": SERVICE_TAX, "debit_in_account_currency": withheld_amount},
+		] + [{
+			"account": "Debtors - _TC",
+			"party_type": "Customer",
+			"party": "_Test Customer",
+			"credit_in_account_currency": amount,
+			"reference_type": "Sales Invoice",
+			"reference_name": invoice.name,
+		} for invoice, amount in invoice_amounts],
+	}).insert().submit()
