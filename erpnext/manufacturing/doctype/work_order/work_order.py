@@ -946,6 +946,14 @@ class WorkOrder(StatusUpdaterERP):
 				), StockOverProductionError)
 
 		produced_qty = flt(self.produced_qty + self.process_loss_qty, self.precision("qty"))
+		if produced_qty > max_production_qty:
+			frappe.throw(_("Production Completion Qty {0} {1} cannot be greater than maximum quantity {2} {1} in {3}").format(
+				frappe.bold(frappe.format(produced_qty, df=self.meta.get_field("produced_qty"))),
+				self.stock_uom,
+				frappe.bold(frappe.format(max_production_qty)),
+				frappe.get_desk_link("Work Order", self.name),
+			), StockOverProductionError)
+
 		transferred_qty = flt(self.material_transferred_for_manufacturing, self.precision("qty"))
 		if not self.skip_transfer and produced_qty > transferred_qty:
 			frappe.throw(_("Production Completion Qty {0} {1} cannot be more than the Material Transferred for Manufacturing {2} {1} in {3}").format(
@@ -1011,7 +1019,7 @@ class WorkOrder(StatusUpdaterERP):
 
 	def get_production_balance_qty(self):
 		if self.skip_transfer:
-			return max(flt(self.producible_qty) - flt(self.produced_qty), 0)
+			return max(flt(self.producible_qty) - flt(self.produced_qty) - flt(self.process_loss_qty), 0)
 		else:
 			material_remaining = flt(self.material_transferred_for_manufacturing) - flt(self.produced_qty) - flt(self.process_loss_qty)
 			return max(material_remaining, 0)

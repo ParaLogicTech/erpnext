@@ -668,8 +668,9 @@ $.extend(erpnext.manufacturing, {
 		let pending_qty_with_allowance = 0;
 
 		if (doc.skip_transfer) {
-			pending_qty = flt(doc.producible_qty) - flt(doc.produced_qty);
-			pending_qty_with_allowance = producible_qty_with_allowance - flt(doc.produced_qty);
+			let completed_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
+			pending_qty = flt(doc.producible_qty) - completed_qty;
+			pending_qty_with_allowance = producible_qty_with_allowance - completed_qty;
 		} else {
 			if (purpose == "Material Transfer for Manufacture") {
 				pending_qty = flt(doc.producible_qty) - flt(doc.material_transferred_for_manufacturing);
@@ -1097,7 +1098,7 @@ $.extend(erpnext.manufacturing, {
 		}
 
 		if (doc.skip_transfer) {
-			return flt(doc.produced_qty) < flt(doc.producible_qty);
+			return flt(doc.produced_qty) + flt(doc.process_loss_qty) < flt(doc.producible_qty);
 		} else {
 			return flt(doc.produced_qty) + flt(doc.process_loss_qty) < flt(doc.material_transferred_for_manufacturing);
 		}
