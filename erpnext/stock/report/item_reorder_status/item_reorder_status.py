@@ -8,8 +8,9 @@ from frappe.utils import add_months, cint, cstr, flt, format_date, getdate
 
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.reorder.planning import MONTHS
-from erpnext.stock.reorder.status import BIN_FIELDS, STATUS_ORDER, get_area_stock, set_status
+from erpnext.stock.reorder.planning import BIN_FIELDS, MONTHS
+from erpnext.stock.reorder.status import STATUS_ORDER, get_area_stock, set_status
+from erpnext.stock.report.utils import get_all_rows, get_group_by
 
 GROUP_FIELDS = {
 	"Group by Reorder Area": "reorder_area",
@@ -45,7 +46,7 @@ def execute(filters=None):
 	chart = get_chart(data)
 	show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 	columns = get_columns(filters, show_item_name)
-	group_by = get_group_by(filters)
+	group_by = get_group_by(filters, GROUP_FIELDS)
 	if group_by:
 		data = get_grouped_data(columns, data, group_by)
 		# The Reference column holds the groups and, under them, the items
@@ -123,16 +124,6 @@ def get_chart(data):
 	}
 
 
-def get_group_by(filters):
-	group_by = []
-	for level in ("group_by_1", "group_by_2"):
-		group_field = GROUP_FIELDS.get(filters.get(level))
-		if group_field and group_field not in group_by:
-			group_by.append(group_field)
-
-	return group_by
-
-
 def get_grouped_data(columns, data, group_by):
 	# The same columns as the bottom total row
 	total_fields = [
@@ -185,16 +176,6 @@ def get_grouped_data(columns, data, group_by):
 		d.reference = d.item_code
 
 	return group_report_data(data, group_by, calculate_totals=calculate_group_totals)
-
-
-def get_all_rows(data):
-	for d in data:
-		if d.get("_isGroup"):
-			if d.get("totals"):
-				yield d.totals
-			yield from get_all_rows(d.get("rows") or [])
-		else:
-			yield d
 
 
 def matches_items_filter(row, items_filter):

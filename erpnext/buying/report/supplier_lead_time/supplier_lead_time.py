@@ -11,6 +11,7 @@ from frappe.utils import add_months, cint, flt, today
 
 from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
+from erpnext.stock.report.utils import get_all_rows, get_group_by, remove_small_groups
 
 GROUP_FIELDS = {"Group by Supplier": "supplier", "Group by Item": "item_code"}
 GROUP_DOCTYPES = {"supplier": "Supplier", "item_code": "Item"}
@@ -18,11 +19,11 @@ GROUP_DOCTYPES = {"supplier": "Supplier", "item_code": "Item"}
 
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
-	group_by = get_group_by(filters)
+	group_by = get_group_by(filters, GROUP_FIELDS, "supplier")
 
 	lines = get_receipt_lines(filters)
 	data = group_report_data(lines, group_by, calculate_totals=calculate_group_totals, totals_only=True)
-	data = remove_small_groups(data, cint(filters.min_orders))
+	data = remove_small_groups(data, "orders", cint(filters.min_orders))
 	data = sort_by_receipts(data)
 	set_current_lead_times(data)
 
@@ -54,16 +55,6 @@ def set_lead_times(doctype: str, lead_times: str | list) -> int:
 		updated += 1
 
 	return updated
-
-
-def get_group_by(filters):
-	group_by = []
-	for level in ("group_by_1", "group_by_2"):
-		group_field = GROUP_FIELDS.get(filters.get(level))
-		if group_field and group_field not in group_by:
-			group_by.append(group_field)
-
-	return group_by or ["supplier"]
 
 
 def get_receipt_lines(filters):
@@ -172,22 +163,6 @@ def get_weighted_percentile(lines, fraction):
 	return lines[-1].days if lines else 0
 
 
-def remove_small_groups(data, min_orders):
-	"""Groups with too few orders to trust, and parents left empty"""
-	if not min_orders:
-		return data
-
-	out = []
-	for d in data:
-		if d.get("_isGroup"):
-			d.rows = remove_small_groups(d.rows, min_orders)
-			if d.totals.orders >= min_orders and d.rows:
-				out.append(d)
-		elif d.orders >= min_orders:
-			out.append(d)
-	return out
-
-
 def sort_by_receipts(data):
 	"""Busiest suppliers and items first"""
 	for d in data:
@@ -209,16 +184,6 @@ def set_current_lead_times(data):
 		for d in rows:
 			if d.reference_type == doctype:
 				d.current_days = cint(current.get(d.reference))
-
-
-def get_all_rows(data):
-	for d in data:
-		if d.get("_isGroup"):
-			if d.get("totals"):
-				yield d.totals
-			yield from get_all_rows(d.get("rows") or [])
-		else:
-			yield d
 
 
 def get_columns(group_by):

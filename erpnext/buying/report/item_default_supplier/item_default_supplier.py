@@ -12,7 +12,8 @@ from frappe.utils.nestedset import get_ancestors_of
 from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_receipt_lines
 from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_filter_fields
-from erpnext.stock.reorder.planning import get_default_supplier, get_item_details
+from erpnext.stock.reorder.planning import get_default_supplier, get_items_for_planning
+from erpnext.stock.report.utils import get_all_rows, get_group_by, remove_small_groups
 
 GROUP_FIELDS = {"Group by Item": "item_code", "Group by Brand": "brand", "Group by Item Group": "item_group"}
 STATUS_ORDER = ["Changed", "Suggest", "Mixed", "Matches"]
@@ -27,7 +28,7 @@ def execute(filters=None):
 	filters = frappe._dict(filters or {})
 	filters.to_date = filters.to_date or today()
 	filters.from_date = filters.from_date or add_months(filters.to_date, -12)
-	group_by = get_group_by(filters)
+	group_by = get_group_by(filters, GROUP_FIELDS, "item_code")
 
 	lines = get_receipt_lines(filters)
 	recent_from = getdate(add_months(filters.to_date, -cint(filters.recent_months or 3)))
@@ -37,7 +38,7 @@ def execute(filters=None):
 		return calculate_group_totals(rows, group_field, group_value, grouped_by, recent_from, threshold)
 
 	data = group_report_data(lines, group_by, calculate_totals=calculate_totals, totals_only=True)
-	data = remove_small_groups(data, cint(filters.min_receipts))
+	data = remove_small_groups(data, "receipts", cint(filters.min_receipts))
 	set_current_defaults(data, filters.company)
 	set_status(data)
 	set_actions(data, filters.company, group_by)
@@ -101,16 +102,6 @@ def get_rule_name(company, group_filters):
 	return name
 
 
-def get_group_by(filters):
-	group_by = []
-	for level in ("group_by_1", "group_by_2"):
-		group_field = GROUP_FIELDS.get(filters.get(level))
-		if group_field and group_field not in group_by:
-			group_by.append(group_field)
-
-	return group_by or ["item_code"]
-
-
 def calculate_group_totals(lines, group_field, group_value, grouped_by, recent_from, threshold):
 	totals = frappe._dict(grouped_by)
 	totals.reference_type = GROUP_DOCTYPES.get(group_field)
@@ -157,21 +148,6 @@ def get_main_supplier(lines):
 	return suppliers[0][0], flt(suppliers[0][1], 1), suppliers
 
 
-def remove_small_groups(data, min_receipts):
-	if not min_receipts:
-		return data
-
-	out = []
-	for d in data:
-		if d.get("_isGroup"):
-			d.rows = remove_small_groups(d.rows, min_receipts)
-			if d.totals.receipts >= min_receipts and d.rows:
-				out.append(d)
-		elif d.receipts >= min_receipts:
-			out.append(d)
-	return out
-
-
 def sort_rows(data):
 	"""What needs action first (Changed, Suggest, Mixed, then Matches); within each, the clearest share first"""
 	for d in data:
@@ -190,7 +166,7 @@ def set_current_defaults(data, company):
 	rows = list(get_all_rows(data))
 
 	item_codes = [d.item_code for d in rows if d.reference_type == "Item"]
-	items = get_item_details(item_codes) if item_codes else {}
+	items = get_items_for_planning(item_codes) if item_codes else {}
 
 	rules = frappe.get_all("Item Default Rule",
 		filters={"company": company, "default_supplier": ["is", "set"]},
@@ -305,16 +281,6 @@ def set_status(data):
 			d.status = "Changed"
 		else:
 			d.status = "Suggest"
-
-
-def get_all_rows(data):
-	for d in data:
-		if d.get("_isGroup"):
-			if d.get("totals"):
-				yield d.totals
-			yield from get_all_rows(d.get("rows") or [])
-		else:
-			yield d
 
 
 def get_columns(group_by):

@@ -82,8 +82,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 		};
 		let is_data_row = data && !data.is_total_row;
 
-		// Same shades as other erpnext reports: green and blue need darker ones to read as text
-		let theme_color = (color) => `var(--${color}-${{green: 800, blue: 700}[color] || 600})`;
+		let theme_color = erpnext.stock.reorder.theme_color;
 
 		if (column.fieldname == "group_value" && is_data_row) {
 			if (data.group_field == "movement_class") {
@@ -92,16 +91,9 @@ frappe.query_reports["Item Reorder Summary"] = {
 				}
 				options.link_href = `/app/item-movement-class/${encodeURIComponent(data.group_value)}`;
 			} else if (data.group_field == "status") {
-				let status_colors = {
-					"Backorder": "orange",
-					"Out of Stock": "red",
-					"Low Stock": "orange",
-					"On Order": "blue",
-					"OK": "green",
-					"Excess": "purple",
-				};
-				if (status_colors[data.group_value]) {
-					options.css["color"] = theme_color(status_colors[data.group_value]);
+				let color = erpnext.stock.reorder.status_colors[data.group_value];
+				if (color) {
+					options.css["color"] = theme_color(color);
 				}
 				value = __(data.group_value);
 			}

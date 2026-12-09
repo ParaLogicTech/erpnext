@@ -107,21 +107,12 @@ frappe.query_reports["Item Reorder Status"] = {
 	formatter(value, row, column, data, default_formatter) {
 		let style = {};
 		let options = {};
-		// Same shades as other erpnext reports: green and blue need darker ones to read as text
-		let shades = {green: 800, blue: 700};
-		let theme_color = (color) => `var(--${color}-${shades[color] || 600})`;
+		let theme_color = erpnext.stock.reorder.theme_color;
 
 		if (data && column.fieldname == "status") {
-			let colors = {
-				"Backorder": "orange",
-				"Out of Stock": "red",
-				"Low Stock": "orange",
-				"On Order": "blue",
-				"OK": "green",
-				"Excess": "purple",
-			};
-			if (colors[data.status]) {
-				style["color"] = theme_color(colors[data.status]);
+			let color = erpnext.stock.reorder.status_colors[data.status];
+			if (color) {
+				style["color"] = theme_color(color);
 			}
 
 			// The status is a fixed key in the data: show it translated

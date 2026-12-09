@@ -4,7 +4,8 @@
 import frappe
 from frappe.model.document import Document
 
-from erpnext.stock.reorder.status import BIN_FIELDS, get_area_stock, set_status
+from erpnext.stock.reorder.planning import BIN_FIELDS
+from erpnext.stock.reorder.status import get_area_stock, set_status
 
 # Virtual fields: filled in by the form only, so loading plans elsewhere doesn't read stock
 STOCK_FIELDS = (

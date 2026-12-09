@@ -6,7 +6,7 @@ import json
 import frappe
 from crm.crm.utils import get_primary_address
 from frappe import _
-from frappe.utils import add_days, ceil, cint, flt, get_link_to_form, getdate, now_datetime, nowdate
+from frappe.utils import add_days, ceil, cint, create_batch, flt, get_link_to_form, getdate, now_datetime, nowdate
 
 import erpnext
 from erpnext.accounts.party import render_address
@@ -14,14 +14,14 @@ from erpnext.permissions import check_form_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.stock.reorder.planning import (
-	chunks,
+	BIN_FIELDS,
 	get_area_warehouses,
 	get_default_supplier,
-	get_item_details,
+	get_items_for_planning,
 	get_lapsed_dismissals,
 	get_lead_time,
 )
-from erpnext.stock.reorder.status import BIN_FIELDS, get_area_stock, set_status
+from erpnext.stock.reorder.status import get_area_stock, set_status
 from erpnext.utilities.transaction_base import TransactionBase
 
 # Request types made into submitted Material Requests. A transfer stays draft for the user to pick the source warehouse.
@@ -257,49 +257,49 @@ class ReorderProposal(TransactionBase):
 				continue
 			rows_by_type.setdefault(d.material_request_type, []).append(d)
 
-		material_requests = []
-		for request_type, rows in rows_by_type.items():
-			mr = frappe.new_doc("Material Request")
-			mr.update({
-				"company": self.company,
-				"branch": self.branch,
-				"transaction_date": nowdate(),
-				"material_request_type": request_type,
-				"set_warehouse": self.receiving_warehouse,
-				"reorder_proposal": self.name,
-				"remarks": self.remarks,
-			})
-
-			for d in rows:
-				mr.append("items", {
-					"item_code": d.item_code,
-					"qty": d.qty,
-					"uom": d.uom,
-					"conversion_factor": d.conversion_factor,
-					"warehouse": self.receiving_warehouse,
-					"schedule_date": add_days(nowdate(), cint(d.lead_time_days)),
-					"reorder_proposal_item": d.name,
-				})
-
-			mr.schedule_date = max(getdate(d.schedule_date) for d in mr.items)
-			try:
-				# Submitted in the same save as the insert: validating a long request twice takes long
-				if request_type in SUBMITTED_REQUEST_TYPES:
-					mr.submit()
-				else:
-					mr.insert()
-			except frappe.ValidationError as e:
-				# Its own message alone reads as if the proposal were missing something
-				message = frappe.local.message_log.pop()["message"] if frappe.local.message_log else str(e)
-				frappe.throw(_("Couldn't create the {0} Material Request: {1}").format(_(request_type), message),
-					exc=type(e))
-
-			material_requests.append(mr)
-
+		material_requests = [self.make_material_request(request_type, rows) for request_type, rows in rows_by_type.items()]
 		if material_requests:
 			frappe.msgprint(_("Material Requests created: {0}").format(
 				", ".join(get_link_to_form("Material Request", mr.name) for mr in material_requests),
 			), alert=True)
+
+	def make_material_request(self, request_type, rows):
+		mr = frappe.new_doc("Material Request")
+		mr.update({
+			"company": self.company,
+			"branch": self.branch,
+			"transaction_date": nowdate(),
+			"material_request_type": request_type,
+			"set_warehouse": self.receiving_warehouse,
+			"reorder_proposal": self.name,
+			"remarks": self.remarks,
+		})
+
+		for d in rows:
+			mr.append("items", {
+				"item_code": d.item_code,
+				"qty": d.qty,
+				"uom": d.uom,
+				"conversion_factor": d.conversion_factor,
+				"warehouse": self.receiving_warehouse,
+				"schedule_date": add_days(nowdate(), cint(d.lead_time_days)),
+				"reorder_proposal_item": d.name,
+			})
+
+		mr.schedule_date = max(getdate(d.schedule_date) for d in mr.items)
+		try:
+			# Submitted in the same save as the insert: validating a long request twice takes long
+			if request_type in SUBMITTED_REQUEST_TYPES:
+				mr.submit()
+			else:
+				mr.insert()
+		except frappe.ValidationError as e:
+			# Its own message alone reads as if the proposal were missing something
+			message = frappe.local.message_log.pop()["message"] if frappe.local.message_log else str(e)
+			frappe.throw(_("Couldn't create the {0} Material Request: {1}").format(_(request_type), message),
+				exc=type(e))
+
+		return mr
 
 	def delete_draft_material_requests(self):
 		"""Draft requests this proposal made (transfers waiting for a source) go with it; submitted ones must be
@@ -366,7 +366,7 @@ def get_proposal_items_details(proposal, rows):
 	area = frappe.get_cached_doc("Reorder Area", proposal.reorder_area)
 	item_codes = list({d.item_code for d in rows})
 
-	items = get_item_details(item_codes)
+	items = get_items_for_planning(item_codes)
 	min_order_qtys = dict(frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "min_order_qty"],
 		as_list=1))
 	plans = {d.item_code: d for d in frappe.get_all("Item Reorder Plan",
@@ -383,52 +383,61 @@ def get_proposal_items_details(proposal, rows):
 		if not item:
 			frappe.throw(_("Item {0} not found").format(frappe.bold(row.item_code)))
 
-		material_request_type = row.material_request_type or item.default_material_request_type or "Purchase"
-		details = frappe._dict({
-			"item_name": item.item_name,
-			"stock_uom": item.stock_uom,
-			"material_request_type": material_request_type,
-			"min_order_qty": flt(min_order_qtys.get(row.item_code)),
-		})
-
-		plan = plans.get(row.item_code)
-		if plan:
-			details.item_reorder_plan = plan.name
-			details.update({f: plan.get(f) for f in PLAN_ROW_FIELDS})
-		else:
-			# Added by hand without a plan: no levels, and the lead time as a plan would have it
-			details.item_reorder_plan = None
-			details.update({f: 0 for f in PLAN_ROW_FIELDS})
-			details.movement_class = None
-			details.lead_time_days = get_lead_time(item, get_default_supplier(item, area.company), policy)[0]
-
-		# Cost at the receiving warehouse, else the area's when the plan was made, else the item's
-		valuation_rate = (
-			flt(receiving_rates.get(row.item_code))
-			or flt(plan.valuation_rate if plan else 0)
-			or flt(item.valuation_rate)
+		out[row.item_code] = get_row_details(
+			row,
+			item,
+			plans.get(row.item_code),
+			stock.get((area.name, row.item_code)) or {},
+			area,
+			policy,
+			receiving_rate=flt(receiving_rates.get(row.item_code)),
+			available_in_other_areas=flt(other_areas_qty.get(row.item_code)),
+			min_order_qty=flt(min_order_qtys.get(row.item_code)),
 		)
-
-		# Status and suggested qty as in Item Reorder Status, from live stock
-		item_stock = stock.get((area.name, row.item_code)) or {}
-		details.reserved_qty = flt(item_stock.get("reserved_qty"))
-		details.projected_qty = flt(item_stock.get("projected_qty"))
-		status = frappe._dict(details, actual_qty=flt(item_stock.get("actual_qty")), valuation_rate=valuation_rate)
-		set_status(status)
-		details.reorder_status = status.status
-		details.suggested_qty = status.suggested_qty
-		details.available_in_other_areas = flt(other_areas_qty.get(row.item_code))
-
-		purchase_uom = item.purchase_uom if material_request_type == "Purchase" else None
-		details.uom = row.uom or purchase_uom or item.stock_uom
-		details.conversion_factor = (
-			1 if details.uom == item.stock_uom else get_conversion_factor(row.item_code, details.uom).conversion_factor
-		)
-		details.rate = flt(valuation_rate * flt(details.conversion_factor))
-
-		out[row.item_code] = details
 
 	return out
+
+
+def get_row_details(row, item, plan, stock, area, policy, receiving_rate, available_in_other_areas, min_order_qty):
+	"""One row's details from what get_proposal_items_details loaded for all rows"""
+	material_request_type = row.material_request_type or item.default_material_request_type or "Purchase"
+	details = frappe._dict({
+		"item_name": item.item_name,
+		"stock_uom": item.stock_uom,
+		"material_request_type": material_request_type,
+		"min_order_qty": min_order_qty,
+		"available_in_other_areas": available_in_other_areas,
+	})
+
+	if plan:
+		details.item_reorder_plan = plan.name
+		details.update({f: plan.get(f) for f in PLAN_ROW_FIELDS})
+	else:
+		# Added by hand without a plan: no levels, and the lead time as a plan would have it
+		details.item_reorder_plan = None
+		details.update({f: 0 for f in PLAN_ROW_FIELDS})
+		details.movement_class = None
+		details.lead_time_days = get_lead_time(item, get_default_supplier(item, area.company), policy)[0]
+
+	# Cost at the receiving warehouse, else the area's when the plan was made, else the item's
+	valuation_rate = receiving_rate or flt(plan.valuation_rate if plan else 0) or flt(item.valuation_rate)
+
+	# Status and suggested qty as in Item Reorder Status, from live stock
+	details.reserved_qty = flt(stock.get("reserved_qty"))
+	details.projected_qty = flt(stock.get("projected_qty"))
+	status = frappe._dict(details, actual_qty=flt(stock.get("actual_qty")), valuation_rate=valuation_rate)
+	set_status(status)
+	details.reorder_status = status.status
+	details.suggested_qty = status.suggested_qty
+
+	purchase_uom = item.purchase_uom if material_request_type == "Purchase" else None
+	details.uom = row.uom or purchase_uom or item.stock_uom
+	details.conversion_factor = (
+		1 if details.uom == item.stock_uom else get_conversion_factor(row.item_code, details.uom).conversion_factor
+	)
+	details.rate = flt(valuation_rate * flt(details.conversion_factor))
+
+	return details
 
 
 def get_order_qty(details):
@@ -449,7 +458,7 @@ def get_order_qty(details):
 
 def get_receiving_valuation_rates(warehouse, item_codes):
 	rates = {}
-	for chunk in chunks(item_codes, 5000):
+	for chunk in create_batch(item_codes, 5000):
 		rates.update(frappe.get_all("Bin", filters={"warehouse": warehouse, "item_code": ["in", chunk]},
 			fields=["item_code", "valuation_rate"], as_list=1))
 	return dict(rates)
@@ -468,7 +477,7 @@ def get_available_in_other_areas(area, item_codes):
 		return {}
 
 	qty = {}
-	for chunk in chunks(item_codes, 5000):
+	for chunk in create_batch(item_codes, 5000):
 		qty.update(frappe.db.sql("""
 			select item_code, sum(actual_qty)
 			from `tabBin`

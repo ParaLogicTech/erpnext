@@ -3,7 +3,17 @@ import math
 import frappe
 from frappe import _
 from frappe.model.meta import get_field_precision
-from frappe.utils import add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime
+from frappe.utils import (
+	add_months,
+	cint,
+	create_batch,
+	flt,
+	get_datetime,
+	get_first_day,
+	get_last_day,
+	getdate,
+	now_datetime,
+)
 
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
@@ -44,6 +54,8 @@ STOCK_POSITION_FIELDS = (
 	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
 	"reserved_qty_for_sub_contract",
 )
+# Bin quantities summed over an area's warehouses
+BIN_FIELDS = (*STOCK_POSITION_FIELDS, "projected_qty", "stock_value")
 
 PLAN_FIELDS = (
 	["item_code", "item_name", "stock_uom", "item_group", "brand", "movement_class", "reorder_area", "company", "branch",
@@ -154,7 +166,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	demand = get_monthly_demand(warehouses, period, item_condition)
 
 	progress(15, _("Reading stock"))
-	stock = get_stock(warehouses, item_condition)
+	stock = get_stock(warehouses, item_condition, with_valuation_rate=True)
 
 	# Items with demand in the year (even if returns cancel it), or with stock, open orders or reservations: on order
 	# or backordered items show too
@@ -164,7 +176,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 		return []
 
 	progress(25, _("Reading items"))
-	items = get_item_details(item_codes)
+	items = get_items_for_planning(item_codes)
 	first_stocked = get_first_stocked_dates(item_codes, warehouses)
 
 	calculated_on = now_datetime()
@@ -204,7 +216,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 def set_supplier_names(plans):
 	suppliers = list({d.default_supplier for d in plans if d.default_supplier})
 	names = {}
-	for chunk in chunks(suppliers, 5000):
+	for chunk in create_batch(suppliers, 5000):
 		names.update(frappe.get_all("Supplier", filters={"name": ["in", chunk]}, fields=["name", "supplier_name"],
 			as_list=1))
 
@@ -510,17 +522,17 @@ def get_lapsed_dismissals(plans, warehouses):
 	}
 
 
-def get_stock(warehouses, item_condition):
+def get_stock(warehouses, item_condition, values=None, with_valuation_rate=False):
+	"""Bin quantities summed over the warehouses, keyed by item code. The valuation rate only when asked for: rows
+	shown to users take the plan's."""
+	rate_field = ", max(valuation_rate) as valuation_rate" if with_valuation_rate else ""
 	rows = frappe.db.sql(f"""
-		select item_code,
-			{", ".join(f"sum({f}) as {f}" for f in STOCK_POSITION_FIELDS)},
-			sum(stock_value) as stock_value,
-			max(valuation_rate) as valuation_rate
+		select item_code, {", ".join(f"sum({f}) as {f}" for f in BIN_FIELDS)}{rate_field}
 		from `tabBin`
 		where warehouse in %(warehouses)s
 			and {item_condition}
 		group by item_code
-	""", {"warehouses": warehouses}, as_dict=1)
+	""", {**(values or {}), "warehouses": warehouses}, as_dict=1)
 
 	return {d.item_code: d for d in rows}
 
@@ -530,7 +542,7 @@ def has_stock_position(stock):
 	return bool(stock) and any(flt(stock.get(f)) for f in STOCK_POSITION_FIELDS)
 
 
-def get_item_details(item_codes):
+def get_items_for_planning(item_codes):
 	fields = {
 		"name", "item_name", "stock_uom", "purchase_uom", "valuation_rate", "lead_time_days",
 		"default_material_request_type", "default_supplier", "disabled",
@@ -542,7 +554,7 @@ def get_item_details(item_codes):
 	fields = [f for f in fields if f == "name" or meta.has_field(f)]
 
 	items = {}
-	for chunk in chunks(item_codes, 5000):
+	for chunk in create_batch(item_codes, 5000):
 		for d in frappe.get_all("Item", filters={"name": ["in", chunk]}, fields=fields):
 			items[d.name] = d
 	return items
@@ -562,7 +574,7 @@ def get_purchase_pack(item):
 def get_first_stocked_dates(item_codes, warehouses):
 	"""First ledger date of each item in the area"""
 	dates = {}
-	for chunk in chunks(item_codes, 5000):
+	for chunk in create_batch(item_codes, 5000):
 		for item_code, first_date in frappe.db.sql("""
 			select item_code, min(posting_date)
 			from `tabStock Ledger Entry`
@@ -606,7 +618,7 @@ def save_plans(area, plans, warehouses=None):
 	# Existing plans are updated (all but name, creation and owner), new ones inserted
 	table = frappe.qb.DocType("Item Reorder Plan")
 	update_fields = ["modified", "modified_by", *PLAN_FIELDS]
-	for chunk in chunks(values, 5000):
+	for chunk in create_batch(values, 5000):
 		query = frappe.qb.into(table).columns(["name", "creation", "modified", "owner", "modified_by", *PLAN_FIELDS])
 		query = query.insert(*chunk)
 		if frappe.db.db_type == "postgres":
@@ -621,10 +633,5 @@ def save_plans(area, plans, warehouses=None):
 	# Plans of items no longer planned, by name: a primary key lookup each
 	planned = {plan.item_code for plan in plans}
 	stale = [d.name for item_code, d in existing.items() if item_code not in planned]
-	for chunk in chunks(stale, 5000):
+	for chunk in create_batch(stale, 5000):
 		frappe.db.delete("Item Reorder Plan", {"name": ["in", chunk]})
-
-
-def chunks(values, size):
-	for i in range(0, len(values), size):
-		yield values[i:i + size]

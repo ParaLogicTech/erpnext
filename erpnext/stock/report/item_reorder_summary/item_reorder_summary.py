@@ -9,6 +9,7 @@ from frappe.utils import cint, flt
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.stock.reorder.status import STATUS_ORDER
 from erpnext.stock.report.item_reorder_status.item_reorder_status import get_data as get_reorder_status_data
+from erpnext.stock.report.utils import get_all_rows, get_group_by
 
 GROUP_FIELDS = {"Group by Class": "movement_class", "Group by Status": "status"}
 
@@ -20,7 +21,7 @@ def execute(filters=None):
 	filters = frappe._dict(filters or {})
 	filters.pop("status", None)
 	filters.pop("movement_class", None)
-	group_by = get_group_by(filters)
+	group_by = get_group_by(filters, GROUP_FIELDS, "movement_class")
 
 	columns = get_columns(group_by)
 	data = get_data(filters, group_by)
@@ -29,21 +30,11 @@ def execute(filters=None):
 	if not has_valuation_read_permission():
 		value_fields = [c["fieldname"] for c in columns if c.get("is_value")]
 		columns = [c for c in columns if not c.get("is_value")]
-		for row in get_total_rows(data):
+		for row in get_all_rows(data):
 			for fieldname in value_fields:
 				row.pop(fieldname, None)
 
 	return columns, data
-
-
-def get_group_by(filters):
-	group_by = []
-	for level in ("group_by_1", "group_by_2"):
-		group_field = GROUP_FIELDS.get(filters.get(level))
-		if group_field and group_field not in group_by:
-			group_by.append(group_field)
-
-	return group_by or ["movement_class"]
 
 
 def get_data(filters, group_by):
@@ -70,7 +61,7 @@ def get_data(filters, group_by):
 	total_picks = sum(d.picks for d in top_rows)
 	total_value = sum(d.stock_value for d in top_rows)
 
-	for d in get_total_rows(grouped):
+	for d in get_all_rows(grouped):
 		d.picks_percent = flt(d.picks / total_picks * 100, 2) if total_picks else 0
 		d.stock_value_percent = flt(d.stock_value / total_value * 100, 2) if total_value else 0
 		# How long the stock lasts at the forecast usage: blank when there is no usage
@@ -79,17 +70,6 @@ def get_data(filters, group_by):
 			d.indicator_color = class_details.get(d.group_value, {}).get("indicator_color")
 
 	return grouped
-
-
-def get_total_rows(grouped):
-	"""Every total row: the group rows of the first level and the rows under them"""
-	for g in grouped:
-		if g.get("_isGroup"):
-			if g.get("totals"):
-				yield g.totals
-			yield from get_total_rows(g.get("rows") or [])
-		else:
-			yield g
 
 
 def calculate_group_totals(rows, group_field, group_value, grouped_by):

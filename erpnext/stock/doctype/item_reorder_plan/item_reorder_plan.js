@@ -3,28 +3,15 @@
 
 frappe.provide("erpnext.stock.item_reorder_plan");
 
-// The same colours as Item Reorder Status
-erpnext.stock.item_reorder_plan.status_colors = {
-	"Backorder": "orange",
-	"Out of Stock": "red",
-	"Low Stock": "orange",
-	"On Order": "blue",
-	"OK": "green",
-	"Excess": "purple",
-};
-
-// Green and blue need darker shades to read as text
-erpnext.stock.item_reorder_plan.theme_color = (color) => `var(--${color}-${{green: 800, blue: 700}[color] || 600})`;
-
 // Field colours as in Item Reorder Status, by the plan's values. No greys for zeros: the form shows one plan, not rows
 // to scan
 erpnext.stock.item_reorder_plan.get_field_style = function(fieldname, doc) {
-	let theme_color = erpnext.stock.item_reorder_plan.theme_color;
+	let theme_color = erpnext.stock.reorder.theme_color;
 	let red_if_not_positive = (value) => (flt(value) <= 0 ? {color: "var(--red-600)"} : {});
 
 	switch (fieldname) {
 		case "status": {
-			let color = erpnext.stock.item_reorder_plan.status_colors[doc.status];
+			let color = erpnext.stock.reorder.status_colors[doc.status];
 			return color ? {color: theme_color(color)} : {};
 		}
 		case "movement_class": {
@@ -168,7 +155,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 			}
 
 			if (frm.doc.status) {
-				let color = erpnext.stock.item_reorder_plan.status_colors[frm.doc.status] || "gray";
+				let color = erpnext.stock.reorder.status_colors[frm.doc.status] || "gray";
 				frm.page.set_indicator(__(frm.doc.status), color);
 			}
 		});

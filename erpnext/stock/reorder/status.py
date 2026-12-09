@@ -1,12 +1,7 @@
 import frappe
-from frappe.utils import flt
+from frappe.utils import create_batch, flt
 
-from erpnext.stock.reorder.planning import FIXED_NEW, chunks, get_area_warehouses
-
-BIN_FIELDS = [
-	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
-	"reserved_qty_for_sub_contract", "projected_qty", "stock_value",
-]
+from erpnext.stock.reorder.planning import FIXED_NEW, get_area_warehouses, get_stock
 
 STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
 
@@ -17,8 +12,6 @@ def get_area_stock(plans):
 	for plan in plans:
 		items_by_area.setdefault(plan.reorder_area, set()).add(plan.item_code)
 
-	sum_fields = ", ".join(f"sum({f}) as {f}" for f in BIN_FIELDS)
-
 	stock = {}
 	for area_name, item_codes in items_by_area.items():
 		area = frappe.get_cached_doc("Reorder Area", area_name)
@@ -26,14 +19,9 @@ def get_area_stock(plans):
 		if not warehouses:
 			continue
 
-		for chunk in chunks(sorted(item_codes), 5000):
-			for d in frappe.db.sql(f"""
-				select item_code, {sum_fields}
-				from `tabBin`
-				where warehouse in %s and item_code in %s
-				group by item_code
-			""", (warehouses, chunk), as_dict=1):
-				stock[area_name, d.item_code] = d
+		for chunk in create_batch(sorted(item_codes), 5000):
+			for item_code, d in get_stock(warehouses, "item_code in %(item_codes)s", {"item_codes": chunk}).items():
+				stock[area_name, item_code] = d
 
 	return stock
 

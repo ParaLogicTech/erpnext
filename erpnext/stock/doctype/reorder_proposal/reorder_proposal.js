@@ -3,31 +3,18 @@
 
 frappe.provide("erpnext.stock.reorder_proposal");
 
-// The same colours as Item Reorder Status
-erpnext.stock.reorder_proposal.status_colors = {
-	"Backorder": "orange",
-	"Out of Stock": "red",
-	"Low Stock": "orange",
-	"On Order": "blue",
-	"OK": "green",
-	"Excess": "purple",
-};
-
-// Green and blue need darker shades to read as text, as in Item Reorder Status
-erpnext.stock.reorder_proposal.theme_color = (color) => `var(--${color}-${{green: 800, blue: 700}[color] || 600})`;
-
 // Row colours as in Item Reorder Status: the grid is rows to scan, so zeros fade out
 erpnext.stock.reorder_proposal.get_row_style = function(fieldname, row) {
 	let gray_if_zero = (value) => (flt(value) ? {} : {color: "var(--gray-500)"});
 
 	switch (fieldname) {
 		case "reorder_status": {
-			let color = erpnext.stock.reorder_proposal.status_colors[row.reorder_status];
-			return color ? {color: erpnext.stock.reorder_proposal.theme_color(color)} : {};
+			let color = erpnext.stock.reorder.status_colors[row.reorder_status];
+			return color ? {color: erpnext.stock.reorder.theme_color(color)} : {};
 		}
 		case "movement_class": {
 			let color = (erpnext.stock.reorder_proposal.class_colors || {})[row.movement_class];
-			return color ? {color: erpnext.stock.reorder_proposal.theme_color(color)} : {};
+			return color ? {color: erpnext.stock.reorder.theme_color(color)} : {};
 		}
 		case "projected_qty":
 			return flt(row.projected_qty) < 0 ? {color: "var(--red-600)"} : gray_if_zero(row.projected_qty);
@@ -43,7 +30,7 @@ erpnext.stock.reorder_proposal.get_row_style = function(fieldname, row) {
 				return {color: "var(--orange-600)"};
 			}
 			if (flt(row.qty) && erpnext.stock.reorder_proposal.is_ordering_more(row, stock_qty, suggested_qty)) {
-				return {color: erpnext.stock.reorder_proposal.theme_color("purple")};
+				return {color: erpnext.stock.reorder.theme_color("purple")};
 			}
 			return gray_if_zero(row.qty);
 		}
