@@ -425,16 +425,6 @@ class WorkOrder(StatusUpdaterERP):
 		operations = self.get_work_order_operations(bom_list)
 		self.set("operations", operations)
 
-		if self.use_multi_level_bom and self.get("operations") and self.get("items"):
-			raw_material_operations = [d.operation for d in self.get("items")]
-			operations = [d.operation for d in self.get("operations")]
-
-			for operation in raw_material_operations:
-				if operation not in operations:
-					self.append("operations", {
-						"operation": operation,
-					})
-
 		# Additional costs
 		additional_costs = get_bom_additional_costs(self.bom_no, self.use_multi_level_bom)
 		self.set("additional_costs", additional_costs)
@@ -955,6 +945,14 @@ class WorkOrder(StatusUpdaterERP):
 				frappe.get_desk_link("Work Order", self.name),
 			), StockOverProductionError)
 
+		if produced_qty > max_production_qty:
+			frappe.throw(_("Production Completion Qty {0} {1} cannot be greater than maximum quantity {2} {1} in {3}").format(
+				frappe.bold(frappe.format(produced_qty, df=self.meta.get_field("produced_qty"))),
+				self.stock_uom,
+				frappe.bold(frappe.format(max_production_qty)),
+				frappe.get_desk_link("Work Order", self.name),
+			), StockOverProductionError)
+
 	def validate_overpacking(self, from_doctype=None):
 		max_qty = flt(self.get_qty_with_allowance(self.qty), self.precision("qty"))
 		for fieldname in ["packed_qty", "rejected_qty", "reconciled_qty"]:
@@ -1011,7 +1009,7 @@ class WorkOrder(StatusUpdaterERP):
 
 	def get_production_balance_qty(self):
 		if self.skip_transfer:
-			return max(flt(self.producible_qty) - flt(self.produced_qty), 0)
+			return max(flt(self.producible_qty) - flt(self.produced_qty) - flt(self.process_loss_qty), 0)
 		else:
 			material_remaining = flt(self.material_transferred_for_manufacturing) - flt(self.produced_qty) - flt(self.process_loss_qty)
 			return max(material_remaining, 0)
@@ -1023,7 +1021,7 @@ class WorkOrder(StatusUpdaterERP):
 		return get_subcontractable_qty(
 			self.producible_qty,
 			self.material_transferred_for_manufacturing,
-			self.produced_qty,
+			flt(self.produced_qty) + flt(self.process_loss_qty),
 		)
 
 	def set_status(self, status=None, update=False, update_modified=True):
