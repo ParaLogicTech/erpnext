@@ -36,6 +36,7 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 			"i.debit_note_amount",
 			"i.purchase_receipt",
 			"i.purchase_receipt_item",
+			"i.stock_qty as invoice_stock_qty",
 		]
 
 		return select_fields, joins
@@ -74,6 +75,7 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 		self.lcv_account_heads = set()
 		self.lcv_by_pinv_item = {}
 		self.lcv_by_prec_item = {}
+		self.receipt_qty = {}
 		if not purchase_invoice_items and not purchase_receipt_items:
 			return
 
@@ -100,6 +102,14 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 			"purchase_receipt_items": purchase_receipt_items,
 			"purchase_invoice_items": purchase_invoice_items,
 		}, as_dict=1)
+
+		# a receipt row billed in parts shares its landed cost by qty
+		if purchase_receipt_items:
+			self.receipt_qty = dict(frappe.db.sql("""
+				select name, stock_qty
+				from `tabPurchase Receipt Item`
+				where name in %s
+			""", [purchase_receipt_items]))
 
 		lcv_names = set()
 		for lci in lcv_data:
@@ -159,18 +169,19 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 				else:
 					pinv_i.taxes_not_in_valuation += flt(tax_amount)
 
-			pinv_lcv_items = self.lcv_by_pinv_item.get(pinv_i.name, [])
-			prec_lcv_items = []
+			lcv_items = [(lcv_i, 1) for lcv_i in self.lcv_by_pinv_item.get(pinv_i.name, [])]
 			if pinv_i.purchase_receipt_item:
-				prec_lcv_items = self.lcv_by_prec_item.get(pinv_i.purchase_receipt_item, [])
+				receipt_qty = flt(self.receipt_qty.get(pinv_i.purchase_receipt_item))
+				share = flt(pinv_i.invoice_stock_qty) / receipt_qty if receipt_qty else 1
+				lcv_items += [(lcv_i, share) for lcv_i in self.lcv_by_prec_item.get(pinv_i.purchase_receipt_item, [])]
 
-			for lcv_i in pinv_lcv_items + prec_lcv_items:
+			for lcv_i, share in lcv_items:
 				for f, tax in zip(self.lcv_amount_fields, self.lcv_account_heads, strict=False):
-					lcv_amount = lcv_i["item_tax_map"].get(tax, {}).get("tax_amount", 0.0)
+					lcv_amount = flt(lcv_i["item_tax_map"].get(tax, {}).get("tax_amount", 0.0)) * share
 					pinv_i.setdefault(f, 0.0)
-					pinv_i[f] += flt(lcv_amount)
+					pinv_i[f] += lcv_amount
 
-					pinv_i.taxes_in_valuation += flt(lcv_amount)
+					pinv_i.taxes_in_valuation += lcv_amount
 
 	def postprocess_row(self, row):
 		super().postprocess_row(row)

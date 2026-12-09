@@ -28,7 +28,7 @@ def execute(filters=None):
 				if flt(sle.qty_after_transaction) > 0:
 					warehouse_company_map[warehouse] = sle.company
 
-		for warehouse, company in warehouse_company_map.items():
+		for warehouse, company in sorted(warehouse_company_map.items()):
 			parent_row = {
 				"indent": 0,
 				"item_code": parent_item,
@@ -109,6 +109,7 @@ def get_items(filters):
 			inner join `tabProduct Bundle` pb on pb.name = pbi.parent
 			inner join `tabItem` item on item.name = pbi.item_code
 			where pb.new_item_code in ({0})
+			order by pbi.idx
 		""".format(", ".join(["%s"] * len(parent_items))), parent_items, as_dict=1)  # nosec
 	else:
 		child_item_details = []
@@ -141,6 +142,7 @@ def get_stock_ledger_entries(filters, items):
 
 	conditions = get_sle_conditions(filters)
 
+	# the last entry on or before the date
 	return frappe.db.sql("""
 		select
 			sle.item_code, sle.warehouse, sle.qty_after_transaction, sle.company
@@ -148,8 +150,10 @@ def get_stock_ledger_entries(filters, items):
 			`tabStock Ledger Entry` sle force index (posting_sort_index)
 		left join `tabStock Ledger Entry` sle2 on
 			sle.item_code = sle2.item_code and sle.warehouse = sle2.warehouse
-			and (sle.posting_date, sle.posting_time, sle.name) < (sle2.posting_date, sle2.posting_time, sle2.name)
-		where sle2.name is null and sle.docstatus < 2 %s %s""" % (item_conditions_sql, conditions), as_dict=1)  # nosec
+			and (sle.posting_date, sle.posting_time, sle.creation) < (sle2.posting_date, sle2.posting_time, sle2.creation)
+			and sle2.posting_date <= %s and sle2.docstatus < 2
+		where sle2.name is null and sle.docstatus < 2 %s %s""" % (frappe.db.escape(filters.get("date")), item_conditions_sql,
+			conditions), as_dict=1)  # nosec
 
 
 def get_parent_item_conditions(filters):
