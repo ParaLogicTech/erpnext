@@ -5,6 +5,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext.permissions import get_report_match_conditions
 from erpnext.stock.report.stock_ledger.stock_ledger import get_item_group_condition
 
 
@@ -179,5 +180,8 @@ def get_sle_conditions(filters):
 		if warehouse_details:
 			conditions += " and exists (select name from `tabWarehouse` wh \
 				where wh.lft >= %s and wh.rgt <= %s and sle.warehouse = wh.name)" % (warehouse_details.lft, warehouse_details.rgt)  # nosec
+
+	if match_conditions := get_report_match_conditions("Stock Ledger Entry", alias="sle"):
+		conditions += f" and {match_conditions}"
 
 	return conditions

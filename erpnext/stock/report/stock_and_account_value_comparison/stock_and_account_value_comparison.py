@@ -8,7 +8,7 @@ from frappe.utils import flt
 
 import erpnext
 from erpnext.accounts.utils import get_stock_accounts
-from erpnext.permissions import check_valuation_read_permission
+from erpnext.permissions import check_valuation_read_permission, get_report_match_conditions
 from erpnext.stock.doctype.warehouse.warehouse import get_warehouses_based_on_account
 
 
@@ -30,19 +30,18 @@ def get_data(report_filters):
 	report_filters = frappe._dict(report_filters)
 	data = []
 
-	filters = {}
+	conditions = []
 	if report_filters.company:
-		filters["company"] = report_filters.company
+		conditions.append("company = %(company)s")
 
-	if report_filters.from_date and report_filters.to_date:
-		filters["posting_date"] = ("between", [report_filters.from_date, report_filters.to_date])
-	elif report_filters.to_date:
-		filters["posting_date"] = ("<=", report_filters.to_date)
-	elif report_filters.from_date:
-		filters["posting_date"] = (">=", report_filters.from_date)
+	if report_filters.from_date:
+		conditions.append("posting_date >= %(from_date)s")
 
-	stock_ledger_entries = get_stock_ledger_data(report_filters, filters)
-	voucher_wise_gl_data = get_gl_data(report_filters, filters)
+	if report_filters.to_date:
+		conditions.append("posting_date <= %(to_date)s")
+
+	stock_ledger_entries = get_stock_ledger_data(report_filters, conditions)
+	voucher_wise_gl_data = get_gl_data(report_filters, conditions)
 
 	stock_precision = get_field_precision(frappe.get_meta("Stock Ledger Entry").get_field("stock_value"))
 	gl_precision = get_field_precision(frappe.get_meta("GL Entry").get_field("debit"))
@@ -51,6 +50,10 @@ def get_data(report_filters):
 	for d in stock_ledger_entries:
 		key = (d.voucher_type, d.voucher_no)
 		gl_data = voucher_wise_gl_data.get(key) or {}
+		# Only whole vouchers: part of one would show a difference that isn't there
+		if gl_data and not gl_data.visible:
+			continue
+
 		d.account_value = gl_data.get("account_value", 0)
 		d.difference_value = (d.stock_value - d.account_value)
 		if flt(d.difference_value, precision):
@@ -59,36 +62,52 @@ def get_data(report_filters):
 	return data
 
 
-def get_stock_ledger_data(report_filters, filters):
+def get_stock_ledger_data(report_filters, conditions):
+	conditions = list(conditions)
+	values = dict(report_filters)
 	if report_filters.account:
-		warehouses = get_warehouses_based_on_account(report_filters.account)
+		values["warehouses"] = get_warehouses_based_on_account(report_filters.account)
+		if not values["warehouses"]:
+			return []
 
-		filters["warehouse"] = ("in", warehouses)
+		conditions.append("warehouse in %(warehouses)s")
 
-	return frappe.get_all("Stock Ledger Entry", filters=filters,
-		fields=["name", "voucher_type", "voucher_no",
-			"sum(stock_value_difference) as stock_value", "posting_date", "posting_time"],
-		group_by="voucher_type, voucher_no",
-		order_by="posting_date ASC, posting_time ASC")
+	# Vouchers whose entries the user can all see
+	having = ""
+	if match_conditions := get_report_match_conditions("Stock Ledger Entry"):
+		having = f"having sum(case when {match_conditions} then 0 else 1 end) = 0"
+
+	return frappe.db.sql(f"""
+		select name, voucher_type, voucher_no, sum(stock_value_difference) as stock_value, posting_date, posting_time
+		from `tabStock Ledger Entry`
+		{get_where(conditions)}
+		group by voucher_type, voucher_no
+		{having}
+		order by posting_date, posting_time
+	""", values, as_dict=1)
 
 
-def get_gl_data(report_filters, filters):
+def get_gl_data(report_filters, conditions):
 	if report_filters.account:
 		stock_accounts = [report_filters.account]
 	else:
 		stock_accounts = [k.name for k in get_stock_accounts(report_filters.company)]
 
-	filters.update({
-		"account": ("in", stock_accounts),
-	})
+	if not stock_accounts:
+		return {}
 
-	if filters.get("warehouse"):
-		del filters["warehouse"]
+	visible = "1"
+	if match_conditions := get_report_match_conditions("GL Entry"):
+		visible = f"sum(case when {match_conditions} then 0 else 1 end) = 0"
 
-	gl_entries = frappe.get_all("GL Entry", filters=filters,
-		fields=["name", "voucher_type", "voucher_no",
-			"sum(debit_in_account_currency) - sum(credit_in_account_currency) as account_value"],
-		group_by="voucher_type, voucher_no")
+	gl_entries = frappe.db.sql(f"""
+		select voucher_type, voucher_no,
+			sum(debit_in_account_currency) - sum(credit_in_account_currency) as account_value,
+			{visible} as visible
+		from `tabGL Entry`
+		{get_where([*conditions, "account in %(stock_accounts)s"])}
+		group by voucher_type, voucher_no
+	""", {**report_filters, "stock_accounts": stock_accounts}, as_dict=1)
 
 	voucher_wise_gl_data = {}
 	for d in gl_entries:
@@ -96,6 +115,10 @@ def get_gl_data(report_filters, filters):
 		voucher_wise_gl_data[key] = d
 
 	return voucher_wise_gl_data
+
+
+def get_where(conditions):
+	return "where " + " and ".join(conditions) if conditions else ""
 
 
 def get_columns(filters):

@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	if not filters:
@@ -60,6 +62,7 @@ def get_item_info(filters):
 
 
 def get_consumed_items(condition, filters):
+	condition += get_match_condition("Stock Ledger Entry")
 	consumed_items = frappe.db.sql("""
 		select item_code, abs(sum(actual_qty)) as consumed_qty
 		from `tabStock Ledger Entry`
@@ -80,13 +83,13 @@ def get_delivered_items(condition, filters):
 	dn_items = frappe.db.sql("""select dn_item.item_code, sum(dn_item.stock_qty) as dn_qty
 		from `tabDelivery Note` dn, `tabDelivery Note Item` dn_item
 		where dn.name = dn_item.parent and dn.docstatus = 1 {0}
-		group by dn_item.item_code""".format(condition), filters, as_dict=1)
+		group by dn_item.item_code""".format(condition + get_match_condition("Delivery Note", "dn")), filters, as_dict=1)
 
 	si_items = frappe.db.sql("""select si_item.item_code, sum(si_item.stock_qty) as si_qty
 		from `tabSales Invoice` si, `tabSales Invoice Item` si_item
 		where si.name = si_item.parent and si.docstatus = 1 and
 		si.update_stock = 1 {0}
-		group by si_item.item_code""".format(condition), filters, as_dict=1)
+		group by si_item.item_code""".format(condition + get_match_condition("Sales Invoice", "si")), filters, as_dict=1)
 
 	dn_item_map = {}
 	for item in dn_items:
@@ -105,3 +108,8 @@ def get_condition(filters):
 	else:
 		frappe.throw(_("From and To dates required"))
 	return conditions
+
+
+def get_match_condition(doctype, alias=None):
+	match_conditions = get_report_match_conditions(doctype, alias=alias)
+	return f" and {match_conditions}" if match_conditions else ""

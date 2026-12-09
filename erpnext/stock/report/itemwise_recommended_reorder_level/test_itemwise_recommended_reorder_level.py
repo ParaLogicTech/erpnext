@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from erpnext.stock.report.itemwise_recommended_reorder_level.itemwise_recommended_reorder_level import execute
+from erpnext.tests.utils import make_restricted_user
 
 ITEM = "_Test Reorder Level Item"
 ITEM_GROUP = "_Test Reorder Level Item Group"
@@ -69,3 +70,14 @@ class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
 		# 14 over 3 days
 		row = execute({"from_date": "2026-11-04", "to_date": "2026-11-06", "item_group": ITEM_GROUP})[1][0]
 		self.assertEqual(row[10], 4.667)
+
+	def test_user_permissions(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+
+		create_sales_invoice(item_code=ITEM, qty=3, update_stock=1, posting_date="2026-11-07")
+
+		# The item is still listed, without another company's stock entries, deliveries and invoices
+		make_restricted_user(self, ["Stock User"], "Company", "_Test Company 1")
+		row = execute({"from_date": "2026-11-01", "to_date": "2026-11-10", "item_group": ITEM_GROUP})[1][0]
+		self.assertEqual(row[0], ITEM)
+		self.assertEqual(row[7:10], [0, 0, 0])

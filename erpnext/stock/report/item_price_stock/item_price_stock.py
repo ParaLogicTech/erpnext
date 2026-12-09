@@ -3,6 +3,8 @@
 import frappe
 from frappe import _
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	columns, data = [], []
@@ -81,16 +83,27 @@ def get_data(filters, columns):
 
 
 def get_item_price_qty_data(filters):
-	conditions = ""
+	conditions = []
 	if filters.get("item_code"):
-		conditions += "where a.item_code=%(item_code)s"
+		conditions.append("a.item_code=%(item_code)s")
+
+	if match_conditions := get_report_match_conditions("Item Price", alias="a"):
+		conditions.append(match_conditions)
+
+	# Prices are still listed when the user can't see any of the item's warehouses
+	bin_conditions = ""
+	if match_conditions := get_report_match_conditions("Bin", alias="b"):
+		bin_conditions = f"and {match_conditions}"
 
 	item_results = frappe.db.sql("""select a.item_code, a.item_name, a.name as price_list_name,
 		a.brand as brand, b.warehouse as warehouse, b.actual_qty as actual_qty
 		from `tabItem Price` a left join `tabBin` b
-		ON a.item_code = b.item_code
+		ON a.item_code = b.item_code {bin_conditions}
 		{conditions}"""
-		.format(conditions=conditions), filters, as_dict=1)
+		.format(
+			conditions="where " + " and ".join(conditions) if conditions else "",
+			bin_conditions=bin_conditions,
+		), filters, as_dict=1)
 
 	price_list_names = list(set([item.price_list_name for item in item_results]))
 

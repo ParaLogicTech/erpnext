@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 class LCCostingReport:
 	def __init__(self, filters=None):
@@ -76,6 +78,9 @@ class LCCostingReport:
 
 		if self.filters.item_code:
 			conditions.append("lc_item.item_code = %(item_code)s")
+
+		if match_conditions := get_report_match_conditions("Landed Cost Voucher", alias="lc"):
+			conditions.append(match_conditions)
 
 		return "and {0}".format(" and ".join(conditions)) if conditions else ""
 
