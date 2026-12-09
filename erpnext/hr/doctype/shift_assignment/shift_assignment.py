@@ -34,13 +34,9 @@ class ShiftAssignment(Document):
 		if not self.name:
 			self.name = "New Shift Assignment"
 
-		condition = """and (end_date is null or %(start_date)s between start_date and end_date"""
-
+		condition = " and (end_date >= %(start_date)s or end_date is null)"
 		if self.end_date:
-			condition += """ or %(end_date)s between start_date and end_date
-				or start_date between %(start_date)s and %(end_date)s) """
-		else:
-			condition += " ) "
+			condition += " and start_date <= %(end_date)s"
 
 		if self.global_shift:
 			condition += " and global_shift = 1"
@@ -183,35 +179,35 @@ def get_employee_shift(employee, for_date=None, consider_default_shift=False, ne
 
 	if not shift_type_name and next_shift_direction:
 		MAX_DAYS = 366
-		if consider_default_shift and default_shift:
-			direction = -1 if next_shift_direction == "reverse" else +1
-			for i in range(MAX_DAYS):
-				date = for_date + timedelta(days=direction * (i + 1))
-				shift_details = get_employee_shift(employee, date, consider_default_shift, None)
-				if shift_details:
-					shift_type_name = shift_details.shift_type.name
-					for_date = date
-					break
-		else:
-			direction = "<" if next_shift_direction == "reverse" else ">"
-			sort_order = "desc" if next_shift_direction == "reverse" else "asc"
-			dates = frappe.db.get_all("Shift Assignment",
-				["start_date", "end_date"],
-				{"employee": employee, "start_date": (direction, for_date), "docstatus": "1", "status": "Active"},
-				as_list=True,
-				limit=MAX_DAYS, order_by="start_date " + sort_order)
+		direction = -1 if next_shift_direction == "reverse" else 1
+		dates = [for_date + timedelta(days=direction * (i + 1)) for i in range(MAX_DAYS)]
 
-			if dates:
-				for date in dates:
-					if date[1] and date[1] < for_date:
-						continue
-					shift_details = get_employee_shift(employee, date[0], consider_default_shift, None)
-					if shift_details:
-						shift_type_name = shift_details.shift_type.name
-						for_date = date[0]
-						break
+		# without a default shift, only days covered by the employee's own assignments can have a shift
+		if not (consider_default_shift and default_shift):
+			assignment_dates = get_employee_shift_assignment_dates(employee, min(dates), max(dates))
+			dates = [date for date in dates if any(
+				start_date <= date and (not end_date or date <= end_date)
+				for start_date, end_date in assignment_dates
+			)]
+
+		for date in dates:
+			shift_details = get_employee_shift(employee, date, consider_default_shift, None)
+			if shift_details:
+				shift_type_name = shift_details.shift_type.name
+				for_date = date
+				break
 
 	return get_shift_details(shift_type_name, for_date)
+
+
+def get_employee_shift_assignment_dates(employee, from_date, to_date):
+	return frappe.db.sql("""
+		select start_date, end_date
+		from `tabShift Assignment`
+		where docstatus = 1 and status = 'Active'
+			and employee = %(employee)s
+			and start_date <= %(to_date)s and (end_date >= %(from_date)s or end_date is null)
+	""", {"employee": employee, "from_date": from_date, "to_date": to_date})
 
 
 def get_employee_shift_assignment(employee, for_date, consider_global_shift=False):

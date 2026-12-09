@@ -18,6 +18,7 @@ class EmployeeBenefitApplication(Document):
 		self.validate_duplicate_on_payroll_period()
 		if not self.max_benefits:
 			self.max_benefits = get_max_benefits_remaining(self.employee, self.date, self.payroll_period)
+		self.set_totals()
 		if self.max_benefits and self.max_benefits > 0:
 			self.validate_max_benefit_for_component()
 			self.validate_prev_benefit_claim()
@@ -25,6 +26,17 @@ class EmployeeBenefitApplication(Document):
 				self.validate_remaining_benefit_amount()
 		else:
 			frappe.throw(_("As per your assigned Salary Structure you cannot apply for benefits").format(self.employee))
+
+	def set_totals(self):
+		self.total_amount = 0
+		self.pro_rata_dispensed_amount = 0
+		for d in self.employee_benefits:
+			if flt(d.amount) > 0:
+				self.total_amount += flt(d.amount)
+			if not cint(d.pay_against_benefit_claim):
+				self.pro_rata_dispensed_amount += flt(d.amount)
+
+		self.remaining_benefit = flt(self.max_benefits) - self.total_amount
 
 	def validate_prev_benefit_claim(self):
 		if self.employee_benefits:
@@ -131,7 +143,7 @@ def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payr
 	if max_benefits and max_benefits > 0:
 		have_depends_on_payment_days = False
 		per_day_amount_total = 0
-		payroll_period_days = get_payroll_period_days(on_date, on_date, employee)[0]
+		payroll_period_days = get_payroll_period_days(on_date, on_date, employee)[1]
 		payroll_period_obj = frappe.get_doc("Payroll Period", payroll_period)
 
 		# Get all salary slip flexi amount in the payroll period
@@ -148,7 +160,7 @@ def get_max_benefits_remaining(employee: str, on_date: str | datetime.date, payr
 					if salary_component.depends_on_payment_days == 1 and salary_component.pay_against_benefit_claim != 1:
 						have_depends_on_payment_days = True
 						benefit_amount = get_benefit_amount_based_on_pro_rata(sal_struct, salary_component.max_benefit_amount)
-						amount_per_day = benefit_amount / payroll_period_days
+						amount_per_day = benefit_amount / payroll_period_days if payroll_period_days else 0
 						per_day_amount_total += amount_per_day
 
 			# Then the sum multiply with the no of lwp in that period
@@ -234,7 +246,7 @@ def get_benefit_amount_based_on_pro_rata(sal_struct, component_max_benefit):
 				max_benefits_total += component.max_benefit_amount
 
 	if max_benefits_total > 0:
-		benefit_amount = sal_struct.max_benefits * component.max_benefit_amount / max_benefits_total
+		benefit_amount = sal_struct.max_benefits * component_max_benefit / max_benefits_total
 		if benefit_amount > component_max_benefit:
 			benefit_amount = component_max_benefit
 
