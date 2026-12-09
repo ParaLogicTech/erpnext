@@ -135,6 +135,14 @@ def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	return email
 
 
+def insert_record(doctype, **values):
+	"""Inserts the record as it is, without validations, for tests of reports that only read it. Returns its name."""
+	doc = frappe.get_doc({"doctype": doctype, **values})
+	doc.name = frappe.generate_hash(length=10)
+	doc.db_insert()
+	return doc.name
+
+
 def make_branch_dimension(test_class, branches=()):
 	"""Makes Branch an accounting dimension until the test class ends, so that GL Entries have a branch, and makes
 	the branches. Call it in setUpClass, before any test data: adding the dimension's fields commits."""

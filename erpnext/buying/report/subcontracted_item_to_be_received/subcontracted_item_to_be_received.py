@@ -4,6 +4,8 @@
 import frappe
 from frappe import _
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	if filters.from_date >= filters.to_date:
@@ -92,14 +94,20 @@ def get_data(data, filters):
 
 
 def get_po(filters):
-	record_filters = [
-			["is_subcontracted", "=", 1],
-			["supplier", "=", filters.supplier],
-			["transaction_date", "<=", filters.to_date],
-			["transaction_date", ">=", filters.from_date],
-			["docstatus", "=", 1],
-		]
-	return frappe.get_all("Purchase Order", filters=record_filters, fields=["name", "transaction_date", "supplier"])
+	conditions = ""
+	if match_conditions := get_report_match_conditions("Purchase Order"):
+		conditions = f"AND {match_conditions}"
+
+	return frappe.db.sql(f"""
+		SELECT name, transaction_date, supplier
+		FROM `tabPurchase Order`
+		WHERE is_subcontracted = 1
+			AND supplier = %(supplier)s
+			AND transaction_date BETWEEN %(from_date)s AND %(to_date)s
+			AND docstatus = 1
+			{conditions}
+		ORDER BY modified DESC
+	""", filters, as_dict=1)
 
 
 def get_purchase_order_item_supplied(po):

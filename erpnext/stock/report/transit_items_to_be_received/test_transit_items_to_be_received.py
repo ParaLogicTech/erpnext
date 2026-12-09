@@ -5,7 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from erpnext.stock.report.transit_items_to_be_received.transit_items_to_be_received import execute
-from erpnext.tests.utils import make_restricted_user
+from erpnext.tests.utils import insert_record, make_restricted_user
 
 
 class TestTransitItemsToBeReceived(FrappeTestCase):
@@ -24,8 +24,7 @@ class TestTransitItemsToBeReceived(FrappeTestCase):
 
 
 def make_transfer(to_warehouse):
-	# Inserted as it is: the report only reads it
-	entry = insert(
+	entry = insert_record(
 		"Stock Entry",
 		company="_Test Company",
 		purpose="Send to Warehouse",
@@ -34,7 +33,7 @@ def make_transfer(to_warehouse):
 		posting_date="2045-06-15",
 		to_warehouse=to_warehouse,
 	)
-	insert(
+	insert_record(
 		"Stock Entry Detail",
 		parent=entry,
 		parenttype="Stock Entry",
@@ -50,13 +49,6 @@ def make_transfer(to_warehouse):
 		conversion_factor=1,
 	)
 	return entry
-
-
-def insert(doctype, **values):
-	doc = frappe.get_doc({"doctype": doctype, **values})
-	doc.name = frappe.generate_hash(length=10)
-	doc.db_insert()
-	return doc.name
 
 
 def run_report():

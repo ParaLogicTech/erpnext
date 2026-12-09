@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	columns = get_columns(filters)
@@ -160,6 +162,10 @@ def get_conditions(filters, doctype):
 
 	if filters.get("to_date"):
 		conditions += " AND par.transaction_date<=%s" % frappe.db.escape(filters.get("to_date"))
+
+	if match_conditions := get_report_match_conditions(doctype, alias="par"):
+		conditions += f" AND {match_conditions}"
+
 	return conditions
 
 
