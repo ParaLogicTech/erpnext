@@ -16,7 +16,6 @@ from erpnext.controllers.selling_controller import SellingController
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
 	make_bundled_item_list,
-	validate_bundled_item_list,
 )
 from erpnext.stock.doctype.serial_no.serial_no import get_delivery_note_serial_no
 
@@ -49,9 +48,6 @@ class DeliveryNote(SellingController):
 
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import validate_inter_company_party
 		validate_inter_company_party(self.doctype, self.customer, self.company, self.inter_company_reference)
-
-		make_bundled_item_list(self)
-		validate_bundled_item_list(self)
 
 		self.validate_with_previous_doc()
 

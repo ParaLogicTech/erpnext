@@ -668,8 +668,9 @@ $.extend(erpnext.manufacturing, {
 		let pending_qty_with_allowance = 0;
 
 		if (doc.skip_transfer) {
-			pending_qty = flt(doc.producible_qty) - flt(doc.produced_qty);
-			pending_qty_with_allowance = producible_qty_with_allowance - flt(doc.produced_qty);
+			let produced_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
+			pending_qty = flt(doc.producible_qty) - produced_qty;
+			pending_qty_with_allowance = producible_qty_with_allowance - produced_qty;
 		} else {
 			if (purpose == "Material Transfer for Manufacture") {
 				pending_qty = flt(doc.producible_qty) - flt(doc.material_transferred_for_manufacturing);
@@ -736,7 +737,8 @@ $.extend(erpnext.manufacturing, {
 	},
 
 	get_subcontractable_qty: function(doc) {
-		let production_completed_qty = Math.max(flt(doc.produced_qty), flt(doc.material_transferred_for_manufacturing));
+		let produced_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
+		let production_completed_qty = Math.max(produced_qty, flt(doc.material_transferred_for_manufacturing));
 		let subcontractable_qty = flt(doc.producible_qty) - production_completed_qty;
 		return flt(subcontractable_qty, erpnext.manufacturing.get_work_order_precision());
 	},
@@ -1096,10 +1098,11 @@ $.extend(erpnext.manufacturing, {
 			return false;
 		}
 
+		let produced_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
 		if (doc.skip_transfer) {
-			return flt(doc.produced_qty) < flt(doc.producible_qty);
+			return produced_qty < flt(doc.producible_qty);
 		} else {
-			return flt(doc.produced_qty) + flt(doc.process_loss_qty) < flt(doc.material_transferred_for_manufacturing);
+			return produced_qty < flt(doc.material_transferred_for_manufacturing);
 		}
 	},
 

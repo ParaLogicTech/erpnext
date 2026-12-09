@@ -425,16 +425,6 @@ class WorkOrder(StatusUpdaterERP):
 		operations = self.get_work_order_operations(bom_list)
 		self.set("operations", operations)
 
-		if self.use_multi_level_bom and self.get("operations") and self.get("items"):
-			raw_material_operations = [d.operation for d in self.get("items")]
-			operations = [d.operation for d in self.get("operations")]
-
-			for operation in raw_material_operations:
-				if operation not in operations:
-					self.append("operations", {
-						"operation": operation,
-					})
-
 		# Additional costs
 		additional_costs = get_bom_additional_costs(self.bom_no, self.use_multi_level_bom)
 		self.set("additional_costs", additional_costs)
@@ -485,8 +475,6 @@ class WorkOrder(StatusUpdaterERP):
 			for d in operation_data:
 				operation_data_map.setdefault(d.operation_id, d)
 
-		min_production_qty = flt(self.get_min_qty(self.producible_qty), self.precision("qty"))
-
 		for i, d in enumerate(self.operations):
 			# set operation status
 			d.completed_qty = flt(operation_data_map.get(d.name, {}).get("completed_qty"))
@@ -498,6 +486,8 @@ class WorkOrder(StatusUpdaterERP):
 				d.previous_loss_qty = sum([op.process_loss_qty for op in self.operations[0:i]])
 
 			completed_qty = flt(d.completed_qty + d.process_loss_qty, self.precision("qty"))
+			producible_without_previous_loss = flt(self.producible_qty) - flt(d.previous_loss_qty)
+			min_production_qty = flt(self.get_min_qty(producible_without_previous_loss), self.precision("qty"))
 
 			if self.status == "Stopped" and completed_qty > 0:
 				d.status = "Completed"
@@ -794,33 +784,49 @@ class WorkOrder(StatusUpdaterERP):
 			else:
 				self.actual_end_date = None
 
-			if not self.actual_start_date and self.subcontract_order_qty:
+			if self.subcontract_order_qty:
+				# Sent rows link to the Purchase Order line through its supplied raw material row; rows added
+				# by hand may not, so those match by item
 				send_to_subcontractor_date = frappe.db.sql("""
 					select min(ste.posting_date)
 					from `tabPurchase Order Item` po_item
 					inner join `tabStock Entry` ste on ste.purchase_order = po_item.parent
 					inner join `tabStock Entry Detail` ste_item on ste_item.parent = ste.name
+					left join `tabPurchase Order Item Supplied` supplied on supplied.name = ste_item.purchase_order_item
 					where ste.docstatus = 1 and po_item.docstatus = 1 and ste.purpose = 'Send to Subcontractor'
-						and po_item.work_order = %s and ste_item.subcontracted_item = %s
-				""", (self.name, self.production_item))
+						and po_item.work_order = %(work_order)s
+						and (supplied.reference_name = po_item.name
+							or (supplied.name is null and ste_item.subcontracted_item = po_item.item_code))
+				""", {"work_order": self.name})
 
+				send_to_subcontractor_date = send_to_subcontractor_date[0][0] if send_to_subcontractor_date else None
 				if send_to_subcontractor_date:
-					self.actual_start_date = send_to_subcontractor_date[0][0]
+					self.actual_start_date = min(getdate(self.actual_start_date), send_to_subcontractor_date) \
+						if self.actual_start_date else send_to_subcontractor_date
 
-			if (not self.actual_end_date
-				and self.subcontract_order_qty
-				and self.production_status == "Produced"
+			# Finished once subcontracting is received and nothing is left to produce in house
+			if (self.subcontract_order_qty
 				and self.subcontracting_status == "Received"
+				and self.production_status in ("Produced", "Not Applicable")
 			):
-				purchase_receipt_date = frappe.db.sql("""
-					select max(pr.posting_date)
-					from `tabPurchase Receipt Item` pr_item
-					inner join `tabPurchase Receipt` pr on pr.name = pr_item.parent
-					where pr.docstatus = 1 and pr_item.work_order = %s
-				""", self.name)
+				receipt_date = frappe.db.sql("""
+					select max(posting_date) from (
+						select pr.posting_date
+						from `tabPurchase Receipt Item` pr_item
+						inner join `tabPurchase Receipt` pr on pr.name = pr_item.parent
+						where pr.docstatus = 1 and pr_item.work_order = %(work_order)s
+						union all
+						select pi.posting_date
+						from `tabPurchase Invoice Item` pi_item
+						inner join `tabPurchase Invoice` pi on pi.name = pi_item.parent
+						where pi.docstatus = 1 and pi.update_stock = 1 and pi_item.work_order = %(work_order)s
+					) receipts
+				""", {"work_order": self.name})
+				receipt_date = receipt_date[0][0] if receipt_date else None
 
-				if purchase_receipt_date:
-					self.actual_end_date = purchase_receipt_date[0][0]
+				if receipt_date:
+					self.actual_end_date = max(getdate(self.actual_end_date), receipt_date) if self.actual_end_date \
+						else receipt_date
 
 		if update:
 			self.db_set({
@@ -955,6 +961,14 @@ class WorkOrder(StatusUpdaterERP):
 				frappe.get_desk_link("Work Order", self.name),
 			), StockOverProductionError)
 
+		if produced_qty > max_production_qty:
+			frappe.throw(_("Production Completion Qty {0} {1} cannot be greater than maximum quantity {2} {1} in {3}").format(
+				frappe.bold(frappe.format(produced_qty, df=self.meta.get_field("produced_qty"))),
+				self.stock_uom,
+				frappe.bold(frappe.format(max_production_qty)),
+				frappe.get_desk_link("Work Order", self.name),
+			), StockOverProductionError)
+
 	def validate_overpacking(self, from_doctype=None):
 		max_qty = flt(self.get_qty_with_allowance(self.qty), self.precision("qty"))
 		for fieldname in ["packed_qty", "rejected_qty", "reconciled_qty"]:
@@ -1011,7 +1025,7 @@ class WorkOrder(StatusUpdaterERP):
 
 	def get_production_balance_qty(self):
 		if self.skip_transfer:
-			return max(flt(self.producible_qty) - flt(self.produced_qty), 0)
+			return max(flt(self.producible_qty) - flt(self.produced_qty) - flt(self.process_loss_qty), 0)
 		else:
 			material_remaining = flt(self.material_transferred_for_manufacturing) - flt(self.produced_qty) - flt(self.process_loss_qty)
 			return max(material_remaining, 0)
@@ -1023,7 +1037,7 @@ class WorkOrder(StatusUpdaterERP):
 		return get_subcontractable_qty(
 			self.producible_qty,
 			self.material_transferred_for_manufacturing,
-			self.produced_qty,
+			flt(self.produced_qty) + flt(self.process_loss_qty),
 		)
 
 	def set_status(self, status=None, update=False, update_modified=True):
@@ -1144,19 +1158,6 @@ class WorkOrder(StatusUpdaterERP):
 			"subcontracting_status": "Not Applicable",
 			"packing_status": "Not Applicable",
 		})
-
-	def get_holidays(self, workstation):
-		holiday_list = frappe.db.get_value("Workstation", workstation, "holiday_list")
-
-		holidays = {}
-
-		if holiday_list not in holidays:
-			holiday_list_days = [getdate(d[0]) for d in frappe.get_all("Holiday", fields=["holiday_date"],
-				filters={"parent": holiday_list}, order_by="holiday_date", limit_page_length=0, as_list=1)]
-
-			holidays[holiday_list] = holiday_list_days
-
-		return holidays[holiday_list]
 
 	def get_required_items_dict(self):
 		item_dict = {}
@@ -1890,11 +1891,12 @@ def get_subcontractable_qty(producible_qty, material_transferred_for_manufacturi
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None, for_qty: float | None = None):
 	for_qty = for_qty or json.loads(target_doc).get("for_qty")
-	max_finished_goods_qty = frappe.db.get_value("Work Order", source_name, "qty")
+	# Required items are for the qty made in house, not what's subcontracted
+	producible_qty = flt(frappe.db.get_value("Work Order", source_name, "producible_qty"))
 
 	def update_item_quantity(source, target, source_parent, target_parent):
 		pending_to_issue = flt(source.required_qty) - flt(source.transferred_qty)
-		desire_to_transfer = flt(source.required_qty) / max_finished_goods_qty * flt(for_qty)
+		desire_to_transfer = flt(source.required_qty) / producible_qty * flt(for_qty) if producible_qty else 0
 
 		qty = 0
 		if desire_to_transfer <= pending_to_issue:
@@ -2044,6 +2046,8 @@ def make_packing_slip(work_orders: str | list, package_type: str | None = None, 
 			target_doc.company = wo_doc.company
 		if wo_doc.customer and not target_doc.customer:
 			target_doc.customer = wo_doc.customer
+		if wo_doc.project and not target_doc.get("project"):
+			target_doc.project = wo_doc.project
 		if wo_doc.fg_warehouse and not target_doc.target_warehouse:
 			target_doc.target_warehouse = wo_doc.fg_warehouse
 		if target_doc.meta.has_field("cost_center") and wo_doc.get("cost_center") and not target_doc.get("cost_center"):

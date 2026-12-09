@@ -151,6 +151,8 @@ class JobCard(Document):
 		if not material_transfer_required and not self.material_consumption_required:
 			return
 
+		# Required items are for the qty made in house, not what's subcontracted
+		producible_qty = flt(doc.get_producible_qty())
 		for d in doc.required_items:
 			if material_transfer_required and not d.operation and not d.skip_transfer_for_manufacture:
 				frappe.throw(_("Row {0}: Operation is not set against Raw Material {1} in {2}").format(
@@ -165,7 +167,7 @@ class JobCard(Document):
 					"item_name": d.item_name,
 					"description": d.description,
 					"source_warehouse": d.source_warehouse,
-					"required_qty": (d.required_qty * flt(self.for_quantity)) / doc.qty,
+					"required_qty": d.required_qty * flt(self.for_quantity) / producible_qty if producible_qty else 0,
 					"uom": d.uom,
 				})
 

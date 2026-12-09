@@ -20,7 +20,6 @@ from erpnext.selling.doctype.customer.customer import check_credit_limit
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
 	make_bundled_item_list,
-	validate_bundled_item_list,
 )
 from erpnext.stock.get_item_details import get_default_bom
 from erpnext.stock.stock_balance import get_reserved_qty, update_bin_qty
@@ -61,9 +60,6 @@ class SalesOrder(SellingController):
 		self.validate_coupon_code()
 
 		validate_inter_company_party(self.doctype, self.customer, self.company, self.inter_company_reference)
-
-		make_bundled_item_list(self)
-		validate_bundled_item_list(self)
 
 		self.validate_with_previous_doc()
 

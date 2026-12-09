@@ -282,6 +282,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		}
 
 		let qty_with_allowance = erpnext.manufacturing.get_qty_with_allowance(doc.producible_qty, doc);
+		let produced_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
 
 		// Start Button
 		const show_start_btn = (
@@ -315,14 +316,14 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		let show_finish_button = (
 			erpnext.manufacturing.has_stock_entry_permission()
 			&& (
-				(doc.skip_transfer && flt(doc.produced_qty) < qty_with_allowance)
-				|| (!doc.skip_transfer && flt(doc.produced_qty) + flt(doc.process_loss_qty) < flt(doc.material_transferred_for_manufacturing))
+				(doc.skip_transfer && produced_qty < qty_with_allowance)
+				|| (!doc.skip_transfer && produced_qty < flt(doc.material_transferred_for_manufacturing))
 			)
 		);
 
 		let finish_button_primary = (
-			(doc.skip_transfer && flt(doc.produced_qty) < flt(doc.producible_qty))
-			|| (!doc.skip_transfer && flt(doc.material_transferred_for_manufacturing) > flt(doc.produced_qty) + flt(doc.process_loss_qty))
+			(doc.skip_transfer && produced_qty < flt(doc.producible_qty))
+			|| (!doc.skip_transfer && flt(doc.material_transferred_for_manufacturing) > produced_qty)
 		);
 
 		if (show_finish_button) {
@@ -340,7 +341,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			erpnext.manufacturing.has_stock_entry_permission()
 			&& !doc.skip_transfer
 			&& doc.allow_material_consumption
-			&& flt(doc.produced_qty) + flt(doc.process_loss_qty) < flt(doc.material_transferred_for_manufacturing)
+			&& produced_qty < flt(doc.material_transferred_for_manufacturing)
 			&& (doc.required_items || []).some(d => flt(d.consumed_qty) < flt(d.required_qty))
 		);
 

@@ -73,6 +73,7 @@ class PackingSlip(TransactionController):
 		self.validate_purchase_order()
 		self.validate_source_packing_slips()
 		self.validate_sales_orders()
+		self.validate_work_orders()
 		self.validate_unpack_against()
 		self.validate_with_previous_doc()
 		self.validate_customer()
@@ -453,11 +454,11 @@ class PackingSlip(TransactionController):
 		for d in self.get("items"):
 			if d.get("source_packing_slip"):
 				if d.source_packing_slip == self.name:
-					frappe.throw(_("Row #{0}: Source Packing Slip cannot be the same as the Target Packing Slip"))
+					frappe.throw(_("Row #{0}: Source Packing Slip cannot be the same as the Target Packing Slip").format(d.idx))
 
 				packing_slip = get_packing_slip_details(d.source_packing_slip)
 				if not packing_slip:
-					frappe.throw(_("Row #{0}: Packing Slip {1} does not exist").format(d.source_packing_slip))
+					frappe.throw(_("Row #{0}: Packing Slip {1} does not exist").format(d.idx, d.source_packing_slip))
 
 				if packing_slip.docstatus == 0:
 					frappe.throw(_("Row #{0}: Source {1} is in draft").format(
@@ -511,11 +512,16 @@ class PackingSlip(TransactionController):
 				if not d.packing_slip_item:
 					frappe.throw(_("Row #{0}: Missing Source Packing Slip Row Reference").format(d.idx))
 
-				packing_slip_item = frappe.db.get_value("Packing Slip Item", d.packing_slip_item,
-					["qty", "net_weight", "tare_weight", "gross_weight"], as_dict=1)
+				packing_slip_item = frappe.db.get_value("Packing Slip Item", d.packing_slip_item, [
+					"qty", "net_weight", "tare_weight", "gross_weight",
+					"work_order", "sales_order", "sales_order_item",
+				], as_dict=1)
 
 				if not packing_slip_item:
 					frappe.throw(_("Row #{0}: Invalid Source Packing Slip Row Reference").format(d.idx))
+
+				self.validate_order_references_with_source_row(d, packing_slip_item,
+					_("Source {0}").format(frappe.get_desk_link("Packing Slip", packing_slip.name)))
 
 				if self.is_unpack:
 					packing_slip_item.qty *= -1
@@ -662,11 +668,16 @@ class PackingSlip(TransactionController):
 			if not d.get("unpack_against_row"):
 				frappe.throw(_("Row #{0}: Missing Unpack Against Row Reference").format(d.idx))
 
-			unpacked_against_row = frappe.db.get_value("Packing Slip Item", d.unpack_against_row,
-				["qty", "net_weight", "tare_weight", "gross_weight"], as_dict=1)
+			unpacked_against_row = frappe.db.get_value("Packing Slip Item", d.unpack_against_row, [
+				"qty", "net_weight", "tare_weight", "gross_weight",
+				"work_order", "sales_order", "sales_order_item",
+			], as_dict=1)
 
 			if not unpacked_against_row:
 				frappe.throw(_("Row #{0}: Invalid Unpack Against Row Reference").format(d.idx))
+
+			self.validate_order_references_with_source_row(d, unpacked_against_row,
+				_("Unpack Against {0}").format(frappe.get_desk_link("Packing Slip", unpack_against.name)))
 
 			unpacked_against_row.qty *= -1
 			unpacked_against_row.net_weight *= -1
@@ -699,9 +710,22 @@ class PackingSlip(TransactionController):
 			# 		frappe.bold(frappe.format(unpacked_against_row.gross_weight))
 			# 	))
 
+	def validate_order_references_with_source_row(self, row, source_row, source_label):
+		# Rows taken from another Packing Slip keep its orders. Once the source is reassigned, its Sales Order differs
+		# from the Work Order's, so these rows are compared with the source row and not with the Work Order.
+		for fieldname in ("work_order", "sales_order", "sales_order_item"):
+			if cstr(row.get(fieldname)) != cstr(source_row.get(fieldname)):
+				frappe.throw(_("Row #{0}: {1} does not match with {2}").format(
+					row.idx, row.meta.get_label(fieldname), source_label,
+				))
+
 	def validate_work_orders(self):
+		# Nested and unpacked rows are checked against their source row instead
+		if self.get("is_unpack"):
+			return
+
 		for d in self.get("items"):
-			if d.get("work_order"):
+			if d.get("work_order") and not d.get("source_packing_slip"):
 				work_order_details = frappe.db.get_value("Work Order", d.work_order, [
 					"name", "docstatus",
 					"production_item", "project", "customer",
