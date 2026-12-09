@@ -1087,7 +1087,7 @@ def get_bom_additional_costs(bom_no, use_multi_level_bom=0):
 					continue
 
 				child_bom_doc = frappe.get_doc("BOM", item.bom_no)
-				explode(child_bom_doc, item.stock_qty / parent_bom_doc.quantity)
+				explode(child_bom_doc, flt(required_qty) * flt(item.stock_qty) / flt(parent_bom_doc.quantity))
 
 		for cost in parent_bom_doc.get("additional_costs"):
 			additional_costs.append(frappe._dict({
