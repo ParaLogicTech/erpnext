@@ -85,6 +85,9 @@ class TestShiftType(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls.employee = make_employee("test_shift_type_rules@example.com")
+		cls.auto_employee = make_employee("test_shift_type_auto@example.com")
+		cls.default_employee = make_employee("test_shift_type_default@example.com")
 		cls.shift = make_shift_type(
 			"_Test Attendance Rules Shift", "09:00:00", "17:00:00",
 			enable_entry_grace_period=1, late_entry_grace_period=15,
@@ -92,9 +95,6 @@ class TestShiftType(FrappeTestCase):
 			half_day_if_late_minutes=60, half_day_if_exit_minutes=60,
 			working_hours_threshold_for_half_day=6, working_hours_threshold_for_absent=3,
 		)
-		cls.employee = make_employee("test_shift_type_rules@example.com")
-		cls.auto_employee = make_employee("test_shift_type_auto@example.com")
-		cls.default_employee = make_employee("test_shift_type_default@example.com")
 
 	def setUp(self):
 		frappe.db.savepoint("before_test_shift_type")

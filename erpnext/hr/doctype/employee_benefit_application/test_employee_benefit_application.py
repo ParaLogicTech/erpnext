@@ -45,6 +45,8 @@ class TestEmployeeBenefitApplication(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls.employee = make_employee("test_benefit_application@example.com")
+		cls.employee_without_structure = make_employee("test_benefit_no_structure@example.com")
 		cls.company = erpnext.get_default_company()
 		make_flexi_component(MEAL, "_TFM", 60000, depends_on_payment_days=1)
 		make_flexi_component(FUEL, "_TFF", 40000, depends_on_payment_days=0)
@@ -75,8 +77,6 @@ class TestEmployeeBenefitApplication(FrappeTestCase):
 		if not frappe.db.exists("Leave Type", LWP):
 			frappe.get_doc({"doctype": "Leave Type", "leave_type_name": LWP, "is_lwp": 1}).insert()
 
-		cls.employee = make_employee("test_benefit_application@example.com")
-		cls.employee_without_structure = make_employee("test_benefit_no_structure@example.com")
 		frappe.db.set_value("Employee", cls.employee, "holiday_list", make_shift_holiday_list())
 
 		if not frappe.db.exists("Salary Structure Assignment", {"employee": cls.employee, "docstatus": 1}):

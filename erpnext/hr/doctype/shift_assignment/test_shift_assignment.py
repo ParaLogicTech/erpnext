@@ -94,12 +94,12 @@ class TestEmployeeShift(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls.employee = make_employee("test_shift_lookup@example.com")
+		cls.default_employee = make_employee("test_shift_lookup_default@example.com")
 		cls.day_shift = make_shift_type("_Test Lookup Day Shift", "09:00:00", "17:00:00").name
 		cls.night_shift = make_shift_type("_Test Lookup Night Shift", "22:00:00", "06:00:00").name
 		cls.wide_shift = make_shift_type("_Test Lookup Wide Shift", "09:00:00", "17:00:00",
 			begin_check_in_before_shift_start_time=1080, allow_check_out_after_shift_end_time=720).name
-		cls.employee = make_employee("test_shift_lookup@example.com")
-		cls.default_employee = make_employee("test_shift_lookup_default@example.com")
 
 	def setUp(self):
 		frappe.db.savepoint("before_test_employee_shift")
@@ -194,9 +194,9 @@ class TestShiftAssignmentValidation(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		cls.shift = make_shift_type("_Test Lookup Day Shift", "09:00:00", "17:00:00").name
 		cls.employee = make_employee("test_shift_overlap@example.com")
 		cls.other_employee = make_employee("test_shift_overlap_other@example.com")
+		cls.shift = make_shift_type("_Test Lookup Day Shift", "09:00:00", "17:00:00").name
 
 	def setUp(self):
 		frappe.db.savepoint("before_test_shift_assignment_validation")

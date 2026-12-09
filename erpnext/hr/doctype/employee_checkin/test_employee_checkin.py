@@ -123,10 +123,10 @@ class TestEmployeeCheckinShift(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls.employee = make_employee("test_checkin_shift@example.com")
 		cls.shift = make_shift_type("_Test Checkin Shift", "09:00:00", "17:00:00").name
 		cls.strict_shift = make_shift_type("_Test Checkin Strict Shift", "09:00:00", "17:00:00",
 			determine_check_in_and_check_out="Strictly based on Log Type in Employee Checkin").name
-		cls.employee = make_employee("test_checkin_shift@example.com")
 
 	def setUp(self):
 		frappe.db.savepoint("before_test_employee_checkin_shift")
