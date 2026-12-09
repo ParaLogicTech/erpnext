@@ -425,16 +425,6 @@ class WorkOrder(StatusUpdaterERP):
 		operations = self.get_work_order_operations(bom_list)
 		self.set("operations", operations)
 
-		if self.use_multi_level_bom and self.get("operations") and self.get("items"):
-			raw_material_operations = [d.operation for d in self.get("items")]
-			operations = [d.operation for d in self.get("operations")]
-
-			for operation in raw_material_operations:
-				if operation not in operations:
-					self.append("operations", {
-						"operation": operation,
-					})
-
 		# Additional costs
 		additional_costs = get_bom_additional_costs(self.bom_no, self.use_multi_level_bom)
 		self.set("additional_costs", additional_costs)
