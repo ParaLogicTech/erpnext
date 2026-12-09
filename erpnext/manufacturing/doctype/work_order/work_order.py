@@ -797,20 +797,29 @@ class WorkOrder(StatusUpdaterERP):
 				if send_to_subcontractor_date:
 					self.actual_start_date = send_to_subcontractor_date[0][0]
 
-			if (not self.actual_end_date
-				and self.subcontract_order_qty
-				and self.production_status == "Produced"
+			# Finished once subcontracting is received and nothing is left to produce in house
+			if (self.subcontract_order_qty
 				and self.subcontracting_status == "Received"
+				and self.production_status in ("Produced", "Not Applicable")
 			):
-				purchase_receipt_date = frappe.db.sql("""
-					select max(pr.posting_date)
-					from `tabPurchase Receipt Item` pr_item
-					inner join `tabPurchase Receipt` pr on pr.name = pr_item.parent
-					where pr.docstatus = 1 and pr_item.work_order = %s
-				""", self.name)
+				receipt_date = frappe.db.sql("""
+					select max(posting_date) from (
+						select pr.posting_date
+						from `tabPurchase Receipt Item` pr_item
+						inner join `tabPurchase Receipt` pr on pr.name = pr_item.parent
+						where pr.docstatus = 1 and pr_item.work_order = %(work_order)s
+						union all
+						select pi.posting_date
+						from `tabPurchase Invoice Item` pi_item
+						inner join `tabPurchase Invoice` pi on pi.name = pi_item.parent
+						where pi.docstatus = 1 and pi.update_stock = 1 and pi_item.work_order = %(work_order)s
+					) receipts
+				""", {"work_order": self.name})
+				receipt_date = receipt_date[0][0] if receipt_date else None
 
-				if purchase_receipt_date:
-					self.actual_end_date = purchase_receipt_date[0][0]
+				if receipt_date:
+					self.actual_end_date = max(getdate(self.actual_end_date), receipt_date) if self.actual_end_date \
+						else receipt_date
 
 		if update:
 			self.db_set({
