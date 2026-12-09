@@ -785,14 +785,19 @@ class WorkOrder(StatusUpdaterERP):
 				self.actual_end_date = None
 
 			if not self.actual_start_date and self.subcontract_order_qty:
+				# Sent rows link to the Purchase Order line through its supplied raw material row; rows added
+				# by hand may not, so those match by item
 				send_to_subcontractor_date = frappe.db.sql("""
 					select min(ste.posting_date)
 					from `tabPurchase Order Item` po_item
 					inner join `tabStock Entry` ste on ste.purchase_order = po_item.parent
 					inner join `tabStock Entry Detail` ste_item on ste_item.parent = ste.name
+					left join `tabPurchase Order Item Supplied` supplied on supplied.name = ste_item.purchase_order_item
 					where ste.docstatus = 1 and po_item.docstatus = 1 and ste.purpose = 'Send to Subcontractor'
-						and po_item.work_order = %s and ste_item.subcontracted_item = %s
-				""", (self.name, self.production_item))
+						and po_item.work_order = %(work_order)s
+						and (supplied.reference_name = po_item.name
+							or (supplied.name is null and ste_item.subcontracted_item = po_item.item_code))
+				""", {"work_order": self.name})
 
 				if send_to_subcontractor_date:
 					self.actual_start_date = send_to_subcontractor_date[0][0]

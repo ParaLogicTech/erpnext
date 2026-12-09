@@ -840,6 +840,22 @@ class TestWorkOrderActions(FrappeTestCase):
 		wo.reload()
 		self.assertEqual(wo.subcontracting_status, "Received")
 
+	def test_subcontracting_start_date_per_purchase_order_line(self):
+		work_orders = [make_packed_test_work_order(5) for i in range(2)]
+		po = make_subcontract_order(work_orders, 5)
+		self.assertEqual([d.work_order for d in po.items], [wo.name for wo in work_orders])
+
+		# raw materials sent for the first line only
+		first_line_rm_rows = [d.name for d in po.supplied_items if d.reference_name == po.items[0].name]
+		send_to_subcontractor(po, "2026-01-05", supplied_rows=first_line_rm_rows)
+		self.assertEqual([str(frappe.db.get_value("Work Order", wo.name, "actual_start_date")) for wo in work_orders],
+			["2026-01-05", "None"])
+
+		# a row added by hand without the supplied row counts for every line of that item
+		send_to_subcontractor(po, "2026-01-07", unlink_rows=True)
+		self.assertEqual([str(frappe.db.get_value("Work Order", wo.name, "actual_start_date")) for wo in work_orders],
+			["2026-01-05", "2026-01-07"])
+
 	def test_auto_submitted_stock_entries(self):
 		self.addCleanup(frappe.clear_document_cache, "Manufacturing Settings", "Manufacturing Settings")
 		frappe.db.set_single_value("Manufacturing Settings", "auto_submit_material_transfer_entry", 1)
@@ -936,24 +952,30 @@ def make_packed_test_work_order(qty, produced_qty=0):
 	return wo
 
 
-def make_subcontract_order(wo, qty):
-	frappe.db.set_value("Item", wo.production_item, "is_sub_contracted_item", 1)
-	po = make_purchase_order([wo.name], supplier="_Test Supplier")
+def make_subcontract_order(work_orders, qty):
+	work_orders = work_orders if isinstance(work_orders, list) else [work_orders]
+	frappe.db.set_value("Item", work_orders[0].production_item, "is_sub_contracted_item", 1)
+	po = make_purchase_order([wo.name for wo in work_orders], supplier="_Test Supplier")
 	po.company = "_Test Company"
 	po.supplier_warehouse = "_Test Warehouse 2 - _TC"
-	po.items[0].qty = qty
-	po.items[0].rate = 50
+	for d in po.items:
+		d.qty = qty
+		d.rate = 50
 	po.insert()
 	po.submit()
 	return po
 
 
-def send_to_subcontractor(po, posting_date):
+def send_to_subcontractor(po, posting_date, supplied_rows=None, unlink_rows=False):
 	se = frappe.get_doc(make_rm_stock_entry(po.name))
 	se.set_posting_time = 1
 	se.posting_date = posting_date
+	if supplied_rows:
+		se.items = [d for d in se.items if d.purchase_order_item in supplied_rows]
 	for d in se.items:
 		d.s_warehouse = WIP_WAREHOUSE
+		if unlink_rows:
+			d.purchase_order_item = None
 	se.insert()
 	se.submit()
 
