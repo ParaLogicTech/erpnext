@@ -79,7 +79,6 @@ def import_coa(file_name: str, company: str):
 
 	# create accounts
 	file_doc, extension = get_file(file_name)
-	validate_accounts(file_doc, extension)
 
 	if extension == "csv":
 		data = generate_data_from_csv(file_doc)
@@ -87,7 +86,7 @@ def import_coa(file_name: str, company: str):
 		data = generate_data_from_excel(file_doc, extension)
 
 	validate_columns(data)
-
+	validate_accounts(file_doc, extension)
 	validate_company(company)
 
 	unset_existing_data(company)
@@ -125,23 +124,10 @@ def generate_data_from_csv(file_doc, as_dict=False):
 
 	file_path = file_doc.get_full_path()
 
-	data = []
 	with open(file_path) as in_file:
-		csv_reader = list(csv.reader(in_file))
-		headers = csv_reader[0]
-		del csv_reader[0]  # delete top row and headers row
+		rows = list(csv.reader(in_file))
 
-		for row in csv_reader:
-			if as_dict:
-				data.append({frappe.scrub(header): row[index] for index, header in enumerate(headers)})
-			else:
-				if not row[1] and len(row) > 1:
-					row[1] = row[0]
-					row[3] = row[2]
-				data.append(row)
-
-	# convert csv data
-	return data
+	return get_data_from_rows(rows, as_dict)
 
 
 def generate_data_from_excel(file_doc, extension, as_dict=False):
@@ -152,14 +138,26 @@ def generate_data_from_excel(file_doc, extension, as_dict=False):
 	elif extension == "xls":
 		rows = read_xls_file_from_attached_file(content)
 
-	data = []
-	headers = rows[0]
-	del rows[0]
+	return get_data_from_rows(rows, as_dict)
 
-	for row in rows:
+
+def get_data_from_rows(rows, as_dict=False):
+	if not rows:
+		return []
+
+	headers = rows[0]
+	data = []
+	for row in rows[1:]:
+		if not any(cstr(cell).strip() for cell in row):
+			continue
+
+		# spreadsheets leave out empty cells at the end of a row
+		row = list(row) + [""] * (len(headers) - len(row))
+
 		if as_dict:
 			data.append({frappe.scrub(header): row[index] for index, header in enumerate(headers)})
 		else:
+			# a root account is its own parent
 			if not row[1]:
 				row[1] = row[0]
 				row[3] = row[2]
@@ -355,14 +353,14 @@ def get_template(template_type, company):
 
 	if template_type == "Blank Template":
 		for root_type in get_root_types():
-			writer.writerow(["", "", "", "", 1, "", root_type])
+			writer.writerow(["", "", "", "", 1, "", root_type, ""])
 
 		for account in get_mandatory_group_accounts():
-			writer.writerow(["", "", "", "", 1, account, "Asset"])
+			writer.writerow(["", "", "", "", 1, account, "Asset", ""])
 
 		for account_type in get_mandatory_account_types():
 			writer.writerow(
-				["", "", "", "", 0, account_type.get("account_type"), account_type.get("root_type")],
+				["", "", "", "", 0, account_type.get("account_type"), account_type.get("root_type"), ""],
 			)
 	else:
 		writer = get_sample_template(writer, company)
