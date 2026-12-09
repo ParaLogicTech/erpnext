@@ -726,3 +726,131 @@ def allocate_leaves(employee, leave_period, leave_type, new_leaves_allocated, el
 def set_default_holiday_list(company, holiday_list):
 	frappe.db.set_value("Company", company, "default_holiday_list", holiday_list)
 	frappe.clear_document_cache("Company", company)
+
+
+LEAVE_DAYS_USER = "test_leave_days@example.com"
+
+
+class TestLeaveDays(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		from erpnext.hr.doctype.employee.test_employee import make_employee
+
+		cls.employee = make_employee(LEAVE_DAYS_USER, company="_Test Company")
+		cls.leave_type = create_leave_type(leave_type_name="_Test Leave Days Type", include_holiday=1)
+		cls.leave_type.save()
+
+		for from_date, to_date in [("2026-01-01", "2026-06-30"), ("2026-07-01", "2026-12-31")]:
+			create_leave_allocation(employee=cls.employee, employee_name=LEAVE_DAYS_USER, leave_type=cls.leave_type.name,
+				from_date=from_date, to_date=to_date, new_leaves_allocated=10).submit()
+
+		# Monday 30 March to Thursday 2 April, the first day a half day
+		cls.half_day_leave = make_leave_application(cls.employee, cls.leave_type.name, "2026-03-30", "2026-04-02",
+			half_day=1, half_day_date="2026-03-30")
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_leave_days")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_leave_days")
+
+	def test_half_day_leave(self):
+		self.assertEqual(self.half_day_leave.total_leave_days, 3.5)
+
+		# a half day leave of one day gets its date
+		leave = make_leave_application(self.employee, self.leave_type.name, "2026-05-04", "2026-05-04", half_day=1)
+		self.assertEqual((str(leave.half_day_date), leave.total_leave_days), ("2026-05-04", 0.5))
+
+	def test_leaves_for_period(self):
+		from erpnext.hr.doctype.leave_application.leave_application import get_leaves_for_period
+
+		def leaves(from_date, to_date):
+			return get_leaves_for_period(self.employee, self.leave_type.name, from_date, to_date) * -1
+
+		self.assertEqual(leaves("2026-03-01", "2026-04-30"), 3.5)
+		# a period that cuts the leave only counts its own days, and the half day only if it's one of them
+		self.assertEqual(leaves("2026-03-01", "2026-03-31"), 1.5)
+		self.assertEqual(leaves("2026-04-01", "2026-04-30"), 2)
+		self.assertEqual(leaves("2026-03-31", "2026-03-31"), 1)
+		self.assertEqual(leaves("2026-03-30", "2026-03-30"), 0.5)
+		self.assertEqual(leaves(getdate("2026-04-01"), getdate("2026-04-30")), 2)
+
+	def test_dates(self):
+		def make(from_date, to_date, **kwargs):
+			return make_leave_application(self.employee, self.leave_type.name, from_date, to_date, submit=False, **kwargs)
+
+		self.assertRaisesRegex(frappe.ValidationError, "To date cannot be before from date", make, "2026-05-05", "2026-05-04")
+		self.assertRaisesRegex(frappe.ValidationError, "Half Day Date should be between", make, "2026-05-04", "2026-05-05",
+			half_day=1, half_day_date="2026-05-08")
+		self.assertRaisesRegex(frappe.ValidationError, "across two allocation records", make, "2026-06-29", "2026-07-02")
+		self.assertRaisesRegex(frappe.ValidationError, "outside leave allocation period", make, "2027-01-04", "2027-01-05")
+
+	def test_leave_balance(self):
+		# 6.5 left in the first half of the year
+		self.assertRaisesRegex(frappe.ValidationError, "not enough leave balance", make_leave_application,
+			self.employee, self.leave_type.name, "2026-05-01", "2026-05-07", submit=False)
+
+		frappe.db.set_value("Leave Type", self.leave_type.name, "allow_negative", 1)
+		leave = make_leave_application(self.employee, self.leave_type.name, "2026-05-01", "2026-05-07", submit=False)
+		self.assertEqual(leave.total_leave_days, 7)
+
+		# leave can always be rejected
+		frappe.db.set_value("Leave Type", self.leave_type.name, "allow_negative", 0)
+		leave = make_leave_application(self.employee, self.leave_type.name, "2026-05-11", "2026-05-20", submit=False,
+			status="Rejected")
+		self.assertEqual(leave.total_leave_days, 10)
+
+	def test_leave_details(self):
+		from erpnext.hr.doctype.leave_application.leave_application import get_leave_details
+
+		make_leave_application(self.employee, self.leave_type.name, "2026-05-04", "2026-05-05", submit=False, status="Open")
+		details = get_leave_details(self.employee, "2026-04-15")["leave_allocation"][self.leave_type.name]
+		self.assertEqual(details, {
+			"total_leaves": 10, "expired_leaves": 0, "leaves_taken": 3.5, "pending_leaves": 2, "remaining_leaves": 6.5,
+		})
+
+	def test_late_deduction(self):
+		lwp = create_leave_type(leave_type_name="_Test Late Deduction LWP", is_lwp=1)
+		lwp.save()
+		policy = frappe.get_doc({
+			"doctype": "Leave Policy", "title": "_Test Late Deduction Policy",
+			"late_deduction_policy": "No of Late Days as Leave Without Pay", "lwp_per_late_days": 3, "late_lwp_multiplier": 1,
+			"leave_policy_details": [{"leave_type": self.leave_type.name, "annual_allocation": 10}],
+		}).insert()
+		policy.submit()
+		frappe.db.set_value("Employee", self.employee, "leave_policy", policy.name)
+
+		for day in range(4, 11):
+			frappe.get_doc({
+				"doctype": "Attendance", "employee": self.employee, "attendance_date": f"2026-05-{day:02}",
+				"status": "Present", "late_entry": 1, "company": "_Test Company",
+			}).submit()
+
+		def make(**kwargs):
+			return make_leave_application(self.employee, lwp.name, "2026-05-01", "2026-05-31", submit=False,
+				late_deduction=1, **kwargs)
+
+		# 7 late days, a day of leave without pay for every 3
+		leave = make()
+		self.assertEqual((leave.total_late_days, leave.total_late_deduction, leave.total_leave_days, leave.half_day),
+			(7, 2, 2, 0))
+
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be greater than Total Late Deduction", make,
+			total_leave_days=3)
+		self.assertRaisesRegex(frappe.ValidationError, "multiple of 0.5", make, total_leave_days=1.25)
+
+
+def make_leave_application(employee, leave_type, from_date, to_date, submit=True, **kwargs):
+	application = frappe.get_doc({
+		"doctype": "Leave Application",
+		"employee": employee,
+		"leave_type": leave_type,
+		"from_date": from_date,
+		"to_date": to_date,
+		"company": "_Test Company",
+		"status": "Approved",
+		**kwargs,
+	})
+	application.insert()
+	if submit:
+		application.submit()
+	return application

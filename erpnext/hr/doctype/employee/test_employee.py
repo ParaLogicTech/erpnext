@@ -82,3 +82,151 @@ def make_employee(user, company=None):
 		return employee.name
 	else:
 		return frappe.get_value("Employee", {"employee_name": user}, "name")
+
+
+class TestEmployeeRecord(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.employee = make_employee("test_employee_record@example.com", company="_Test Company")
+		cls.manager = make_employee("test_employee_manager@example.com", company="_Test Company")
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_employee_record")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_employee_record")
+
+	def new_employee(self, **kwargs):
+		return frappe.get_doc({
+			"doctype": "Employee", "first_name": "_Test", "middle_name": " Named ", "last_name": "Employee",
+			"gender": "Female", "date_of_birth": "1990-05-01", "date_of_joining": "2020-01-01", "company": "_Test Company",
+			"status": "Active", "naming_series": "EMP-", **kwargs,
+		})
+
+	def test_naming(self):
+		self.addCleanup(frappe.db.set_single_value, "HR Settings", "emp_created_by",
+			frappe.db.get_single_value("HR Settings", "emp_created_by"))
+
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Full Name")
+		employee = self.new_employee().insert()
+		self.assertEqual((employee.name, employee.employee), ("_Test Named Employee", "_Test Named Employee"))
+
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Employee Number")
+		self.assertEqual(self.new_employee(employee_number="_T-EMP-NO-1").insert().name, "_T-EMP-NO-1")
+
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "Naming Series")
+		self.assertTrue(self.new_employee().insert().name.startswith("EMP-"))
+
+		frappe.db.set_single_value("HR Settings", "emp_created_by", "")
+		self.assertRaisesRegex(frappe.ValidationError, "Employee Naming System", self.new_employee().insert)
+
+	def test_dates(self):
+		future = frappe.utils.add_days(frappe.utils.nowdate(), 1)
+		for dates, message in [
+			({"date_of_birth": future}, "Date of Birth cannot be greater than today"),
+			({"date_of_birth": "2020-01-01"}, "Date of Joining must be greater than Date of Birth"),
+			({"date_of_retirement": "2019-12-31"}, "Date of Retirement must be greater"),
+			({"relieving_date": "2020-01-01"}, "Relieving Date must be greater"),
+			({"contract_end_date": "2019-06-01"}, "Contract End Date must be greater"),
+		]:
+			with self.subTest(dates=dates):
+				self.assertRaisesRegex(frappe.ValidationError, message, self.new_employee(**dates).insert)
+
+	def test_retirement_date(self):
+		from erpnext.hr.doctype.employee.employee import get_retirement_date
+
+		frappe.db.set_single_value("HR Settings", "retirement_age", 58)
+		self.assertEqual(get_retirement_date("1990-05-01"), {"date_of_retirement": "2048-05-01"})
+		self.assertEqual(get_retirement_date(None), {})
+
+	def test_user(self):
+		from erpnext.hr.doctype.employee.employee import EmployeeUserDisabledError
+
+		employee = frappe.get_doc("Employee", self.employee)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot report to", setattr_and_save, employee,
+			reports_to=employee.name)
+		employee.reload()
+
+		# a user can belong to one active employee
+		employee.user_id = "test_employee_manager@example.com"
+		self.assertRaises(frappe.DuplicateEntryError, employee.save)
+		employee.reload()
+
+		frappe.db.set_value("User", "test_employee_record@example.com", "enabled", 0)
+		employee.first_name = "_Test Renamed"
+		self.assertRaises(EmployeeUserDisabledError, employee.save)
+
+	def test_user_permissions_follow_user(self):
+		def permissions(user):
+			return set(frappe.get_all("User Permission", {"user": user}, ["allow", "for_value"], as_list=True))
+
+		employee = frappe.get_doc("Employee", self.employee)
+		employee.create_user_permission = 1
+		employee.branch = "_Test Branch"
+		if not frappe.db.exists("Branch", "_Test Branch"):
+			frappe.get_doc({"doctype": "Branch", "branch": "_Test Branch"}).insert()
+		employee.save()
+		self.assertTrue({("Employee", employee.name), ("Company", "_Test Company"), ("Branch", "_Test Branch")}
+			<= permissions(employee.user_id))
+
+		# moving the employee to another user moves the permissions
+		old_user = employee.user_id
+		frappe.get_doc({"doctype": "User", "email": "test_employee_new_user@example.com", "first_name": "New"}).insert()
+		employee.user_id = "test_employee_new_user@example.com"
+		employee.save()
+		self.assertFalse(permissions(old_user) & {("Employee", employee.name), ("Branch", "_Test Branch")})
+		self.assertIn(("Employee", employee.name), permissions(employee.user_id))
+
+	def test_create_user(self):
+		from erpnext.hr.doctype.employee.employee import create_user
+
+		employee = self.new_employee(first_name="_Test", middle_name="Middle", last_name="Long Last").insert()
+		user = frappe.get_doc("User", create_user(employee.name, email="test_employee_created@example.com"))
+		self.assertEqual((user.email, user.first_name, user.middle_name, user.last_name, str(user.birth_date)),
+			("test_employee_created@example.com", "_Test", "Middle", "Long Last", "1990-05-01"))
+
+		# only for those who can link it to the employee
+		frappe.set_user("test_employee_record@example.com")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertRaises(frappe.PermissionError, create_user, employee.name, email="test_employee_created_2@example.com")
+
+	def test_tree(self):
+		from erpnext.hr.doctype.employee.employee import get_children
+
+		frappe.db.set_value("Employee", self.employee, "reports_to", self.manager)
+		roots = {d.value: d.expandable for d in get_children("Employee", company="_Test Company", is_root=True)}
+		self.assertEqual(roots.get(self.manager), 1)
+		self.assertNotIn(self.employee, roots)
+
+		children = get_children("Employee", parent=self.manager, company="_Test Company")
+		self.assertEqual([(d.value, d.expandable) for d in children], [(self.employee, 0)])
+
+	def test_employee_from_user(self):
+		from erpnext.hr.doctype.employee.employee import get_employee_from_user
+
+		self.assertEqual(get_employee_from_user("test_employee_record@example.com"), self.employee)
+		self.assertIsNone(get_employee_from_user("Guest"))
+
+		frappe.local.cache.pop("get_employee_from_user", None)
+		frappe.db.set_value("Employee", self.employee, {"status": "Left", "relieving_date": "2026-01-01"})
+		self.assertIsNone(get_employee_from_user("test_employee_record@example.com"))
+
+	def test_holiday_map(self):
+		from erpnext.hr.doctype.employee.employee import get_holiday_map_for_employees
+		from erpnext.hr.doctype.holiday_list.test_holiday_list import make_holiday_list
+
+		own = make_holiday_list("_Test Employee Holidays", "2026-01-01", "2026-12-31",
+			[{"holiday_date": "2026-03-23", "description": "Own"}, {"holiday_date": "2026-08-14", "description": "Own"}])
+		frappe.db.set_value("Employee", self.employee, "holiday_list", own.name)
+		company_list = frappe.get_cached_value("Company", "_Test Company", "default_holiday_list")
+
+		holidays = get_holiday_map_for_employees([self.employee, self.manager], "2026-01-01", "2026-06-30")
+		self.assertEqual([str(d) for d in holidays[self.employee]], ["2026-03-23"])
+		# the company's holidays for the other one
+		self.assertEqual(len(holidays[self.manager]), frappe.db.count("Holiday", {
+			"parent": company_list, "holiday_date": ["between", ["2026-01-01", "2026-06-30"]]}))
+		self.assertEqual(get_holiday_map_for_employees([]), {})
+
+
+def setattr_and_save(doc, **values):
+	doc.update(values)
+	doc.save()
