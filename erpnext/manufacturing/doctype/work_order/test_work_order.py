@@ -820,7 +820,8 @@ class TestWorkOrderActions(FrappeTestCase):
 		make_manufacture_entry(wo, 4, "2026-01-08")
 		wo.reload()
 		self.assertEqual((wo.production_status, wo.completed_qty), ("Produced", 10))
-		self.assertEqual(str(wo.actual_end_date), "2026-01-12")
+		# started with the first of sending to the subcontractor and the transfer, finished with the last
+		self.assertEqual((str(wo.actual_start_date), str(wo.actual_end_date)), ("2026-01-05", "2026-01-12"))
 
 	def test_fully_subcontracted_work_order(self):
 		wo = make_packed_test_work_order(5)
@@ -857,6 +858,20 @@ class TestWorkOrderActions(FrappeTestCase):
 		send_to_subcontractor(po, "2026-01-07", unlink_rows=True)
 		self.assertEqual([str(frappe.db.get_value("Work Order", wo.name, "actual_start_date")) for wo in work_orders],
 			["2026-01-05", "2026-01-07"])
+
+		# so the refresh never meets a cancelled Work Order
+		work_orders[1].reload()
+		self.assertRaises(frappe.LinkExistsError, work_orders[1].cancel)
+
+	def test_required_qty_after_partial_subcontracting(self):
+		wo = make_packed_test_work_order(10)
+		make_subcontract_order(wo, 6)
+
+		# 4 made in house: 1 raw material each
+		se = frappe.get_doc(make_stock_entry(wo.name, "Material Transfer for Manufacture", 2))
+		self.assertEqual([(d.item_code, d.qty) for d in se.items], [(RM_ITEM, 2)])
+		pick_list = create_pick_list(wo.name, for_qty=2)
+		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 2)])
 
 	def test_auto_submitted_stock_entries(self):
 		self.addCleanup(frappe.clear_document_cache, "Manufacturing Settings", "Manufacturing Settings")
