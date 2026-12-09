@@ -7,6 +7,7 @@ from frappe.desk.query_report import group_report_data
 from frappe.utils import cint, cstr, flt, getdate, nowdate
 
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -324,6 +325,9 @@ class GrossProfitGenerator:
 
 		if not self.filters.get("include_non_stock_items"):
 			conditions.append("(i.is_stock_item = 1 or exists(select pb.name from `tabProduct Bundle` pb where pb.new_item_code = i.name))")
+
+		if match_conditions := get_report_match_conditions("Sales Invoice", alias="si"):
+			conditions.append(match_conditions)
 
 		return "and {}".format(" and ".join(conditions)) if conditions else ""
 

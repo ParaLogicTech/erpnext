@@ -8,6 +8,7 @@ from frappe.utils import add_days, add_to_date, flt, getdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -326,6 +327,9 @@ class Analytics:
 			lft, rgt = frappe.db.get_value("Warehouse", self.filters.warehouse, ["lft", "rgt"])
 			conditions.append("""i.warehouse in (select name from `tabWarehouse`
 				where lft >= {0} and rgt <= {1})""".format(lft, rgt))
+
+		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="s"):
+			conditions.append(match_conditions)
 
 		hooks = frappe.get_hooks("set_sales_analytics_conditions")
 		for method in hooks:
