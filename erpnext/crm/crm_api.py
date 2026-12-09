@@ -209,7 +209,7 @@ def search_lead(
 	leads = frappe.db.sql(f"""
 		select name, lead_name, organization_lead, company_name, email_id, mobile_no, tax_cnic, status, creation
 		from `tabLead`
-		where {or_conditions_str} {mcond}
+		where ({or_conditions_str}) {mcond}
 	""", {
 		"email_id": email_id,
 		"mobile_nos": mobile_nos,
