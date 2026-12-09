@@ -1152,19 +1152,6 @@ class WorkOrder(StatusUpdaterERP):
 			"packing_status": "Not Applicable",
 		})
 
-	def get_holidays(self, workstation):
-		holiday_list = frappe.db.get_value("Workstation", workstation, "holiday_list")
-
-		holidays = {}
-
-		if holiday_list not in holidays:
-			holiday_list_days = [getdate(d[0]) for d in frappe.get_all("Holiday", fields=["holiday_date"],
-				filters={"parent": holiday_list}, order_by="holiday_date", limit_page_length=0, as_list=1)]
-
-			holidays[holiday_list] = holiday_list_days
-
-		return holidays[holiday_list]
-
 	def get_required_items_dict(self):
 		item_dict = {}
 		for d in self.required_items:
