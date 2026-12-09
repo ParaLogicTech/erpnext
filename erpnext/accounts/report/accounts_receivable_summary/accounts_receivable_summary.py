@@ -12,6 +12,8 @@ from erpnext.accounts.report.accounts_receivable.accounts_receivable import Rece
 class AccountsReceivableSummary(ReceivablePayableReport):
 	def run(self, args):
 		self.args = args
+		# validate_filters converts some filters, and the voucherwise report converts them again
+		self.voucherwise_filters = frappe._dict(self.filters)
 		self.validate_filters(args)
 
 		data = self.get_data()
@@ -223,7 +225,7 @@ class AccountsReceivableSummary(ReceivablePayableReport):
 		return party_total
 
 	def get_voucherwise_data(self):
-		voucherwise_data = ReceivablePayableReport(self.filters).run(self.args)[1]
+		voucherwise_data = ReceivablePayableReport(self.voucherwise_filters).run(self.args)[1]
 		return voucherwise_data
 
 
