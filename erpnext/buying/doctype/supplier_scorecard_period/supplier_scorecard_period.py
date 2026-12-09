@@ -6,8 +6,8 @@ from frappe import _, throw
 from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 
-import erpnext.buying.doctype.supplier_scorecard_variable.supplier_scorecard_variable as variable_functions
 from erpnext.buying.doctype.supplier_scorecard_criteria.supplier_scorecard_criteria import get_variables
+from erpnext.buying.doctype.supplier_scorecard_variable.supplier_scorecard_variable import get_variable_function
 
 
 class SupplierScorecardPeriod(Document):
@@ -29,12 +29,7 @@ class SupplierScorecardPeriod(Document):
 
 	def calculate_variables(self):
 		for var in self.variables:
-			if "." in var.path:
-				method_to_call = import_string_path(var.path)
-				var.value = method_to_call(self)
-			else:
-				method_to_call = getattr(variable_functions, var.path)
-				var.value = method_to_call(self)
+			var.value = get_variable_function(var.path)(self)
 
 	def calculate_criteria(self):
 		for crit in self.criteria:
@@ -70,14 +65,6 @@ class SupplierScorecardPeriod(Document):
 						my_eval_statement = my_eval_statement.replace("{" + var.param_name + "}", "0.0")
 
 		return my_eval_statement
-
-
-def import_string_path(path):
-    components = path.split(".")
-    mod = __import__(components[0])
-    for comp in components[1:]:
-        mod = getattr(mod, comp)
-    return mod
 
 
 def make_supplier_scorecard(source_name: str, target_doc: str | Document | None = None):
