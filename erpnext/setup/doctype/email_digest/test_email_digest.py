@@ -84,9 +84,9 @@ class TestEmailDigest(FrappeTestCase):
 	def test_get_digest_msg_needs_read_permission(self):
 		digest = make_digest(__newname="_Test Email Digest", recipient_list="test@example.com").insert()
 
+		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, get_digest_msg, digest.name)
-		frappe.set_user("Administrator")
 
 	@patch("erpnext.setup.doctype.email_digest.email_digest.now_datetime", return_value=NOW)
 	def test_periods(self, _now_datetime):
@@ -118,10 +118,11 @@ class TestEmailDigest(FrappeTestCase):
 
 		def get_msg_html(digest):
 			if digest.name == failing.name:
-				frappe.throw("Digest failed")
+				raise frappe.ValidationError
 			return build(digest)
 
 		error_logs = get_error_logs()
+		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user("test@example.com")
 		with patch.object(EmailDigest, "get_msg_html", get_msg_html):
 			send()
@@ -139,7 +140,6 @@ class TestEmailDigest(FrappeTestCase):
 		self.assertNotIn(failing.name, [name for name, _recipient in sent])
 		self.assertEqual([frappe.db.get_value("Error Log", name, "reference_name") for name in new_error_logs], [failing.name])
 		self.assertEqual(frappe.session.user, "test@example.com")
-		frappe.set_user("Administrator")
 
 	@patch.object(EmailAccount, "find_outgoing", return_value=None)
 	@patch("frappe.sendmail")
