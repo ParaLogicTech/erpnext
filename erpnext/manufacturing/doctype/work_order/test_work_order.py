@@ -12,9 +12,11 @@ from erpnext.manufacturing.doctype.work_order.work_order import (
 	OverProductionError,
 	StockOverProductionError,
 	create_bulk_packing_slips,
+	create_job_cards,
 	create_pick_list,
 	create_work_orders,
 	finish_multiple_work_orders,
+	make_job_card,
 	make_packing_slip,
 	make_purchase_order,
 	make_stock_entry,
@@ -22,11 +24,13 @@ from erpnext.manufacturing.doctype.work_order.work_order import (
 	stop_unstop,
 	stop_unstop_for_form,
 )
+from erpnext.manufacturing.doctype.workstation.test_workstation import make_workstation
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_perpetual_inventory
 from erpnext.stock.doctype.stock_entry import test_stock_entry
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+from erpnext.stock.get_item_details import get_default_bom
 from erpnext.stock.utils import get_bin
 from erpnext.tests.utils import get_user_without_roles
 
@@ -611,6 +615,168 @@ class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
 		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 5)])
 
 
+ASSEMBLY_ITEM = "_Test Work Order Assembly"
+SUB_ASSEMBLY_ITEM = "_Test Work Order Sub Assembly"
+
+
+class TestWorkOrderActions(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_item(FG_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(RM_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(SUB_ASSEMBLY_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(ASSEMBLY_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		if not frappe.db.get_value("BOM", {"item": FG_ITEM, "is_active": 1, "is_default": 1}):
+			make_bom(item=FG_ITEM, raw_materials=[RM_ITEM], rate=10)
+
+		cls.sub_assembly_bom = get_default_bom(SUB_ASSEMBLY_ITEM) \
+			or make_bom(item=SUB_ASSEMBLY_ITEM, raw_materials=[RM_ITEM], rm_qty=2, rate=10).name
+		cls.assembly_bom = get_default_bom(ASSEMBLY_ITEM) \
+			or make_bom(item=ASSEMBLY_ITEM, raw_materials=[SUB_ASSEMBLY_ITEM, RM_ITEM], rate=10).name
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_work_order_actions")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_work_order_actions")
+
+		test_stock_entry.make_stock_entry(item_code=RM_ITEM, target=WIP_WAREHOUSE, qty=100, basic_rate=10)
+
+	def test_stock_entry_qty_defaults_to_balance(self):
+		def get_default_qty(wo, purpose):
+			return make_stock_entry(wo.name, purpose)["fg_completed_qty"]
+
+		wo = make_packed_test_work_order(10)
+		self.assertEqual(get_default_qty(wo, "Material Transfer for Manufacture"), 10)
+
+		transfer_materials(wo, 6)
+		wo.reload()
+		self.assertEqual(get_default_qty(wo, "Material Transfer for Manufacture"), 4)
+		self.assertEqual(get_default_qty(wo, "Manufacture"), 6)
+
+		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 3, process_loss_qty=1))
+		se.insert()
+		se.submit()
+		wo.reload()
+		self.assertEqual(get_default_qty(wo, "Manufacture"), 2)
+
+		# Without a transfer, all that's left to produce, less process loss
+		allow_overproduction("overproduction_percentage_for_work_order", 0)
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=10, stock_uom="Nos", skip_transfer=1,
+			source_warehouse=WIP_WAREHOUSE)
+		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 6, process_loss_qty=2))
+		se.insert()
+		se.submit()
+		wo.reload()
+		self.assertEqual(get_default_qty(wo, "Manufacture"), 2)
+
+		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 3))
+		se.insert()
+		self.assertRaises(StockOverProductionError, se.submit)
+
+	def test_cancel(self):
+		wo = make_packed_test_work_order(10, produced_qty=2)
+		self.assertRaisesRegex(frappe.ValidationError, "submitted Stock Entry", wo.cancel)
+
+		wo = make_packed_test_work_order(10)
+		stop_unstop(wo.name, "Stopped")
+		wo.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "Unstop it first", wo.cancel)
+
+		wo = make_packed_test_work_order(10)
+		wo.cancel()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "Cancelled")
+
+	def test_work_order_validations(self):
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=1, stock_uom="Nos", do_not_save=True)
+		wo.qty = 0
+		self.assertRaisesRegex(frappe.ValidationError, "must be greater than 0", wo.insert)
+
+		so = make_sales_order(item_code=FG_ITEM, qty=10, rate=100)
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=1, stock_uom="Nos", sales_order=so.name,
+			do_not_save=True)
+		wo.customer = "_Test Customer 1"
+		self.assertRaisesRegex(frappe.ValidationError, "Customer does not match", wo.insert)
+
+		wo.customer = None
+		wo.production_item = SUB_ASSEMBLY_ITEM
+		wo.bom_no = self.sub_assembly_bom
+		self.assertRaisesRegex(frappe.ValidationError, "is not valid", wo.insert)
+
+		so.update_status("Closed")
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=1, stock_uom="Nos", sales_order=so.name,
+			do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "is Closed", wo.insert)
+
+	def test_operation_validations(self):
+		wo = make_wo_order_test_record(item="_Test FG Item 2", qty=1, do_not_save=True)
+		wo.operations[0].time_in_mins = -1
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be a negative number", wo.insert)
+
+	def test_warehouses_required_on_submit(self):
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=1, stock_uom="Nos", do_not_submit=True)
+		wo.wip_warehouse = None
+		self.assertRaisesRegex(frappe.ValidationError, "Work-in-Progress Warehouse is required", wo.submit)
+
+		wo.reload()
+		wo.required_items[0].source_warehouse = None
+		self.assertRaisesRegex(frappe.ValidationError, "Source Warehouse is required", wo.submit)
+
+		# The Work Order's source warehouse fills in a row's missing one
+		wo.reload()
+		wo.required_items[0].source_warehouse = None
+		wo.source_warehouse = WIP_WAREHOUSE
+		wo.submit()
+		self.assertEqual(wo.required_items[0].source_warehouse, WIP_WAREHOUSE)
+
+	def test_make_bom(self):
+		wo = make_packed_test_work_order(10, produced_qty=4)
+		bom = frappe.get_doc("Work Order", wo.name).make_bom()
+		self.assertEqual(bom.item, FG_ITEM)
+		self.assertEqual([(d.item_code, d.qty, d.source_warehouse) for d in bom.items], [(RM_ITEM, 4, WIP_WAREHOUSE)])
+
+	def test_sub_assembly_work_orders(self):
+		names = create_work_orders([{
+			"item_code": ASSEMBLY_ITEM,
+			"bom_no": self.assembly_bom,
+			"production_qty": 3,
+			"warehouse": FG_WAREHOUSE,
+			"source_warehouse": WIP_WAREHOUSE,
+			"customer": "_Test Customer",
+		}], "_Test Company", create_sub_assembly_work_orders=True)
+		self.assertEqual(len(names), 2)
+
+		wo, sub_wo = (frappe.get_doc("Work Order", name) for name in names)
+		sub_assembly_row = next(d for d in wo.required_items if d.item_code == SUB_ASSEMBLY_ITEM)
+		self.assertEqual(
+			(sub_wo.production_item, sub_wo.bom_no, sub_wo.qty, sub_wo.fg_warehouse),
+			(SUB_ASSEMBLY_ITEM, self.sub_assembly_bom, 3, WIP_WAREHOUSE),
+		)
+		self.assertEqual((sub_wo.parent_work_order, sub_wo.work_order_item, sub_wo.customer),
+			(wo.name, sub_assembly_row.name, "_Test Customer"))
+
+		# Only what doesn't have a Work Order yet, except for a Material Request
+		self.assertEqual(wo.get_sub_assembly_items(), [])
+		self.assertEqual([(d["item_code"], d["required_qty"]) for d in wo.get_sub_assembly_items(for_raw_material_request=True)],
+			[(SUB_ASSEMBLY_ITEM, 3)])
+
+	def test_make_job_card(self):
+		wo = make_wo_order_test_record(item="_Test FG Item 2", qty=2, skip_transfer=1)
+		operation = wo.operations[0]
+
+		workstation = make_workstation(workstation_name="_Test Work Order Workstation").name
+		job_card = make_job_card(wo.name, operation.operation, workstation, 1, process_loss_qty=1)
+		self.assertEqual((job_card.operation_id, job_card.for_quantity, job_card.process_loss_qty, job_card.workstation),
+			(operation.name, 2, 1, workstation))
+
+		self.assertRaisesRegex(frappe.ValidationError, "not in Work Order", make_job_card, wo.name, "_Test Operation 2",
+			None, 1)
+
+		row = {"name": operation.name, "operation": operation.operation, "pending_qty": 2}
+		self.assertRaisesRegex(frappe.ValidationError, "can not be zero", create_job_cards, wo.name, [{**row, "qty": 0}])
+		self.assertRaisesRegex(frappe.ValidationError, "can not be greter than pending", create_job_cards, wo.name,
+			[{**row, "qty": 3}])
+
+
 def make_packed_test_work_order(qty, produced_qty=0):
 	wo = make_wo_order_test_record(
 		production_item=FG_ITEM,
@@ -694,8 +860,6 @@ test_records = frappe.get_test_records("Work Order")
 
 def make_job_cards(work_order):
 	"""Job Cards are created from the Work Order's Create Job Card button, for the pending qty of each operation"""
-	from erpnext.manufacturing.doctype.work_order.work_order import create_job_cards
-
 	operations = []
 	for row in work_order.operations:
 		pending_qty = flt(work_order.qty) - flt(row.completed_qty)
