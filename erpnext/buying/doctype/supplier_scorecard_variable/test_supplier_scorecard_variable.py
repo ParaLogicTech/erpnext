@@ -52,6 +52,8 @@ test_bad_variables = [
 		"name": "Fake Variable 1",
 		"doctype": "Supplier Scorecard Variable",
 		"variable_label": "Fake Variable 1",
-		"path": "get_fake_variable1",
-	},
+		"path": path,
+	}
+	# only functions defined in that module, not ones it imports or anything outside it
+	for path in ("get_fake_variable1", "getdate", "frappe", "sys", "os.getcwd", "frappe.db.commit", "_")
 ]

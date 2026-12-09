@@ -1,12 +1,13 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import inspect
 import sys
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import getdate
+from frappe.utils import cstr, getdate
 
 
 class VariablePathNotFound(frappe.ValidationError):
@@ -15,21 +16,16 @@ class VariablePathNotFound(frappe.ValidationError):
 
 class SupplierScorecardVariable(Document):
 	def validate(self):
-		self.validate_path_exists()
+		get_variable_function(self.path)
 
-	def validate_path_exists(self):
-		if "." in self.path:
-			try:
-				from erpnext.buying.doctype.supplier_scorecard_period.supplier_scorecard_period import (
-					import_string_path,
-				)
-				import_string_path(self.path)
-			except AttributeError:
-				frappe.throw(_("Could not find path for " + self.path), VariablePathNotFound)
 
-		else:
-			if not hasattr(sys.modules[__name__], self.path):
-				frappe.throw(_("Could not find path for " + self.path), VariablePathNotFound)
+def get_variable_function(path):
+	# only functions defined in this module, so a variable can't run any other code
+	function = getattr(sys.modules[__name__], cstr(path), None)
+	if not inspect.isfunction(function) or function.__module__ != __name__:
+		frappe.throw(_("Could not find path for {0}").format(path), VariablePathNotFound)
+
+	return function
 
 
 def get_total_workdays(scorecard):
