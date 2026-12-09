@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.desk.query_report import group_report_data
+from frappe.desk.query_report import flatten_grouped_report_data, group_report_data
 from frappe.utils import add_months, cint, flt, getdate, today
 from frappe.utils.nestedset import get_ancestors_of
 
@@ -13,7 +13,7 @@ from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_rece
 from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_filter_fields
 from erpnext.stock.reorder.planning import get_default_supplier, get_items_for_planning
-from erpnext.stock.report.utils import get_all_rows, get_group_by, remove_small_groups
+from erpnext.stock.report.utils import get_group_by, remove_small_groups
 
 GROUP_FIELDS = {"Group by Item": "item_code", "Group by Brand": "brand", "Group by Item Group": "item_group"}
 STATUS_ORDER = ["Changed", "Suggest", "Mixed", "Matches"]
@@ -163,7 +163,7 @@ def sort_rows(data):
 
 def set_current_defaults(data, company):
 	"""Items: the Item's own default supplier, else its rules'. Brands and item groups: a rule for exactly that group"""
-	rows = list(get_all_rows(data))
+	rows = flatten_grouped_report_data(data)
 
 	item_codes = [d.item_code for d in rows if d.reference_type == "Item"]
 	items = get_items_for_planning(item_codes) if item_codes else {}
@@ -260,7 +260,7 @@ def is_broader_rule(rule_filters, group_filters):
 
 def set_supplier_names(data):
 	"""Names for the supplier columns, shown in place of the codes, and names in the shares"""
-	rows = list(get_all_rows(data))
+	rows = flatten_grouped_report_data(data)
 	codes = {s for d in rows for f in SUPPLIER_FIELDS if (s := d.get(f))}
 	codes.update(s for d in rows for s, _share in d.top_suppliers)
 	names = dict(frappe.get_all("Supplier", filters={"name": ["in", list(codes)]}, fields=["name", "supplier_name"],
@@ -272,7 +272,7 @@ def set_supplier_names(data):
 
 
 def set_status(data):
-	for d in get_all_rows(data):
+	for d in flatten_grouped_report_data(data):
 		if not d.suggested_supplier:
 			d.status = "Mixed"
 		elif d.current_supplier == d.suggested_supplier:

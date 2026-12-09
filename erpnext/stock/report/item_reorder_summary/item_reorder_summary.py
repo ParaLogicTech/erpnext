@@ -3,13 +3,13 @@
 
 import frappe
 from frappe import _
-from frappe.desk.query_report import group_report_data
+from frappe.desk.query_report import flatten_grouped_report_data, group_report_data
 from frappe.utils import cint, flt
 
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.stock.reorder.status import STATUS_ORDER
 from erpnext.stock.report.item_reorder_status.item_reorder_status import get_data as get_reorder_status_data
-from erpnext.stock.report.utils import get_all_rows, get_group_by
+from erpnext.stock.report.utils import get_group_by
 
 GROUP_FIELDS = {"Group by Class": "movement_class", "Group by Status": "status"}
 
@@ -30,7 +30,7 @@ def execute(filters=None):
 	if not has_valuation_read_permission():
 		value_fields = [c["fieldname"] for c in columns if c.get("is_value")]
 		columns = [c for c in columns if not c.get("is_value")]
-		for row in get_all_rows(data):
+		for row in flatten_grouped_report_data(data):
 			for fieldname in value_fields:
 				row.pop(fieldname, None)
 
@@ -61,7 +61,7 @@ def get_data(filters, group_by):
 	total_picks = sum(d.picks for d in top_rows)
 	total_value = sum(d.stock_value for d in top_rows)
 
-	for d in get_all_rows(grouped):
+	for d in flatten_grouped_report_data(grouped):
 		d.picks_percent = flt(d.picks / total_picks * 100, 2) if total_picks else 0
 		d.stock_value_percent = flt(d.stock_value / total_value * 100, 2) if total_value else 0
 		# How long the stock lasts at the forecast usage: blank when there is no usage

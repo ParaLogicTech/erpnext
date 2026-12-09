@@ -2,26 +2,18 @@
 
 
 def get_group_by(filters, group_fields, default=None):
-	"""The fields chosen in the Group By 1 and 2 filters, without repeats, else the default"""
+	"""The fields chosen in the Group By filters (`group_by_1`, `group_by_2`, ...) in order, without repeats, else the
+	default"""
+	levels = sorted((int(key.removeprefix("group_by_")), key) for key in filters
+		if key.startswith("group_by_") and key.removeprefix("group_by_").isdigit())
+
 	group_by = []
-	for level in ("group_by_1", "group_by_2"):
-		group_field = group_fields.get(filters.get(level))
+	for _level, key in levels:
+		group_field = group_fields.get(filters.get(key))
 		if group_field and group_field not in group_by:
 			group_by.append(group_field)
 
 	return group_by or ([default] if default else [])
-
-
-def get_all_rows(data):
-	"""Every group's totals and every row under them, as the objects the report returns, so they can be changed in
-	place. frappe's flatten_grouped_report_data walks the same way, but also sets indents the grid works out itself."""
-	for d in data:
-		if d.get("_isGroup"):
-			if d.get("totals"):
-				yield d.totals
-			yield from get_all_rows(d.get("rows") or [])
-		else:
-			yield d
 
 
 def remove_small_groups(data, count_field, min_count):

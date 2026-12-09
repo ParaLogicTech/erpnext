@@ -3,14 +3,14 @@
 
 import frappe
 from frappe import _
-from frappe.desk.query_report import group_report_data
+from frappe.desk.query_report import flatten_grouped_report_data, group_report_data
 from frappe.utils import add_months, cint, cstr, flt, format_date, getdate
 
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.reorder.planning import BIN_FIELDS, MONTHS
 from erpnext.stock.reorder.status import STATUS_ORDER, get_area_stock, set_status
-from erpnext.stock.report.utils import get_all_rows, get_group_by
+from erpnext.stock.report.utils import get_group_by
 
 GROUP_FIELDS = {
 	"Group by Reorder Area": "reorder_area",
@@ -58,7 +58,7 @@ def execute(filters=None):
 	if not show_value:
 		value_fields = [c["fieldname"] for c in columns if c.get("is_value")]
 		columns = [c for c in columns if not c.get("is_value")]
-		for row in get_all_rows(data):
+		for row in flatten_grouped_report_data(data):
 			for fieldname in value_fields:
 				row.pop(fieldname, None)
 

@@ -147,13 +147,8 @@ frappe.ui.form.on("Reorder Proposal", {
 			},
 		}).then((r) => {
 			let details = r.message || {};
-			if (keep_qty && details.uom == row.uom) {
+			if (keep_qty) {
 				delete details.qty;
-			} else if (keep_qty) {
-				// The same stock qty in the new order UOM
-				details.qty = details.conversion_factor
-					? flt(flt(row.stock_qty) / flt(details.conversion_factor), precision("qty", row))
-					: row.qty;
 			}
 			// The UOM set here comes with its details: its trigger needn't fetch them again
 			row.__details_uom = details.uom;
@@ -185,15 +180,6 @@ frappe.ui.form.on("Reorder Proposal Item", {
 		if (row.item_code) {
 			// The item's own request type, not the row's default
 			frm.events.get_row_details(frm, row);
-		}
-	},
-
-	material_request_type(frm, cdt, cdn) {
-		let row = locals[cdt][cdn];
-		if (row.item_code) {
-			// The order UOM follows the type: the purchase UOM for purchases. A qty the buyer typed is kept.
-			let keep_qty = flt(row.qty) && flt(row.qty) != flt(row.proposed_qty);
-			frm.events.get_row_details(frm, row, row.material_request_type, null, keep_qty);
 		}
 	},
 

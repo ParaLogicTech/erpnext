@@ -5,13 +5,13 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.desk.query_report import group_report_data
+from frappe.desk.query_report import flatten_grouped_report_data, group_report_data
 from frappe.desk.reportview import build_match_conditions
 from frappe.utils import add_months, cint, flt, today
 
 from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.report.utils import get_all_rows, get_group_by, remove_small_groups
+from erpnext.stock.report.utils import get_group_by, remove_small_groups
 
 GROUP_FIELDS = {"Group by Supplier": "supplier", "Group by Item": "item_code"}
 GROUP_DOCTYPES = {"supplier": "Supplier", "item_code": "Item"}
@@ -173,7 +173,7 @@ def sort_by_receipts(data):
 
 
 def set_current_lead_times(data):
-	rows = list(get_all_rows(data))
+	rows = flatten_grouped_report_data(data)
 	for doctype in ("Supplier", "Item"):
 		names = list({d.reference for d in rows if d.reference_type == doctype})
 		if not names:

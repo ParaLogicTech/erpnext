@@ -343,7 +343,7 @@ def get_item_details_for_form(
 	material_request_type: str | None = None,
 	uom: str | None = None,
 ) -> dict:
-	"""A row's details when an item, its request type or UOM is changed by hand"""
+	"""A row's details when an item or UOM is changed by hand"""
 	check_form_permission("Reorder Proposal")
 
 	proposal = frappe._dict(json.loads(proposal) if isinstance(proposal, str) else proposal)
