@@ -50,13 +50,13 @@ def create_email_digest():
 			})
 
 			for df in edigest.meta.get("fields", {"fieldtype": "Check"}):
-				if df.fieldname != "scheduler_errors":
+				if df.fieldname != "enabled":
 					edigest.set(df.fieldname, 1)
 
 			edigest.insert()
 
 	# scheduler errors digest
-	if companies:
+	if companies and not frappe.db.exists("Email Digest", "Scheduler Errors"):
 		edigest = frappe.new_doc("Email Digest")
 		edigest.update({
 			"name": "Scheduler Errors",
@@ -64,7 +64,6 @@ def create_email_digest():
 			"frequency": "Daily",
 			"recipient_list": "\n".join(system_managers),
 			"scheduler_errors": 1,
-			"enabled": 1,
 		})
 		edigest.insert()
 
