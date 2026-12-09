@@ -669,9 +669,20 @@ class TestWorkOrderActions(FrappeTestCase):
 		wo.reload()
 		self.assertEqual(get_default_qty(wo, "Manufacture"), 2)
 
+		self.assertEqual([d.qty for d in make_purchase_order([wo.name]).items], [2])
+
 		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 3))
 		se.insert()
-		self.assertRaises(StockOverProductionError, se.submit)
+		self.assertRaisesRegex(StockOverProductionError, "cannot be greater than maximum quantity", se.submit)
+
+	def test_overproduction_with_transfer(self):
+		allow_overproduction("overproduction_percentage_for_work_order", 0)
+		wo = make_packed_test_work_order(10)
+		transfer_materials(wo, 10)
+
+		se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", 10, process_loss_qty=1))
+		se.insert()
+		self.assertRaisesRegex(StockOverProductionError, "Material Transferred", se.submit)
 
 	def test_cancel(self):
 		wo = make_packed_test_work_order(10, produced_qty=2)

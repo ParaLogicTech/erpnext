@@ -737,7 +737,8 @@ $.extend(erpnext.manufacturing, {
 	},
 
 	get_subcontractable_qty: function(doc) {
-		let production_completed_qty = Math.max(flt(doc.produced_qty), flt(doc.material_transferred_for_manufacturing));
+		let produced_qty = flt(doc.produced_qty) + flt(doc.process_loss_qty);
+		let production_completed_qty = Math.max(produced_qty, flt(doc.material_transferred_for_manufacturing));
 		let subcontractable_qty = flt(doc.producible_qty) - production_completed_qty;
 		return flt(subcontractable_qty, erpnext.manufacturing.get_work_order_precision());
 	},
