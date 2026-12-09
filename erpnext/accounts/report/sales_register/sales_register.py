@@ -90,7 +90,7 @@ def _execute(filters, additional_table_columns=None, additional_query_columns=No
 			"net_total": inv.base_net_total,
 			"tax_total": inv.base_total_taxes_and_charges,
 			"grand_total": inv.base_grand_total,
-			"rounded_total": inv.base_rounded_total,
+			"rounded_total": inv.base_rounded_total or inv.base_grand_total,
 			"outstanding_amount": inv.outstanding_amount,
 		})
 
@@ -384,6 +384,14 @@ def get_columns(income_accounts, asset_accounts, tax_accounts, additional_table_
 		},
 	]
 
+	columns.append({
+		"label": _("Company"),
+		"fieldname": "company",
+		"fieldtype": "Link",
+		"options": "Company",
+		"width": 120,
+	})
+
 	if not filters.get("has_branch"):
 		columns = [c for c in columns if c.get("fieldname") != "branch"]
 
@@ -445,6 +453,9 @@ def get_conditions(filters):
 		conditions += " and inv.cost_center in %(cost_center)s"
 
 	accounting_dimensions = get_accounting_dimensions(as_list=False)
+	if filters.get("branch") and "branch" not in [d.fieldname for d in accounting_dimensions]:
+		conditions += " and inv.branch = %(branch)s"
+
 	for dimension in accounting_dimensions:
 		if filters.get(dimension.fieldname):
 			if frappe.get_cached_value("DocType", dimension.document_type, "is_tree"):
