@@ -5,6 +5,7 @@ from datetime import date, datetime
 from unittest.mock import patch
 
 import frappe
+from frappe.email.doctype.email_account.email_account import EmailAccount
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
 
@@ -26,6 +27,10 @@ CARDS = (
 LISTS = ("calendar_events", "todo_list", "notifications", "issue", "project", "purchase_orders_items_overdue")
 # a Wednesday
 NOW = datetime(2026, 3, 4, 9, 30)
+
+
+def get_error_logs():
+	return set(frappe.get_all("Error Log", {"reference_doctype": "Email Digest"}, pluck="name"))
 
 
 def make_digest(frequency="Daily", **kwargs):
@@ -98,8 +103,9 @@ class TestEmailDigest(FrappeTestCase):
 		self.assertEqual(monthly.get_next_sending(), date(2026, 3, 1))
 
 	@patch("erpnext.setup.doctype.email_digest.email_digest.now_datetime", return_value=NOW)
+	@patch.object(EmailAccount, "find_outgoing")
 	@patch("frappe.sendmail")
-	def test_send_due_digests(self, sendmail, _now_datetime):
+	def test_send_due_digests(self, sendmail, _find_outgoing, _now_datetime):
 		disabled_user = "_test_digest_disabled@example.com"
 		if not frappe.db.exists("User", disabled_user):
 			frappe.get_doc({"doctype": "User", "email": disabled_user, "first_name": "Disabled", "enabled": 0}).insert()
@@ -115,9 +121,14 @@ class TestEmailDigest(FrappeTestCase):
 				frappe.throw("Digest failed")
 			return build(digest)
 
+		error_logs = get_error_logs()
 		frappe.set_user("test@example.com")
 		with patch.object(EmailDigest, "get_msg_html", get_msg_html):
 			send()
+
+		# Error Logs aren't rolled back
+		new_error_logs = get_error_logs() - error_logs
+		self.addCleanup(frappe.db.delete, "Error Log", {"name": ["in", list(new_error_logs)]})
 
 		# a failing digest doesn't stop the others; only enabled recipients get one, on its sending day
 		sent = [(call.kwargs["reference_name"], call.kwargs["recipients"]) for call in sendmail.call_args_list
@@ -126,9 +137,19 @@ class TestEmailDigest(FrappeTestCase):
 		self.assertNotIn(disabled_user, [recipient for _name, recipient in sent])
 		self.assertNotIn(weekly.name, [name for name, _recipient in sent])
 		self.assertNotIn(failing.name, [name for name, _recipient in sent])
-		self.assertTrue(frappe.db.exists("Error Log", {"reference_name": failing.name}))
+		self.assertEqual([frappe.db.get_value("Error Log", name, "reference_name") for name in new_error_logs], [failing.name])
 		self.assertEqual(frappe.session.user, "test@example.com")
 		frappe.set_user("Administrator")
+
+	@patch.object(EmailAccount, "find_outgoing", return_value=None)
+	@patch("frappe.sendmail")
+	def test_send_without_outgoing_email_account(self, sendmail, _find_outgoing):
+		make_digest(__newname="_Test Daily Digest", enabled=1).insert()
+		error_logs = get_error_logs()
+		send()
+
+		self.assertFalse([call for call in sendmail.call_args_list if call.kwargs.get("reference_doctype") == "Email Digest"])
+		self.assertEqual(get_error_logs(), error_logs)
 
 	def test_full_digest(self):
 		for frequency in ("Daily", "Weekly", "Monthly"):

@@ -8,6 +8,7 @@ import frappe.desk.notifications
 from dateutil.relativedelta import relativedelta
 from frappe import _
 from frappe.core.doctype.user.user import STANDARD_USERS
+from frappe.email.doctype.email_account.email_account import EmailAccount
 from frappe.utils import (
 	add_to_date,
 	flt,
@@ -790,6 +791,9 @@ class EmailDigest(Document):
 
 
 def send():
+	if not EmailAccount.find_outgoing():
+		return
+
 	now_date = now_datetime().date()
 
 	for ed in frappe.db.sql("""select name from `tabEmail Digest`
