@@ -90,6 +90,19 @@ class TestReorderProposal(FrappeTestCase):
 		self.assertEqual(get_order_qty(frappe._dict(suggested_qty=0.6, conversion_factor=0.5, uom="Box")), 2)
 		self.assertEqual(get_order_qty(frappe._dict(suggested_qty=5, conversion_factor=4, uom="Box")), 1.25)
 
+	def test_qty_rounding_to_zero(self):
+		# A qty that rounds to 0 is saved as 0 and makes no Material Request line. In a UOM that allows fractions:
+		# others refuse it already.
+		frappe.db.set_value("UOM", "Nos", "must_be_whole_number", 0)
+		proposal = make_proposal()
+		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 0.0002})
+		proposal.insert()
+		self.assertEqual(proposal.items[-1].qty, 0)
+
+		proposal.submit()
+		request = frappe.get_doc("Material Request", {"reorder_proposal": proposal.name})
+		self.assertEqual([d.item_code for d in request.items], [FAST_ITEM])
+
 	def test_title(self):
 		proposal = make_proposal(get_items=False)
 		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})

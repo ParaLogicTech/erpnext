@@ -62,6 +62,8 @@ class TestItemReorderStatus(FrappeTestCase):
 			(dict(levels, actual_qty=10, reserved_qty=5, projected_qty=5), "OK", 0, 0),
 			# New items have no levels yet: their stock isn't excess
 			(dict(no_levels, movement_class="New", actual_qty=3, projected_qty=3), "No Levels", 0, 0),
+			# A shortfall that rounds to 0 isn't an order, and nothing is coming
+			(dict(levels, reorder_level=1, max_level=1, actual_qty=0.999731, projected_qty=0.999731), "OK", 0, 0),
 		):
 			row = frappe._dict(row)
 			set_status(row)

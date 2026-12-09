@@ -33,7 +33,10 @@ def set_status(row):
 		has_levels and flt(row.projected_qty) <= flt(row.reorder_level)
 	)
 
-	row.suggested_qty = max(flt(row.max_level) - flt(row.projected_qty), 0) if needs_order else 0
+	# As shown: a shortfall that rounds to 0 (float leftovers in stock quantities) is nothing to order
+	precision = frappe.get_precision("Item Reorder Plan", "suggested_qty")
+	row.suggested_qty = flt(max(flt(row.max_level) - flt(row.projected_qty), 0), precision) if needs_order else 0
+	needs_order = needs_order and row.suggested_qty > 0
 
 	# Excess is free stock above the max level: stock reserved for customers is theirs, e.g. an item ordered for a
 	# customer and waiting for delivery. New items have no levels yet, so their stock isn't excess.
@@ -62,7 +65,7 @@ def is_on_order(row, has_levels):
 	below the reorder level; without levels, nothing is free on hand (stock at or below what's reserved for
 	customers) and something is coming"""
 	if has_levels:
-		return flt(row.actual_qty) <= flt(row.reorder_level)
+		return flt(row.actual_qty) <= flt(row.reorder_level) and flt(row.projected_qty) > flt(row.actual_qty)
 
 	free_qty = flt(row.actual_qty) - flt(row.reserved_qty)
 	return free_qty <= 0 and flt(row.projected_qty) > free_qty

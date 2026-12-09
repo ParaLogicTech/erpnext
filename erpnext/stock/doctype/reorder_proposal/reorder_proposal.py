@@ -217,6 +217,7 @@ class ReorderProposal(TransactionBase):
 	def calculate_totals(self):
 		for d in self.items:
 			d.suggested_qty = flt(d.suggested_qty, d.precision("suggested_qty"))
+			d.qty = flt(d.qty, d.precision("qty"))
 			d.stock_qty = flt(flt(d.qty) * flt(d.conversion_factor), d.precision("stock_qty"))
 			d.amount = flt(flt(d.qty) * flt(d.rate), d.precision("amount"))
 
