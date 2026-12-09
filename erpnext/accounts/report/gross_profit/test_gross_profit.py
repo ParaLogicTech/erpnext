@@ -9,6 +9,7 @@ from erpnext.accounts.report.gross_profit.gross_profit import (
 	get_item_incoming_rate_data,
 	update_item_valuation_rates,
 )
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -249,6 +250,27 @@ class TestGrossProfit(FrappeTestCase):
 			self.assertEqual(run_report(**filters)[1], [], filters)
 
 		self.assertRaises(frappe.ValidationError, run_report, from_date="2026-11-12", to_date=DATE)
+
+	def test_user_permissions(self):
+		make_invoice(ITEM, 2, 100, update_stock=1).db_set("cost_center", "_Test Cost Center - _TC")
+		other = make_invoice(ITEM, 1, 100, update_stock=1)
+		other.db_set("cost_center", "_Test Cost Center 2 - _TC")
+		self.assertEqual(len(run_report()[1]), 2)
+
+		# Rows go by the Sales Invoice's User Permissions
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual([d.parent for d in run_report()[1]], [other.name])
+
+	def test_valuation_permission(self):
+		make_invoice(ITEM, 2, 100, update_stock=1)
+		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "Accounts Manager")
+
+		# Cost of goods sold is valuation: only the role Stock Settings names may run the report
+		make_restricted_user(self, ["Accounts User"])
+		self.assertRaises(frappe.PermissionError, run_report)
+
+		make_restricted_user(self, ["Accounts User", "Accounts Manager"])
+		self.assertEqual(len(run_report()[1]), 1)
 
 	def test_territory_filter(self):
 		si = make_invoice(ITEM, 2, 100, update_stock=1)

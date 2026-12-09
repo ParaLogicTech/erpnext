@@ -108,6 +108,8 @@ def get_user_with_roles(email, *roles):
 def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	"""Signs in as a user with only these roles until the test ends. With `allow`, the user's User Permission
 	allows only `for_value` of it."""
+	# Users can't change their own roles, so a second call made while signed in as this user must switch back first
+	frappe.set_user("Administrator")
 	email = "test_restricted@example.com"
 	if not frappe.db.exists("User", email):
 		frappe.get_doc({

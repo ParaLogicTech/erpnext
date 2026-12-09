@@ -9,6 +9,7 @@ from frappe.utils import cint, cstr, flt, getdate, nowdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_additional_sales_invoice_no_fields
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -364,6 +365,9 @@ class SalesPurchaseDetailsReport:
 
 		if self.doc_meta.has_field("is_opening"):
 			conditions.append("s.is_opening != 'Yes'")
+
+		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="s"):
+			conditions.append(match_conditions)
 
 		return conditions
 

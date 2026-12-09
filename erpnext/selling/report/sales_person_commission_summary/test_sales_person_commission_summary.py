@@ -6,6 +6,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from erpnext.selling.report.sales_person_commission_summary.sales_person_commission_summary import execute
+from erpnext.tests.utils import make_restricted_user
 
 CUSTOMER = "_Test Commission Customer"
 CATEGORY = "_Test Commission Category"
@@ -374,6 +375,15 @@ class TestSalesPersonCommissionSummary(FrappeTestCase):
 
 		# Without dates, today
 		self.assertEqual(execute({"company": "_Test Company", "customer": CUSTOMER})[1], [])
+
+	def test_user_permissions(self):
+		make_invoice([(100, CATEGORY, 10)], "2026-11-02", cost_center="_Test Cost Center - _TC")
+		other = make_invoice([(200, CATEGORY, 10)], "2026-11-02", cost_center="_Test Cost Center 2 - _TC")
+		self.assertEqual(len(run_report()[1]), 2)
+
+		# Rows go by the Sales Invoice's User Permissions
+		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual([d.name for d in run_report()[1]], [other.name])
 
 	def test_grouping(self):
 		si = make_invoice([(600, CATEGORY, 10), (400, None, 0)], "2026-11-02", {"_Test Sales Person": 60, "_Test Sales Person 1": 40})

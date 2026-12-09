@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	return GoodsInTransitTracker(filters).run()
@@ -104,6 +106,9 @@ class GoodsInTransitTracker:
 			lft, rgt = frappe.db.get_value("Warehouse", self.filters.to_warehouse, ["lft", "rgt"])
 			conditions.append("""o.to_warehouse in (select name from `tabWarehouse`
 				where lft >= {0} and rgt <= {1})""".format(lft, rgt))
+
+		if match_conditions := get_report_match_conditions("Stock Entry", alias="o"):
+			conditions.append(match_conditions)
 
 		return "AND {0}".format(" AND ".join(conditions)) if conditions else ""
 
