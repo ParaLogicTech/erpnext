@@ -95,6 +95,18 @@ class TestItemWiseSalesRegister(FrappeTestCase):
 		make_invoice([("_Test Item", 2, 100), ("_Test Item", 1, 100)], [VAT])
 		self.assertEqual([(row.amount, row.vat_amount) for row in get_rows()], [(200, 20), (100, 10)])
 
+	def test_tax_on_item_without_net_amount(self):
+		si = make_invoice([("_Test Item", 1, 100), ("_Test Item 2", 1, 0), ("_Test Item 2", 1, 0)], [VAT])
+		tax = si.taxes[0]
+		tax.item_wise_tax_detail = frappe.as_json({"_Test Item": [10, 10], "_Test Item 2": [15, 30]})
+		frappe.db.set_value("Sales Taxes and Charges", tax.name, {
+			"item_wise_tax_detail": tax.item_wise_tax_detail,
+			"base_tax_amount_after_discount_amount": 40,
+		})
+
+		# the item's tax is shared evenly by its rows
+		self.assertEqual([row.vat_amount for row in get_rows()], [10, 15, 15])
+
 	def test_taxes_with_the_same_description(self):
 		other_vat = dict(VAT, account_head="_Test Account Service Tax - _TC", rate=5)
 		make_invoice([("_Test Item", 2, 100)], [VAT, other_vat])

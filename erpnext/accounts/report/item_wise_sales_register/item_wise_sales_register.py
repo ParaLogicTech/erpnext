@@ -546,10 +546,13 @@ def get_itemised_taxes(item_list, doctype="Sales Invoice", tax_doctype="Sales Ta
 			if tax.charge_type == "Actual" and not tax_rate:
 				tax_rate = "NA"
 
-			# rows of the same item share its tax by net amount
+			# rows of the same item share its tax by net amount, or evenly when the item has none
 			item_net_amount = sum(flt(d.base_net_amount) for d in rows)
 			for d in rows:
-				item_tax_amount = flt(tax_amount) * flt(d.base_net_amount) / item_net_amount if item_net_amount else 0
+				if item_net_amount:
+					item_tax_amount = flt(tax_amount) * flt(d.base_net_amount) / item_net_amount
+				else:
+					item_tax_amount = flt(tax_amount) / len(rows)
 				if item_tax_amount:
 					tax_columns.add(description)
 					add_item_tax(itemised_tax, d.name, description, tax_rate, item_tax_amount * sign)
