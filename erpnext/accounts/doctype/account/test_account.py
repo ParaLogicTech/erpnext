@@ -369,14 +369,14 @@ def create_account(**kwargs):
 	if account:
 		return account
 	else:
-		account = frappe.get_doc(dict(
-			doctype="Account",
-			account_name=kwargs.get("account_name"),
-			account_type=kwargs.get("account_type"),
-			parent_account=kwargs.get("parent_account"),
-			company=kwargs.get("company"),
-			is_group=kwargs.get("is_group"),
-		))
+		account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": kwargs.get("account_name"),
+			"account_type": kwargs.get("account_type"),
+			"parent_account": kwargs.get("parent_account"),
+			"company": kwargs.get("company"),
+			"is_group": kwargs.get("is_group"),
+		})
 
 		account.save()
 		return account.name
