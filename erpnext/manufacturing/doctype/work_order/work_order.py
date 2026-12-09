@@ -475,8 +475,6 @@ class WorkOrder(StatusUpdaterERP):
 			for d in operation_data:
 				operation_data_map.setdefault(d.operation_id, d)
 
-		min_production_qty = flt(self.get_min_qty(self.producible_qty), self.precision("qty"))
-
 		for i, d in enumerate(self.operations):
 			# set operation status
 			d.completed_qty = flt(operation_data_map.get(d.name, {}).get("completed_qty"))
@@ -488,6 +486,8 @@ class WorkOrder(StatusUpdaterERP):
 				d.previous_loss_qty = sum([op.process_loss_qty for op in self.operations[0:i]])
 
 			completed_qty = flt(d.completed_qty + d.process_loss_qty, self.precision("qty"))
+			producible_without_previous_loss = flt(self.producible_qty) - flt(d.previous_loss_qty)
+			min_production_qty = flt(self.get_min_qty(producible_without_previous_loss), self.precision("qty"))
 
 			if self.status == "Stopped" and completed_qty > 0:
 				d.status = "Completed"
