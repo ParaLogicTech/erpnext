@@ -261,6 +261,17 @@ class TestGrossProfit(FrappeTestCase):
 		make_restricted_user(self, ["Accounts User"], "Cost Center", "_Test Cost Center 2 - _TC")
 		self.assertEqual([d.parent for d in run_report()[1]], [other.name])
 
+	def test_valuation_permission(self):
+		make_invoice(ITEM, 2, 100, update_stock=1)
+		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "Accounts Manager")
+
+		# Cost of goods sold is valuation: only the role Stock Settings names may run the report
+		make_restricted_user(self, ["Accounts User"])
+		self.assertRaises(frappe.PermissionError, run_report)
+
+		make_restricted_user(self, ["Accounts User", "Accounts Manager"])
+		self.assertEqual(len(run_report()[1]), 1)
+
 	def test_territory_filter(self):
 		si = make_invoice(ITEM, 2, 100, update_stock=1)
 		customer_territory = frappe.db.get_value("Customer", si.customer, "territory")
