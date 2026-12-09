@@ -11,6 +11,8 @@ from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_orde
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import make_restricted_user
 
+test_dependencies = ["Customer", "Item", "Project", "Cost Center"]
+
 POSTING_DATE = "2045-06-15"
 VAT = {
 	"charge_type": "On Net Total",
@@ -92,6 +94,18 @@ class TestItemWiseSalesRegister(FrappeTestCase):
 	def test_repeated_item_shares_its_tax(self):
 		make_invoice([("_Test Item", 2, 100), ("_Test Item", 1, 100)], [VAT])
 		self.assertEqual([(row.amount, row.vat_amount) for row in get_rows()], [(200, 20), (100, 10)])
+
+	def test_taxes_with_the_same_description(self):
+		other_vat = dict(VAT, account_head="_Test Account Service Tax - _TC", rate=5)
+		make_invoice([("_Test Item", 2, 100)], [VAT, other_vat])
+		row = get_rows()[0]
+		self.assertEqual((row.vat_amount, row.vat_rate, row.total_tax), (30, "NA", 30))
+
+	def test_project_from_invoice(self):
+		si = make_invoice([("_Test Item", 1, 100), ("_Test Item 2", 1, 200)], project="_Test Project")
+		frappe.db.set_value("Sales Invoice Item", si.items[0].name, "project", "")
+		frappe.db.set_value("Sales Invoice Item", si.items[1].name, "project", None)
+		self.assertEqual([row.project for row in get_rows()], ["_Test Project", "_Test Project"])
 
 	def test_actual_charge_without_breakup(self):
 		si = make_invoice([("_Test Item", 2, 100), ("_Test Item 2", 1, 300)], [SHIPPING])

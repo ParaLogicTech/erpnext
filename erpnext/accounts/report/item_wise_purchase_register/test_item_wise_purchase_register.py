@@ -13,6 +13,8 @@ from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_i
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.tests.utils import make_restricted_user
 
+test_dependencies = ["Supplier", "Item", "Cost Center"]
+
 FREIGHT = {
 	"category": "Valuation",
 	"add_deduct_tax": "Add",

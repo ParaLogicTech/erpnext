@@ -366,7 +366,7 @@ def get_items(filters, additional_query_columns):
 	return frappe.db.sql(f"""
 		select
 			item.name, item.parent, item.item_code, item.item_name, item.item_group, item.description,
-			item.cost_center, ifnull(item.project, inv.project) as project, item.warehouse,
+			item.cost_center, ifnull(nullif(item.project, ''), inv.project) as project, item.warehouse,
 			item.income_account, item.sales_order, item.sales_order_item, item.delivery_note,
 			item.qty, item.uom, item.stock_qty, item.stock_uom, item.base_net_rate, item.base_net_amount,
 			inv.posting_date, inv.company, inv.base_net_total, inv.branch, inv.bill_to, inv.bill_to_name, c.customer_group,
@@ -538,10 +538,7 @@ def get_itemised_taxes(item_list, doctype="Sales Invoice", tax_doctype="Sales Ta
 				item_tax_amount = flt(tax.tax_amount) * flt(d.base_net_amount) / flt(d.base_net_total) if flt(d.base_net_total) else 0
 				if item_tax_amount:
 					tax_columns.add(description)
-					itemised_tax.setdefault(d.name, {})[description] = frappe._dict({
-						"tax_rate": "NA",
-						"tax_amount": item_tax_amount * sign,
-					})
+					add_item_tax(itemised_tax, d.name, description, "NA", item_tax_amount * sign)
 
 		for item_key, tax_data in item_wise_tax_detail.items():
 			rows = item_rows[tax.parent].get(item_key, [])
@@ -555,12 +552,20 @@ def get_itemised_taxes(item_list, doctype="Sales Invoice", tax_doctype="Sales Ta
 				item_tax_amount = flt(tax_amount) * flt(d.base_net_amount) / item_net_amount if item_net_amount else 0
 				if item_tax_amount:
 					tax_columns.add(description)
-					itemised_tax.setdefault(d.name, {})[description] = frappe._dict({
-						"tax_rate": tax_rate,
-						"tax_amount": item_tax_amount * sign,
-					})
+					add_item_tax(itemised_tax, d.name, description, tax_rate, item_tax_amount * sign)
 
 	return itemised_tax, sorted(tax_columns)
+
+
+def add_item_tax(itemised_tax, item_row, description, tax_rate, tax_amount):
+	# taxes with the same description share a column
+	item_tax = itemised_tax.setdefault(item_row, {}).get(description)
+	if item_tax:
+		item_tax.tax_amount += tax_amount
+		if item_tax.tax_rate != tax_rate:
+			item_tax.tax_rate = "NA"
+	else:
+		itemised_tax[item_row][description] = frappe._dict({"tax_rate": tax_rate, "tax_amount": tax_amount})
 
 
 def set_tax_amounts(row, item_taxes, tax_columns):

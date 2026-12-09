@@ -456,9 +456,11 @@ def get_conditions(filters):
 	if filters.get("owner"):
 		conditions += " and inv.owner = %(owner)s"
 
+	# purchase invoices often leave the cost center and dimensions to their items
 	if filters.get("cost_center"):
 		filters.cost_center = get_cost_centers_with_children(filters.get("cost_center"))
-		conditions += " and inv.cost_center in %(cost_center)s"
+		conditions += """ and exists(select name from `tabPurchase Invoice Item` item
+			where item.parent = inv.name and item.cost_center in %(cost_center)s)"""
 
 	accounting_dimensions = get_accounting_dimensions(as_list=False)
 	if filters.get("branch") and "branch" not in [d.fieldname for d in accounting_dimensions]:
@@ -468,8 +470,10 @@ def get_conditions(filters):
 		if filters.get(dimension.fieldname):
 			if frappe.get_cached_value("DocType", dimension.document_type, "is_tree"):
 				filters[dimension.fieldname] = get_dimension_with_children(dimension.document_type, filters.get(dimension.fieldname))
-				conditions += " and inv.{0} in %({0})s".format(dimension.fieldname)
+				conditions += """ and exists(select name from `tabPurchase Invoice Item` item
+					where item.parent = inv.name and item.{0} in %({0})s)""".format(dimension.fieldname)
 			else:
-				conditions += " and inv.{0} = %({0})s".format(dimension.fieldname)
+				conditions += """ and exists(select name from `tabPurchase Invoice Item` item
+					where item.parent = inv.name and item.{0} = %({0})s)""".format(dimension.fieldname)
 
 	return conditions

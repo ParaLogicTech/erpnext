@@ -252,7 +252,7 @@ def get_items(filters, additional_query_columns):
 	return frappe.db.sql(f"""
 		select
 			item.name, item.parent, item.item_code, item.item_name, item.item_group, item.description,
-			item.cost_center, ifnull(item.project, inv.project) as project, item.warehouse,
+			item.cost_center, ifnull(nullif(item.project, ''), inv.project) as project, item.warehouse,
 			item.expense_account, item.purchase_order, item.purchase_order_item, item.purchase_receipt,
 			item.qty, item.uom, item.stock_qty, item.stock_uom, item.base_net_rate, item.base_net_amount,
 			inv.posting_date, inv.company, inv.base_net_total, inv.branch, inv.supplier, inv.supplier_name,

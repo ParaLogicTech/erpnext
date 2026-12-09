@@ -7,6 +7,8 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sal
 from erpnext.accounts.report.sales_register.sales_register import execute
 from erpnext.tests.utils import make_restricted_user
 
+test_dependencies = ["Customer", "Item", "Cost Center"]
+
 
 class TestSalesRegister(FrappeTestCase):
 	def setUp(self):

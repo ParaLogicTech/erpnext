@@ -9,6 +9,8 @@ from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_i
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.tests.utils import make_restricted_user
 
+test_dependencies = ["Supplier", "Item", "Project", "Cost Center"]
+
 POSTING_DATE = "2045-06-15"
 EXPENSE_ACCOUNT = "_Test Account Cost for Goods Sold - _TC"
 VAT_FIELD = frappe.scrub("_Test Account VAT - _TC")
@@ -144,6 +146,15 @@ class TestPurchaseRegister(FrappeTestCase):
 			}).insert()
 		frappe.db.set_value("Supplier", "_Test Supplier 1", "supplier_group", "_Test Supplier Group 1")
 		self.assertEqual(get_invoices(supplier_group="_Test Supplier Group 1"), [other.name])
+
+	def test_cost_center_filter_on_items(self):
+		make_invoice()
+		# cost center on the items only
+		other = make_invoice(cost_center=None)
+		frappe.db.set_value("Purchase Invoice Item", other.items[0].name, "cost_center", "_Test Cost Center 2 - _TC")
+
+		self.assertEqual(get_invoices(cost_center="_Test Cost Center 2 - _TC"), [other.name])
+		self.assertEqual(len(get_invoices(cost_center="_Test Company - _TC")), 2)
 
 	@patch("erpnext.accounts.report.purchase_register.purchase_register.get_accounting_dimensions", return_value=[])
 	def test_branch_filter(self, _get_accounting_dimensions):
