@@ -814,7 +814,9 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertFalse(wo.actual_end_date)
 
 		# the rest made in house finishes it
-		transfer_materials(wo, 4)
+		test_stock_entry.make_stock_entry(item_code=RM_ITEM, target=WIP_WAREHOUSE, qty=4, basic_rate=10,
+			posting_date="2026-01-07", posting_time="00:00:00")
+		transfer_materials(wo, 4, posting_date="2026-01-07")
 		make_manufacture_entry(wo, 4, "2026-01-08")
 		wo.reload()
 		self.assertEqual((wo.production_status, wo.completed_qty), ("Produced", 10))
@@ -976,6 +978,9 @@ def send_to_subcontractor(po, posting_date, supplied_rows=None, unlink_rows=Fals
 		d.s_warehouse = WIP_WAREHOUSE
 		if unlink_rows:
 			d.purchase_order_item = None
+		# the raw materials are in stock on the back date
+		test_stock_entry.make_stock_entry(item_code=d.item_code, target=WIP_WAREHOUSE, qty=d.qty, basic_rate=10,
+			posting_date=posting_date, posting_time="00:00:00")
 	se.insert()
 	se.submit()
 
@@ -997,8 +1002,11 @@ def make_manufacture_entry(wo, qty, posting_date):
 	se.submit()
 
 
-def transfer_materials(wo, qty):
+def transfer_materials(wo, qty, posting_date=None):
 	se = frappe.get_doc(make_stock_entry(wo.name, "Material Transfer for Manufacture", qty))
+	if posting_date:
+		se.set_posting_time = 1
+		se.posting_date = posting_date
 	for d in se.items:
 		d.s_warehouse = WIP_WAREHOUSE
 	se.insert()

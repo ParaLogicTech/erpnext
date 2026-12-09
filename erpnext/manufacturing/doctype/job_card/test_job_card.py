@@ -104,6 +104,8 @@ class TestJobCardFlow(FrappeTestCase):
 				frappe.get_doc({"doctype": "Operation", "name": operation, "workstation": WORKSTATION,
 					"material_consumption_required": consumption}).insert()
 
+		# creating the employee's user commits, so not inside a test's savepoint
+		cls.employee = make_employee("test_job_card_flow@example.com", company=COMPANY)
 		cls.bom = make_operations_bom([OPERATION, OPERATION_2])
 		cls.consumption_bom = make_operations_bom([CONSUMPTION_OPERATION], is_default=0)
 
@@ -189,13 +191,12 @@ class TestJobCardFlow(FrappeTestCase):
 		self.assert_fails("must be equal to", job_card.submit)
 
 		# one employee can't log overlapping times on two Job Cards
-		employee = make_employee("test_job_card_flow@example.com", company=COMPANY)
 		job_card.reload()
-		job_card.employee = employee
+		job_card.employee = self.employee
 		add_time_log(job_card, "2026-01-05 10:00:00", 2)
 		job_card.save()
 		other = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
-		other.employee = employee
+		other.employee = self.employee
 		add_time_log(other, "2026-01-05 10:15:00", 2)
 		self.assert_fails("is overlapping with", other.insert)
 
