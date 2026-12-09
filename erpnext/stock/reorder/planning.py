@@ -92,24 +92,34 @@ def calculate_area_in_background(area):
 
 
 def calculate_policy_in_background(policy, areas):
-	"""Recalculate a policy's areas one after another: progress goes to the policy's form and each area's"""
+	"""Recalculate a policy's areas one after another: progress goes to the policy's form and each area's. As in the
+	monthly job, a failure stays in its area: the others are still recalculated."""
+	failed = 0
 	for i, area in enumerate(areas):
 		def on_progress(percent, description, i=i, area=area):
 			publish_progress("Reorder Area", area, percent, description)
 			publish_progress("Reorder Policy", policy, flt((i + percent / 100) / len(areas) * 100, 0),
 				_("Area {0} of {1}: {2}").format(i + 1, len(areas), area) + (f" – {description}" if description else ""))
 
+		frappe.db.savepoint("reorder_policy_area")
 		try:
 			calculate_area(area, on_progress=on_progress)
 		except Exception:
-			error = _("Recalculation failed. See the Error Log for details.")
-			publish_progress("Reorder Area", area, error=error)
-			publish_progress("Reorder Policy", policy, error=error)
-			raise
+			# The area's plans stay as they were, not half written
+			frappe.db.rollback(save_point="reorder_policy_area")
+			frappe.log_error(title=_("Reorder plans for {0} failed").format(area), reference_doctype="Reorder Area",
+				reference_name=area)
+			publish_progress("Reorder Area", area, error=_("Recalculation failed. See the Error Log for details."))
+			failed += 1
+			continue
 
 		publish_progress("Reorder Area", area, 100, done=True)
 
-	publish_progress("Reorder Policy", policy, 100, done=True)
+	if failed:
+		publish_progress("Reorder Policy", policy,
+			error=_("Recalculation failed for {0} of {1} areas. See the Error Log for details.").format(failed, len(areas)))
+	else:
+		publish_progress("Reorder Policy", policy, 100, done=True)
 
 
 def publish_progress(doctype, name, percent=0, description=None, done=False, error=None):
@@ -404,7 +414,8 @@ def get_item_condition(area):
 	filters += area.get_item_filters()
 
 	query = frappe.get_all("Item", filters=filters, fields=["`tabItem`.`name`"], order_by=None, run=0)
-	return f"item_code in ({query})"
+	# Callers pass parameters with the query: a % in a filter value would be read as one
+	return f"item_code in ({query.replace('%', '%%')})"
 
 
 # 1 for a customer's return of all that its delivery took of the item, else 0. Needs the dn / si joins.

@@ -204,11 +204,19 @@ class TestItem(FrappeTestCase):
 			frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": item_code, "reorder_area": AREA,
 				"reorder_policy": POLICY}).insert()
 
+		other_area = frappe.copy_doc(frappe.get_doc("Reorder Area", AREA))
+		other_area.area_name = "_Test Reorder Merge Area"
+		other_area.insert()
+		other_plan = frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": "_Test Reorder Merge 1",
+			"reorder_area": other_area.name, "reorder_policy": POLICY}).insert()
+
 		# Both items have a plan in the area: the merged item keeps its own, to be recalculated
 		rename_doc("Item", "_Test Reorder Merge 1", "_Test Reorder Merge 2", merge=True)
 		self.assertEqual(frappe.get_all("Item Reorder Plan", filters={"reorder_area": AREA,
 			"item_code": ["in", ["_Test Reorder Merge 1", "_Test Reorder Merge 2"]]}, pluck="item_code"),
 			["_Test Reorder Merge 2"])
+		# Only the old item has a plan in the other area: it carries over
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", other_plan.name, "item_code"), "_Test Reorder Merge 2")
 
 		frappe.delete_doc("Item", "_Test Reorder Delete")
 		self.assertFalse(frappe.db.exists("Item Reorder Plan", {"item_code": "_Test Reorder Delete"}))

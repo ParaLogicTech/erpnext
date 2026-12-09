@@ -189,11 +189,23 @@ class ReorderProposal(TransactionBase):
 			d.update(details[d.item_code])
 
 	def validate_items(self):
+		items = {d.name: d for d in frappe.get_all("Item",
+			filters={"name": ["in", list({d.item_code for d in self.items if d.item_code})]},
+			fields=["name", "disabled", "default_material_request_type"])}
+
 		seen = set()
 		for d in self.items:
 			if d.item_code in seen:
 				frappe.throw(_("Row #{0}: Item {1} is listed more than once").format(d.idx, frappe.bold(d.item_code)))
 			seen.add(d.item_code)
+
+			item = items.get(d.item_code) or {}
+			if item.get("default_material_request_type") == "Customer Provided":
+				frappe.throw(_("Row #{0}: Item {1} is provided by the customer and isn't ordered").format(
+					d.idx, frappe.bold(d.item_code),
+				))
+			if item.get("disabled"):
+				frappe.throw(_("Row #{0}: Item {1} is disabled and isn't ordered").format(d.idx, frappe.bold(d.item_code)))
 
 			if flt(d.qty) < 0:
 				frappe.throw(_("Row #{0}: Order Qty can't be negative").format(d.idx))
@@ -299,20 +311,29 @@ class ReorderProposal(TransactionBase):
 
 	def update_dismissed_plans(self):
 		"""Dismissed rows: their plans are dismissed on submit and restored on cancel. Ordered rows: a dismissal left on
-		their plan no longer applies, so it's cleared on submit."""
+		their plan no longer applies, so it's cleared on submit, kept on the row and put back on cancel."""
 		submitted = self.docstatus == 1
+		plans = {d.name: d for d in frappe.get_all("Item Reorder Plan",
+			filters={"name": ["in", [d.item_reorder_plan for d in self.items if d.item_reorder_plan]]},
+			fields=["name", "dismissed_until_movement", "dismissed_on"])}
+
 		for d in self.items:
-			if not d.item_reorder_plan:
+			plan = plans.get(d.item_reorder_plan)
+			if not plan:
 				continue
 
 			if cint(d.dismiss):
-				frappe.db.set_value("Item Reorder Plan", d.item_reorder_plan, {
+				frappe.db.set_value("Item Reorder Plan", plan.name, {
 					"dismissed_until_movement": cint(submitted),
 					"dismissed_on": now_datetime() if submitted else None,
 				})
-			elif submitted and flt(d.qty) > 0:
-				frappe.db.set_value("Item Reorder Plan", d.item_reorder_plan,
-					{"dismissed_until_movement": 0, "dismissed_on": None})
+			elif submitted and flt(d.qty) > 0 and cint(plan.dismissed_until_movement):
+				d.db_set("cleared_dismissed_on", plan.dismissed_on)
+				frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 0, "dismissed_on": None})
+			elif not submitted and d.cleared_dismissed_on and not cint(plan.dismissed_until_movement):
+				# Unless dismissed again since. A dismissal with demand after it lapses as before.
+				frappe.db.set_value("Item Reorder Plan", plan.name,
+					{"dismissed_until_movement": 1, "dismissed_on": d.cleared_dismissed_on})
 
 
 @frappe.whitelist()
@@ -361,12 +382,6 @@ def get_proposal_items_details(proposal, rows):
 		item = items.get(row.item_code)
 		if not item:
 			frappe.throw(_("Item {0} not found").format(frappe.bold(row.item_code)))
-
-		if item.default_material_request_type == "Customer Provided":
-			frappe.throw(_("Item {0} is provided by the customer and isn't ordered").format(frappe.bold(row.item_code)))
-
-		if item.disabled:
-			frappe.throw(_("Item {0} is disabled and isn't ordered").format(frappe.bold(row.item_code)))
 
 		material_request_type = row.material_request_type or item.default_material_request_type or "Purchase"
 		details = frappe._dict({

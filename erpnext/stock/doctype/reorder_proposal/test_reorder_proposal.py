@@ -295,6 +295,24 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.cancel()
 		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]), (0, None))
 
+	def test_cancel_restores_cleared_dismissal(self):
+		plan = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
+		frappe.db.set_value("Item Reorder Plan", plan, {"dismissed_until_movement": 1,
+			"dismissed_on": "2026-01-01 10:00:00"})
+
+		# Ordered by hand: submitting clears the dismissal, cancelling puts it back
+		proposal = make_proposal(get_items=False)
+		proposal.append("items", {"item_code": FAST_ITEM, "qty": 2})
+		proposal.insert()
+		proposal.submit()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, "dismissed_until_movement"), 0)
+
+		frappe.get_doc("Material Request", {"reorder_proposal": proposal.name}).cancel()
+		proposal.reload()
+		proposal.cancel()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]),
+			(1, frappe.utils.get_datetime("2026-01-01 10:00:00")))
+
 	def test_customer_provided(self):
 		frappe.db.set_value("Item", FAST_ITEM, "default_material_request_type", "Customer Provided")
 		frappe.clear_document_cache("Item", FAST_ITEM)
@@ -314,6 +332,19 @@ class TestReorderProposal(FrappeTestCase):
 		proposal = make_proposal(get_items=False)
 		proposal.append("items", {"item_code": FAST_ITEM, "qty": 1})
 		self.assertRaisesRegex(frappe.ValidationError, "is disabled", proposal.insert)
+
+	def test_draft_with_disabled_item(self):
+		proposal = make_proposal()
+		proposal.insert()
+		frappe.db.set_value("Item", FAST_ITEM, "disabled", 1)
+		frappe.clear_document_cache("Item", FAST_ITEM)
+		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
+
+		# Disabled since: the draft still opens, with its details, for the buyer to remove the row
+		loaded = frappe.get_doc("Reorder Proposal", proposal.name)
+		loaded.run_method("onload")
+		self.assertEqual((loaded.items[0].projected_qty, loaded.total_value), (3, 50))
+		self.assertRaisesRegex(frappe.ValidationError, "is disabled", loaded.save)
 
 	def test_backorder_without_demand(self):
 		# Reserved for a customer, never stocked or used here: ordered for the customer

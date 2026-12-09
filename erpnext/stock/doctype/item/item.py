@@ -405,8 +405,11 @@ class Item(Document):
 				frappe.throw(_("To merge, following properties must be same for both items")
 									+ ": \n" + ", ".join([self.meta.get_label(fld) for fld in self.get_cant_change_fields()]))
 
-			# Plans are unique per item and area: the merged item's plans are recalculated from both items' demand
-			frappe.db.delete("Item Reorder Plan", {"item_code": old_name})
+			# Plans are unique per item and area: where both items have one, the new item's stays and is recalculated
+			# from both items' demand. Elsewhere the old item's plan carries over.
+			areas = frappe.get_all("Item Reorder Plan", filters={"item_code": new_name}, pluck="reorder_area")
+			if areas:
+				frappe.db.delete("Item Reorder Plan", {"item_code": old_name, "reorder_area": ["in", areas]})
 
 	def after_rename(self, old_name, new_name, merge):
 		if merge:

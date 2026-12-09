@@ -1,6 +1,8 @@
 # Copyright (c) 2026, ParaLogic and Contributors
 # See license.txt
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -11,6 +13,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.reorder.planning import (
 	calculate_area,
 	calculate_item_plan,
+	calculate_policy_in_background,
 	get_demand_period,
 	get_forecast,
 	get_lead_time,
@@ -208,6 +211,37 @@ class TestReorderPlanning(FrappeTestCase):
 		calculate_area(AREA, as_of_date=AS_OF_DATE)
 		self.assertFalse(frappe.db.exists("Item Reorder Plan", stale.name))
 		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
+
+	def test_item_filter_with_percent(self):
+		# Not a query parameter
+		make_demand()
+		filters = [*self.area.get_item_filters(), ["Item", "item_name", "!=", "50% Off"]]
+		frappe.db.set_value("Reorder Area", AREA, "item_filters", frappe.as_json(filters))
+		plans = calculate_area(AREA, as_of_date=AS_OF_DATE)
+		self.assertEqual({d.item_code for d in plans}, {FAST_ITEM, SLOW_ITEM, NEW_ITEM})
+
+	def test_policy_area_failure(self):
+		other_area = frappe.copy_doc(self.area)
+		other_area.area_name = "_Test Reorder Area Other"
+		other_area.insert()
+
+		def fake_calculate_area(area, on_progress=None):
+			frappe.db.set_value("Reorder Area", area, "order_cycle_days", 99)
+			if area == AREA:
+				raise ValueError("test failure")
+
+		# The failed area is rolled back and logged; the next one is still calculated
+		with (
+			patch("erpnext.stock.reorder.planning.calculate_area", side_effect=fake_calculate_area),
+			patch("erpnext.stock.reorder.planning.publish_progress") as publish,
+		):
+			calculate_policy_in_background(POLICY, [AREA, other_area.name])
+
+		self.assertEqual(frappe.db.get_value("Reorder Area", AREA, "order_cycle_days"), 15)
+		self.assertEqual(frappe.db.get_value("Reorder Area", other_area.name, "order_cycle_days"), 99)
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_doctype": "Reorder Area", "reference_name": AREA}))
+		publish.assert_any_call("Reorder Area", other_area.name, 100, done=True)
+		self.assertIn("1 of 2 areas", publish.call_args.kwargs["error"])
 
 	def test_items_with_a_stock_position(self):
 		make_demand()
