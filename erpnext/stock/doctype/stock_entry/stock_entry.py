@@ -1021,6 +1021,17 @@ class StockEntry(TransactionController):
 			pro_doc.run_method("update_status", from_doctype=self.doctype)
 			pro_doc.notify_update()
 
+		# Subcontracting start date
+		if self.purpose == "Send to Subcontractor" and self.purchase_order:
+			work_orders = frappe.get_all("Purchase Order Item", filters={
+				"parent": self.purchase_order,
+				"work_order": ("is", "set"),
+			}, pluck="work_order", distinct=True)
+			for name in work_orders:
+				work_order = frappe.get_doc("Work Order", name)
+				work_order.set_actual_dates(update=True)
+				work_order.notify_update()
+
 		# Rejected / Loss Qty
 		if self.purpose in ("Material Issue", "Material Transfer"):
 			work_orders = list(set([d.work_order for d in self.items if d.get("work_order")]))
@@ -1663,7 +1674,8 @@ class StockEntry(TransactionController):
 		self.get_work_order()
 
 		items_dict = self.get_work_order_required_items()
-		qty_to_produce = flt(self.pro_doc.qty)
+		# Required items are for the qty made in house, not what's subcontracted
+		qty_to_produce = flt(self.pro_doc.get_producible_qty())
 
 		for item, item_details in items_dict.items():
 			if item_details.get("no_allowance"):
@@ -1672,7 +1684,8 @@ class StockEntry(TransactionController):
 				required_qty_with_allowance = self.pro_doc.get_qty_with_allowance(item_details.required_qty)
 
 			pending_to_issue = required_qty_with_allowance - flt(item_details.transferred_qty)
-			desire_to_transfer = flt(item_details.required_qty) * flt(self.fg_completed_qty) / qty_to_produce
+			desire_to_transfer = flt(item_details.required_qty) * flt(self.fg_completed_qty) / qty_to_produce \
+				if qty_to_produce else 0
 
 			if desire_to_transfer <= pending_to_issue:
 				items_dict[item]["qty"] = desire_to_transfer

@@ -2,11 +2,14 @@
 # License: GNU General Public License v3. See license.txt
 
 
+from unittest.mock import patch
+
 import frappe
 from frappe.permissions import add_user_permission
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, cint, flt, now, time_diff_in_hours
+from frappe.utils import add_days, cint, flt, now, nowdate, time_diff_in_hours
 
+from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
 from erpnext.manufacturing.doctype.work_order.work_order import (
 	OverProductionError,
@@ -20,6 +23,7 @@ from erpnext.manufacturing.doctype.work_order.work_order import (
 	make_packing_slip,
 	make_purchase_order,
 	make_stock_entry,
+	make_stock_entry_against_multiple_work_orders,
 	make_work_order,
 	stop_unstop,
 	stop_unstop_for_form,
@@ -787,6 +791,163 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "can not be greter than pending", create_job_cards, wo.name,
 			[{**row, "qty": 3}])
 
+	def test_subcontracting_status_and_dates(self):
+		wo = make_packed_test_work_order(10)
+		po = make_subcontract_order(wo, 6)
+		wo.reload()
+		self.assertEqual((wo.subcontract_order_qty, wo.producible_qty, wo.subcontracting_status, wo.status),
+			(6, 4, "To Receive", "In Process"))
+
+		send_to_subcontractor(po, "2026-01-05")
+		wo.reload()
+		self.assertEqual(str(wo.actual_start_date), "2026-01-05")
+
+		receive_subcontracted(po, 4, "2026-01-10")
+		wo.reload()
+		self.assertEqual((wo.subcontract_received_qty, wo.per_subcontract_received, wo.subcontracting_status),
+			(4, 66.667, "To Receive"))
+		self.assertEqual(wo.completed_qty, 4)
+
+		receive_subcontracted(po, 2, "2026-01-12")
+		wo.reload()
+		self.assertEqual((wo.subcontract_received_qty, wo.subcontracting_status), (6, "Received"))
+		self.assertFalse(wo.actual_end_date)
+
+		# the rest made in house finishes it
+		test_stock_entry.make_stock_entry(item_code=RM_ITEM, target=WIP_WAREHOUSE, qty=4, basic_rate=10,
+			posting_date="2026-01-07", posting_time="00:00:00")
+		transfer_materials(wo, 4, posting_date="2026-01-07")
+		make_manufacture_entry(wo, 4, "2026-01-08")
+		wo.reload()
+		self.assertEqual((wo.production_status, wo.completed_qty), ("Produced", 10))
+		# started with the first of sending to the subcontractor and the transfer, finished with the last
+		self.assertEqual((str(wo.actual_start_date), str(wo.actual_end_date)), ("2026-01-05", "2026-01-12"))
+
+	def test_fully_subcontracted_work_order(self):
+		wo = make_packed_test_work_order(5)
+		po = make_subcontract_order(wo, 5)
+		send_to_subcontractor(po, "2026-01-05")
+		receive_subcontracted(po, 5, "2026-01-10")
+
+		wo.reload()
+		self.assertEqual((wo.producible_qty, wo.production_status, wo.subcontracting_status, wo.completed_qty),
+			(0, "Not Applicable", "Received", 5))
+		self.assertEqual((str(wo.actual_start_date), str(wo.actual_end_date)), ("2026-01-05", "2026-01-10"))
+
+		# stopping after a partial receipt counts it as received
+		wo = make_packed_test_work_order(5)
+		po = make_subcontract_order(wo, 5)
+		send_to_subcontractor(po, "2026-01-05")
+		receive_subcontracted(po, 2, "2026-01-10")
+		stop_unstop(wo.name, "Stopped")
+		wo.reload()
+		self.assertEqual(wo.subcontracting_status, "Received")
+
+	def test_subcontracting_start_date_per_purchase_order_line(self):
+		work_orders = [make_packed_test_work_order(5) for i in range(2)]
+		po = make_subcontract_order(work_orders, 5)
+		self.assertEqual([d.work_order for d in po.items], [wo.name for wo in work_orders])
+
+		# raw materials sent for the first line only
+		first_line_rm_rows = [d.name for d in po.supplied_items if d.reference_name == po.items[0].name]
+		send_to_subcontractor(po, "2026-01-05", supplied_rows=first_line_rm_rows)
+		self.assertEqual([str(frappe.db.get_value("Work Order", wo.name, "actual_start_date")) for wo in work_orders],
+			["2026-01-05", "None"])
+
+		# a row added by hand without the supplied row counts for every line of that item
+		send_to_subcontractor(po, "2026-01-07", unlink_rows=True)
+		self.assertEqual([str(frappe.db.get_value("Work Order", wo.name, "actual_start_date")) for wo in work_orders],
+			["2026-01-05", "2026-01-07"])
+
+		# so the refresh never meets a cancelled Work Order
+		work_orders[1].reload()
+		self.assertRaises(frappe.LinkExistsError, work_orders[1].cancel)
+
+	def test_required_qty_after_partial_subcontracting(self):
+		wo = make_packed_test_work_order(10)
+		make_subcontract_order(wo, 6)
+
+		# 4 made in house: 1 raw material each
+		se = frappe.get_doc(make_stock_entry(wo.name, "Material Transfer for Manufacture", 2))
+		self.assertEqual([(d.item_code, d.qty) for d in se.items], [(RM_ITEM, 2)])
+		pick_list = create_pick_list(wo.name, for_qty=2)
+		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 2)])
+
+	def test_auto_submitted_stock_entries(self):
+		self.addCleanup(frappe.clear_document_cache, "Manufacturing Settings", "Manufacturing Settings")
+		frappe.db.set_single_value("Manufacturing Settings", "auto_submit_material_transfer_entry", 1)
+		frappe.clear_document_cache("Manufacturing Settings", "Manufacturing Settings")
+
+		wo = make_packed_test_work_order(10)
+		se = make_stock_entry(wo.name, "Material Transfer for Manufacture", 4, args={"remarks": "Auto"})
+		self.assertEqual((se["docstatus"], se["remarks"]), (1, "Auto"))
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "material_transferred_for_manufacturing"), 4)
+
+		# by the setting, an entry that fails opens as a draft instead; asked for directly, it fails
+		self.addCleanup(frappe.clear_document_cache, "Stock Settings", "Stock Settings")
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
+		frappe.clear_document_cache("Stock Settings", "Stock Settings")
+		wo = make_wo_order_test_record(production_item=FG_ITEM, qty=5, stock_uom="Nos",
+			source_warehouse="_Test Warehouse 2 - _TC")
+		with patch.object(frappe.db, "rollback") as rollback:
+			se = make_stock_entry(wo.name, "Material Transfer for Manufacture", 5)
+		self.assertEqual(se["docstatus"], 0)
+		self.assertTrue(rollback.called)
+		self.assertRaises(frappe.ValidationError, make_stock_entry, wo.name, "Material Transfer for Manufacture", 5,
+			auto_submit=True)
+
+	def test_finish_multiple_work_orders(self):
+		self.assertRaisesRegex(frappe.ValidationError, "Work Orders not selected", finish_multiple_work_orders, [])
+
+		work_orders = [
+			make_wo_order_test_record(production_item=FG_ITEM, qty=qty, stock_uom="Nos", skip_transfer=1,
+				source_warehouse=WIP_WAREHOUSE)
+			for qty in (3, 5)
+		]
+		make_stock_entry_against_multiple_work_orders([
+			{"work_order": work_orders[0].name, "finished_qty": 3},
+			{"work_order": work_orders[1].name, "finished_qty": 2},
+		], args={"remarks": "Finished together"})
+
+		for wo, produced_qty in zip(work_orders, (3, 2), strict=True):
+			self.assertEqual(frappe.db.get_value("Work Order", wo.name, "produced_qty"), produced_qty)
+			self.assertEqual(frappe.db.get_value("Stock Entry", {"work_order": wo.name, "docstatus": 1}, "remarks"),
+				"Finished together")
+
+	def test_production_plan_produced_qty(self):
+		plan = frappe.get_doc({
+			"doctype": "Production Plan",
+			"company": "_Test Company",
+			"posting_date": nowdate(),
+			"po_items": [{"item_code": FG_ITEM, "bom_no": get_default_bom(FG_ITEM), "planned_qty": 10, "stock_uom": "Nos",
+				"planned_start_date": now()}],
+		}).insert()
+		plan.submit()
+
+		def make_plan_work_order(qty):
+			wo = make_wo_order_test_record(production_item=FG_ITEM, qty=qty, stock_uom="Nos", skip_transfer=1,
+				source_warehouse=WIP_WAREHOUSE, do_not_save=True)
+			wo.production_plan = plan.name
+			wo.production_plan_item = plan.po_items[0].name
+			wo.insert()
+			wo.submit()
+			se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", qty))
+			se.insert()
+			se.submit()
+			return se
+
+		make_plan_work_order(4)
+		plan.reload()
+		self.assertEqual((plan.po_items[0].produced_qty, plan.total_produced_qty, plan.status), (4, 4, "In Process"))
+
+		se = make_plan_work_order(6)
+		plan.reload()
+		self.assertEqual((plan.total_produced_qty, plan.status), (10, "Completed"))
+
+		se.cancel()
+		plan.reload()
+		self.assertEqual((plan.po_items[0].produced_qty, plan.status), (4, "In Process"))
+
 
 def make_packed_test_work_order(qty, produced_qty=0):
 	wo = make_wo_order_test_record(
@@ -808,8 +969,59 @@ def make_packed_test_work_order(qty, produced_qty=0):
 	return wo
 
 
-def transfer_materials(wo, qty):
+def make_subcontract_order(work_orders, qty):
+	work_orders = work_orders if isinstance(work_orders, list) else [work_orders]
+	frappe.db.set_value("Item", work_orders[0].production_item, "is_sub_contracted_item", 1)
+	po = make_purchase_order([wo.name for wo in work_orders], supplier="_Test Supplier")
+	po.company = "_Test Company"
+	po.supplier_warehouse = "_Test Warehouse 2 - _TC"
+	for d in po.items:
+		d.qty = qty
+		d.rate = 50
+	po.insert()
+	po.submit()
+	return po
+
+
+def send_to_subcontractor(po, posting_date, supplied_rows=None, unlink_rows=False):
+	se = frappe.get_doc(make_rm_stock_entry(po.name))
+	se.set_posting_time = 1
+	se.posting_date = posting_date
+	if supplied_rows:
+		se.items = [d for d in se.items if d.purchase_order_item in supplied_rows]
+	for d in se.items:
+		d.s_warehouse = WIP_WAREHOUSE
+		if unlink_rows:
+			d.purchase_order_item = None
+		# the raw materials are in stock on the back date
+		test_stock_entry.make_stock_entry(item_code=d.item_code, target=WIP_WAREHOUSE, qty=d.qty, basic_rate=10,
+			posting_date=posting_date, posting_time="00:00:00")
+	se.insert()
+	se.submit()
+
+
+def receive_subcontracted(po, qty, posting_date):
+	pr = frappe.get_doc(make_purchase_receipt(po.name))
+	pr.set_posting_time = 1
+	pr.posting_date = posting_date
+	pr.items[0].qty = pr.items[0].received_qty = qty
+	pr.insert()
+	pr.submit()
+
+
+def make_manufacture_entry(wo, qty, posting_date):
+	se = frappe.get_doc(make_stock_entry(wo.name, "Manufacture", qty))
+	se.set_posting_time = 1
+	se.posting_date = posting_date
+	se.insert()
+	se.submit()
+
+
+def transfer_materials(wo, qty, posting_date=None):
 	se = frappe.get_doc(make_stock_entry(wo.name, "Material Transfer for Manufacture", qty))
+	if posting_date:
+		se.set_posting_time = 1
+		se.posting_date = posting_date
 	for d in se.items:
 		d.s_warehouse = WIP_WAREHOUSE
 	se.insert()
