@@ -1889,11 +1889,12 @@ def get_subcontractable_qty(producible_qty, material_transferred_for_manufacturi
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None, for_qty: float | None = None):
 	for_qty = for_qty or json.loads(target_doc).get("for_qty")
-	max_finished_goods_qty = frappe.db.get_value("Work Order", source_name, "qty")
+	# Required items are for the qty made in house, not what's subcontracted
+	producible_qty = flt(frappe.db.get_value("Work Order", source_name, "producible_qty"))
 
 	def update_item_quantity(source, target, source_parent, target_parent):
 		pending_to_issue = flt(source.required_qty) - flt(source.transferred_qty)
-		desire_to_transfer = flt(source.required_qty) / max_finished_goods_qty * flt(for_qty)
+		desire_to_transfer = flt(source.required_qty) / producible_qty * flt(for_qty) if producible_qty else 0
 
 		qty = 0
 		if desire_to_transfer <= pending_to_issue:

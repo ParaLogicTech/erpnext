@@ -15,7 +15,11 @@ from erpnext.manufacturing.doctype.job_card.job_card import (
 	get_work_order_details,
 	make_material_request,
 )
-from erpnext.manufacturing.doctype.work_order.test_work_order import make_job_cards, make_wo_order_test_record
+from erpnext.manufacturing.doctype.work_order.test_work_order import (
+	make_job_cards,
+	make_subcontract_order,
+	make_wo_order_test_record,
+)
 from erpnext.manufacturing.doctype.work_order.work_order import make_job_card
 from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
 from erpnext.manufacturing.doctype.workstation.test_workstation import make_workstation
@@ -234,6 +238,14 @@ class TestJobCardFlow(FrappeTestCase):
 
 		job_card.cancel()
 		self.assertFalse(frappe.db.exists("Stock Entry", {"job_card": job_card.name, "docstatus": 1}))
+
+	def test_required_items_after_partial_subcontracting(self):
+		wo = make_flow_work_order(10, bom_no=self.consumption_bom, skip_transfer=1, allow_material_consumption=1)
+		make_subcontract_order(wo, 6)
+
+		# 4 made in house: 1 raw material each
+		job_card = make_job_card(wo.name, CONSUMPTION_OPERATION, WORKSTATION, 2)
+		self.assertEqual([(d.item_code, d.required_qty) for d in job_card.items], [(RM_ITEM, 2)])
 
 	def test_queries(self):
 		wo = make_flow_work_order(10, skip_transfer=1)
