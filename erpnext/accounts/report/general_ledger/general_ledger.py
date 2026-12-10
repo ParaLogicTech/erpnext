@@ -387,10 +387,7 @@ def get_conditions(filters, accounting_dimensions):
 		if not filters.get("show_opening_entries"):
 			conditions.append("gle.is_opening != 'Yes'")
 
-<<<<<<< HEAD
 	# An unticked Check filter isn't sent, so a missing value means unticked, as in SummarizedFinancialReport.
-=======
->>>>>>> 4816da529ba61c5192f5218125b7e8431e9050b7
 	# Earlier years' P&L is then no longer zeroed by closing entries, so P&L accounts are read from the year start.
 	if not cint(filters.get("period_closing_entry")):
 		filters["pnl_from_date"] = get_year_start(filters.from_date)
