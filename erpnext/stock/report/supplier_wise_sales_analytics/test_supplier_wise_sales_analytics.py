@@ -54,4 +54,4 @@ def get_row():
 	data = execute({"from_date": "2045-06-01", "to_date": "2045-06-30"})[1]
 	row = next(d for d in data if d[0] == ITEM)
 	# Consumed quantity and suppliers
-	return row[4], set(row[10].split(","))
+	return row[4], set(row[7].split(","))
