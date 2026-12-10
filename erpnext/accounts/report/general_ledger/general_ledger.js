@@ -237,6 +237,12 @@ frappe.query_reports["General Ledger"] = {
 			default: 0,
 		},
 		{
+			fieldname: "period_closing_entry",
+			label: __("Period Closing Voucher"),
+			fieldtype: "Check",
+			default: 1,
+		},
+		{
 			fieldname: "merge_dimensions",
 			label: __("Merge Dimensions"),
 			fieldtype: "Check",
