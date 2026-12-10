@@ -177,3 +177,29 @@ class TestLandedCostDetails(FrappeTestCase):
 		# the shares add up to the landed cost posted, whichever invoices the filters show
 		self.assertEqual(get_landed_costs(to_date="2026-07-16"), {10: 20, 5: 10})
 		self.assertEqual(get_landed_costs(), {10: 20})
+
+	def test_partly_returned_receipt(self):
+		from erpnext.controllers.sales_and_purchase_return import make_return_doc
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+		from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
+
+		receipt = make_purchase_receipt(item_code=ITEM, warehouse=WAREHOUSE, qty=10, rate=100, posting_date=POSTING_DATE)
+		make_landed_cost_voucher("Purchase Receipt", receipt.name, 50)
+
+		purchase_return = make_return_doc("Purchase Receipt", receipt.name)
+		purchase_return.update({"set_posting_time": 1, "posting_date": POSTING_DATE})
+		purchase_return.items[0].update({"qty": -2, "received_qty": -2})
+		purchase_return.insert()
+		purchase_return.submit()
+
+		invoice = make_invoice_from_receipt(receipt.name)
+		invoice.update({"set_posting_time": 1, "posting_date": POSTING_DATE})
+		invoice.insert()
+		invoice.submit()
+		self.assertEqual(invoice.items[0].qty, 8)
+
+		# the landed cost of the kept units, as in their stock valuation; the returned units took theirs out of stock
+		row = next(d for d in get_rows() if d.parent == invoice.name)
+		self.assertEqual((row.lcv_expenses_included_in_valuation, row.landed_cost_rate), (40, 105))
