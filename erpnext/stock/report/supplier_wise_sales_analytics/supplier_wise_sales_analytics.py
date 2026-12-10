@@ -35,36 +35,46 @@ def execute(filters=None):
 				total_qty += delivered_qty + consumed_qty
 				total_amount += delivered_amount + consumed_amount
 
-				row = [cd.item_code, cd.item_name, cd.description, cd.stock_uom]
-				for qty, amount in (
-					(consumed_qty, consumed_amount),
-					(delivered_qty, delivered_amount),
-					(total_qty, total_amount),
-				):
-					row.append(qty)
-					if show_amounts:
-						row.append(amount)
+				row = frappe._dict({
+					"item_code": cd.item_code,
+					"item_name": cd.item_name,
+					"description": cd.description,
+					"stock_uom": cd.stock_uom,
+					"consumed_qty": consumed_qty,
+					"delivered_qty": delivered_qty,
+					"total_qty": total_qty,
+					"suppliers": ",".join(list(set(suppliers))),
+				})
+				if show_amounts:
+					row.update({
+						"consumed_amount": consumed_amount,
+						"delivered_amount": delivered_amount,
+						"total_amount": total_amount,
+					})
 
-				row.append(",".join(list(set(suppliers))))
 				data.append(row)
 
 	return columns, data
 
 
 def get_columns(show_amounts):
-	columns = [_("Item") + ":Link/Item:100"] + [_("Item Name") + "::100"] + \
-	[_("Description") + "::150"] + [_("UOM") + ":Link/UOM:90"]
+	columns = [
+		{"label": _("Item"), "fieldname": "item_code", "fieldtype": "Link", "options": "Item", "width": 100},
+		{"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 100},
+		{"label": _("Description"), "fieldname": "description", "fieldtype": "Data", "width": 150},
+		{"label": _("UOM"), "fieldname": "stock_uom", "fieldtype": "Link", "options": "UOM", "width": 90},
+		{"label": _("Consumed Qty"), "fieldname": "consumed_qty", "fieldtype": "Float", "width": 110},
+		{"label": _("Consumed Amount"), "fieldname": "consumed_amount", "fieldtype": "Currency", "width": 130},
+		{"label": _("Delivered Qty"), "fieldname": "delivered_qty", "fieldtype": "Float", "width": 110},
+		{"label": _("Delivered Amount"), "fieldname": "delivered_amount", "fieldtype": "Currency", "width": 130},
+		{"label": _("Total Qty"), "fieldname": "total_qty", "fieldtype": "Float", "width": 110},
+		{"label": _("Total Amount"), "fieldname": "total_amount", "fieldtype": "Currency", "width": 130},
+		{"label": _("Supplier(s)"), "fieldname": "suppliers", "fieldtype": "Data", "width": 250},
+	]
 
-	for qty_label, amount_label in (
-		(_("Consumed Qty"), _("Consumed Amount")),
-		(_("Delivered Qty"), _("Delivered Amount")),
-		(_("Total Qty"), _("Total Amount")),
-	):
-		columns.append(qty_label + ":Float:110")
-		if show_amounts:
-			columns.append(amount_label + ":Currency:130")
+	if not show_amounts:
+		columns = [c for c in columns if c["fieldtype"] != "Currency"]
 
-	columns.append(_("Supplier(s)") + "::250")
 	return columns
 
 

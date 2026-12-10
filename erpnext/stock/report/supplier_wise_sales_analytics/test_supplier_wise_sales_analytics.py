@@ -32,10 +32,14 @@ class TestSupplierWiseSalesAnalytics(FrappeTestCase):
 
 		# Amounts are stock value: only the role Stock Settings names sees them
 		make_restricted_user(self, ["Stock User"])
-		self.assertNotIn("Consumed Amount", get_column_labels())
+		columns, row = run_report()
+		self.assertNotIn("consumed_amount", [c["fieldname"] for c in columns])
+		self.assertNotIn("consumed_amount", row)
 
 		make_restricted_user(self, ["Stock User", "Accounts Manager"])
-		self.assertIn("Consumed Amount", get_column_labels())
+		columns, row = run_report()
+		self.assertIn("consumed_amount", [c["fieldname"] for c in columns])
+		self.assertIn("consumed_amount", row)
 
 
 def make_purchase_and_consumption(company, supplier, consumed_qty):
@@ -63,14 +67,10 @@ def make_purchase_and_consumption(company, supplier, consumed_qty):
 
 
 def get_row():
-	data = execute({"from_date": "2045-06-01", "to_date": "2045-06-30"})[1]
-	row = next(d for d in data if d[0] == ITEM)
-	# Consumed quantity and suppliers
-	return row[4], set(row[-1].split(","))
+	row = run_report()[1]
+	return row.consumed_qty, set(row.suppliers.split(","))
 
 
-def get_column_labels():
+def run_report():
 	columns, data = execute({"from_date": "2045-06-01", "to_date": "2045-06-30"})
-	row = next(d for d in data if d[0] == ITEM)
-	assert len(row) == len(columns)
-	return [c.split(":")[0] for c in columns]
+	return columns, next(d for d in data if d.item_code == ITEM)
