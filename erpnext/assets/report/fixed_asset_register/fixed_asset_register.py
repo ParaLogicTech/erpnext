@@ -56,25 +56,25 @@ def get_columns(filters):
 		{
 			"label": _("Gross Purchase Amount"),
 			"fieldname": "gross_purchase_amount",
-			"options": "Currency",
+			"fieldtype": "Currency",
 			"width": 90,
 		},
 		{
 			"label": _("Asset Value"),
 			"fieldname": "asset_value",
-			"options": "Currency",
+			"fieldtype": "Currency",
 			"width": 90,
 		},
 		{
 			"label": _("Opening Accumulated Depreciation"),
 			"fieldname": "opening_accumulated_depreciation",
-			"options": "Currency",
+			"fieldtype": "Currency",
 			"width": 90,
 		},
 		{
 			"label": _("Depreciated Amount"),
 			"fieldname": "depreciated_amount",
-			"options": "Currency",
+			"fieldtype": "Currency",
 			"width": 90,
 		},
 		{
@@ -122,11 +122,8 @@ def get_conditions(filters):
 	if filters.get("asset_category"):
 		conditions["asset_category"] = filters.get("asset_category")
 
-	# In Store assets are those that are not sold or scrapped
-	operand = "not in"
-	if status not in "In Location":
-		operand = "in"
-
+	# assets in location are those that are not sold or scrapped
+	operand = "not in" if status == "In Location" else "in"
 	conditions["status"] = (operand, ["Sold", "Scrapped"])
 
 	return conditions
@@ -148,26 +145,25 @@ def get_data(filters):
 			"available_for_use_date", "status", "purchase_invoice", "opening_accumulated_depreciation"])
 
 	for asset in assets_record:
-		asset_value = asset.gross_purchase_amount - flt(asset.opening_accumulated_depreciation) \
-			- flt(depreciation_amount_map.get(asset.name))
-		if asset_value:
-			row = {
-				"asset_id": asset.name,
-				"asset_name": asset.asset_name,
-				"status": asset.status,
-				"department": asset.department,
-				"cost_center": asset.cost_center,
-				"vendor_name": pr_supplier_map.get(asset.purchase_receipt) or pi_supplier_map.get(asset.purchase_invoice),
-				"gross_purchase_amount": asset.gross_purchase_amount,
-				"opening_accumulated_depreciation": asset.opening_accumulated_depreciation,
-				"depreciated_amount": depreciation_amount_map.get(asset.name) or 0.0,
-				"available_for_use_date": asset.available_for_use_date,
-				"location": asset.location,
-				"asset_category": asset.asset_category,
-				"purchase_date": asset.purchase_date,
-				"asset_value": asset_value,
-			}
-			data.append(row)
+		asset_value = (asset.gross_purchase_amount - flt(asset.opening_accumulated_depreciation)
+			- flt(depreciation_amount_map.get(asset.name)))
+		row = {
+			"asset_id": asset.name,
+			"asset_name": asset.asset_name,
+			"status": asset.status,
+			"department": asset.department,
+			"cost_center": asset.cost_center,
+			"vendor_name": pr_supplier_map.get(asset.purchase_receipt) or pi_supplier_map.get(asset.purchase_invoice),
+			"gross_purchase_amount": asset.gross_purchase_amount,
+			"opening_accumulated_depreciation": asset.opening_accumulated_depreciation,
+			"depreciated_amount": depreciation_amount_map.get(asset.name) or 0.0,
+			"available_for_use_date": asset.available_for_use_date,
+			"location": asset.location,
+			"asset_category": asset.asset_category,
+			"purchase_date": asset.purchase_date,
+			"asset_value": asset_value,
+		}
+		data.append(row)
 
 	return data
 

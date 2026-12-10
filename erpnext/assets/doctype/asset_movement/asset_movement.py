@@ -42,15 +42,13 @@ class AssetMovement(Document):
 
 			if self.purpose == "Issue":
 				if d.target_location:
-					frappe.throw(_("Issuing cannot be done to a location. \
-						Please enter employee who has issued Asset {0}").format(d.asset), title="Incorrect Movement Purpose")
+					frappe.throw(_("Issuing cannot be done to a location. Please enter employee who has issued Asset {0}").format(d.asset), title="Incorrect Movement Purpose")
 				if not d.to_employee:
 					frappe.throw(_("Employee is required while issuing Asset {0}").format(d.asset))
 
 			if self.purpose == "Transfer":
 				if d.to_employee:
-					frappe.throw(_("Transferring cannot be done to an Employee. \
-						Please enter location where Asset {0} has to be transferred").format(
+					frappe.throw(_("Transferring cannot be done to an Employee. Please enter location where Asset {0} has to be transferred").format(
 							d.asset), title="Incorrect Movement Purpose")
 				if not d.target_location:
 					frappe.throw(_("Target Location is required while transferring Asset {0}").format(d.asset))
@@ -68,8 +66,7 @@ class AssetMovement(Document):
 					if d.from_employee and not d.target_location:
 						frappe.throw(_("Target Location is required while receiving Asset {0} from an employee").format(d.asset))
 					if d.to_employee and d.target_location:
-						frappe.throw(_("Asset {0} cannot be received at a location and \
-							given to employee in a single movement").format(d.asset))
+						frappe.throw(_("Asset {0} cannot be received at a location and given to employee in a single movement").format(d.asset))
 
 	def validate_employee(self):
 		for d in self.assets:
@@ -111,8 +108,7 @@ class AssetMovement(Document):
 				""", (d.asset, self.company, "Receipt"), as_dict=1)
 
 			if auto_gen_movement_entry and auto_gen_movement_entry[0].get("name") == self.name:
-				frappe.throw(_("{0} will be cancelled automatically on asset cancellation as it was \
-					auto generated for Asset {1}").format(self.name, d.asset))
+				frappe.throw(_("{0} will be cancelled automatically on asset cancellation as it was auto generated for Asset {1}").format(self.name, d.asset))
 
 	def set_latest_location_in_asset(self):
 		current_location, current_employee = "", ""
