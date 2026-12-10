@@ -36,9 +36,8 @@ def get_fiscal_years(transaction_date=None, fiscal_year=None, label="Date", verb
 
 	if not fiscal_years:
 		# if year start date is 2012-04-01, year end date should be 2013-03-31 (hence subdate)
+		# all the company's years are cached, so the name isn't filtered here
 		cond = ""
-		if fiscal_year:
-			cond += " and fy.name = {0}".format(frappe.db.escape(fiscal_year))
 		if company:
 			cond += """
 				and (not exists (select name
@@ -392,23 +391,6 @@ def get_company_default(company: str, fieldname: str):
 	return value
 
 
-def fix_total_debit_credit():
-	vouchers = frappe.db.sql("""select voucher_type, voucher_no,
-		sum(debit) - sum(credit) as diff
-		from `tabGL Entry`
-		group by voucher_type, voucher_no
-		having sum(debit) != sum(credit)""", as_dict=1)
-
-	for d in vouchers:
-		if abs(d.diff) > 0:
-			dr_or_cr = (d.voucher_type == "Sales Invoice" and "credit") or "debit"
-
-			frappe.db.sql("""update `tabGL Entry` set %s = %s + %s
-				where voucher_type = %s and voucher_no = %s and %s > 0 limit 1""" %
-				(dr_or_cr, dr_or_cr, "%s", "%s", "%s", dr_or_cr),
-				(d.diff, d.voucher_type, d.voucher_no))
-
-
 def get_stock_and_account_balance(account=None, posting_date=None, company=None):
 	if not posting_date:
 		posting_date = nowdate()
@@ -436,35 +418,6 @@ def get_currency_precision():
 		precision = get_number_format_info(number_format)[2]
 
 	return precision
-
-
-def get_stock_rbnb_difference(posting_date, company):
-	stock_items = frappe.db.sql_list("""select distinct item_code
-		from `tabStock Ledger Entry` where company=%s""", company)
-
-	pr_valuation_amount = frappe.db.sql("""
-		select sum(pr_item.valuation_rate * pr_item.qty * pr_item.conversion_factor)
-		from `tabPurchase Receipt Item` pr_item, `tabPurchase Receipt` pr
-		where pr.name = pr_item.parent and pr.docstatus=1 and pr.company=%s
-		and pr.posting_date <= %s and pr_item.item_code in (%s)""" %
-		("%s", "%s", ", ".join(["%s"] * len(stock_items))), tuple([company, posting_date] + stock_items))[0][0]
-
-	pi_valuation_amount = frappe.db.sql("""
-		select sum(pi_item.valuation_rate * pi_item.qty * pi_item.conversion_factor)
-		from `tabPurchase Invoice Item` pi_item, `tabPurchase Invoice` pi
-		where pi.name = pi_item.parent and pi.docstatus=1 and pi.company=%s
-		and pi.posting_date <= %s and pi_item.item_code in (%s)""" %
-		("%s", "%s", ", ".join(["%s"] * len(stock_items))), tuple([company, posting_date] + stock_items))[0][0]
-
-	# Balance should be
-	stock_rbnb = flt(pr_valuation_amount, 2) - flt(pi_valuation_amount, 2)
-
-	# Balance as per system
-	stock_rbnb_account = "Stock Received But Not Billed - " + frappe.get_cached_value("Company", company, "abbr")
-	sys_bal = get_balance_on(stock_rbnb_account, posting_date, in_account_currency=False)
-
-	# Amount should be credited
-	return flt(stock_rbnb) + flt(sys_bal)
 
 
 def get_held_invoices(party_type, party):
