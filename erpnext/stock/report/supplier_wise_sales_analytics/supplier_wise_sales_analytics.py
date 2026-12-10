@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	columns = get_columns(filters)
@@ -60,6 +62,7 @@ def get_conditions(filters):
 		conditions = "and sle.posting_date>=%s and sle.posting_date<=%s"
 		values = [filters.get("from_date"), filters.get("to_date")]
 
+	conditions += get_match_condition("Stock Ledger Entry", "sle")
 	return conditions, values
 
 
@@ -85,14 +88,14 @@ def get_suppliers_details(filters):
 		`tabPurchase Receipt` pr, `tabPurchase Receipt Item` pri
 		where pr.name=pri.parent and pr.docstatus=1 and
 		pri.item_code=(select name from `tabItem` where
-			is_stock_item=1 and name=pri.item_code)""", as_dict=1):
+			is_stock_item=1 and name=pri.item_code) {0}""".format(get_match_condition("Purchase Receipt", "pr")), as_dict=1):
 			item_supplier_map.setdefault(d.item_code, []).append(d.supplier)
 
 	for d in frappe.db.sql("""select pr.supplier, pri.item_code from
 		`tabPurchase Invoice` pr, `tabPurchase Invoice Item` pri
 		where pr.name=pri.parent and pr.docstatus=1 and
 		ifnull(pr.update_stock, 0) = 1 and pri.item_code=(select name from `tabItem`
-			where is_stock_item=1 and name=pri.item_code)""", as_dict=1):
+			where is_stock_item=1 and name=pri.item_code) {0}""".format(get_match_condition("Purchase Invoice", "pr")), as_dict=1):
 			if d.item_code not in item_supplier_map:
 				item_supplier_map.setdefault(d.item_code, []).append(d.supplier)
 
@@ -106,6 +109,11 @@ def get_suppliers_details(filters):
 			del item_supplier_map[item_code]
 
 	return item_supplier_map
+
+
+def get_match_condition(doctype, alias):
+	match_conditions = get_report_match_conditions(doctype, alias=alias)
+	return f" and {match_conditions}" if match_conditions else ""
 
 
 def get_material_transfer_vouchers():
