@@ -399,7 +399,7 @@
    "oldfieldname": "project_value",
    "oldfieldtype": "Currency",
    "options": "Company:company:default_currency",
-   "permlevel": 1
+   "permlevel": 10
   },
   {
    "fieldname": "total_expense_claim",
@@ -407,7 +407,7 @@
    "label": "Total Expense Claims",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -416,7 +416,7 @@
    "label": "Total Purchase Value",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -463,7 +463,7 @@
    "label": "Consumed Material Cost",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -486,7 +486,7 @@
    "oldfieldname": "gross_margin_value",
    "oldfieldtype": "Currency",
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -499,7 +499,7 @@
    "label": "Gross Margin %",
    "oldfieldname": "per_gross_margin",
    "oldfieldtype": "Currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -934,7 +934,7 @@
    "label": "Timesheets Costing Amount",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -1598,7 +1598,7 @@
    "label": "Material Cost of Sales",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -1772,7 +1772,7 @@
    "label": "Total Cost",
    "no_copy": 1,
    "options": "Company:company:default_currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -1787,7 +1787,7 @@
  "idx": 29,
  "image_field": "image",
  "links": [],
- "modified": "2026-10-05 17:01:45.900663",
+ "modified": "2026-12-10 11:53:02.695867",
  "modified_by": "Administrator",
  "module": "Projects",
  "name": "Project",

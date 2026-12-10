@@ -4,31 +4,44 @@
 import frappe
 from frappe import _
 
+from erpnext.permissions import has_valuation_read_permission
+
 
 def execute(filters=None):
-	columns = get_columns()
+	# Purchase and issue costs and the estimated cost are valuation
+	show_amounts = has_valuation_read_permission()
+
+	columns = get_columns(show_amounts)
 	proj_details = get_project_details()
-	pr_item_map = get_purchased_items_cost()
-	se_item_map = get_issued_items_cost()
+	pr_item_map = get_purchased_items_cost() if show_amounts else {}
+	se_item_map = get_issued_items_cost() if show_amounts else {}
 	dn_item_map = get_delivered_items_cost()
 
 	data = []
 	for project in proj_details:
-		data.append([project.name, pr_item_map.get(project.name, 0),
-			se_item_map.get(project.name, 0), dn_item_map.get(project.name, 0),
-			project.project_name, project.status, project.company,
-			project.customer, project.estimated_costing, project.expected_start_date,
-			project.expected_end_date])
+		row = [project.name]
+		if show_amounts:
+			row += [pr_item_map.get(project.name, 0), se_item_map.get(project.name, 0)]
+		row += [dn_item_map.get(project.name, 0), project.project_name, project.status, project.company,
+			project.customer]
+		if show_amounts:
+			row.append(project.estimated_costing)
+		row += [project.expected_start_date, project.expected_end_date]
+		data.append(row)
 
 	return columns, data
 
 
-def get_columns():
-	return [_("Project Id") + ":Link/Project:140", _("Cost of Purchased Items") + ":Currency:160",
-		_("Cost of Issued Items") + ":Currency:160", _("Cost of Delivered Items") + ":Currency:160",
-		_("Project Name") + "::120", _("Project Status") + "::120", _("Company") + ":Link/Company:100",
-		_("Customer") + ":Link/Customer:140", _("Project Value") + ":Currency:120",
-		_("Project Start Date") + ":Date:120", _("Completion Date") + ":Date:120"]
+def get_columns(show_amounts):
+	columns = [_("Project Id") + ":Link/Project:140"]
+	if show_amounts:
+		columns += [_("Cost of Purchased Items") + ":Currency:160", _("Cost of Issued Items") + ":Currency:160"]
+	columns += [_("Cost of Delivered Items") + ":Currency:160", _("Project Name") + "::120",
+		_("Project Status") + "::120", _("Company") + ":Link/Company:100", _("Customer") + ":Link/Customer:140"]
+	if show_amounts:
+		columns.append(_("Project Value") + ":Currency:120")
+	columns += [_("Project Start Date") + ":Date:120", _("Completion Date") + ":Date:120"]
+	return columns
 
 
 def get_project_details():

@@ -194,9 +194,10 @@ additional_doctype_permissions = {
 	"Stock Reconciliation": "erpnext.permissions.get_valuation_permissions",
 	"Stock Ledger Entry": "erpnext.permissions.get_valuation_permissions",
 	"Bin": "erpnext.permissions.get_valuation_permissions",
-	"Item": "erpnext.permissions.get_item_valuation_permissions",
+	"Item": "erpnext.permissions.get_level_1_valuation_permissions",
 	"Sales Order": "erpnext.permissions.get_valuation_permissions",
 	"Quotation": "erpnext.permissions.get_valuation_permissions",
+	"Project": "erpnext.permissions.get_level_1_valuation_permissions",
 }
 
 standard_queries = {

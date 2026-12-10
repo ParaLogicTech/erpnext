@@ -53,8 +53,9 @@ def get_valuation_permissions(meta):
 	return _get_valuation_permissions(meta, fallback_permlevel=0)
 
 
-def get_item_valuation_permissions(meta):
-	# Item's valuation fields were on level 1, so without a role they stay with the roles that have level 1
+def get_level_1_valuation_permissions(meta):
+	# For DocTypes whose valuation fields were on level 1 (Item, Project): without a role they stay with the roles
+	# that have level 1
 	return _get_valuation_permissions(meta, fallback_permlevel=1)
 
 
@@ -73,7 +74,7 @@ def _get_valuation_permissions(meta, fallback_permlevel):
 
 def clear_valuation_permissions_cache():
 	# The rows are cached with each DocType's meta
-	valuation_hooks = ("erpnext.permissions.get_valuation_permissions", "erpnext.permissions.get_item_valuation_permissions")
+	valuation_hooks = ("erpnext.permissions.get_valuation_permissions", "erpnext.permissions.get_level_1_valuation_permissions")
 	for doctype, hooks in frappe.get_hooks("additional_doctype_permissions", {}).items():
 		if any(hook in valuation_hooks for hook in hooks):
 			frappe.clear_cache(doctype=doctype)

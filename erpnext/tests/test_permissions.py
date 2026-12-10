@@ -77,17 +77,25 @@ class TestPermissions(FrappeTestCase):
 			frappe.set_user("Administrator")
 			return allowed
 
-		# No role set: whoever has the DocType; Item's valuation stays with the roles that had its level 1
+		# No role set: whoever has the DocType; Item's and Project's valuation stays with the roles that had their level 1
 		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": None}):
 			self.assertTrue(can_read_valuation("Stock Entry", ["Stock User"]))
 			self.assertTrue(can_read_valuation("Item", ["Purchase User"]))
 			self.assertFalse(can_read_valuation("Item", ["Stock User"]))
+			self.assertTrue(can_read_valuation("Project", ["Sales User"]))
+			self.assertFalse(can_read_valuation("Project", ["Service User"]))
 
 		# Saving the setting clears the cached permission rows
 		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
 			self.assertFalse(can_read_valuation("Stock Entry", ["Stock User"]))
 			self.assertTrue(can_read_valuation("Stock Entry", ["Stock User", "Accounts Manager"]))
 			self.assertFalse(can_read_valuation("Item", ["Purchase User"]))
+			self.assertFalse(can_read_valuation("Project", ["Sales User"]))
+
+			# Project's sales amounts stay on level 1
+			make_restricted_user(self, ["Sales User"])
+			self.assertIn(1, frappe.new_doc("Project").get_permlevel_access("read"))
+			frappe.set_user("Administrator")
 
 	def test_report_match_conditions(self):
 		self.assertEqual(get_report_match_conditions("GL Entry"), "")

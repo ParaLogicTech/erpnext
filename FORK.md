@@ -69,8 +69,8 @@ under [Hooks for other apps](#hooks-for-other-apps).
   worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
 - Customer-provided materials and consumed-materials tracking on Stock Entry.
 - **Restrict Valuation to Role** (Stock Settings): with a role set, only that role sees or sets valuation (rates,
-  amounts, stock value) on stock entries, reconciliations, the stock ledger, bins, items, and the valuation rate on
-  sales orders and quotations, in forms, lists, the API and reports.
+  amounts, stock value) on stock entries, reconciliations, the stock ledger, bins, items, the valuation rate on
+  sales orders and quotations, and project costs and margins, in forms, lists, the API and reports.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
