@@ -982,7 +982,9 @@ class PurchaseInvoice(BuyingController):
 		eiiav_account = self.get_company_default("expenses_included_in_asset_valuation")
 
 		for item in self.get("items"):
-			if item.is_fixed_asset:
+			# assets without CWIP accounting are booked with the other items, to the fixed asset account
+			asset_category = frappe.get_cached_value("Item", item.item_code, "asset_category") if item.is_fixed_asset else None
+			if asset_category and is_cwip_accounting_enabled(asset_category):
 				asset_amount = flt(item.net_amount) + flt(item.item_tax_amount / self.conversion_rate)
 				base_asset_amount = flt(item.base_net_amount + item.item_tax_amount)
 
@@ -1016,8 +1018,8 @@ class PurchaseInvoice(BuyingController):
 									item.item_tax_amount / self.conversion_rate),
 						}, item=item))
 				else:
-					cwip_account = get_asset_account("capital_work_in_progress_account",
-						asset_category=frappe.get_cached_value("Item", item.item_code, "asset_category"), company=self.company)
+					cwip_account = get_asset_account("capital_work_in_progress_account", asset_category=asset_category,
+						company=self.company)
 
 					cwip_account_currency = get_account_currency(cwip_account)
 					gl_entries.append(self.get_gl_dict({
