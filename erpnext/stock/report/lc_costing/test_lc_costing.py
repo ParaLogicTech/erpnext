@@ -21,6 +21,17 @@ class TestLCCosting(FrappeTestCase):
 		make_restricted_user(self, ["Stock Manager"], "Company", "_Test Company 1")
 		self.assertEqual(get_vouchers(), [other])
 
+	def test_valuation_permission(self):
+		voucher = make_landed_cost_voucher("_Test Company")
+		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "Accounts Manager")
+
+		# Landed costs are valuation: only the role Stock Settings names may run the report
+		make_restricted_user(self, ["Stock Manager"])
+		self.assertRaises(frappe.PermissionError, get_vouchers)
+
+		make_restricted_user(self, ["Stock Manager", "Accounts Manager"])
+		self.assertIn(voucher, get_vouchers())
+
 
 def make_landed_cost_voucher(company):
 	voucher = insert_record("Landed Cost Voucher", company=company, posting_date="2045-06-15", docstatus=1)
