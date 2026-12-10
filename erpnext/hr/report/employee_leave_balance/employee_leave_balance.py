@@ -62,7 +62,7 @@ def get_data(filters, leave_types):
 
 	data = []
 	for employee in active_employees:
-		leave_approvers = department_approver_map.get(employee.department_name, [])
+		leave_approvers = list(department_approver_map.get(employee.department, []))
 		if employee.leave_approver:
 			leave_approvers.append(employee.leave_approver)
 
@@ -128,7 +128,7 @@ def get_allocated_and_expired_leaves(records, from_date, to_date):
 def get_leave_ledger_entries(from_date, to_date, employee, leave_type):
 	records = frappe.db.sql("""
 		SELECT
-			employee, leave_type, from_date, to_date, leaves, transaction_name, transaction_type
+			employee, leave_type, from_date, to_date, leaves, transaction_name, transaction_type,
 			is_carry_forward, is_expired
 		FROM `tabLeave Ledger Entry`
 		WHERE employee=%(employee)s AND leave_type=%(leave_type)s
@@ -147,12 +147,13 @@ def get_leave_ledger_entries(from_date, to_date, employee, leave_type):
 
 
 def get_department_leave_approver_map(department=None):
-	conditions = ""
+	# the department and the departments under it
+	filters = {"disabled": 0}
 	if department:
-		conditions = "and (department_name = '%(department)s' or parent_department = '%(department)s')" % {"department": department}
+		lft, rgt = frappe.db.get_value("Department", department, ["lft", "rgt"]) or (0, 0)
+		filters.update({"lft": [">=", lft], "rgt": ["<=", rgt]})
 
-	# get current department and all its child
-	department_list = frappe.db.sql_list(""" SELECT name FROM `tabDepartment` WHERE disabled=0 {0}""".format(conditions))  # nosec
+	department_list = frappe.get_all("Department", filters=filters, pluck="name")
 
 	# retrieve approvers list from current department and from its subsequent child departments
 	approver_list = frappe.get_all("Department Approver", filters={

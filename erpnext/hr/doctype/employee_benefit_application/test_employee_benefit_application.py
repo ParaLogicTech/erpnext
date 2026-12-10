@@ -117,7 +117,7 @@ class TestEmployeeBenefitApplication(FrappeTestCase):
 		row = slip.append("earnings", {"salary_component": component, "amount": amount, "is_flexible_benefit": 1})
 		row.db_insert()
 
-	def add_leave(self, from_date, to_date, half_day=0):
+	def add_leave(self, from_date, to_date, half_day=0, half_day_date=None):
 		frappe.get_doc({
 			"doctype": "Leave Application",
 			"name": frappe.generate_hash(length=10),
@@ -126,6 +126,7 @@ class TestEmployeeBenefitApplication(FrappeTestCase):
 			"from_date": from_date,
 			"to_date": to_date,
 			"half_day": half_day,
+			"half_day_date": half_day_date,
 			"status": "Approved",
 			"docstatus": 1,
 		}).db_insert()
@@ -207,6 +208,15 @@ class TestEmployeeBenefitApplication(FrappeTestCase):
 		# the meal's share of max benefits, 60000 of the 100000 paid pro-rata, per working day of the year
 		# (less the 5 holidays), for 2.5 days unpaid
 		expected = 100000 - 20000 - 2.5 * 60000 / 360
+		self.assertAlmostEqual(get_max_benefits_remaining(self.employee, "2026-03-31", self.payroll_period.name), expected)
+
+	def test_half_day_of_a_longer_leave(self):
+		frappe.db.set_single_value("HR Settings", "include_holidays_in_total_working_days", 0)
+		self.add_salary_slip(MEAL, 15000)
+		# Monday to Wednesday, the Monday a half day: 2.5 days unpaid
+		self.add_leave("2026-03-23", "2026-03-25", half_day=1, half_day_date="2026-03-23")
+
+		expected = 100000 - 15000 - 2.5 * 60000 / 360
 		self.assertAlmostEqual(get_max_benefits_remaining(self.employee, "2026-03-31", self.payroll_period.name), expected)
 
 	def test_benefit_component_amount(self):

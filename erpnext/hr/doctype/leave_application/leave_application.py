@@ -89,13 +89,8 @@ class LeaveApplication(Document):
 					frappe.throw(_("Please set Date of Joining for {0}")
 						.format(frappe.get_desk_link("Employee", self.employee)))
 
-				# leave_days = get_approved_leaves_for_period(self.employee, False, date_of_joining, self.from_date)
 				number_of_days = date_diff(getdate(self.from_date), date_of_joining)
 				if number_of_days >= 0:
-					# holidays = 0
-					# if not frappe.db.get_value("Leave Type", self.leave_type, "include_holiday"):
-					# 	holidays = get_holidays(self.employee, date_of_joining, self.from_date)
-					# number_of_days = number_of_days - leave_days - holidays
 					if number_of_days < leave_type.applicable_after:
 						frappe.throw(_("{0} applicable {1} days after joining date").format(self.leave_type, leave_type.applicable_after))
 
@@ -104,7 +99,7 @@ class LeaveApplication(Document):
 			frappe.throw(_("To date cannot be before from date"))
 
 		if self.from_date and self.to_date and self.half_day and getdate(self.from_date) == getdate(self.to_date) and not self.half_day_date:
-			self.half_day_date = self._from_date
+			self.half_day_date = self.from_date
 
 		if self.half_day and self.half_day_date \
 			and (getdate(self.half_day_date) < getdate(self.from_date)
@@ -464,24 +459,27 @@ class LeaveApplication(Document):
 
 	def create_ledger_entry_for_intermediate_allocation_expiry(self, expiry_date, submit, lwp):
 		""" splits leave application into two ledger entries to consider expiry of allocation """
-		args = dict(
-			from_date=self.from_date,
-			to_date=expiry_date,
-			leaves=(date_diff(expiry_date, self.from_date) + 1) * -1,
-			is_lwp=lwp,
-			holiday_list=get_holiday_list_for_employee(self.employee),
-
-		)
-		create_leave_ledger_entry(self, args, submit)
-
+		holiday_list = get_holiday_list_for_employee(self.employee)
+		periods = [(getdate(self.from_date), getdate(expiry_date))]
 		if getdate(expiry_date) != getdate(self.to_date):
-			start_date = add_days(expiry_date, 1)
-			args.update(dict(
-				from_date=start_date,
-				to_date=self.to_date,
-				leaves=date_diff(self.to_date, expiry_date) * -1,
-			))
-			create_leave_ledger_entry(self, args, submit)
+			periods.append((add_days(getdate(expiry_date), 1), getdate(self.to_date)))
+
+		leave_half_day_date = getdate(self.half_day_date) if self.half_day and self.half_day_date else None
+		for from_date, to_date in periods:
+			# the half day belongs to the part it falls in
+			half_day_date = None
+			if leave_half_day_date and from_date <= leave_half_day_date <= to_date:
+				half_day_date = leave_half_day_date
+
+			leaves = get_number_of_leave_days(self.employee, self.leave_type, from_date, to_date,
+				half_day=bool(half_day_date), half_day_date=half_day_date, holiday_list=holiday_list)
+			create_leave_ledger_entry(self, dict(
+				from_date=from_date,
+				to_date=to_date,
+				leaves=leaves * -1,
+				is_lwp=lwp,
+				holiday_list=holiday_list,
+			), submit)
 
 
 def get_allocation_expiry(employee, leave_type, to_date, from_date):
@@ -534,6 +532,8 @@ def get_number_of_leave_days(
 ):
 	half_day = cint(half_day)
 	late_deduction = cint(late_deduction)
+	from_date, to_date = getdate(from_date), getdate(to_date)
+	half_day_date = getdate(half_day_date) if half_day_date else None
 
 	number_of_days = 0
 
@@ -778,6 +778,13 @@ def get_leaves_for_period(employee, leave_type, from_date, to_date, do_not_skip_
 				half_day_date = frappe.db.get_value("Leave Application",
 					{"name": leave_entry.transaction_name}, ["half_day_date"])
 
+				# a period that cuts the leave only has the half day if it's one of its days
+				if half_day_date and not (
+					getdate(leave_entry.from_date) <= getdate(half_day_date) <= getdate(leave_entry.to_date)
+				):
+					half_day = 0
+					half_day_date = None
+
 			leave_days += get_number_of_leave_days(employee, leave_type,
 				leave_entry.from_date, leave_entry.to_date, half_day, half_day_date,
 				late_deduction=leave_entry.is_late_deduction, holiday_list=leave_entry.holiday_list) * -1
@@ -966,42 +973,6 @@ def get_mandatory_approval(doctype: str):
 				"expense_approver_mandatory_in_expense_claim")
 
 	return mandatory
-
-
-def get_approved_leaves_for_period(employee, leave_type, from_date, to_date):
-	query = """
-		select employee, leave_type, from_date, to_date, total_leave_days
-		from `tabLeave Application`
-		where employee=%(employee)s
-			and docstatus=1
-			and (from_date between %(from_date)s and %(to_date)s
-				or to_date between %(from_date)s and %(to_date)s
-				or (from_date < %(from_date)s and to_date > %(to_date)s))
-	"""
-	if leave_type:
-		query += "and leave_type=%(leave_type)s"
-
-	leave_applications = frappe.db.sql(query, {
-		"from_date": from_date,
-		"to_date": to_date,
-		"employee": employee,
-		"leave_type": leave_type,
-	}, as_dict=1)
-
-	leave_days = 0
-	for leave_app in leave_applications:
-		if leave_app.from_date >= getdate(from_date) and leave_app.to_date <= getdate(to_date):
-			leave_days += leave_app.total_leave_days
-		else:
-			if leave_app.from_date < getdate(from_date):
-				leave_app.from_date = from_date
-			if leave_app.to_date > getdate(to_date):
-				leave_app.to_date = to_date
-
-			leave_days += get_number_of_leave_days(employee, leave_type,
-				leave_app.from_date, leave_app.to_date)
-
-	return leave_days
 
 
 @frappe.whitelist()
