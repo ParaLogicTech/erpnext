@@ -1317,6 +1317,10 @@ class TestStockEntryForkCode(FrappeTestCase):
 		self.assertTrue(get_warehouse_details_for_form(warehouse_args).get("basic_rate"))
 		self.assertTrue(get_item_incoming_rate(rate_args))
 
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, se.get_item_details_for_form, item_args)
+		frappe.set_user("Administrator")
+
 		stock_user = get_user_with_roles("test_se_stock_user@example.com", "Stock User")
 		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
 			frappe.set_user(stock_user)
@@ -1362,6 +1366,54 @@ class TestStockEntryForkCode(FrappeTestCase):
 			se.items[0].item_code = item_b
 			se.save()
 			self.assertEqual(se.items[0].basic_rate, 50)
+			# change_settings restores Stock Settings as the signed-in user
+			frappe.set_user("Administrator")
+
+	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "BOM"})
+	def test_production_costs_from_users_without_valuation_access(self):
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as _make_stock_entry
+
+		bom_no = frappe.db.get_value("BOM", {"item": "_Test FG Item 2", "is_default": 1, "docstatus": 1})
+		work_order = frappe.new_doc("Work Order")
+		work_order.update({
+			"company": "_Test Company",
+			"fg_warehouse": "_Test Warehouse 1 - _TC",
+			"production_item": "_Test FG Item 2",
+			"bom_no": bom_no,
+			"qty": 2.0,
+			"stock_uom": "_Test UOM",
+			"wip_warehouse": "_Test Warehouse - _TC",
+			"skip_transfer": 1,
+		})
+		work_order.get_items_and_operations_from_bom()
+		work_order.insert()
+		work_order.submit()
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=50, basic_rate=100)
+		make_stock_entry(item_code="_Test Item 2", target="_Test Warehouse - _TC", qty=50, basic_rate=20)
+
+		# The valuation role sets an operating cost by hand
+		se = frappe.get_doc(_make_stock_entry(work_order.name, "Manufacture", 1))
+		se.insert()
+		self.assertTrue(se.additional_costs)
+		bom_cost = se.additional_costs[0].amount
+		se.additional_costs[0].amount = bom_cost + 777
+		se.save()
+
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
+			# Editing a cost's description keeps the amounts as stored. A fresh copy: a document caches the permission
+			# levels of the user who first saved it
+			make_restricted_user(self, ["Stock User"])
+			se = frappe.get_doc("Stock Entry", se.name)
+			se.additional_costs[0].description = "Machine time"
+			se.save()
+			self.assertEqual(se.additional_costs[0].amount, bom_cost + 777)
+
+			# Changing the quantity rebuilds them from the BOM
+			se.fg_completed_qty = 2
+			se.get_items()
+			se.save()
+			self.assertEqual(se.additional_costs[0].amount, bom_cost * 2)
 			# change_settings restores Stock Settings as the signed-in user
 			frappe.set_user("Administrator")
 

@@ -202,6 +202,10 @@ valuation field of another app the same way, put it on that level: in its own Do
 (for a child table, its parent); or with a Custom Field or Property Setter on a DocType erpnext already registers.
 Reports and methods that return valuation check `has_valuation_read_permission()`.
 
+A site that moved valuation fields to other levels with `permlevel` Property Setters keeps them there, out of the
+role's reach. The patch that moved the fields to `VALUATION_PERMLEVEL` removed those Property Setters only on sites
+that had a role set; a site that sets the role later removes them itself (Customize Form).
+
 ## Keeping this file current
 
 Update this file in the same pull request when a change adds a module or a main DocType, removes one, or adds or

@@ -673,24 +673,34 @@ class StockEntry(TransactionController):
 
 	def reset_additional_costs_the_user_cannot_set(self):
 		doc_before_save = self.get_doc_before_save()
-		stored_costs = doc_before_save.get("additional_costs") if doc_before_save else []
 
+		# Production costs come from the BOM / Work Order, as get_items sets them, when the BOM or quantity changes
+		if (
+			self.purpose in ("Manufacture", "Repack")
+			and self.bom_no
+			and self.production_costs_need_rebuilding(doc_before_save)
+		):
+			self.set_production_additional_costs()
+			return
+
+		# Otherwise costs stay as stored, including amounts the valuation role set by hand
+		stored_costs = doc_before_save.get("additional_costs") if doc_before_save else []
 		costs_changed = (
 			len(self.get("additional_costs")) != len(stored_costs)
 			or get_rows_to_refill(self, "additional_costs", ("expense_account", "description"))
-			or (doc_before_save and (
-				self.bom_no != doc_before_save.bom_no
-				or flt(self.fg_completed_qty) != flt(doc_before_save.fg_completed_qty)
-			))
 		)
-		if not costs_changed:
-			return
-
-		# Production costs come from the BOM / Work Order, as get_items sets them; other costs stay as stored
-		if self.purpose in ("Manufacture", "Repack") and self.bom_no:
-			self.set_production_additional_costs()
-		else:
+		if costs_changed:
 			self.set("additional_costs", [d.as_dict() for d in stored_costs])
+
+	def production_costs_need_rebuilding(self, doc_before_save):
+		# A new entry's costs come from get_items, whose response to the user had no amounts
+		if not doc_before_save:
+			return bool(self.get("additional_costs"))
+
+		return (
+			self.bom_no != doc_before_save.bom_no
+			or flt(self.fg_completed_qty) != flt(doc_before_save.fg_completed_qty)
+		)
 
 	def calculate_rate_and_amount(self, raise_error_if_no_rate=False):
 		self.set_basic_rate(raise_error_if_no_rate=raise_error_if_no_rate)
@@ -1097,6 +1107,7 @@ class StockEntry(TransactionController):
 
 	@frappe.whitelist()
 	def get_item_details_for_form(self, args: str | dict | None = None):
+		check_form_permission(self.doctype)
 		return self.get_item_details(args, check_valuation_permission=True)
 
 	def get_item_details(
