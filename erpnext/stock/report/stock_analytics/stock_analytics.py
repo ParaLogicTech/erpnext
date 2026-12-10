@@ -1,8 +1,10 @@
 # Copyright (c) 2013, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+from bisect import bisect_left
+
 import frappe
-from frappe import _, scrub
+from frappe import _
 from frappe.utils import flt, getdate
 
 from erpnext.accounts.utils import get_fiscal_year
@@ -52,17 +54,22 @@ def get_columns(filters):
 
 	ranges = get_period_date_ranges(filters)
 
-	for _dummy, end_date in ranges:
+	# by position: periods cut short by the dates can share a name
+	for period_idx, (_start_date, end_date) in enumerate(ranges):
 		period = get_period(end_date, filters)
 
 		columns.append({
 			"label": _(period),
-			"fieldname": scrub(period),
+			"fieldname": get_period_fieldname(period_idx),
 			"fieldtype": "Float",
 			"width": 120,
 		})
 
 	return columns
+
+
+def get_period_fieldname(period_idx):
+	return f"period_{period_idx}"
 
 
 def get_period_date_ranges(filters):
@@ -110,30 +117,32 @@ def get_period(posting_date, filters):
 	return period
 
 
-def get_periodic_data(sles, filters):
+def get_periodic_data(sles, filters, ranges):
+	"""Each item's balance after its last entry in each period, by the period's index"""
+	end_dates = [end_date for _start_date, end_date in ranges]
 	periodic_data = {}
+	warehouse_qty = {}
+
 	for d in sles:
-		period = get_period(d.posting_date, filters)
-		bal_qty = 0
-
+		# a reconciliation sets its warehouse's qty
+		warehouse_key = (d.item_code, d.warehouse)
 		if d.voucher_type == "Stock Reconciliation":
-			if periodic_data.get(d.item_code):
-				bal_qty = periodic_data[d.item_code]["balance"]
-
-			qty_diff = d.qty_after_transaction - bal_qty
+			qty_diff = flt(d.qty_after_transaction) - warehouse_qty.get(warehouse_key, 0)
 		else:
-			qty_diff = d.actual_qty
+			qty_diff = flt(d.actual_qty)
+		warehouse_qty[warehouse_key] = warehouse_qty.get(warehouse_key, 0) + qty_diff
 
 		if filters["value_quantity"] == "Quantity":
 			value = qty_diff
 		else:
-			value = d.stock_value_difference
+			value = flt(d.stock_value_difference)
 
-		periodic_data.setdefault(d.item_code, {}).setdefault(period, 0.0)
-		periodic_data.setdefault(d.item_code, {}).setdefault("balance", 0.0)
+		item_data = periodic_data.setdefault(d.item_code, {"balance": 0.0})
+		item_data["balance"] += value
 
-		periodic_data[d.item_code]["balance"] += value
-		periodic_data[d.item_code][period] = periodic_data[d.item_code]["balance"]
+		# entries before the first period are its opening
+		period_idx = bisect_left(end_dates, getdate(d.posting_date))
+		item_data[period_idx] = item_data["balance"]
 
 	return periodic_data
 
@@ -141,10 +150,14 @@ def get_periodic_data(sles, filters):
 def get_data(filters):
 	data = []
 	items = get_items_for_stock_report(filters)
+	# an item filter that no item matches
+	if items is not None and not items:
+		return data
+
 	sles = get_stock_ledger_entries_for_stock_report(filters, items)
 	item_details = get_item_details(items, sles)
-	periodic_data = get_periodic_data(sles, filters)
 	ranges = get_period_date_ranges(filters)
+	periodic_data = get_periodic_data(sles, filters, ranges)
 
 	for _dummy, item_data in item_details.items():
 		row = {
@@ -155,13 +168,13 @@ def get_data(filters):
 			"uom": item_data.stock_uom,
 			"disable_item_formatter": 1,
 		}
-		total = 0
-		for _dummy, end_date in ranges:
-			period = get_period(end_date, filters)
-			amount = flt(periodic_data.get(item_data.name, {}).get(period))
-			row[scrub(period)] = amount
-			total += amount
-		row["total"] = total
+		# a period without entries keeps the balance
+		item_periods = periodic_data.get(item_data.name, {})
+		balance = 0.0
+		for period_idx in range(len(ranges)):
+			balance = item_periods.get(period_idx, balance)
+			row[get_period_fieldname(period_idx)] = balance
+
 		data.append(row)
 
 	return data
