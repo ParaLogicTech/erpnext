@@ -203,3 +203,28 @@ class TestLandedCostDetails(FrappeTestCase):
 		# the landed cost of the kept units, as in their stock valuation; the returned units took theirs out of stock
 		row = next(d for d in get_rows() if d.parent == invoice.name)
 		self.assertEqual((row.lcv_expenses_included_in_valuation, row.landed_cost_rate), (40, 105))
+
+	def test_stock_debit_note(self):
+		from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+		from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+
+		invoice = make_purchase_invoice(item_code=ITEM, warehouse=WAREHOUSE, qty=10, rate=100, update_stock=1,
+			do_not_save=True)
+		invoice.update({"set_posting_time": 1, "posting_date": POSTING_DATE})
+		invoice.insert()
+		invoice.submit()
+		make_landed_cost_voucher("Purchase Invoice", invoice.name, 50)
+
+		debit_note = make_debit_note(invoice.name)
+		debit_note.update({"set_posting_time": 1, "posting_date": POSTING_DATE, "update_stock": 1})
+		debit_note.items[0].update({"qty": -2, "received_qty": -2})
+		debit_note.insert()
+		debit_note.submit()
+
+		# the row is everything the invoice bought, so it keeps all the landed cost, at the rate the units were valued.
+		# A debit note that returns stock isn't a debit note amount: only those without stock revalue the invoice.
+		row = next(d for d in get_rows() if d.parent == invoice.name)
+		self.assertEqual(
+			(row.debit_note_amount, row.lcv_expenses_included_in_valuation, row.landed_cost_rate),
+			(0, 50, 105),
+		)
