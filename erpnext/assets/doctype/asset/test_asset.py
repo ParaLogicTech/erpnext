@@ -961,6 +961,12 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		scrap_asset(asset.name)
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be scrapped, as it is already Scrapped", scrap_asset, asset.name)
 
+		# the scrap entry is undone by restoring the asset, not by cancelling it
+		scrap_entry = frappe.get_doc("Journal Entry", frappe.db.get_value("Asset", asset.name, "journal_entry_for_scrap"))
+		frappe.db.savepoint("before_cancel_scrap_entry")
+		self.assertRaisesRegex(frappe.ValidationError, "Please restore the Asset", scrap_entry.cancel)
+		frappe.db.rollback(save_point="before_cancel_scrap_entry")
+
 		asset.load_from_db()
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be cancelled, as it is already Scrapped", asset.cancel)
 
@@ -996,6 +1002,18 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 
 		si.cancel()
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]), ("Partially Depreciated", None))
+
+	def test_no_depreciation_after_disposal(self):
+		draft = self.make_depreciating_asset()
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, draft.name, "2030-03-31")
+
+		sold = self.make_depreciating_asset(submit=True)
+		self.sell(sold)
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, sold.name, "2030-06-30")
+
+		scrapped = self.make_depreciating_asset(submit=True)
+		scrap_asset(scrapped.name)
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, scrapped.name, "2030-06-30")
 
 	def test_sold_asset_stays_sold(self):
 		asset = self.make_depreciating_asset(submit=True)

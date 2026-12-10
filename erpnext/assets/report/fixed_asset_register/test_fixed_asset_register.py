@@ -48,6 +48,9 @@ class TestFixedAssetRegister(FrappeTestCase):
 		filters = {"company": "_Test Company", "status": "In Location", **filters}
 		return {row["asset_id"]: row for row in execute(filters)[1] if row["asset_id"] in (self.asset, self.scrapped_asset)}
 
+	def test_assets_in_location_by_default(self):
+		self.assertEqual(list(self.get_rows(status=None, purchase_date="2030-12-31")), [self.asset])
+
 	def test_assets_in_location(self):
 		rows = self.get_rows(purchase_date="2030-12-31")
 		self.assertEqual(list(rows), [self.asset])
