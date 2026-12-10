@@ -204,6 +204,8 @@ def restore_asset(asset_name: str):
 	asset.check_permission("write")
 
 	je = asset.journal_entry_for_scrap
+	if not je:
+		frappe.throw(_("Asset {0} is not scrapped").format(asset.name))
 
 	asset.db_set("disposal_date", None)
 	asset.db_set("journal_entry_for_scrap", None)

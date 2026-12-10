@@ -550,6 +550,8 @@ class Asset(AccountsController):
 
 			if self.journal_entry_for_scrap:
 				status = "Scrapped"
+			elif self.is_sold():
+				status = "Sold"
 			elif self.finance_books:
 				idx = self.get_default_finance_book_idx() or 0
 
@@ -563,6 +565,16 @@ class Asset(AccountsController):
 		elif self.docstatus == 2:
 			status = "Cancelled"
 		return status
+
+	def is_sold(self):
+		if not self.disposal_date:
+			return False
+
+		return bool(frappe.get_all("Sales Invoice", filters=[
+			["Sales Invoice Item", "asset", "=", self.name],
+			["docstatus", "=", 1],
+			["is_return", "=", 0],
+		], limit=1))
 
 	def get_default_finance_book_idx(self):
 		if not self.get("default_finance_book") and self.company:
@@ -673,14 +685,17 @@ class Asset(AccountsController):
 
 
 def update_maintenance_status():
-	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1})
+	# disposed assets keep their status
+	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1, "disposal_date": ("is", "not set")})
 
 	for asset in assets:
 		asset = frappe.get_doc("Asset", asset.name)
-		if frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
-			asset.set_status("In Maintenance")
-		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending"}):
+		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending", "docstatus": ("!=", 2)}):
 			asset.set_status("Out of Order")
+		elif frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
+			asset.set_status("In Maintenance")
+		else:
+			asset.set_status()
 
 
 def make_post_gl_entry():
