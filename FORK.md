@@ -68,6 +68,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Cost dependency chain** (stock ledger dependencies): the cost of manufactured, repacked and packed goods is
   worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
 - Customer-provided materials and consumed-materials tracking on Stock Entry.
+- **Restrict Valuation to Role** (Stock Settings): with a role set, only that role sees or sets valuation (rates,
+  amounts, stock value) on stock entries, reconciliations, the stock ledger, bins, items, and the valuation rate on
+  sales orders and quotations, in forms, lists, the API and reports.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
@@ -191,6 +194,13 @@ reuse are in `erpnext/permissions.py`: `check_form_permission` / `has_form_permi
 given forms), `check_page_permission` / `has_page_permission`, and `check_is_system_user` / `is_system_user`.
 Whitelisted lookups that check permissions take an `ignore_permissions` argument; Python callers, in erpnext and in
 other apps, pass `ignore_permissions=True`. Frappe strips it from requests.
+
+Valuation fields are on permlevel `VALUATION_PERMLEVEL` (10, in `erpnext/permissions.py`), whose permission rows
+follow Stock Settings' Restrict Valuation to Role; levels above 9 are kept for rows added by hooks. To hide a
+valuation field of another app the same way, put it on that level: in its own DocType's JSON, plus
+`additional_doctype_permissions = {"<DocType>": "erpnext.permissions.get_valuation_permissions"}` in its `hooks.py`
+(for a child table, its parent); or with a Custom Field or Property Setter on a DocType erpnext already registers.
+Reports and methods that return valuation check `has_valuation_read_permission()`.
 
 ## Keeping this file current
 

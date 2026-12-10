@@ -1126,6 +1126,7 @@
    "label": "Valuation Rate",
    "no_copy": 1,
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "print_hide": 1,
    "read_only": 1,
    "report_hide": 1
@@ -1139,7 +1140,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-19 06:22:58.741810",
+ "modified": "2026-12-10 12:55:07.007538",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Quotation Item",

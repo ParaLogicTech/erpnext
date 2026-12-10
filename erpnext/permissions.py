@@ -2,7 +2,7 @@ import frappe
 import frappe.permissions
 from frappe import _
 from frappe.desk.reportview import build_match_conditions
-from frappe.utils import comma_or
+from frappe.utils import cint, comma_or, cstr
 
 
 def check_form_permission(*doctypes):
@@ -39,6 +39,67 @@ def check_is_system_user(user=None):
 
 def is_system_user(user=None):
 	return frappe.permissions.is_system_user(user)
+
+
+# Valuation fields (rates, amounts, stock value) are on this permlevel. Its permission rows aren't stored: they're
+# added to the meta by get_valuation_permissions, following Stock Settings' Restrict Valuation to Role.
+# Levels above 9 aren't offered in Role Permissions Manager, so no rule can be added there by hand.
+VALUATION_PERMLEVEL = 10
+
+
+def get_valuation_permissions(meta):
+	"""additional_doctype_permissions hook: with a valuation role set, only that role reads and writes valuation
+	fields; without one, every role with access to the DocType does."""
+	return _get_valuation_permissions(meta, fallback_permlevel=0)
+
+
+def get_item_valuation_permissions(meta):
+	# Item's valuation fields were on level 1, so without a role they stay with the roles that have level 1
+	return _get_valuation_permissions(meta, fallback_permlevel=1)
+
+
+def _get_valuation_permissions(meta, fallback_permlevel):
+	# Reads the meta's own rows (the DocType's, or the site's Custom DocPerm): loading the meta here would loop
+	role = frappe.db.get_single_value("Stock Settings", "restrict_stock_valuation_to_role")
+	if role:
+		return [{"role": role, "permlevel": VALUATION_PERMLEVEL, "read": 1, "write": 1}]
+
+	return [
+		{"role": d.role, "permlevel": VALUATION_PERMLEVEL, "read": d.read, "write": d.write}
+		for d in meta.permissions
+		if cint(d.permlevel) == fallback_permlevel and (d.read or d.write)
+	]
+
+
+def clear_valuation_permissions_cache():
+	# The rows are cached with each DocType's meta
+	valuation_hooks = ("erpnext.permissions.get_valuation_permissions", "erpnext.permissions.get_item_valuation_permissions")
+	for doctype, hooks in frappe.get_hooks("additional_doctype_permissions", {}).items():
+		if any(hook in valuation_hooks for hook in hooks):
+			frappe.clear_cache(doctype=doctype)
+
+
+def can_set_valuation(doc):
+	# As frappe's reset of fields the user can't write: skipped with ignore_permissions and for Administrator
+	if doc.flags.ignore_permissions or frappe.session.user == "Administrator":
+		return True
+
+	return VALUATION_PERMLEVEL in doc.get_permlevel_access("write")
+
+
+def get_rows_to_refill(doc, table_fieldname, compare_fields):
+	"""Rows of a document being saved that are new, or whose compare_fields changed since it was last saved: their
+	valuation fields hold no stored value the user is allowed to keep."""
+	doc_before_save = doc.get_doc_before_save()
+	stored_rows = {d.name: d for d in doc_before_save.get(table_fieldname)} if doc_before_save else {}
+
+	rows = []
+	for d in doc.get(table_fieldname):
+		stored_row = stored_rows.get(d.name)
+		if not stored_row or any(cstr(d.get(f)) != cstr(stored_row.get(f)) for f in compare_fields):
+			rows.append(d)
+
+	return rows
 
 
 def check_valuation_read_permission():

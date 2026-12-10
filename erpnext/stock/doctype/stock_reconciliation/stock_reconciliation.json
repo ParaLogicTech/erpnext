@@ -144,6 +144,7 @@
    "fieldtype": "Currency",
    "label": "Difference Amount",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -170,7 +171,8 @@
    "default": "0",
    "fieldname": "reset_rate",
    "fieldtype": "Check",
-   "label": "Reset Valuation Rate"
+   "label": "Reset Valuation Rate",
+   "permlevel": 10
   },
   {
    "fieldname": "get_items_from_section",
@@ -274,7 +276,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-09 12:00:00.000000",
+ "modified": "2026-12-10 12:37:19.894117",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Reconciliation",

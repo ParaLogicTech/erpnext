@@ -8,6 +8,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint
 
+from erpnext.permissions import clear_valuation_permissions_cache
+
 
 class StockSettings(Document):
 	def validate(self):
@@ -19,6 +21,10 @@ class StockSettings(Document):
 
 		if cint(self.enable_dynamic_bundling):
 			make_bundling_fields()
+
+	def on_update(self):
+		if self.has_value_changed("restrict_stock_valuation_to_role"):
+			clear_valuation_permissions_cache()
 
 	def update_global_defaults(self):
 		global_default_fields = [

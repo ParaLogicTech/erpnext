@@ -187,6 +187,18 @@ website_context = {
 
 before_tests = "erpnext.setup.utils.before_tests"
 
+# Valuation fields are on VALUATION_PERMLEVEL (erpnext.permissions). Register the parent DocType: child tables use
+# its permissions
+additional_doctype_permissions = {
+	"Stock Entry": "erpnext.permissions.get_valuation_permissions",
+	"Stock Reconciliation": "erpnext.permissions.get_valuation_permissions",
+	"Stock Ledger Entry": "erpnext.permissions.get_valuation_permissions",
+	"Bin": "erpnext.permissions.get_valuation_permissions",
+	"Item": "erpnext.permissions.get_item_valuation_permissions",
+	"Sales Order": "erpnext.permissions.get_valuation_permissions",
+	"Quotation": "erpnext.permissions.get_valuation_permissions",
+}
+
 standard_queries = {
 	"Customer": "erpnext.controllers.queries.customer_query",
 }

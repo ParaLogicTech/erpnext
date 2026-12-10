@@ -8,6 +8,7 @@ from erpnext.crm.crm_api import find_customer_or_lead
 from erpnext.hr.report.employees_receivable.employees_receivable import execute as employees_receivable
 from erpnext.overrides.opportunity.opportunity_hooks import create_quotation
 from erpnext.permissions import (
+	VALUATION_PERMLEVEL,
 	check_page_permission,
 	check_website_user_fields,
 	get_report_match_conditions,
@@ -68,6 +69,25 @@ class TestPermissions(FrappeTestCase):
 			frappe.set_user(get_user_without_roles())
 			self.assertFalse(has_valuation_read_permission())
 			frappe.set_user("Administrator")
+
+	def test_valuation_level_follows_the_valuation_role(self):
+		def can_read_valuation(doctype, roles):
+			make_restricted_user(self, roles)
+			allowed = VALUATION_PERMLEVEL in frappe.new_doc(doctype).get_permlevel_access("read")
+			frappe.set_user("Administrator")
+			return allowed
+
+		# No role set: whoever has the DocType; Item's valuation stays with the roles that had its level 1
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": None}):
+			self.assertTrue(can_read_valuation("Stock Entry", ["Stock User"]))
+			self.assertTrue(can_read_valuation("Item", ["Purchase User"]))
+			self.assertFalse(can_read_valuation("Item", ["Stock User"]))
+
+		# Saving the setting clears the cached permission rows
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
+			self.assertFalse(can_read_valuation("Stock Entry", ["Stock User"]))
+			self.assertTrue(can_read_valuation("Stock Entry", ["Stock User", "Accounts Manager"]))
+			self.assertFalse(can_read_valuation("Item", ["Purchase User"]))
 
 	def test_report_match_conditions(self):
 		self.assertEqual(get_report_match_conditions("GL Entry"), "")
