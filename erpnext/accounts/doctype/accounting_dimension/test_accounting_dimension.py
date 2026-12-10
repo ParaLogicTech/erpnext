@@ -131,6 +131,12 @@ class TestAccountingDimension(FrappeTestCase):
 		self.addCleanup(set_apply_user_permissions, "Department", 0)
 		self.assertEqual((ignores_user_permissions("GL Entry"), ignores_user_permissions("Sales Invoice")), (0, 0))
 
+		# Apps' fixtures put their own value back on the field on migrate
+		custom_field = frappe.db.get_value("Custom Field", {"dt": "GL Entry", "fieldname": "department"})
+		frappe.db.set_value("Custom Field", custom_field, "ignore_user_permissions", 1)
+		frappe.clear_cache(doctype="GL Entry")
+		self.assertEqual(ignores_user_permissions("GL Entry"), 0)
+
 		# Ledger reports now apply Department User Permissions
 		make_restricted_user(self, ["Accounts User"], "Department", "_Test Department - _TC")
 		self.assertIn("`tabGL Entry`.`department`", get_report_match_conditions("GL Entry"))

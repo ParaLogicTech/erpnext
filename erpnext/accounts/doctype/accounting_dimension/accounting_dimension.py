@@ -7,6 +7,7 @@ import re
 import frappe
 from frappe import _, scrub
 from frappe.custom.doctype.custom_field.custom_field import create_custom_field
+from frappe.custom.doctype.property_setter.property_setter import delete_property_setter, make_property_setter
 from frappe.model import core_doctypes_list
 from frappe.model.document import Document
 from frappe.utils import cstr
@@ -103,15 +104,19 @@ def make_dimension_field_for_doctype(doctype, dimension_doc, dimension_count=Non
 		"fieldtype": "Link",
 		"options": dimension_doc.document_type,
 		"insert_after": insert_after_field,
-		"ignore_user_permissions": 0 if dimension_doc.get("apply_user_permissions") else 1,
+		"ignore_user_permissions": 1,
 		"owner": "Administrator",
 	}
 
 	if doctype == "Budget":
 		add_dimension_to_budget_doctype(df, dimension_doc)
+	elif not frappe.get_meta(doctype).has_field(dimension_doc.fieldname):
+		create_custom_field(doctype, df, is_system_generated=False)
 	else:
-		if not frappe.get_meta(doctype).has_field(dimension_doc.fieldname):
-			create_custom_field(doctype, df, is_system_generated=False)
+		return
+
+	if dimension_doc.get("apply_user_permissions"):
+		set_user_permissions_on_dimension_field(doctype, dimension_doc)
 
 
 def add_dimension_to_budget_doctype(df, doc):
@@ -202,15 +207,30 @@ def toggle_disabling(doc):
 
 def set_user_permissions_on_dimension_fields(dimension_doc):
 	# Only the fields the dimension added: fields a DocType has of its own keep their setting
-	ignore_user_permissions = 0 if dimension_doc.apply_user_permissions else 1
-	custom_fields = frappe.get_all("Custom Field", filters={
+	doctypes = frappe.get_all("Custom Field", filters={
 		"fieldname": dimension_doc.fieldname,
 		"dt": ["in", get_doctypes_with_dimensions()],
-	}, fields=["name", "dt"])
+	}, pluck="dt")
 
-	for d in custom_fields:
-		frappe.db.set_value("Custom Field", d.name, "ignore_user_permissions", ignore_user_permissions)
-		frappe.clear_cache(doctype=d.dt)
+	for doctype in doctypes:
+		set_user_permissions_on_dimension_field(doctype, dimension_doc)
+
+
+def set_user_permissions_on_dimension_field(doctype, dimension_doc):
+	# A Property Setter rather than a change to the Custom Field: apps' fixtures that include the field would put
+	# their value back on migrate. Without it, the field's own setting applies again.
+	delete_property_setter(doctype, "ignore_user_permissions", dimension_doc.fieldname)
+	if dimension_doc.apply_user_permissions:
+		make_property_setter(
+			doctype,
+			dimension_doc.fieldname,
+			"ignore_user_permissions",
+			0,
+			"Check",
+			validate_fields_for_doctype=False,
+		)
+
+	frappe.clear_cache(doctype=doctype)
 
 
 def get_doctypes_with_dimensions():
