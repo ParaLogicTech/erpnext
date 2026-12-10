@@ -646,9 +646,16 @@ class SalesInvoice(SellingController):
 		for d in self.get("items"):
 			if d.is_fixed_asset and d.meta.get_field("asset") and d.asset:
 				asset = frappe.get_doc("Asset", d.asset)
+				# a row sells one asset
+				if abs(flt(d.qty)) != 1:
+					frappe.throw(_("Row #{0}: Qty must be 1 to sell Asset {1}").format(d.idx, d.asset))
+
 				if self.doctype == "Sales Invoice" and self.docstatus == 1:
 					if self.update_stock:
 						frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
+
+					elif asset.docstatus != 1:
+						frappe.throw(_("Row #{0}: Asset {1} must be submitted").format(d.idx, d.asset))
 
 					elif asset.status in ("Scrapped", "Cancelled", "Sold"):
 						frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(d.idx, d.asset, asset.status))
@@ -1333,7 +1340,7 @@ class SalesInvoice(SellingController):
 					gle["against"] = billing_party_name or billing_party
 					gl_entries.append(self.get_gl_dict(gle, item=item))
 
-				asset.db_set("disposal_date", self.posting_date)
+				asset.db_set("disposal_date", self.posting_date if self.docstatus == 1 else None)
 				asset.set_status("Sold" if self.docstatus == 1 else None)
 			else:
 				income_account = item.income_account

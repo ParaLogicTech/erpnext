@@ -2,12 +2,20 @@
 # See license.txt
 
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, cstr, flt, get_last_day, getdate, nowdate
 
-from erpnext.assets.doctype.asset.asset import make_sales_invoice
-from erpnext.assets.doctype.asset.depreciation import post_depreciation_entries, restore_asset, scrap_asset
+from erpnext.assets.doctype.asset.asset import make_asset_movement, make_journal_entry, make_sales_invoice
+from erpnext.assets.doctype.asset.depreciation import (
+	get_depreciation_accounts,
+	make_depreciation_entry,
+	post_depreciation_entries,
+	restore_asset,
+	scrap_asset,
+)
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as make_invoice
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.tests.utils import get_user_without_roles
@@ -655,6 +663,443 @@ class TestAsset(FrappeTestCase):
 		doc = make_invoice(pr.name)
 
 		self.assertEqual("Asset Received But Not Billed - _TC", doc.items[0].expense_account)
+
+
+class TestAssetDepreciationAndDisposal(FrappeTestCase):
+	def setUp(self):
+		set_depreciation_settings_in_company()
+		create_asset_data()
+		frappe.db.savepoint("before_test_asset_behaviour")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_asset_behaviour")
+
+	def assertSaveFails(self, doc, message):
+		# a failed save leaves a new modified timestamp on the document
+		modified = doc.modified
+		self.assertRaisesRegex(frappe.ValidationError, message, doc.save)
+		doc.modified = modified
+
+	def make_depreciating_asset(self, submit=False, **finance_book):
+		asset = frappe.get_doc({
+			"doctype": "Asset",
+			"asset_name": "_Test Depreciating Asset",
+			"asset_category": "Computers",
+			"item_code": "Macbook Pro",
+			"company": "_Test Company",
+			"purchase_date": "2030-01-01",
+			"available_for_use_date": "2030-01-01",
+			"calculate_depreciation": 1,
+			"is_existing_asset": 1,
+			"gross_purchase_amount": 120000,
+			"purchase_receipt_amount": 120000,
+			"location": "Test Location",
+			"asset_owner": "Company",
+		})
+		asset.append("finance_books", {
+			"depreciation_method": "Straight Line",
+			"total_number_of_depreciations": 12,
+			"frequency_of_depreciation": 1,
+			"depreciation_start_date": "2030-01-31",
+			"expected_value_after_useful_life": 0,
+			**finance_book,
+		})
+		asset.insert()
+		if submit:
+			asset.submit()
+		return asset
+
+	def test_purchase_amount_per_asset(self):
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=2, rate=5500, do_not_submit=True, location="Test Location")
+		# 1000 off the whole receipt leaves 5000 a unit
+		pr.apply_discount_on = "Net Total"
+		pr.discount_amount = 1000
+		pr.append("taxes", {
+			"category": "Valuation and Total",
+			"add_deduct_tax": "Add",
+			"charge_type": "On Net Total",
+			"account_head": "_Test Account Shipping Charges - _TC",
+			"description": "_Test Account Shipping Charges",
+			"cost_center": "Main - _TC",
+			"rate": 5.0,
+		})
+		pr.submit()
+		self.assertEqual(pr.items[0].item_tax_amount, 500)
+
+		assets = frappe.get_all("Asset", {"purchase_receipt": pr.name}, pluck="name")
+		self.assertEqual(len(assets), 2)
+		for name in assets:
+			asset = frappe.get_doc("Asset", name)
+			asset.calculate_depreciation = 0
+			# each asset carries its share of the discount and of the row's valuation tax
+			self.assertEqual(asset.gross_purchase_amount, 5250)
+			asset.save()
+			self.assertEqual(asset.gross_purchase_amount, 5250)
+			self.assertEqual(asset.purchase_receipt_amount, 5250)
+
+	def test_purchase_receipt_with_the_item_twice(self):
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=5000, do_not_submit=True, location="Test Location")
+		pr.append("items", {**pr.items[0].as_dict(), "name": None, "idx": None, "rate": 7000})
+		pr.submit()
+
+		asset = frappe.get_doc({
+			"doctype": "Asset",
+			"asset_name": "_Test Asset From Receipt",
+			"item_code": "Macbook Pro",
+			"purchase_receipt": pr.name,
+			"available_for_use_date": pr.posting_date,
+			"location": "Test Location",
+			"asset_owner": "Company",
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "Multiple rows with the same item code", asset.insert)
+
+		# with the row picked, the asset takes its values from it
+		asset.item_detail = pr.items[1].name
+		asset.insert()
+		self.assertEqual(asset.gross_purchase_amount, 7000)
+		self.assertEqual(asset.purchase_vendor, "_Test Supplier")
+		self.assertEqual(asset.company, "_Test Company")
+
+	def test_monthly_pro_rata_schedule(self):
+		asset = self.make_depreciating_asset()
+		asset.allow_monthly_depreciation = 1
+		asset.available_for_use_date = "2030-01-15"
+		asset.purchase_date = "2030-01-15"
+		asset.save()
+
+		schedules = [(str(d.schedule_date), d.depreciation_amount) for d in asset.schedules]
+		self.assertEqual(len(schedules), 13)
+		# 17 of January's 31 days, then full months, then the rest on the last day of the useful life
+		self.assertEqual(schedules[0], ("2030-01-31", 5161.29))
+		self.assertEqual(schedules[1], ("2030-02-28", 10000))
+		self.assertEqual(schedules[-1], ("2031-01-15", 4838.71))
+		self.assertEqual([d[0] for d in schedules], sorted(d[0] for d in schedules))
+		self.assertEqual(asset.schedules[-1].accumulated_depreciation_amount, 120000)
+
+	def test_monthly_schedule_starting_on_the_use_date(self):
+		asset = self.make_depreciating_asset(depreciation_start_date="2030-11-15")
+		asset.allow_monthly_depreciation = 1
+		asset.available_for_use_date = "2030-11-15"
+		asset.purchase_date = "2030-11-15"
+		asset.save()
+
+		# one row a month up to the end of the useful life, not two rows on its last day
+		schedule_dates = [str(d.schedule_date) for d in asset.schedules]
+		self.assertEqual(len(schedule_dates), 12)
+		self.assertEqual(schedule_dates[-2:], ["2031-10-15", "2031-11-15"])
+		self.assertEqual(asset.schedules[-1].depreciation_amount, 10000)
+		self.assertEqual(asset.schedules[-1].accumulated_depreciation_amount, 120000)
+
+	def test_monthly_schedule_of_yearly_depreciation(self):
+		asset = self.make_depreciating_asset(
+			total_number_of_depreciations=2,
+			frequency_of_depreciation=12,
+			depreciation_start_date="2030-12-31",
+		)
+		asset.allow_monthly_depreciation = 1
+		asset.available_for_use_date = "2030-03-15"
+		asset.purchase_date = "2030-03-15"
+		asset.save()
+
+		schedule_dates = [str(d.schedule_date) for d in asset.schedules]
+		# March to December, all of 2031, then January to the 15th of March 2032
+		self.assertEqual(len(schedule_dates), 25)
+		self.assertEqual(schedule_dates[0], "2030-03-31")
+		self.assertEqual(schedule_dates[-3:], ["2032-01-31", "2032-02-29", "2032-03-15"])
+		self.assertEqual(asset.schedules[-1].accumulated_depreciation_amount, 120000)
+
+	def test_manual_schedule_is_kept(self):
+		asset = self.make_depreciating_asset(depreciation_method="Manual", expected_value_after_useful_life=20000)
+		asset.set("schedules", [])
+		asset.append("schedules", {"schedule_date": "2030-01-31", "depreciation_amount": 70000, "finance_book_id": 1})
+		asset.append("schedules", {"schedule_date": "2030-06-30", "depreciation_amount": 30000, "finance_book_id": 1})
+		asset.save()
+
+		self.assertEqual(
+			[(str(d.schedule_date), d.depreciation_amount, d.accumulated_depreciation_amount) for d in asset.schedules],
+			[("2030-01-31", 70000, 70000), ("2030-06-30", 30000, 100000)],
+		)
+
+		# a straight line schedule is rebuilt on save
+		asset.finance_books[0].depreciation_method = "Straight Line"
+		asset.save()
+		self.assertEqual(len(asset.schedules), 12)
+		self.assertEqual(asset.schedules[0].depreciation_amount, 8333.33)
+
+	def test_existing_asset_opening_depreciation(self):
+		asset = self.make_depreciating_asset()
+		asset.opening_accumulated_depreciation = 130000
+		self.assertSaveFails(asset, "Opening Accumulated Depreciation must be less than equal to 120000")
+
+		asset.opening_accumulated_depreciation = 30000
+		asset.number_of_depreciations_booked = 0
+		self.assertSaveFails(asset, "Please set Number of Depreciations Booked")
+
+		asset.number_of_depreciations_booked = 13
+		self.assertSaveFails(asset, "cannot be greater than Total Number of Depreciations")
+
+		asset.number_of_depreciations_booked = 3
+		asset.save()
+		# the remaining 90000 is spread over the 9 depreciations left
+		self.assertEqual(len(asset.schedules), 9)
+		self.assertEqual(asset.schedules[0].depreciation_amount, 10000)
+		self.assertEqual(asset.schedules[-1].accumulated_depreciation_amount, 120000)
+
+		# a new asset has no opening depreciation
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 0)
+		asset.is_existing_asset = 0
+		asset.save()
+		self.assertEqual(asset.opening_accumulated_depreciation, 0)
+		self.assertEqual(asset.number_of_depreciations_booked, 0)
+		self.assertEqual(len(asset.schedules), 12)
+
+	def test_depreciation_start_date(self):
+		asset = self.make_depreciating_asset()
+		asset.finance_books[0].depreciation_start_date = "2029-12-31"
+		self.assertSaveFails(asset, "cannot be before Purchase Date")
+
+		asset.purchase_date = "2029-12-01"
+		self.assertSaveFails(asset, "cannot be before Available-for-use Date")
+
+		asset.available_for_use_date = "2029-11-30"
+		self.assertSaveFails(asset, "Available-for-use Date should be after purchase date")
+
+	def test_finance_books(self):
+		for name in ("_Test Asset Finance Book", "_Test Asset Tax Book"):
+			if not frappe.db.exists("Finance Book", name):
+				frappe.get_doc({"doctype": "Finance Book", "finance_book_name": name}).insert()
+
+		asset = self.make_depreciating_asset(finance_book="_Test Asset Finance Book")
+		row = asset.finance_books[0].as_dict()
+		row.pop("name")
+		asset.append("finance_books", {**row, "idx": None})
+		self.assertSaveFails(asset, "Please use a different Finance Book")
+
+		asset.finance_books[1].finance_book = None
+		self.assertSaveFails(asset, "Finance Book should not be empty")
+
+		asset.finance_books[1].finance_book = "_Test Asset Tax Book"
+		asset.finance_books[1].total_number_of_depreciations = 6
+		asset.save()
+		self.assertEqual(len([d for d in asset.schedules if d.finance_book == "_Test Asset Finance Book"]), 12)
+		self.assertEqual(len([d for d in asset.schedules if d.finance_book == "_Test Asset Tax Book"]), 6)
+		# useful life comes from the first book
+		self.assertEqual(asset.useful_life, 1)
+
+	def test_item_must_be_a_fixed_asset(self):
+		asset = self.make_depreciating_asset()
+		asset.item_code = "_Test Non Stock Item"
+		self.assertSaveFails(asset, "must be a Fixed Asset Item")
+
+		item = frappe.get_doc("Item", "Macbook Pro")
+		item.disabled = 1
+		item.save()
+		asset.item_code = "Macbook Pro"
+		self.assertSaveFails(asset, "has been disabled")
+
+	def test_post_depreciation_entries(self):
+		first = self.make_depreciating_asset(submit=True)
+		second = self.make_depreciating_asset(submit=True)
+		second.db_set("asset_name", "_Test Depreciating Asset 2")
+		frappe.db.set_value("Depreciation Schedule", first.schedules[1].name, "skip_depreciation_entry", 1)
+
+		def booked(asset):
+			return [d.idx for d in frappe.get_doc("Asset", asset.name).schedules if d.journal_entry]
+
+		with patch.object(frappe.db, "commit"), patch.object(frappe.db, "rollback"):
+			frappe.db.set_single_value("Accounts Settings", "book_asset_depreciation_entry_automatically", 0)
+			post_depreciation_entries(date="2030-03-31")
+			self.assertEqual(booked(first), [])
+
+			frappe.db.set_single_value("Accounts Settings", "book_asset_depreciation_entry_automatically", 1)
+			post_depreciation_entries(date="2030-03-31")
+
+		# rows due by the date are booked, a row marked to skip is left
+		self.assertEqual(booked(first), [1, 3])
+		self.assertEqual(booked(second), [1, 2, 3])
+		first.load_from_db()
+		self.assertEqual(first.status, "Partially Depreciated")
+		self.assertEqual(first.finance_books[0].value_after_depreciation, 100000)
+
+	def test_failed_depreciation_entry_is_logged(self):
+		failing = self.make_depreciating_asset(submit=True)
+		other = self.make_depreciating_asset(submit=True)
+
+		def make_entry(asset_name, date):
+			if asset_name == failing.name:
+				raise frappe.ValidationError("Depreciation failed")
+			return make_depreciation_entry(asset_name, date)
+
+		with (
+			patch.object(frappe.db, "commit"),
+			patch.object(frappe.db, "rollback"),
+			patch("erpnext.assets.doctype.asset.depreciation.make_depreciation_entry", side_effect=make_entry),
+		):
+			post_depreciation_entries(date="2030-01-31")
+
+		self.assertTrue(frappe.db.exists("Error Log", {"reference_doctype": "Asset", "reference_name": failing.name}))
+		self.assertTrue(frappe.get_doc("Asset", other.name).schedules[0].journal_entry)
+
+	def test_fully_depreciated_asset(self):
+		asset = self.make_depreciating_asset(submit=True)
+		make_depreciation_entry(asset.name, "2030-12-31")
+		asset.load_from_db()
+		self.assertEqual(asset.status, "Fully Depreciated")
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 0)
+
+		# cancelling the asset cancels its depreciation entries
+		entries = [d.journal_entry for d in asset.schedules]
+		asset.cancel()
+		self.assertEqual({frappe.db.get_value("Journal Entry", d, "docstatus") for d in entries}, {2})
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "value_after_depreciation"), 120000)
+
+	def test_scrap_asset_validations(self):
+		asset = self.make_depreciating_asset()
+		self.assertRaisesRegex(frappe.ValidationError, "must be submitted", scrap_asset, asset.name)
+
+		asset.submit()
+		self.assertRaisesRegex(frappe.ValidationError, "is not scrapped", restore_asset, asset.name)
+
+		scrap_asset(asset.name)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be scrapped, as it is already Scrapped", scrap_asset, asset.name)
+
+		# the scrap entry is undone by restoring the asset, not by cancelling it
+		scrap_entry = frappe.get_doc("Journal Entry", frappe.db.get_value("Asset", asset.name, "journal_entry_for_scrap"))
+		frappe.db.savepoint("before_cancel_scrap_entry")
+		self.assertRaisesRegex(frappe.ValidationError, "Please restore the Asset", scrap_entry.cancel)
+		frappe.db.rollback(save_point="before_cancel_scrap_entry")
+
+		asset.load_from_db()
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be cancelled, as it is already Scrapped", asset.cancel)
+
+	def sell(self, asset, submit=True, qty=1):
+		si = make_sales_invoice(asset=asset.name, item_code="Macbook Pro", company="_Test Company")
+		si.customer = "_Test Customer"
+		si.set_posting_time = 1
+		si.posting_date = si.due_date = "2030-03-31"
+		si.items[0].rate = 50000
+		si.items[0].qty = qty
+		si.insert()
+		if submit:
+			si.submit()
+		return si
+
+	def test_sale_validations(self):
+		asset = self.make_depreciating_asset()
+		si = self.sell(asset, submit=False)
+		self.assertRaisesRegex(frappe.ValidationError, "must be submitted", si.submit)
+
+		asset.submit()
+		# a row sells one asset
+		self.assertRaisesRegex(frappe.ValidationError, "Qty must be 1", self.sell, asset, qty=2)
+
+	def test_cancelled_sale(self):
+		asset = self.make_depreciating_asset(submit=True)
+		make_depreciation_entry(asset.name, "2030-03-31")
+		si = self.sell(asset)
+		self.assertEqual(
+			frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]),
+			("Sold", getdate("2030-03-31")),
+		)
+
+		si.cancel()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]), ("Partially Depreciated", None))
+
+	def test_no_depreciation_after_disposal(self):
+		draft = self.make_depreciating_asset()
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, draft.name, "2030-03-31")
+
+		sold = self.make_depreciating_asset(submit=True)
+		self.sell(sold)
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, sold.name, "2030-06-30")
+
+		scrapped = self.make_depreciating_asset(submit=True)
+		scrap_asset(scrapped.name)
+		self.assertRaisesRegex(frappe.ValidationError, "Depreciation cannot be booked", make_depreciation_entry, scrapped.name, "2030-06-30")
+
+	def test_sold_asset_stays_sold(self):
+		asset = self.make_depreciating_asset(submit=True)
+		make_depreciation_entry(asset.name, "2030-03-31")
+		asset.load_from_db()
+		self.sell(asset)
+
+		# cancelling an earlier depreciation entry refreshes the status
+		frappe.get_doc("Journal Entry", asset.schedules[1].journal_entry).cancel()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "status"), "Sold")
+
+	def test_cancel_with_several_movements(self):
+		from erpnext.assets.doctype.asset_movement.test_asset_movement import create_asset_movement, make_location
+
+		make_location()
+		asset = self.make_depreciating_asset(submit=True)
+		create_asset_movement(
+			purpose="Transfer",
+			company=asset.company,
+			assets=[{"asset": asset.name, "source_location": "Test Location", "target_location": "Pune"}],
+		)
+		asset.load_from_db()
+		self.assertRaisesRegex(frappe.ValidationError, "multiple Asset Movement Entries", asset.cancel)
+
+	def test_depreciation_accounts(self):
+		asset = self.make_depreciating_asset()
+		category = frappe.get_doc("Asset Category", "Computers")
+		category.accounts[0].accumulated_depreciation_account = None
+		category.accounts[0].depreciation_expense_account = None
+		category.save()
+
+		# the company's accounts fill in what the category leaves empty
+		self.assertEqual(get_depreciation_accounts(asset), (
+			"_Test Fixed Asset - _TC",
+			"_Test Accumulated Depreciations - _TC",
+			"_Test Depreciations - _TC",
+		))
+
+		asset.company = "_Test Company 1"
+		self.assertRaisesRegex(frappe.ValidationError, "Please set Depreciation related Accounts", get_depreciation_accounts, asset)
+
+	def test_make_journal_entry(self):
+		asset = self.make_depreciating_asset(submit=True)
+		je = make_journal_entry(asset.name)
+		self.assertEqual(je.voucher_type, "Depreciation Entry")
+		self.assertEqual(je.cost_center, "_Test Cost Center - _TC")
+		self.assertEqual([(d.account, d.reference_name) for d in je.accounts], [
+			("_Test Depreciations - _TC", asset.name),
+			("_Test Accumulated Depreciations - _TC", asset.name),
+		])
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, make_journal_entry, asset.name)
+
+	def test_make_asset_movement(self):
+		self.assertRaisesRegex(frappe.ValidationError, "Atleast one asset", make_asset_movement, [])
+
+		asset = self.make_depreciating_asset(submit=True)
+		movement = make_asset_movement([{"name": asset.name}], purpose="Transfer")
+		self.assertEqual(movement["purpose"], "Transfer")
+		self.assertEqual(movement["company"], "_Test Company")
+		self.assertEqual([(d["asset"], d["source_location"]) for d in movement["assets"]], [(asset.name, "Test Location")])
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, make_asset_movement, [{"name": asset.name}])
+
+	def test_depreciation_rate(self):
+		asset = self.make_depreciating_asset()
+		self.assertEqual(asset.get_depreciation_rate({
+			"depreciation_method": "Double Declining Balance",
+			"total_number_of_depreciations": 4,
+		}), 50)
+		# the rate that leaves 10% after 3 years
+		self.assertEqual(asset.get_depreciation_rate({
+			"depreciation_method": "Written Down Value",
+			"total_number_of_depreciations": 3,
+			"frequency_of_depreciation": 12,
+			"expected_value_after_useful_life": 12000,
+		}), 53.6)
+		self.assertEqual(asset.get_depreciation_rate({
+			"depreciation_method": "Written Down Value",
+			"rate_of_depreciation": 40,
+		}, on_validate=True), 40)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
 
 
 def create_asset_data():

@@ -10,6 +10,7 @@ from frappe.utils import cint, cstr, flt, getdate
 
 from erpnext.accounts.doctype.budget.budget import validate_expense_against_budget
 from erpnext.accounts.party import get_party_account
+from erpnext.assets.doctype.asset.asset import get_purchase_amount_per_asset
 from erpnext.buying.utils import validate_for_items
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.stock.doctype.stock_entry.stock_entry import get_used_alternative_items
@@ -1138,7 +1139,7 @@ class BuyingController(TransactionController):
 		item_data = frappe.db.get_value("Item",
 			row.item_code, ["asset_naming_series", "asset_category"], as_dict=1)
 
-		purchase_amount = flt(row.base_rate + row.item_tax_amount)
+		purchase_amount = get_purchase_amount_per_asset(row)
 
 		asset = frappe.get_doc({
 			"doctype": "Asset",

@@ -154,8 +154,9 @@ class Asset(AccountsController):
 		if voucher_doctype and voucher_name:
 			duplicate_item_code_rows = self.get_invoice_duplicate_item_code_rows()
 			if len(duplicate_item_code_rows) > 1:
-				frappe.throw(f"Multiple rows with the same item code {self.item_code} exist in voucher {get_link_to_form(voucher_doctype, voucher_name)}. \
-				 Please set the item details")
+				frappe.throw(_("Multiple rows with the same item code {0} exist in voucher {1}. Please set the item details").format(
+					self.item_code, get_link_to_form(voucher_doctype, voucher_name),
+				))
 
 	def get_voucher_type_voucher_name(self):
 		voucher_name = None
@@ -203,8 +204,8 @@ class Asset(AccountsController):
 					frappe.throw("The selected {document_name} doesn't contains selected Asset Item.".format(document_name=document_name))
 			self.company = purchase_document.company
 			self.purchase_date = purchase_document.posting_date
-			self.gross_purchase_amount = each_item.base_net_rate + each_item.item_tax_amount
-			self.purchase_receipt_amount = each_item.base_net_rate + each_item.item_tax_amount
+			self.gross_purchase_amount = get_purchase_amount_per_asset(each_item)
+			self.purchase_receipt_amount = self.gross_purchase_amount
 			self.location = each_item.asset_location
 			self.branch = purchase_document.branch
 			if not self.cost_center:
@@ -224,8 +225,7 @@ class Asset(AccountsController):
 			FROM `tabAsset Movement` asm, `tabAsset Movement Item` asm_item
 			WHERE asm_item.parent=asm.name and asm_item.asset=%s and asm.docstatus=1""", self.name, as_dict=1)
 		if len(movements) > 1:
-			frappe.throw(_("Asset has multiple Asset Movement Entries which has to be \
-				cancelled manually to cancel this asset."))
+			frappe.throw(_("Asset has multiple Asset Movement Entries which has to be cancelled manually to cancel this asset."))
 		if movements:
 			movement = frappe.get_doc("Asset Movement", movements[0].get("name"))
 			movement.flags.ignore_validate = True
@@ -316,6 +316,8 @@ class Asset(AccountsController):
 
 					depreciation_amount, days, months = get_pro_rata_amt(d,
 						depreciation_amount, schedule_date, to_date)
+					# month_diff counts the month of the previous schedule date too
+					months = max(months - 1, 1)
 
 					monthly_schedule_date = add_months(schedule_date, 1)
 
@@ -548,6 +550,8 @@ class Asset(AccountsController):
 
 			if self.journal_entry_for_scrap:
 				status = "Scrapped"
+			elif self.is_sold():
+				status = "Sold"
 			elif self.finance_books:
 				idx = self.get_default_finance_book_idx() or 0
 
@@ -561,6 +565,16 @@ class Asset(AccountsController):
 		elif self.docstatus == 2:
 			status = "Cancelled"
 		return status
+
+	def is_sold(self):
+		if not self.disposal_date:
+			return False
+
+		return bool(frappe.get_all("Sales Invoice", filters=[
+			["Sales Invoice Item", "asset", "=", self.name],
+			["docstatus", "=", 1],
+			["is_return", "=", 0],
+		], limit=1))
 
 	def get_default_finance_book_idx(self):
 		if not self.get("default_finance_book") and self.company:
@@ -671,14 +685,17 @@ class Asset(AccountsController):
 
 
 def update_maintenance_status():
-	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1})
+	# disposed assets keep their status
+	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1, "disposal_date": ("is", "not set")})
 
 	for asset in assets:
 		asset = frappe.get_doc("Asset", asset.name)
-		if frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
-			asset.set_status("In Maintenance")
-		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending"}):
+		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending", "docstatus": ("!=", 2)}):
 			asset.set_status("Out of Order")
+		elif frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
+			asset.set_status("In Maintenance")
+		else:
+			asset.set_status()
 
 
 def make_post_gl_entry():
@@ -846,6 +863,12 @@ def make_asset_movement(assets: str | list, purpose: str | None = None):
 
 	if asset_movement.get("assets"):
 		return asset_movement.as_dict()
+
+
+def get_purchase_amount_per_asset(row):
+	# one asset per unit: the valuation rate already holds the unit's share of discounts, valuation taxes and landed
+	# costs, and is per stock UOM
+	return flt(flt(row.valuation_rate) * flt(row.conversion_factor or 1), row.precision("base_net_rate"))
 
 
 def is_cwip_accounting_enabled(asset_category):

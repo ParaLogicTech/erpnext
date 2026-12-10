@@ -347,6 +347,10 @@ class JournalEntry(AccountsController):
 	def unlink_asset_reference(self):
 		for d in self.get("accounts"):
 			if d.reference_type == "Asset" and d.reference_name:
+				# restoring the asset clears the link before cancelling its scrap entry
+				if frappe.db.get_value("Asset", d.reference_name, "journal_entry_for_scrap") == self.name:
+					frappe.throw(_("Journal Entry for Asset scrapping cannot be cancelled. Please restore the Asset."))
+
 				asset = frappe.get_doc("Asset", d.reference_name)
 				for s in asset.get("schedules"):
 					if s.journal_entry == self.name:
