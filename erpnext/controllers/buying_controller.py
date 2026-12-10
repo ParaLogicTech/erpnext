@@ -10,7 +10,11 @@ from frappe.utils import cint, cstr, flt, getdate
 
 from erpnext.accounts.doctype.budget.budget import validate_expense_against_budget
 from erpnext.accounts.party import get_party_account
-from erpnext.assets.doctype.asset.asset import get_purchase_amount_per_asset
+from erpnext.assets.doctype.asset.asset import (
+	get_assets_of_purchase_row,
+	get_purchase_amount_per_asset,
+	update_purchase_amount_of_assets,
+)
 from erpnext.buying.utils import validate_for_items
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.stock.doctype.stock_entry.stock_entry import get_used_alternative_items
@@ -276,6 +280,48 @@ class BuyingController(TransactionController):
 			""".format(purchase_item_field=purchase_item_field), d.name)
 
 			d.landed_cost_voucher_amount = flt(lc_voucher_data[0][0]) if lc_voucher_data else 0.0
+
+	def add_asset_landed_cost_gl_entries(self, item, asset_account, gl_entries):
+		from erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher import get_purchase_landed_cost_gl_details
+
+		# move each charge from the account its landed cost voucher debited to the asset
+		for lc_gl_details in get_purchase_landed_cost_gl_details(self, item):
+			gl_entries.append(self.get_gl_dict({
+				"account": asset_account,
+				"against": lc_gl_details.account_head,
+				"cost_center": item.cost_center or self.get("cost_center"),
+				"remarks": self.get("remarks") or _("Accounting Entry for Asset"),
+				"debit": flt(lc_gl_details.amount),
+				"project": item.project or self.get("project"),
+			}, item=item))
+
+			gl_entries.append(self.get_gl_dict({
+				"account": lc_gl_details.account_head,
+				"against": asset_account,
+				"cost_center": lc_gl_details.cost_center or item.cost_center or self.get("cost_center"),
+				"remarks": self.get("remarks") or _("Accounting Entry for Asset"),
+				"credit": flt(lc_gl_details.amount),
+				"project": item.project or self.get("project"),
+			}, item=item))
+
+	def update_purchase_amount_of_assets(self, previous_valuation_rates):
+		# after landed costs and invoices: the row's draft assets take its new cost, and submitted ones can't
+		for d in self.get("items"):
+			if not d.is_fixed_asset:
+				continue
+			previous_purchase_amount = flt(flt(previous_valuation_rates.get(d.name)) * flt(d.conversion_factor or 1),
+				d.precision("base_net_rate"))
+			if get_purchase_amount_per_asset(d) == previous_purchase_amount:
+				continue
+
+			submitted_assets = get_assets_of_purchase_row(self.doctype, self.name, d.name, d.item_code, docstatus=1)
+			if submitted_assets:
+				frappe.throw(_("Row #{0} of {1} {2}: the cost of Item {3} changes, but its Assets {4} are submitted. "
+					"Cancel them first, then amend them to take the new cost.").format(
+					d.idx, _(self.doctype), self.name, frappe.bold(d.item_code), ", ".join(submitted_assets),
+				))
+
+			update_purchase_amount_of_assets(self, d)
 
 	# update valuation rate
 	def update_valuation_rate(self, parentfield):

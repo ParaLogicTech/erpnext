@@ -656,6 +656,19 @@ class TestAsset(FrappeTestCase):
 
 		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 1)
 
+	def test_gle_without_cwip(self):
+		# the invoice books the fixed asset account, so the asset books nothing
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 0)
+		self.addCleanup(frappe.db.set_value, "Asset Category", "Computers", "enable_cwip_accounting", 1)
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=5000, location="Test Location")
+		make_invoice(pr.name).submit()
+
+		asset = frappe.get_doc("Asset", {"purchase_receipt": pr.name})
+		asset.available_for_use_date = pr.posting_date
+		asset.calculate_depreciation = 0
+		asset.submit()
+		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_type": "Asset", "voucher_no": asset.name}))
+
 	def test_expense_head(self):
 		pr = make_purchase_receipt(item_code="Macbook Pro",
 			qty=2, rate=200000.0, location="Test Location")

@@ -7,17 +7,27 @@ from frappe.tests.utils import FrappeTestCase, change_settings
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
 from erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher import get_landed_cost_voucher, get_party_details
+from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as make_invoice_from_receipt
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 	get_gl_entries,
 	make_purchase_receipt,
 	set_perpetual_inventory,
 )
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
-from erpnext.tests.utils import get_user_without_roles
+from erpnext.tests.utils import get_user_without_roles, rollback_to_savepoint
 
 
 class TestLandedCostVoucher(FrappeTestCase):
+	def assertFailsAndRollsBack(self, method, message):
+		# submit and cancel write the voucher's docstatus before the receipt is revalued
+		frappe.db.savepoint("revaluation")
+		try:
+			self.assertRaisesRegex(frappe.ValidationError, message, method)
+		finally:
+			rollback_to_savepoint("revaluation")
+
 	@change_settings("Buying Settings", {"allow_multiple_items": 1})
 	def test_landed_cost_voucher(self):
 		pr = make_purchase_receipt(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1", supplier_warehouse="Work in Progress - TCP1", get_multiple_items=True, get_taxes_and_charges=True)
@@ -203,6 +213,135 @@ class TestLandedCostVoucher(FrappeTestCase):
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, get_party_details, "Supplier", "_Test Supplier", "_Test Company")
 
+	@change_settings("Buying Settings", {"allow_multiple_items": 1})
+	def test_landed_cost_on_asset_rows(self):
+		pr = make_asset_receipt()
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name, charges=400,
+			account_head="Expenses Included In Valuation - _TC")
+
+		# shared by amount: 200 to each row, so 100 to each asset of the first row
+		self.assertEqual(get_asset_costs(pr), [1100, 1100, 2200])
+		self.assertEqual(get_gl_balances(pr.name), {
+			"Asset Received But Not Billed - _TC": -4000,
+			"CWIP Account - _TC": 4400,
+			"Expenses Included In Valuation - _TC": -400,
+		})
+		# the receipt clears what the voucher debited
+		self.assertEqual(get_gl_balances(lcv.name)["Expenses Included In Valuation - _TC"], 400)
+
+		# an asset submitted later takes the landed cost to the fixed asset account
+		asset = submit_asset(get_row_assets(pr.items[1])[0])
+		self.assertEqual(get_gl_balances(asset.name), {"_Test Fixed Asset - _TC": 2200, "CWIP Account - _TC": -2200})
+
+		# the voucher can't be cancelled while the asset holds its landed cost
+		self.assertFailsAndRollsBack(lcv.cancel, f"Row #2 of Purchase Receipt {pr.name}: .* Assets {asset.name} are submitted")
+		lcv.reload()
+		asset.cancel()
+		amended_asset = frappe.copy_doc(asset)
+		amended_asset.docstatus = 0
+		amended_asset.amended_from = asset.name
+		amended_asset.insert()
+
+		lcv.cancel()
+		self.assertEqual(get_asset_costs(pr), [1000, 1000, 2000])
+		self.assertEqual(get_gl_balances(pr.name)["CWIP Account - _TC"], 4000)
+
+	def test_landed_cost_on_assets_without_cwip(self):
+		self.addCleanup(frappe.db.set_value, "Asset Category", "Computers", "enable_cwip_accounting", 1)
+		pr = make_asset_receipt(enable_cwip_accounting=0)
+		make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name, charges=400,
+			account_head="Expenses Included In Valuation - _TC")
+		self.assertEqual(get_gl_balances(pr.name), {
+			"_Test Fixed Asset - _TC": 400,
+			"Expenses Included In Valuation - _TC": -400,
+		})
+
+		# the invoice books the fixed asset account, so the asset books nothing more
+		make_invoice_from_receipt(pr.name).submit()
+		asset = submit_asset(get_row_assets(pr.items[0])[0])
+		self.assertEqual(asset.gross_purchase_amount, 1100)
+		self.assertFalse(get_gl_balances(asset.name))
+
+	def test_landed_cost_with_submitted_asset(self):
+		pr = make_asset_receipt()
+		asset = submit_asset(get_row_assets(pr.items[0])[0])
+
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name, charges=400,
+			account_head="Expenses Included In Valuation - _TC", do_not_submit=True)
+		self.assertFailsAndRollsBack(lcv.submit, f"Row #1 of Purchase Receipt {pr.name}: .* Assets {asset.name} are submitted")
+
+		# the voucher can still cover the other rows
+		lcv.reload()
+		lcv.remove(lcv.items[0])
+		lcv.save()
+		lcv.submit()
+		self.assertEqual(get_asset_costs(pr), [1000, 1000, 2400])
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "gross_purchase_amount"), 1000)
+
+	def test_landed_cost_on_assets_of_invoice(self):
+		set_depreciation_settings_in_company()
+		create_asset_data()
+		pi = make_purchase_invoice(item_code="Macbook Pro", qty=2, rate=1000, update_stock=1, do_not_save=True)
+		pi.items[0].asset_location = "Test Location"
+		pi.submit()
+
+		make_landed_cost_voucher(receipt_document_type="Purchase Invoice", receipt_document=pi.name, charges=400,
+			account_head="Expenses Included In Valuation - _TC")
+		self.assertEqual(get_gl_balances(pi.name), {
+			"CWIP Account - _TC": 2400,
+			"Creditors - _TC": -2000,
+			"Expenses Included In Valuation - _TC": -400,
+		})
+		self.assertEqual(frappe.get_all("Asset", {"purchase_invoice": pi.name}, pluck="gross_purchase_amount"), [1200, 1200])
+
+
+def make_asset_receipt(enable_cwip_accounting=1):
+	"""Receipt of the same asset item on two rows: 2 at 1000 and 1 at 2000, with an asset made per unit"""
+	set_depreciation_settings_in_company()
+	create_asset_data()
+	frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", enable_cwip_accounting)
+
+	pr = make_purchase_receipt(item_code="Macbook Pro", qty=2, rate=1000, location="Test Location", do_not_save=True)
+	row = pr.items[0].as_dict()
+	row.update({"name": None, "idx": None, "qty": 1, "rate": 2000})
+	pr.append("items", row)
+	pr.submit()
+	return pr
+
+
+def submit_asset(name):
+	asset = frappe.get_doc("Asset", name)
+	asset.available_for_use_date = asset.purchase_date
+	asset.calculate_depreciation = 0
+	asset.submit()
+	return asset
+
+
+def get_row_assets(row):
+	return frappe.get_all("Asset", {"purchase_receipt": row.parent, "item_detail": row.name, "docstatus": ("<", 2)},
+		pluck="name", order_by="name")
+
+
+def get_asset_costs(pr):
+	costs = []
+	for row in pr.items:
+		for asset in get_row_assets(row):
+			gross_purchase_amount, purchase_receipt_amount = frappe.db.get_value("Asset", asset,
+				["gross_purchase_amount", "purchase_receipt_amount"])
+			assert gross_purchase_amount == purchase_receipt_amount
+			costs.append(gross_purchase_amount)
+	return costs
+
+
+def get_gl_balances(voucher_no):
+	return dict(frappe.db.sql("""
+		select account, sum(debit - credit)
+		from `tabGL Entry`
+		where voucher_no = %s
+		group by account
+		having sum(debit - credit) != 0
+	""", voucher_no))
+
 
 def make_landed_cost_voucher(**args):
 	"""Landed Cost Voucher payable to the receipt's supplier, with items from the receipt, as Make Landed Cost Voucher
@@ -215,7 +354,7 @@ def make_landed_cost_voucher(**args):
 	lcv.party = ref_doc.supplier
 	lcv.append("taxes", {
 		"remarks": "Shipping Charges",
-		"account_head": "Expenses Included In Valuation - TCP1",
+		"account_head": args.account_head or "Expenses Included In Valuation - TCP1",
 		"distribution_criteria": "Amount",
 		"amount": args.charges,
 	})

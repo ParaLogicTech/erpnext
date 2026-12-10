@@ -457,7 +457,9 @@ class PurchaseInvoice(BuyingController):
 			elif doc.doctype == "Purchase Invoice":
 				doc.set_debit_note_amount()
 
+			previous_valuation_rates = {d.name: d.valuation_rate for d in doc.get("items")}
 			doc.update_valuation_rate("items")
+			doc.update_purchase_amount_of_assets(previous_valuation_rates)
 			for item in doc.get("items"):
 				item.db_update()
 
@@ -952,33 +954,7 @@ class PurchaseInvoice(BuyingController):
 
 					# If asset is bought through this document and not linked to PR
 					if self.update_stock and item.landed_cost_voucher_amount:
-						expenses_included_in_asset_valuation = self.get_company_default("expenses_included_in_asset_valuation")
-						# Amount added through landed-cost-voucher
-						gl_entries.append(self.get_gl_dict({
-							"account": expenses_included_in_asset_valuation,
-							"against": expense_account,
-							"cost_center": item.cost_center or self.cost_center,
-							"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-							"credit": flt(item.landed_cost_voucher_amount),
-							"project": item.project or self.project,
-						}, item=item))
-
-						gl_entries.append(self.get_gl_dict({
-							"account": expense_account,
-							"against": expenses_included_in_asset_valuation,
-							"cost_center": item.cost_center or self.cost_center,
-							"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-							"debit": flt(item.landed_cost_voucher_amount),
-							"project": item.project or self.project,
-						}, item=item))
-
-						# update gross amount of asset bought through this document
-						assets = frappe.db.get_all("Asset",
-							filters={"purchase_invoice": self.name, "item_code": item.item_code},
-						)
-						for asset in assets:
-							frappe.db.set_value("Asset", asset.name, "gross_purchase_amount", flt(item.valuation_rate))
-							frappe.db.set_value("Asset", asset.name, "purchase_receipt_amount", flt(item.valuation_rate))
+						self.add_asset_landed_cost_gl_entries(item, expense_account, gl_entries)
 
 			if (
 				self.auto_accounting_for_stock
@@ -1040,7 +1016,8 @@ class PurchaseInvoice(BuyingController):
 									item.item_tax_amount / self.conversion_rate),
 						}, item=item))
 				else:
-					cwip_account = get_asset_account("capital_work_in_progress_account", company=self.company)
+					cwip_account = get_asset_account("capital_work_in_progress_account",
+						asset_category=frappe.get_cached_value("Item", item.item_code, "asset_category"), company=self.company)
 
 					cwip_account_currency = get_account_currency(cwip_account)
 					gl_entries.append(self.get_gl_dict({
@@ -1070,33 +1047,8 @@ class PurchaseInvoice(BuyingController):
 
 					# When update stock is checked
 					# Assets are bought through this document then it will be linked to this document
-					if self.update_stock:
-						if flt(item.landed_cost_voucher_amount):
-							gl_entries.append(self.get_gl_dict({
-								"account": eiiav_account,
-								"against": cwip_account,
-								"cost_center": item.cost_center or self.cost_center,
-								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-								"credit": flt(item.landed_cost_voucher_amount),
-								"project": item.project or self.project,
-							}, item=item))
-
-							gl_entries.append(self.get_gl_dict({
-								"account": cwip_account,
-								"against": eiiav_account,
-								"cost_center": item.cost_center or self.cost_center,
-								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-								"debit": flt(item.landed_cost_voucher_amount),
-								"project": item.project or self.project,
-							}, item=item))
-
-						# update gross amount of assets bought through this document
-						assets = frappe.db.get_all("Asset",
-							filters={"purchase_invoice": self.name, "item_code": item.item_code},
-						)
-						for asset in assets:
-							frappe.db.set_value("Asset", asset.name, "gross_purchase_amount", flt(item.valuation_rate))
-							frappe.db.set_value("Asset", asset.name, "purchase_receipt_amount", flt(item.valuation_rate))
+					if flt(item.landed_cost_voucher_amount):
+						self.add_asset_landed_cost_gl_entries(item, cwip_account, gl_entries)
 
 		return gl_entries
 

@@ -15,7 +15,7 @@ from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.stock.doctype.item.test_item import create_item, make_item
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
-from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
+from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
 
 class TestPurchaseReceipt(FrappeTestCase):
@@ -435,6 +435,48 @@ class TestPurchaseReceipt(FrappeTestCase):
 		asset.cancel()
 
 		pr_return.submit()
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_asset_billed_at_another_rate(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
+		from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import get_gl_balances
+
+		set_depreciation_settings_in_company()
+		create_asset_data()
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=2, rate=5000, location="Test Location")
+
+		pi = make_purchase_invoice(pr.name)
+		pi.items[0].rate = 5500
+		pi.submit()
+
+		# the receipt moves the billed amount to CWIP, and its draft assets cost the billed rate
+		self.assertEqual(get_gl_balances(pr.name), {
+			"Asset Received But Not Billed - _TC": -11000,
+			"CWIP Account - _TC": 11000,
+		})
+		self.assertEqual(frappe.get_all("Asset", {"purchase_receipt": pr.name}, pluck="gross_purchase_amount"), [5500, 5500])
+
+		pi.cancel()
+		self.assertEqual(get_gl_balances(pr.name)["CWIP Account - _TC"], 10000)
+		self.assertEqual(frappe.get_all("Asset", {"purchase_receipt": pr.name}, pluck="gross_purchase_amount"), [5000, 5000])
+
+		# a submitted asset can't take a new cost: it's cancelled first, and amended
+		asset = frappe.get_doc("Asset", {"purchase_receipt": pr.name})
+		asset.available_for_use_date = pr.posting_date
+		asset.calculate_depreciation = 0
+		asset.submit()
+
+		pi = make_purchase_invoice(pr.name)
+		pi.items[0].rate = 5500
+		pi.insert()
+		frappe.db.savepoint("invoice")
+		self.assertRaisesRegex(frappe.ValidationError, f"Assets {asset.name} are submitted", pi.submit)
+		rollback_to_savepoint("invoice")
+
+		# billed at the received rate, the cost doesn't change
+		pi.reload()
+		pi.items[0].rate = 5000
+		pi.submit()
 
 	@change_settings("Accounts Settings", {"allow_cost_center_in_entry_of_bs_account": 1})
 	def test_purchase_receipt_cost_center(self):
