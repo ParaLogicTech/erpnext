@@ -2,6 +2,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from erpnext.stock.report.product_bundle_balance.product_bundle_balance import execute
+from erpnext.tests.utils import insert_record, make_restricted_user
 
 BUNDLE = "_Test Balance Bundle"
 PART_A = "_Test Balance Bundle Part A"
@@ -9,6 +10,8 @@ PART_B = "_Test Balance Bundle Part B"
 WAREHOUSE = "_Test Warehouse - _TC"
 OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 DATE = "2026-06-10"
+PERMISSION_BUNDLE = "_Test Bundle Balance Bundle"
+PERMISSION_ITEM = "_Test Bundle Balance Item"
 
 
 def get_rows(**filters):
@@ -69,3 +72,30 @@ class TestProductBundleBalance(FrappeTestCase):
 		self.assertEqual(get_rows(item_code=None, item_group="_Test Item Group Desktops"), [])
 		self.assertTrue(get_rows(item_code=None, item_group="All Item Groups"))
 		self.assertRaisesRegex(frappe.ValidationError, "'Date' is required", get_rows, date=None)
+
+	def test_user_permissions(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_item(PERMISSION_BUNDLE, {"is_stock_item": 0})
+		make_item(PERMISSION_ITEM, {"is_stock_item": 1})
+		bundle = insert_record("Product Bundle", new_item_code=PERMISSION_BUNDLE)
+		insert_record(
+			"Product Bundle Item",
+			parent=bundle,
+			parenttype="Product Bundle",
+			parentfield="items",
+			item_code=PERMISSION_ITEM,
+			qty=1,
+		)
+		make_stock_entry(item_code=PERMISSION_ITEM, target="_Test Warehouse - _TC", qty=5, basic_rate=10)
+		make_stock_entry(item_code=PERMISSION_ITEM, target="_Test Warehouse 1 - _TC", qty=7, basic_rate=10)
+		self.assertEqual(get_bundles(), {"_Test Warehouse - _TC": 5, "_Test Warehouse 1 - _TC": 7})
+
+		make_restricted_user(self, ["Stock User"], "Warehouse", "_Test Warehouse 1 - _TC")
+		self.assertEqual(get_bundles(), {"_Test Warehouse 1 - _TC": 7})
+
+
+def get_bundles():
+	data = execute(frappe._dict({"date": frappe.utils.today(), "item_code": PERMISSION_BUNDLE}))[1]
+	return {d["warehouse"]: d["bundle_qty"] for d in data if d["indent"] == 0}

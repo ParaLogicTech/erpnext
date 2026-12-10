@@ -7,6 +7,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.stock.report.purchase_items_to_be_received.purchase_items_to_be_received import execute as execute_purchase
 from erpnext.stock.report.sales_items_to_be_delivered.sales_items_to_be_delivered import execute
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -75,6 +76,15 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.assertEqual([c["label"] for c in columns if c["fieldname"] == "completed_qty"], ["Delivered"])
 		for fieldname in ("project", "branch"):
 			self.assertNotIn(fieldname, fieldnames)
+
+	def test_user_permissions(self):
+		self.make_order("Sales Order", "2026-11-02", [{"item_code": STOCK_ITEM, "qty": 1}], set_warehouse=WAREHOUSE)
+		order = self.make_order("Sales Order", "2026-11-02", [{"item_code": STOCK_ITEM, "qty": 1}], set_warehouse="_Test Warehouse 1 - _TC")
+		self.assertEqual(len(run_report()[1]), 2)
+
+		# Orders go by their own User Permissions
+		make_restricted_user(self, ["Sales User"], "Warehouse", "_Test Warehouse 1 - _TC")
+		self.assertEqual([d.name for d in run_report()[1]], [order])
 
 	def test_qty_types(self):
 		self.make_order("Sales Order", "2026-11-02", [{

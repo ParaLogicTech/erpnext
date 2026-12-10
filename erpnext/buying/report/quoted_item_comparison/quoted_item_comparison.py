@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import cint, flt
 
 from erpnext import get_default_currency
+from erpnext.permissions import get_report_match_conditions
 from erpnext.setup.utils import get_exchange_rate
 
 
@@ -25,18 +26,15 @@ def get_quote_list(item, qty_list):
 	company_currency = get_default_currency()
 	float_precision = cint(frappe.db.get_default("float_precision")) or 2
 	# Get the list of suppliers
-	for root in frappe.db.sql("""select parent, qty, rate from `tabSupplier Quotation Item`
-		where item_code=%s and docstatus < 2""", item, as_dict=1):
-		for splr in frappe.db.sql("""select supplier from `tabSupplier Quotation`
-			where name =%s and docstatus < 2""", root.parent, as_dict=1):
-			ip = frappe._dict({
-				"supplier": splr.supplier,
-				"qty": root.qty,
-				"parent": root.parent,
-				"rate": root.rate,
-			})
-			price_data.append(ip)
-			suppliers.append(splr.supplier)
+	for root in get_quotation_items(item):
+		ip = frappe._dict({
+			"supplier": root.supplier,
+			"qty": root.qty,
+			"parent": root.parent,
+			"rate": root.rate,
+		})
+		price_data.append(ip)
+		suppliers.append(root.supplier)
 
 	# Add a row for each supplier
 	for root in set(suppliers):
@@ -64,17 +62,29 @@ def get_quote_list(item, qty_list):
 	return out
 
 
+def get_quotation_items(item):
+	conditions = ""
+	if match_conditions := get_report_match_conditions("Supplier Quotation", alias="sq"):
+		conditions = f"and {match_conditions}"
+
+	return frappe.db.sql(f"""
+		select sqi.parent, sqi.qty, sqi.rate, sq.supplier
+		from `tabSupplier Quotation Item` sqi
+		inner join `tabSupplier Quotation` sq on sq.name = sqi.parent
+		where sqi.item_code = %s and sq.docstatus < 2 {conditions}
+	""", item, as_dict=1)
+
+
 def get_quantity_list(item):
 	out = []
 
 	if item:
-		qty_list = frappe.db.sql("""select distinct qty from `tabSupplier Quotation Item`
-			where ifnull(item_code,'')=%s and docstatus < 2 order by qty""", item, as_dict=1)
+		qty_list = sorted({d.qty for d in get_quotation_items(item)})
 
-		for qt in qty_list:
+		for qty in qty_list:
 			col = frappe._dict({
-				"key": str(qt.qty),
-				"label": "Qty: " + str(int(qt.qty)),
+				"key": str(qty),
+				"label": "Qty: " + str(int(qty)),
 			})
 			out.append(col)
 

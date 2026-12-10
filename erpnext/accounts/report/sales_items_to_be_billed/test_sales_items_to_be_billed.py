@@ -7,6 +7,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.accounts.report.purchase_items_to_be_billed.purchase_items_to_be_billed import execute as execute_purchase
 from erpnext.accounts.report.sales_items_to_be_billed.sales_items_to_be_billed import execute
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -82,6 +83,17 @@ class TestItemsToBeBilled(FrappeTestCase):
 		self.assertEqual([d.doctype for d in run_report(doctype="Sales Order")[1]], ["Sales Order"])
 		self.assertEqual(len(run_report(doctype="Delivery Note")[1]), 5)
 		self.assertRaises(frappe.ValidationError, run_report, from_date=TO_DATE, to_date=FROM_DATE)
+
+	def test_user_permissions(self):
+		self.make_order("Sales Order", "2026-11-02", [{"item_code": SERVICE_ITEM, "qty": 1, "skip_delivery_note": 1}], set_warehouse="_Test Warehouse - _TC")
+		order = self.make_order("Sales Order", "2026-11-02", [{"item_code": SERVICE_ITEM, "qty": 1, "skip_delivery_note": 1}], set_warehouse="_Test Warehouse 1 - _TC")
+		self.make_order("Delivery Note", "2026-11-03", [{"item_code": STOCK_ITEM, "qty": 1}], set_warehouse="_Test Warehouse - _TC")
+		delivery = self.make_order("Delivery Note", "2026-11-03", [{"item_code": STOCK_ITEM, "qty": 1}], set_warehouse="_Test Warehouse 1 - _TC")
+		self.assertEqual(len(run_report()[1]), 4)
+
+		# Orders and deliveries go by their own User Permissions
+		make_restricted_user(self, ["Sales User"], "Warehouse", "_Test Warehouse 1 - _TC")
+		self.assertEqual([d.name for d in run_report()[1]], [order, delivery])
 
 	def test_qty_types(self):
 		self.make_order("Sales Order", "2026-11-02", [{

@@ -6,8 +6,10 @@ import frappe
 import frappe.defaults
 from frappe.tests.utils import FrappeTestCase
 
+from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.selling.report.sales_analytics.sales_analytics import execute
+from erpnext.tests.utils import make_restricted_user
 
 
 class TestAnalytics(FrappeTestCase):
@@ -21,6 +23,31 @@ class TestAnalytics(FrappeTestCase):
 		self.compare_result_for_customer()
 		self.compare_result_for_customer_group()
 		self.compare_result_for_customer_based_on_quantity()
+
+	def test_user_permissions(self):
+		frappe.db.savepoint("before_test_analytics_user_permissions")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_analytics_user_permissions")
+
+		for cost_center, rate in (("_Test Cost Center - _TC", 100), ("_Test Cost Center 2 - _TC", 300)):
+			si = create_sales_invoice(posting_date="2045-06-15", rate=rate, do_not_save=1)
+			si.cost_center = cost_center
+			si.insert()
+			si.submit()
+
+		filters = {
+			"doctype": "Sales Invoice",
+			"range": "Monthly",
+			"from_date": "2045-06-01",
+			"to_date": "2045-06-30",
+			"tree_type": "Customer",
+			"company": "_Test Company",
+			"value_field": "Net Amount",
+		}
+		self.assertEqual(get_total(filters), 400)
+
+		# Totals count only the invoices the user may see
+		make_restricted_user(self, ["Sales User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual(get_total(filters), 300)
 
 	def compare_result_for_customer(self):
 		filters = {
@@ -269,3 +296,8 @@ def create_sales_orders():
 		transaction_date="2017-07-10",
 		warehouse="Stores - _TC2",
 		currency="EUR")
+
+
+def get_total(filters):
+	data = execute(filters)[1]
+	return next(row["total"] for row in data if row["entity"] == "'Total'")

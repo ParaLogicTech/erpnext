@@ -6,10 +6,12 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
+from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.buying.report.procurement_tracker.procurement_tracker import execute
 from erpnext.stock.doctype.material_request.material_request import make_purchase_order
 from erpnext.stock.doctype.material_request.test_material_request import make_material_request
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+from erpnext.tests.utils import make_restricted_user
 
 
 class TestProcurementTracker(FrappeTestCase):
@@ -32,6 +34,23 @@ class TestProcurementTracker(FrappeTestCase):
 		self.assertIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, -1), today))
 		self.assertNotIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, 1), add_days(today, 2)))
 		self.assertNotIn(expected_data["purchase_order"], get_purchase_orders(add_days(today, -2), add_days(today, -1)))
+
+	def test_user_permissions(self):
+		order = self.generate_expected_data()["purchase_order"]
+		request = make_material_request(
+			company="_Test Procurement Company",
+			warehouse="_Test Procurement Warehouse - _TPC",
+			cost_center="Main - _TPC",
+		).name
+		other = create_purchase_order().name
+		self.assertTrue({order, request, other} <= get_documents())
+
+		# Material Requests and Purchase Orders each go by their own User Permissions
+		make_restricted_user(self, ["Purchase User"], "Company", "_Test Company")
+		documents = get_documents()
+		self.assertIn(other, documents)
+		self.assertNotIn(order, documents)
+		self.assertNotIn(request, documents)
 
 	def generate_expected_data(self):
 		if not frappe.db.exists("Company", "_Test Procurement Company"):
@@ -78,3 +97,7 @@ class TestProcurementTracker(FrappeTestCase):
 		}
 
 		return expected_data
+
+
+def get_documents():
+	return {d.get("purchase_order") or d.get("material_request_no") for d in execute({})[1]}

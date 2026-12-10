@@ -6,6 +6,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.stock.report.batch_item_expiry_status.batch_item_expiry_status import execute
+from erpnext.tests.utils import make_restricted_user
 
 ITEM = "_Test Batch Expiry Item"
 BATCH = "_Test Batch Expiry Batch"
@@ -32,3 +33,24 @@ class TestBatchItemExpiryStatus(FrappeTestCase):
 		self.assertEqual(get_batches("2026-11-09"), [])
 		self.assertEqual(get_batches("2026-11-10"),
 			[[ITEM, ITEM, ITEM, WAREHOUSE, BATCH, getdate(add_days(nowdate(), 10)), 10]])
+
+	def test_user_permissions(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_stock_entry(
+			item_code=ITEM,
+			target="_Test Warehouse 1 - _TC",
+			qty=5,
+			basic_rate=10,
+			batch_no=BATCH,
+			posting_date="2026-11-10",
+		)
+
+		def get_warehouses():
+			data = execute({"from_date": "2026-11-01", "to_date": "2026-11-10"})[1]
+			return [row[3] for row in data if row[0] == ITEM]
+
+		self.assertEqual(get_warehouses(), [WAREHOUSE, "_Test Warehouse 1 - _TC"])
+
+		make_restricted_user(self, ["Stock User"], "Warehouse", "_Test Warehouse 1 - _TC")
+		self.assertEqual(get_warehouses(), ["_Test Warehouse 1 - _TC"])
