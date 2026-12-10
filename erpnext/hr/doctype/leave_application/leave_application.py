@@ -459,24 +459,27 @@ class LeaveApplication(Document):
 
 	def create_ledger_entry_for_intermediate_allocation_expiry(self, expiry_date, submit, lwp):
 		""" splits leave application into two ledger entries to consider expiry of allocation """
-		args = dict(
-			from_date=self.from_date,
-			to_date=expiry_date,
-			leaves=(date_diff(expiry_date, self.from_date) + 1) * -1,
-			is_lwp=lwp,
-			holiday_list=get_holiday_list_for_employee(self.employee),
-
-		)
-		create_leave_ledger_entry(self, args, submit)
-
+		holiday_list = get_holiday_list_for_employee(self.employee)
+		periods = [(getdate(self.from_date), getdate(expiry_date))]
 		if getdate(expiry_date) != getdate(self.to_date):
-			start_date = add_days(expiry_date, 1)
-			args.update(dict(
-				from_date=start_date,
-				to_date=self.to_date,
-				leaves=date_diff(self.to_date, expiry_date) * -1,
-			))
-			create_leave_ledger_entry(self, args, submit)
+			periods.append((add_days(getdate(expiry_date), 1), getdate(self.to_date)))
+
+		leave_half_day_date = getdate(self.half_day_date) if self.half_day and self.half_day_date else None
+		for from_date, to_date in periods:
+			# the half day belongs to the part it falls in
+			half_day_date = None
+			if leave_half_day_date and from_date <= leave_half_day_date <= to_date:
+				half_day_date = leave_half_day_date
+
+			leaves = get_number_of_leave_days(self.employee, self.leave_type, from_date, to_date,
+				half_day=bool(half_day_date), half_day_date=half_day_date, holiday_list=holiday_list)
+			create_leave_ledger_entry(self, dict(
+				from_date=from_date,
+				to_date=to_date,
+				leaves=leaves * -1,
+				is_lwp=lwp,
+				holiday_list=holiday_list,
+			), submit)
 
 
 def get_allocation_expiry(employee, leave_type, to_date, from_date):

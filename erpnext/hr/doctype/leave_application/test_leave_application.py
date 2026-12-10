@@ -774,6 +774,32 @@ class TestLeaveDays(FrappeTestCase):
 		self.assertEqual(leaves("2026-03-30", "2026-03-30"), 0.5)
 		self.assertEqual(leaves(getdate("2026-04-01"), getdate("2026-04-30")), 2)
 
+	def test_carry_forward_expiry_split(self):
+		from erpnext.hr.doctype.holiday_list.test_holiday_list import make_holiday_list
+
+		leave_type = create_leave_type(leave_type_name="_Test Leave Days Carry Forward", include_holiday=0,
+			is_carry_forward=1, expire_carry_forwarded_leaves_after_days=60)
+		leave_type.save()
+		holiday_list = make_holiday_list("_Test Leave Days Carry Forward Holidays", "2025-01-01", "2026-12-31",
+			[{"holiday_date": "2026-03-01", "description": "Sunday"}])
+		frappe.db.set_value("Employee", self.employee, "holiday_list", holiday_list.name)
+		frappe.clear_document_cache("Employee", self.employee)
+		self.addCleanup(frappe.clear_document_cache, "Employee", self.employee)
+
+		for from_date, to_date, carry_forward in [("2025-01-01", "2025-12-31", 0), ("2026-01-01", "2026-06-30", 1)]:
+			create_leave_allocation(employee=self.employee, employee_name=LEAVE_DAYS_USER, leave_type=leave_type.name,
+				from_date=from_date, to_date=to_date, new_leaves_allocated=5, carry_forward=carry_forward).submit()
+
+		# the carried forward leaves expire on Sunday 1 March, within Thursday 26 February to Wednesday 4 March, 27 February a half day;
+		# each part leaves out the holiday and has the half day only if it's one of its days
+		leave = make_leave_application(self.employee, leave_type.name, "2026-02-26", "2026-03-04",
+			half_day=1, half_day_date="2026-02-27")
+		entries = frappe.get_all("Leave Ledger Entry", {"transaction_name": leave.name},
+			["from_date", "to_date", "leaves"], order_by="from_date")
+		self.assertEqual([(str(d.from_date), str(d.to_date), d.leaves) for d in entries],
+			[("2026-02-26", "2026-03-01", -2.5), ("2026-03-02", "2026-03-04", -3)])
+		self.assertEqual(leave.total_leave_days, 5.5)
+
 	def test_dates(self):
 		def make(from_date, to_date, **kwargs):
 			return make_leave_application(self.employee, self.leave_type.name, from_date, to_date, submit=False, **kwargs)
