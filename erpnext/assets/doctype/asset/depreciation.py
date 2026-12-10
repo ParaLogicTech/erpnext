@@ -56,6 +56,9 @@ def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = 
 		date = today()
 
 	asset = frappe.get_doc("Asset", asset_name)
+	if asset.docstatus != 1 or asset.disposal_date or asset.journal_entry_for_scrap:
+		frappe.throw(_("Depreciation cannot be booked for Asset {0}, it is {1}").format(asset.name, asset.status))
+
 	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
 		get_depreciation_accounts(asset)
 

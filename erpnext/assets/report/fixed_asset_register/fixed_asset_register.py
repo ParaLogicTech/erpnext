@@ -123,7 +123,7 @@ def get_conditions(filters):
 		conditions["asset_category"] = filters.get("asset_category")
 
 	# assets in location are those that are not sold or scrapped
-	operand = "not in" if status == "In Location" else "in"
+	operand = "in" if status == "Disposed" else "not in"
 	conditions["status"] = (operand, ["Sold", "Scrapped"])
 
 	return conditions
