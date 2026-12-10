@@ -113,6 +113,180 @@ class TestAccount(FrappeTestCase):
 		self.assertEqual(acc_tc_5, "Test Sync Account - _TC5")
 
 
+class TestAccountValidations(FrappeTestCase):
+	def setUp(self):
+		frappe.local.flags.pop("ignore_root_company_validation", None)
+		frappe.db.savepoint("before_test_account_validations")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_account_validations")
+
+	def test_parent_account(self):
+		def make(parent, company="_Test Company"):
+			return frappe.get_doc({
+				"doctype": "Account", "account_name": "_Test Parent Check", "parent_account": parent, "company": company,
+			}).insert()
+
+		self.assertRaisesRegex(frappe.ValidationError, "Could not find Parent Account", make, "_Test Missing Account - _TC")
+		self.assertRaisesRegex(frappe.ValidationError, "can not be a ledger", make, "_Test Bank - _TC")
+		self.assertRaisesRegex(frappe.ValidationError, "does not belong to company", make, "Current Assets - _TC1")
+
+		account = make("Current Assets - _TC")
+		account.parent_account = account.name
+		self.assertRaisesRegex(frappe.ValidationError, "itself as parent", account.save)
+
+	def test_root_account(self):
+		from erpnext.accounts.doctype.account.account import RootNotEditable
+
+		root = frappe.get_doc("Account", "Application of Funds (Assets) - _TC")
+		self.assertRaises(RootNotEditable, root.save)
+
+		ledger_root = frappe.get_doc({
+			"doctype": "Account", "account_name": "_Test Ledger Root", "company": "_Test Company", "root_type": "Asset",
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "must be a group", ledger_root.insert)
+
+	def test_convert_group_and_ledger(self):
+		from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+
+		group = create_account(account_name="_Test Convert Group", parent_account="Current Assets - _TC",
+			company="_Test Company", is_group=1)
+		ledger = create_account(account_name="_Test Convert Ledger", parent_account=group, company="_Test Company")
+
+		group = frappe.get_doc("Account", group)
+		self.assertRaisesRegex(frappe.ValidationError, "child nodes", group.convert_group_to_ledger)
+
+		ledger = frappe.get_doc("Account", ledger)
+		self.assertEqual(ledger.convert_ledger_to_group(), 1)
+		self.assertEqual(ledger.convert_group_to_ledger(), 1)
+
+		ledger.account_type = "Cash"
+		self.assertRaisesRegex(frappe.ValidationError, "Account Type is selected", ledger.convert_ledger_to_group)
+		ledger.reload()
+
+		make_journal_entry(ledger.name, "_Test Bank - _TC", 100, submit=True)
+		self.assertRaisesRegex(frappe.ValidationError, "existing transaction", ledger.convert_ledger_to_group)
+
+		frappe.db.set_value("Account", ledger.name, "is_group", 1)
+		ledger.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "existing transaction", ledger.convert_group_to_ledger)
+
+	def test_moving_group_updates_children(self):
+		group = create_account(account_name="_Test Moved Group", parent_account="Current Assets - _TC",
+			company="_Test Company", is_group=1)
+		ledger = create_account(account_name="_Test Moved Ledger", parent_account=group, company="_Test Company")
+
+		group = frappe.get_doc("Account", group)
+		group.parent_account = "Indirect Expenses - _TC"
+		group.save()
+
+		self.assertEqual(frappe.db.get_value("Account", ledger, ["root_type", "report_type"]),
+			("Expense", "Profit and Loss"))
+
+	def test_freeze_account(self):
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
+		account = frappe.get_doc("Account", "_Test Cash - _TC")
+		account.freeze_account = "Yes"
+
+		frappe.set_user("test@example.com")
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.get_doc("User", "test@example.com").remove_roles("Accounts Manager")
+
+		self.assertRaisesRegex(frappe.ValidationError, "not authorized to set Frozen", account.save, ignore_permissions=True)
+		account.reload()
+		account.freeze_account = "Yes"
+		account.run_method("onload")
+		self.assertIsNone((account.get("__onload") or {}).get("can_freeze_account"))
+
+		frappe.set_user("Administrator")
+		account.save()
+		self.assertEqual(frappe.db.get_value("Account", account.name, "freeze_account"), "Yes")
+		account.run_method("onload")
+		self.assertTrue(account.get("__onload").get("can_freeze_account"))
+
+	def test_balance_must_be(self):
+		from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+
+		account = create_account(account_name="_Test Balance Must Be", parent_account="Current Assets - _TC",
+			company="_Test Company")
+		# debits the first account
+		make_journal_entry(account, "_Test Bank - _TC", 100, submit=True)
+
+		account = frappe.get_doc("Account", account)
+		account.balance_must_be = "Credit"
+		self.assertRaisesRegex(frappe.ValidationError, "already in Debit", account.save)
+
+		account.reload()
+		account.balance_must_be = "Debit"
+		account.save()
+
+		credited = create_account(account_name="_Test Balance Must Be Credit", parent_account="Current Assets - _TC",
+			company="_Test Company")
+		make_journal_entry("_Test Bank - _TC", credited, 100, submit=True)
+		credited = frappe.get_doc("Account", credited)
+		credited.balance_must_be = "Debit"
+		self.assertRaisesRegex(frappe.ValidationError, "already in Credit", credited.save)
+
+	def test_currency_after_entries(self):
+		from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+
+		account = create_account(account_name="_Test Currency Change", parent_account="Current Assets - _TC",
+			company="_Test Company")
+		account = frappe.get_doc("Account", account)
+		self.assertEqual(account.account_currency, "INR")
+
+		make_journal_entry(account.name, "_Test Bank - _TC", 100, submit=True)
+		account.account_currency = "USD"
+		self.assertRaisesRegex(frappe.ValidationError, "Currency can not be changed", account.save)
+
+	def test_child_company_accounts(self):
+		parent = create_account(account_name="_Test Synced Account", parent_account="Temporary Accounts - _TC3",
+			company="_Test Company 3")
+
+		# a change in the parent company's account reaches the child companies' accounts
+		parent = frappe.get_doc("Account", parent)
+		parent.account_type = "Temporary"
+		parent.save()
+		self.assertEqual(frappe.db.get_value("Account", "_Test Synced Account - _TC5", "account_type"), "Temporary")
+
+		# an account can't be added in a child company only
+		child_only = frappe.get_doc({
+			"doctype": "Account", "account_name": "_Test Child Only", "parent_account": "Temporary Accounts - _TC4",
+			"company": "_Test Company 4",
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "add the account to root level Company", child_only.insert)
+
+		frappe.db.set_value("Company", "_Test Company 4", "allow_account_creation_against_child_company", 1)
+		child_only.insert()
+
+		# a child company without the parent account
+		frappe.db.set_value("Account", "Temporary Accounts - _TC5", "account_name", "_Test Renamed Temporary")
+		missing = frappe.get_doc({
+			"doctype": "Account", "account_name": "_Test Missing Parent", "parent_account": "Temporary Accounts - _TC3",
+			"company": "_Test Company 3",
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "parent account Temporary Accounts not found", missing.insert)
+
+	def test_renumber_in_child_companies(self):
+		parent = create_account(account_name="_Test Renumbered Account", parent_account="Temporary Accounts - _TC3",
+			company="_Test Company 3")
+
+		# renaming is done from the parent company
+		self.assertRaisesRegex(frappe.ValidationError, "exists in parent company", update_account_number,
+			"_Test Renumbered Account - _TC4", "_Test Renamed Account", "5001")
+
+		self.assertEqual(update_account_number(parent, "_Test Renamed Account", "5001"),
+			"5001 - _Test Renamed Account - _TC3")
+		self.assertEqual(
+			frappe.db.get_value("Account", {"company": "_Test Company 5", "account_number": "5001"}, "name"),
+			"5001 - _Test Renamed Account - _TC5",
+		)
+
+		# a number used by another account of the company
+		create_account(account_name="_Test Other Numbered", parent_account="Temporary Accounts - _TC3",
+			company="_Test Company 3")
+		self.assertRaisesRegex(frappe.ValidationError, "Account Number 5001 already used", update_account_number,
+			"_Test Other Numbered - _TC3", "_Test Other Numbered", "5001")
+
+
 def _make_test_records(verbose):
 	from frappe.test_runner import make_test_objects
 
@@ -195,13 +369,14 @@ def create_account(**kwargs):
 	if account:
 		return account
 	else:
-		account = frappe.get_doc(dict(
-			doctype="Account",
-			account_name=kwargs.get("account_name"),
-			account_type=kwargs.get("account_type"),
-			parent_account=kwargs.get("parent_account"),
-			company=kwargs.get("company"),
-		))
+		account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": kwargs.get("account_name"),
+			"account_type": kwargs.get("account_type"),
+			"parent_account": kwargs.get("parent_account"),
+			"company": kwargs.get("company"),
+			"is_group": kwargs.get("is_group"),
+		})
 
 		account.save()
 		return account.name

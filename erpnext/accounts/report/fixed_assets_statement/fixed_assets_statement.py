@@ -156,7 +156,7 @@ class FixedAssetsStatement(SummarizedBalanceSheet):
 				"is_asset": 1,
 				"format_link": 1,
 				"from_date": self.filters.prev_year_start,
-				"to_date": self.filters.prev_year_date,
+				"to_date": self.filters.prev_year_end,
 			},
 			"asset_additions": {
 				"description": _("Additions"),
@@ -183,7 +183,7 @@ class FixedAssetsStatement(SummarizedBalanceSheet):
 				"is_depreciation": 1,
 				"format_link": 1,
 				"from_date": self.filters.prev_year_start,
-				"to_date": self.filters.prev_year_date,
+				"to_date": self.filters.prev_year_end,
 			},
 			"dep_charges": {
 				"description": _("Charge for the Period"),
@@ -218,7 +218,7 @@ class FixedAssetsStatement(SummarizedBalanceSheet):
 				"is_nbv": 1,
 				"format_link": 1,
 				"from_date": self.filters.prev_year_start,
-				"to_date": self.filters.prev_year_date,
+				"to_date": self.filters.prev_year_end,
 			},
 		})
 

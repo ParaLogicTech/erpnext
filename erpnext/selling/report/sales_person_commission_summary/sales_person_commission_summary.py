@@ -11,6 +11,7 @@ from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary imp
 	get_adjustment_voucher_entries,
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.permissions import get_report_match_conditions
 
 
 class SalesPersonCommissionSummary:
@@ -336,6 +337,9 @@ class SalesPersonCommissionSummary:
 				conditions.append("i.cost_center in %(cost_center)s")
 			elif frappe.get_meta("Sales Invoice").has_field("cost_center"):
 				conditions.append("inv.cost_center in %(cost_center)s")
+
+		if match_conditions := get_report_match_conditions("Sales Invoice", alias="inv"):
+			conditions.append(match_conditions)
 
 		return "and " + " and ".join(conditions) if conditions else "",\
 			"having " + " and ".join(having_condition) if having_condition else ""

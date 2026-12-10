@@ -4,6 +4,8 @@
 import frappe
 from frappe import _
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	if not filters:
@@ -30,6 +32,9 @@ def get_columns():
 def get_total_stock(filters):
 	conditions = ""
 	columns = ""
+
+	if match_conditions := get_report_match_conditions("Bin", alias="ledger"):
+		conditions += f" AND {match_conditions}"
 
 	if filters.get("group_by") == "Warehouse":
 		if filters.get("company"):
