@@ -150,3 +150,30 @@ class TestLandedCostDetails(FrappeTestCase):
 		# each invoice gets its share of the receipt's landed cost
 		rows = [d for d in get_rows() if d.parent in invoices]
 		self.assertEqual([d.lcv_expenses_included_in_valuation for d in rows], [20, 20])
+
+	def test_over_billed_receipt(self):
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+		from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
+
+		frappe.db.set_single_value("Accounts Settings", "over_billing_allowance", 50)
+		receipt = make_purchase_receipt(item_code=ITEM, warehouse=WAREHOUSE, qty=10, rate=100, posting_date=POSTING_DATE)
+		make_landed_cost_voucher("Purchase Receipt", receipt.name, 30)
+
+		# 15 billed against 10 received, the second invoice on a later date
+		invoices = {}
+		for posting_date, qty in [("2026-07-16", 5), (POSTING_DATE, 10)]:
+			invoice = make_invoice_from_receipt(receipt.name)
+			invoice.update({"set_posting_time": 1, "posting_date": posting_date})
+			invoice.items[0].qty = qty
+			invoice.insert()
+			invoice.submit()
+			invoices[invoice.name] = qty
+
+		def get_landed_costs(**filters):
+			return {invoices[d.parent]: d.lcv_expenses_included_in_valuation for d in get_rows(**filters) if d.parent in invoices}
+
+		# the shares add up to the landed cost posted, whichever invoices the filters show
+		self.assertEqual(get_landed_costs(to_date="2026-07-16"), {10: 20, 5: 10})
+		self.assertEqual(get_landed_costs(), {10: 20})

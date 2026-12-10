@@ -75,7 +75,7 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 		self.lcv_account_heads = set()
 		self.lcv_by_pinv_item = {}
 		self.lcv_by_prec_item = {}
-		self.receipt_qty = {}
+		self.receipt_share_qty = {}
 		if not purchase_invoice_items and not purchase_receipt_items:
 			return
 
@@ -103,14 +103,6 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 			"purchase_invoice_items": purchase_invoice_items,
 		}, as_dict=1)
 
-		# a receipt row billed in parts shares its landed cost by qty
-		if purchase_receipt_items:
-			self.receipt_qty = dict(frappe.db.sql("""
-				select name, stock_qty
-				from `tabPurchase Receipt Item`
-				where name in %s
-			""", [purchase_receipt_items]))
-
 		lcv_names = set()
 		for lci in lcv_data:
 			lcv_names.add(lci.landed_cost_voucher)
@@ -118,6 +110,8 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 				self.lcv_by_pinv_item.setdefault(lci.purchase_invoice_item, []).append(lci)
 			elif lci.purchase_receipt_item:
 				self.lcv_by_prec_item.setdefault(lci.purchase_receipt_item, []).append(lci)
+
+		self.set_receipt_share_qty()
 
 		lcv_tax_row_data = []
 		if lcv_names:
@@ -171,8 +165,8 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 
 			lcv_items = [(lcv_i, 1) for lcv_i in self.lcv_by_pinv_item.get(pinv_i.name, [])]
 			if pinv_i.purchase_receipt_item:
-				receipt_qty = flt(self.receipt_qty.get(pinv_i.purchase_receipt_item))
-				share = flt(pinv_i.invoice_stock_qty) / receipt_qty if receipt_qty else 1
+				share_qty = flt(self.receipt_share_qty.get(pinv_i.purchase_receipt_item))
+				share = flt(pinv_i.invoice_stock_qty) / share_qty if share_qty else 1
 				lcv_items += [(lcv_i, share) for lcv_i in self.lcv_by_prec_item.get(pinv_i.purchase_receipt_item, [])]
 
 			for lcv_i, share in lcv_items:
@@ -182,6 +176,30 @@ class LandedCostDetailsReport(SalesPurchaseDetailsReport):
 					pinv_i[f] += lcv_amount
 
 					pinv_i.taxes_in_valuation += lcv_amount
+
+	def set_receipt_share_qty(self):
+		# A receipt row billed in parts shares its landed cost by qty. Over-billed rows divide by the billed qty, so the
+		# shares never add up to more than the landed cost posted. All invoices count, not only those in the filters.
+		receipt_items = list(self.lcv_by_prec_item)
+		if not receipt_items:
+			return
+
+		receipt_qty = dict(frappe.db.sql("""
+			select name, stock_qty
+			from `tabPurchase Receipt Item`
+			where name in %s
+		""", [receipt_items]))
+
+		billed_qty = dict(frappe.db.sql("""
+			select pii.purchase_receipt_item, sum(pii.stock_qty)
+			from `tabPurchase Invoice Item` pii
+			inner join `tabPurchase Invoice` pi on pi.name = pii.parent
+			where pi.docstatus = 1 and pi.is_return = 0 and pii.purchase_receipt_item in %s
+			group by pii.purchase_receipt_item
+		""", [receipt_items]))
+
+		for name in receipt_items:
+			self.receipt_share_qty[name] = max(flt(receipt_qty.get(name)), flt(billed_qty.get(name)))
 
 	def postprocess_row(self, row):
 		super().postprocess_row(row)
