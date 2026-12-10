@@ -11,6 +11,8 @@ class Bin(Document):
 	def before_save(self):
 		if self.get("__islocal") or not self.stock_uom:
 			self.stock_uom = frappe.get_cached_value("Item", self.item_code, "stock_uom")
+		if self.get("__islocal") or not self.company:
+			self.company = frappe.get_cached_value("Warehouse", self.warehouse, "company")
 		self.set_projected_qty()
 
 	def update_stock(self, args, allow_negative_stock=False, via_landed_cost_voucher=False):
