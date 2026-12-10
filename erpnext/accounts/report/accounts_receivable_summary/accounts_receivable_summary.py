@@ -12,8 +12,8 @@ from erpnext.accounts.report.accounts_receivable.accounts_receivable import Rece
 class AccountsReceivableSummary(ReceivablePayableReport):
 	def run(self, args):
 		self.args = args
-		# validate_filters converts some filters, and the voucherwise report converts them again
-		self.voucherwise_filters = frappe._dict(self.filters)
+		# the voucherwise report converts the filters itself, so it gets them before validate_filters does
+		self.voucherwise_filters = self.filters.copy()
 		self.validate_filters(args)
 
 		data = self.get_data()
