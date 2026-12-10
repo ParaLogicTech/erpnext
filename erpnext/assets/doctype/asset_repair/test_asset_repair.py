@@ -44,3 +44,21 @@ class TestAssetRepair(FrappeTestCase):
 		self.asset.db_set("maintenance_required", 1)
 		update_maintenance_status()
 		self.assertEqual(frappe.db.get_value("Asset", self.asset.name, "status"), "Out of Order")
+
+		# once the repair is done, the asset is back in use
+		repair = frappe.get_last_doc("Asset Repair", {"asset_name": self.asset.name})
+		repair.repair_status = "Completed"
+		repair.completion_date = "2030-01-02 14:30:00"
+		repair.save()
+		update_maintenance_status()
+		self.assertEqual(frappe.db.get_value("Asset", self.asset.name, "status"), "Submitted")
+
+	def test_disposed_asset_keeps_its_status(self):
+		from erpnext.assets.doctype.asset.asset import update_maintenance_status
+		from erpnext.assets.doctype.asset.depreciation import scrap_asset
+
+		self.asset.db_set("maintenance_required", 1)
+		self.make_repair(repair_status="Pending").insert()
+		scrap_asset(self.asset.name)
+		update_maintenance_status()
+		self.assertEqual(frappe.db.get_value("Asset", self.asset.name, "status"), "Scrapped")

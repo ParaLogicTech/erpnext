@@ -925,7 +925,7 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 
 		def make_entry(asset_name, date):
 			if asset_name == failing.name:
-				frappe.throw("Depreciation failed")
+				raise frappe.ValidationError("Depreciation failed")
 			return make_depreciation_entry(asset_name, date)
 
 		with (
@@ -956,11 +956,56 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "must be submitted", scrap_asset, asset.name)
 
 		asset.submit()
+		self.assertRaisesRegex(frappe.ValidationError, "is not scrapped", restore_asset, asset.name)
+
 		scrap_asset(asset.name)
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be scrapped, as it is already Scrapped", scrap_asset, asset.name)
 
 		asset.load_from_db()
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be cancelled, as it is already Scrapped", asset.cancel)
+
+	def sell(self, asset, submit=True, qty=1):
+		si = make_sales_invoice(asset=asset.name, item_code="Macbook Pro", company="_Test Company")
+		si.customer = "_Test Customer"
+		si.set_posting_time = 1
+		si.posting_date = si.due_date = "2030-03-31"
+		si.items[0].rate = 50000
+		si.items[0].qty = qty
+		si.insert()
+		if submit:
+			si.submit()
+		return si
+
+	def test_sale_validations(self):
+		asset = self.make_depreciating_asset()
+		si = self.sell(asset, submit=False)
+		self.assertRaisesRegex(frappe.ValidationError, "must be submitted", si.submit)
+
+		asset.submit()
+		# a row sells one asset
+		self.assertRaisesRegex(frappe.ValidationError, "Qty must be 1", self.sell, asset, qty=2)
+
+	def test_cancelled_sale(self):
+		asset = self.make_depreciating_asset(submit=True)
+		make_depreciation_entry(asset.name, "2030-03-31")
+		si = self.sell(asset)
+		self.assertEqual(
+			frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]),
+			("Sold", getdate("2030-03-31")),
+		)
+
+		si.cancel()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]), ("Partially Depreciated", None))
+
+	def test_sold_asset_stays_sold(self):
+		asset = self.make_depreciating_asset(submit=True)
+		make_depreciation_entry(asset.name, "2030-03-31")
+		asset.load_from_db()
+		self.sell(asset)
+
+		# cancelling an earlier depreciation entry refreshes the status
+		frappe.get_doc("Journal Entry", asset.schedules[1].journal_entry).cancel()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "status"), "Sold")
 
 	def test_cancel_with_several_movements(self):
 		from erpnext.assets.doctype.asset_movement.test_asset_movement import create_asset_movement, make_location
