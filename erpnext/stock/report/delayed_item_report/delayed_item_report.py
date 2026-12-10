@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import date_diff
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None, consolidated=False):
 	data, columns = DelayedItemReport(filters).run()
@@ -47,6 +49,9 @@ class DelayedItemReport:
 		if self.filters.get("sales_order"):
 			conditions += " and `tab%s`.%s = %s" % (child_doc, sales_order_field,
 				frappe.db.escape(self.filters.get("sales_order")))
+
+		if match_conditions := get_report_match_conditions(doctype):
+			conditions += f" and {match_conditions}"
 
 		self.transactions = frappe.db.sql(""" SELECT `tab{child_doc}`.item_code, `tab{child_doc}`.item_name,
 				`tab{child_doc}`.item_group, `tab{child_doc}`.qty, `tab{child_doc}`.rate, `tab{child_doc}`.amount,

@@ -8,6 +8,7 @@ from frappe.utils import add_days, add_to_date, flt, getdate
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
@@ -327,6 +328,9 @@ class Analytics:
 			conditions.append("""i.warehouse in (select name from `tabWarehouse`
 				where lft >= {0} and rgt <= {1})""".format(lft, rgt))
 
+		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="s"):
+			conditions.append(match_conditions)
+
 		hooks = frappe.get_hooks("set_sales_analytics_conditions")
 		for method in hooks:
 			frappe.get_attr(method)(self.filters, conditions, alias="s")
@@ -420,8 +424,11 @@ class Analytics:
 			"Yearly": 12,
 		}.get(self.filters.range, 1)
 
-		if self.filters.range in ["Monthly", "Quarterly"]:
+		if self.filters.range == "Monthly":
 			from_date = from_date.replace(day=1)
+		elif self.filters.range == "Quarterly":
+			# periods follow calendar quarters, as get_period labels them
+			from_date = from_date.replace(month=((from_date.month - 1) // 3) * 3 + 1, day=1)
 		elif self.filters.range == "Yearly":
 			from_date = get_fiscal_year(from_date)[1]
 		else:

@@ -16,8 +16,7 @@ def execute(filters=None):
 		return [], []
 
 	columns = get_columns(salary_slips, filters)
-	ss_earning_map = get_ss_earning_map(salary_slips)
-	ss_ded_map = get_ss_ded_map(salary_slips)
+	component_amount_map = get_component_amount_map(salary_slips)
 	doj_map = get_employee_doj_map()
 
 	data = []
@@ -55,10 +54,8 @@ def execute(filters=None):
 			row["bank_amount_" + scrub(ss.bank_name or "Unknown Bank")] = ss.bank_amount
 
 		for c in columns:
-			if c.get("is_earning"):
-				row[c.get("fieldname")] = ss_earning_map.get(ss.name, {}).get(c.get("label"))
-			elif c.get("is_deduction"):
-				row[c.get("fieldname")] = ss_ded_map.get(ss.name, {}).get(c.get("label"))
+			if c.get("salary_component"):
+				row[c.get("fieldname")] = component_amount_map.get((ss.name, c.get("salary_component")))
 
 		data.append(row)
 
@@ -69,7 +66,7 @@ def execute(filters=None):
 def get_grouped_data(columns, data, filters):
 	group_by = [None]
 	for i in range(2):
-		group_label = filters.get("group_by_" + str(i + 1), "").replace("Group by ", "")
+		group_label = (filters.get("group_by_" + str(i + 1)) or "").replace("Group by ", "")
 
 		if not group_label:
 			continue
@@ -193,6 +190,7 @@ def get_columns(salary_slips, filters):
 	for e in salary_components[_("Earning")]:
 		columns.append({
 			"label": _(e), "fieldtype": "Currency", "fieldname": scrub(e), "is_earning": 1, "width": 90,
+			"salary_component": e,
 		})
 
 	columns.append({
@@ -202,6 +200,7 @@ def get_columns(salary_slips, filters):
 	for d in salary_components[_("Deduction")]:
 		columns.append({
 			"label": _(d), "fieldtype": "Currency", "fieldname": scrub(d), "is_deduction": 1, "width": 90,
+			"salary_component": d,
 		})
 
 	columns += [
@@ -267,14 +266,12 @@ def get_salary_slips(filters):
 
 
 def get_conditions(filters):
-	conditions = ""
 	doc_status = {"Draft": 0, "Submitted": 1, "Cancelled": 2}
 
-	if filters.get("docstatus"):
-		if filters.get("docstatus") == "Draft and Submitted":
-			conditions += "docstatus < 2"
-		else:
-			conditions += "docstatus = {0}".format(doc_status[filters.get("docstatus")])
+	if filters.get("docstatus") in doc_status:
+		conditions = "docstatus = {0}".format(doc_status[filters.get("docstatus")])
+	else:
+		conditions = "docstatus < 2"
 
 	if filters.get("from_date"):
 		conditions += " and start_date >= %(from_date)s"
@@ -297,27 +294,12 @@ def get_employee_doj_map():
 	"""))
 
 
-def get_ss_earning_map(salary_slips):
-	ss_earnings = frappe.db.sql("""select parent, salary_component, amount
-		from `tabSalary Detail` where parent in (%s)""" %
-		(", ".join(["%s"] * len(salary_slips))), tuple([d.name for d in salary_slips]), as_dict=1)
+def get_component_amount_map(salary_slips):
+	component_amounts = frappe.db.sql("""
+		select parent, salary_component, sum(amount) as amount
+		from `tabSalary Detail`
+		where parenttype = 'Salary Slip' and parent in %s
+		group by parent, salary_component
+	""", [[d.name for d in salary_slips]], as_dict=1)
 
-	ss_earning_map = {}
-	for d in ss_earnings:
-		ss_earning_map.setdefault(d.parent, frappe._dict()).setdefault(d.salary_component, [])
-		ss_earning_map[d.parent][d.salary_component] = flt(d.amount)
-
-	return ss_earning_map
-
-
-def get_ss_ded_map(salary_slips):
-	ss_deductions = frappe.db.sql("""select parent, salary_component, amount
-		from `tabSalary Detail` where parent in (%s)""" %
-		(", ".join(["%s"] * len(salary_slips))), tuple([d.name for d in salary_slips]), as_dict=1)
-
-	ss_ded_map = {}
-	for d in ss_deductions:
-		ss_ded_map.setdefault(d.parent, frappe._dict()).setdefault(d.salary_component, [])
-		ss_ded_map[d.parent][d.salary_component] = flt(d.amount)
-
-	return ss_ded_map
+	return {(d.parent, d.salary_component): flt(d.amount) for d in component_amounts}

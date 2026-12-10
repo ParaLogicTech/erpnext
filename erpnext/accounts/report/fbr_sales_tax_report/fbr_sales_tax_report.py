@@ -264,7 +264,7 @@ class FBRInvoiceWiseTaxes:
 					and i.is_return = 0 and exists(select tax.name from `tabSales Taxes and Charges` tax
 						where tax.parent = i.name and tax.account_head in ({0}) and tax.base_tax_amount_after_discount_amount != 0)
 					{1}
-				order by i.posting_date, i.stin
+				order by i.posting_date, i.stin, i.creation, i.name
 			""".format(",".join([frappe.db.escape(d) for d in self.filters.tax_accounts]), conditions), self.filters, as_dict=1)
 		else:
 			self.invoices = []

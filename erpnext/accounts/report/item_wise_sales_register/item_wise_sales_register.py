@@ -1,60 +1,55 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import cstr, flt
+from frappe.utils.nestedset import get_descendants_of
 from frappe.utils.xlsxutils import handle_html
+
+import erpnext
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
+	get_accounting_dimensions,
+	get_dimension_with_children,
+)
+from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.permissions import get_report_match_conditions
 
 
 def execute(filters=None):
 	return _execute(filters)
 
 
-def _execute(filters=None, additional_table_columns=None, additional_query_columns=None):
-	if not filters:
-		filters = {}
-	filters.update({"from_date": filters.get("date_range") and filters.get("date_range")[0], "to_date": filters.get("date_range") and filters.get("date_range")[1]})
-	columns = get_columns(additional_table_columns, filters)
+def _execute(filters, additional_table_columns=None, additional_query_columns=None):
+	filters = frappe._dict(filters or {})
 
-	company_currency = frappe.get_cached_value("Company", filters.get("company"), "default_currency")
+	company_currency = erpnext.get_company_currency(filters.get("company"))
 
 	item_list = get_items(filters, additional_query_columns)
-	if item_list:
-		itemised_tax, tax_columns = get_tax_accounts(item_list, columns, company_currency)
+	if not item_list:
+		return [], []
 
-	mode_of_payments = get_mode_of_payments(set([d.parent for d in item_list]))
-	so_dn_map = get_delivery_notes_against_sales_order(item_list)
+	itemised_tax, tax_columns = get_itemised_taxes(item_list)
+	mode_of_payment_map = get_mode_of_payment_map(item_list)
+	delivery_note_map = get_delivery_notes_against_sales_order(item_list)
 
 	data = []
-	total_row_map = {}
-	skip_total_row = 0
-	prev_group_by_value = ""
-
-	if filters.get("group_by"):
-		grand_total = get_grand_total(filters, "Sales Invoice")
-
 	for d in item_list:
-		delivery_note = None
-		if d.delivery_note:
-			delivery_note = d.delivery_note
-		elif d.sales_order_item:
-			delivery_note = ", ".join(so_dn_map.get(d.sales_order_item, []))
+		if d.get("branch"):
+			filters["has_branch"] = True
 
-		if not delivery_note and d.update_stock:
-			delivery_note = d.parent
-
-		row = {
+		row = frappe._dict({
 			"item_code": d.item_code,
 			"item_name": d.item_name,
 			"item_group": d.item_group,
 			"description": d.description,
 			"invoice": d.parent,
 			"posting_date": d.posting_date,
-			"customer": d.customer,
-			"customer_name": d.customer_name,
-			"customer_group": d.customer_group,
-		}
+			"customer": d.bill_to,
+			"customer_name": d.bill_to_name,
+		})
 
 		if additional_query_columns:
 			for col in additional_query_columns:
@@ -63,100 +58,70 @@ def _execute(filters=None, additional_table_columns=None, additional_query_colum
 				})
 
 		row.update({
-			"debit_to": d.debit_to,
-			"mode_of_payment": ", ".join(mode_of_payments.get(d.parent, [])),
-			"territory": d.territory,
-			"project": d.project,
-			"company": d.company,
-			"sales_order": d.sales_order,
-			"delivery_note": d.delivery_note,
-			"income_account": d.income_account,
+			"branch": d.branch,
 			"cost_center": d.cost_center,
+			"project": d.project,
+			"warehouse": d.warehouse,
 			"stock_qty": d.stock_qty,
 			"stock_uom": d.stock_uom,
-		})
-
-		if d.stock_uom != d.uom and d.stock_qty:
-			row.update({
-				"rate": (d.base_net_rate * d.qty) / d.stock_qty,
-				"amount": d.base_net_amount,
-			})
-		else:
-			row.update({
-				"rate": d.base_net_rate,
-				"amount": d.base_net_amount,
-			})
-
-		total_tax = 0
-		for tax in tax_columns:
-			item_tax = itemised_tax.get(d.name, {}).get(tax, {})
-			row.update({
-				frappe.scrub(tax + " Rate"): item_tax.get("tax_rate", 0),
-				frappe.scrub(tax + " Amount"): item_tax.get("tax_amount", 0),
-			})
-			total_tax += flt(item_tax.get("tax_amount"))
-
-		row.update({
-			"total_tax": total_tax,
-			"total": d.base_net_amount + total_tax,
+			"rate": get_stock_uom_rate(d),
+			"amount": d.base_net_amount,
+			"income_account": d.income_account,
+			"sales_order": d.sales_order,
+			"delivery_note": d.delivery_note or ", ".join(delivery_note_map.get(d.sales_order_item, [])),
+			"mode_of_payment": ", ".join(mode_of_payment_map.get(d.parent, [])),
+			"receivable_account": d.debit_to,
+			"customer_group": d.customer_group,
+			"territory": d.territory,
+			"company": d.company,
+			"owner": d.owner,
 			"currency": company_currency,
 		})
 
-		if filters.get("group_by"):
-			row.update({"percent_gt": flt(row["total"] / grand_total) * 100})
-			group_by_field, subtotal_display_field = get_group_by_and_display_fields(filters)
-			data, prev_group_by_value = add_total_row(data, filters, prev_group_by_value, d, total_row_map,
-				group_by_field, subtotal_display_field, grand_total, tax_columns)
-			add_sub_total_row(row, total_row_map, d.get(group_by_field, ""), tax_columns)
-
+		set_tax_amounts(row, itemised_tax.get(d.name, {}), tax_columns)
 		data.append(row)
 
-	if filters.get("group_by") and item_list:
-		total_row = total_row_map.get(prev_group_by_value or d.get("item_name"))
-		total_row["percent_gt"] = flt(total_row["total"] / grand_total * 100)
-		data.append(total_row)
-		data.append({})
-		add_sub_total_row(total_row, total_row_map, "total_row", tax_columns)
-		data.append(total_row_map.get("total_row"))
+	columns = get_columns(tax_columns, additional_table_columns, filters)
+
+	skip_total_row = 0
+	if filters.get("group_by"):
+		data = get_grouped_data(data, filters, tax_columns, "customer")
 		skip_total_row = 1
 
 	return columns, data, None, None, None, skip_total_row
 
 
-def get_columns(additional_table_columns, filters):
+def get_columns(tax_columns, additional_table_columns, filters):
+	group_by = filters.get("group_by")
 	columns = []
 
-	if filters.get("group_by") != ("Item"):
-		columns.extend(
-			[
-				{
-					"label": _("Item Code"),
-					"fieldname": "item_code",
-					"fieldtype": "Link",
-					"options": "Item",
-					"width": 120,
-				},
-				{
-					"label": _("Item Name"),
-					"fieldname": "item_name",
-					"fieldtype": "Data",
-					"width": 120,
-				},
-			],
-		)
-
-	if filters.get("group_by") not in ("Item", "Item Group"):
-		columns.extend([
+	if group_by != "Item":
+		columns += [
 			{
-				"label": _("Item Group"),
-				"fieldname": "item_group",
+				"label": _("Item Code"),
+				"fieldname": "item_code",
 				"fieldtype": "Link",
-				"options": "Item Group",
+				"options": "Item",
 				"width": 120,
 			},
-		])
+			{
+				"label": _("Item Name"),
+				"fieldname": "item_name",
+				"fieldtype": "Data",
+				"width": 120,
+			},
+		]
 
-	columns.extend([
+	if group_by not in ("Item", "Item Group"):
+		columns.append({
+			"label": _("Item Group"),
+			"fieldname": "item_group",
+			"fieldtype": "Link",
+			"options": "Item Group",
+			"width": 120,
+		})
+
+	columns += [
 		{
 			"label": _("Description"),
 			"fieldname": "description",
@@ -174,82 +139,39 @@ def get_columns(additional_table_columns, filters):
 			"label": _("Posting Date"),
 			"fieldname": "posting_date",
 			"fieldtype": "Date",
-			"width": 120,
+			"width": 80,
 		},
-	])
+	]
 
-	if filters.get("group_by") != "Customer":
-		columns.extend([
-			{
-				"label": _("Customer Group"),
-				"fieldname": "customer_group",
-				"fieldtype": "Link",
-				"options": "Customer Group",
-				"width": 120,
-			},
-		])
-
-	if filters.get("group_by") not in ("Customer", "Customer Group"):
-		columns.extend([
+	if group_by != "Customer":
+		columns += [
 			{
 				"label": _("Customer"),
 				"fieldname": "customer",
 				"fieldtype": "Link",
 				"options": "Customer",
-				"width": 120,
+				"width": 100,
 			},
 			{
 				"label": _("Customer Name"),
 				"fieldname": "customer_name",
 				"fieldtype": "Data",
-				"width": 120,
+				"width": 150,
 			},
-		])
+		]
 
 	if additional_table_columns:
 		columns += additional_table_columns
 
+	columns += get_common_columns(tax_columns, filters)
+
 	columns += [
 		{
-			"label": _("Receivable Account"),
-			"fieldname": "debit_to",
+			"label": _("Income Account"),
+			"fieldname": "income_account",
 			"fieldtype": "Link",
 			"options": "Account",
-			"width": 80,
-		},
-		{
-			"label": _("Mode Of Payment"),
-			"fieldname": "mode_of_payment",
-			"fieldtype": "Data",
 			"width": 120,
-		},
-	]
-
-	if filters.get("group_by") != "Terriotory":
-		columns.extend([
-			{
-				"label": _("Territory"),
-				"fieldname": "territory",
-				"fieldtype": "Link",
-				"options": "Territory",
-				"width": 80,
-			},
-		])
-
-	columns += [
-		{
-			"label": _("Project"),
-			"fieldname": "project",
-			"fieldtype": "Link",
-			"options": "Project",
-			"width": 80,
-		},
-		{
-			"label": _("Company"),
-			"fieldname": "company",
-			"fieldtype": "Link",
-			"options": "Company",
-			"width": 80,
 		},
 		{
 			"label": _("Sales Order"),
@@ -266,12 +188,62 @@ def get_columns(additional_table_columns, filters):
 			"width": 100,
 		},
 		{
-			"label": _("Income Account"),
-			"fieldname": "income_account",
+			"label": _("Mode of Payment"),
+			"fieldname": "mode_of_payment",
+			"fieldtype": "Data",
+			"width": 120,
+		},
+		{
+			"label": _("Receivable Account"),
+			"fieldname": "receivable_account",
 			"fieldtype": "Link",
 			"options": "Account",
-			"width": 100,
+			"width": 130,
 		},
+	]
+
+	if group_by not in ("Customer", "Customer Group"):
+		columns.append({
+			"label": _("Customer Group"),
+			"fieldname": "customer_group",
+			"fieldtype": "Link",
+			"options": "Customer Group",
+			"width": 120,
+		})
+
+	if group_by != "Territory":
+		columns.append({
+			"label": _("Territory"),
+			"fieldname": "territory",
+			"fieldtype": "Link",
+			"options": "Territory",
+			"width": 80,
+		})
+
+	columns.append({
+		"label": _("Company"),
+		"fieldname": "company",
+		"fieldtype": "Link",
+		"options": "Company",
+		"width": 120,
+	})
+
+	return columns
+
+
+def get_common_columns(tax_columns, filters):
+	columns = []
+
+	if filters.get("has_branch"):
+		columns.append({
+			"label": _("Branch"),
+			"fieldname": "branch",
+			"fieldtype": "Link",
+			"options": "Branch",
+			"width": 100,
+		})
+
+	columns += [
 		{
 			"label": _("Cost Center"),
 			"fieldname": "cost_center",
@@ -280,22 +252,36 @@ def get_columns(additional_table_columns, filters):
 			"width": 100,
 		},
 		{
+			"label": _("Project"),
+			"fieldname": "project",
+			"fieldtype": "Link",
+			"options": "Project",
+			"width": 100,
+		},
+		{
+			"label": _("Warehouse"),
+			"fieldname": "warehouse",
+			"fieldtype": "Link",
+			"options": "Warehouse",
+			"width": 100,
+		},
+		{
 			"label": _("Stock Qty"),
 			"fieldname": "stock_qty",
 			"fieldtype": "Float",
-			"width": 100,
+			"width": 80,
 		},
 		{
 			"label": _("Stock UOM"),
 			"fieldname": "stock_uom",
 			"fieldtype": "Link",
 			"options": "UOM",
-			"width": 100,
+			"width": 80,
 		},
 		{
 			"label": _("Rate"),
 			"fieldname": "rate",
-			"fieldtype": "Float",
+			"fieldtype": "Currency",
 			"options": "currency",
 			"width": 100,
 		},
@@ -306,226 +292,24 @@ def get_columns(additional_table_columns, filters):
 			"options": "currency",
 			"width": 100,
 		},
-		{
-			"fieldname": "currency",
-			"label": _("Currency"),
-			"fieldtype": "Currency",
-			"width": 80,
-			"hidden": 1,
-		},
 	]
 
-	if filters.get("group_by"):
-		columns.append({
-			"label": _("% Of Grand Total"),
-			"fieldname": "percent_gt",
-			"fieldtype": "Float",
-			"width": 80,
-		})
-
-	return columns
-
-
-def get_conditions(filters):
-	conditions = ""
-
-	for opts in (("company", " and company=%(company)s"),
-		("customer", " and `tabSales Invoice`.customer = %(customer)s"),
-		("item_code", " and `tabSales Invoice Item`.item_code = %(item_code)s"),
-		("from_date", " and `tabSales Invoice`.posting_date>=%(from_date)s"),
-		("to_date", " and `tabSales Invoice`.posting_date<=%(to_date)s"),
-		("company_gstin", " and `tabSales Invoice`.company_gstin = %(company_gstin)s"),
-		("invoice_type", " and `tabSales Invoice`.invoice_type = %(invoice_type)s")):
-			if filters.get(opts[0]):
-				conditions += opts[1]
-
-	if filters.get("mode_of_payment"):
-		conditions += """ and exists(select name from `tabSales Invoice Payment`
-			where parent=`tabSales Invoice`.name
-				and ifnull(`tabSales Invoice Payment`.mode_of_payment, '') = %(mode_of_payment)s)"""
-
-	if filters.get("warehouse"):
-		conditions += """and ifnull(`tabSales Invoice Item`.warehouse, '') = %(warehouse)s"""
-
-	if filters.get("brand"):
-		conditions += """and ifnull(`tabSales Invoice Item`.brand, '') = %(brand)s"""
-
-	if filters.get("item_group"):
-		conditions += """and ifnull(`tabSales Invoice Item`.item_group, '') = %(item_group)s"""
-
-	if not filters.get("group_by"):
-		conditions += "ORDER BY `tabSales Invoice`.posting_date desc, `tabSales Invoice Item`.item_group desc"
-	else:
-		conditions += get_group_by_conditions(filters, "Sales Invoice")
-
-	return conditions
-
-
-def get_group_by_conditions(filters, doctype):
-	group_by = filters.get("group_by")
-	if group_by == "Invoice":
-		return "ORDER BY `tab{0} Item`.parent desc".format(doctype)
-	elif group_by == "Item":
-		return "ORDER BY `tab{0} Item`.`item_code`".format(doctype)
-	elif group_by == "Item Group":
-		return "ORDER BY `tab{0} Item`.item_group".format(doctype)
-	elif group_by in ("Customer", "Customer Group", "Territory", "Supplier"):
-		return "ORDER BY `tab{0}`.{1}".format(doctype, frappe.scrub(group_by))
-
-
-def get_items(filters, additional_query_columns):
-	conditions = get_conditions(filters)
-
-	if additional_query_columns:
-		additional_query_columns = ", " + ", ".join(additional_query_columns)
-	else:
-		additional_query_columns = ""
-
-	return frappe.db.sql("""
-		select
-			`tabSales Invoice Item`.name, `tabSales Invoice Item`.parent,
-			`tabSales Invoice`.posting_date, `tabSales Invoice`.debit_to,
-			`tabSales Invoice`.project, `tabSales Invoice`.customer, `tabSales Invoice`.remarks,
-			`tabSales Invoice`.territory, `tabSales Invoice`.company, `tabSales Invoice`.base_net_total,
-			`tabSales Invoice Item`.item_code, `tabSales Invoice Item`.item_name,
-			`tabSales Invoice Item`.item_group, `tabSales Invoice Item`.description, `tabSales Invoice Item`.sales_order,
-			`tabSales Invoice Item`.delivery_note, `tabSales Invoice Item`.income_account,
-			`tabSales Invoice Item`.cost_center, `tabSales Invoice Item`.stock_qty,
-			`tabSales Invoice Item`.stock_uom, `tabSales Invoice Item`.base_net_rate,
-			`tabSales Invoice Item`.base_net_amount, `tabSales Invoice`.customer_name,
-			`tabSales Invoice`.customer_group, `tabSales Invoice Item`.sales_order_item,
-			`tabSales Invoice`.update_stock, `tabSales Invoice Item`.uom, `tabSales Invoice Item`.qty {0}
-		from `tabSales Invoice`, `tabSales Invoice Item`
-		where `tabSales Invoice`.name = `tabSales Invoice Item`.parent
-			and `tabSales Invoice`.docstatus = 1 {1}
-		""".format(additional_query_columns or "", conditions), filters, as_dict=1)  # nosec
-
-
-def get_delivery_notes_against_sales_order(item_list):
-	so_dn_map = frappe._dict()
-	so_item_rows = list(set([d.sales_order_item for d in item_list]))
-
-	if so_item_rows:
-		delivery_notes = frappe.db.sql("""
-			select parent, sales_order_item
-			from `tabDelivery Note Item`
-			where docstatus=1 and sales_order_item in (%s)
-			group by sales_order_item, parent
-		""" % (", ".join(["%s"] * len(so_item_rows))), tuple(so_item_rows), as_dict=1)
-
-		for dn in delivery_notes:
-			so_dn_map.setdefault(dn.sales_order_item, []).append(dn.parent)
-
-	return so_dn_map
-
-
-def get_grand_total(filters, doctype):
-
-	return frappe.db.sql(""" SELECT
-		SUM(`tab{0}`.base_grand_total)
-		FROM `tab{0}`
-		WHERE `tab{0}`.docstatus = 1
-		and posting_date between %s and %s
-	""".format(doctype), (filters.get("from_date"), filters.get("to_date")))[0][0]  # nosec
-
-
-def get_deducted_taxes():
-	return frappe.db.sql_list("select name from `tabPurchase Taxes and Charges` where add_deduct_tax = 'Deduct'")
-
-
-def get_tax_accounts(item_list, columns, company_currency,
-		doctype="Sales Invoice", tax_doctype="Sales Taxes and Charges"):
-	import json
-	item_row_map = {}
-	tax_columns = []
-	invoice_item_row = {}
-	itemised_tax = {}
-
-	for d in item_list:
-		invoice_item_row.setdefault(d.parent, []).append(d)
-		item_row_map.setdefault(d.parent, {}).setdefault(d.item_code or d.item_name, []).append(d)
-
-	conditions = ""
-	if doctype == "Purchase Invoice":
-		conditions = " and category in ('Total', 'Valuation and Total') and base_tax_amount_after_discount_amount != 0"
-
-	deducted_tax = get_deducted_taxes()
-	tax_details = frappe.db.sql("""
-		select
-			name, parent, description, item_wise_tax_detail,
-			charge_type, base_tax_amount_after_discount_amount
-		from `tab%s`
-		where
-			parenttype = %s and docstatus = 1
-			and (description is not null and description != '')
-			and parent in (%s)
-			%s
-		order by description
-	""" % (tax_doctype, "%s", ", ".join(["%s"] * len(invoice_item_row)), conditions),
-		tuple([doctype] + list(invoice_item_row)))
-
-	for name, parent, description, item_wise_tax_detail, charge_type, tax_amount in tax_details:
-		description = handle_html(description)
-		if description not in tax_columns and tax_amount:
-			# as description is text editor earlier and markup can break the column convention in reports
-			tax_columns.append(description)
-
-		if item_wise_tax_detail:
-			try:
-				item_wise_tax_detail = json.loads(item_wise_tax_detail)
-
-				for item_code, tax_data in item_wise_tax_detail.items():
-					itemised_tax.setdefault(item_code, frappe._dict())
-
-					if isinstance(tax_data, list):
-						tax_rate, tax_amount = tax_data
-					else:
-						tax_rate = tax_data
-						tax_amount = 0
-
-					if charge_type == "Actual" and not tax_rate:
-						tax_rate = "NA"
-
-					item_net_amount = sum([flt(d.base_net_amount)
-						for d in item_row_map.get(parent, {}).get(item_code, [])])
-
-					for d in item_row_map.get(parent, {}).get(item_code, []):
-						item_tax_amount = flt((tax_amount * d.base_net_amount) / item_net_amount) \
-							if item_net_amount else 0
-						if item_tax_amount:
-							tax_value = (item_tax_amount * -1
-								if (doctype == "Purchase Invoice" and name in deducted_tax) else item_tax_amount)
-
-							itemised_tax.setdefault(d.name, {})[description] = frappe._dict({
-								"tax_rate": tax_rate,
-								"tax_amount": tax_value,
-							})
-
-			except ValueError:
-				continue
-		elif charge_type == "Actual" and tax_amount:
-			for d in invoice_item_row.get(parent, []):
-				itemised_tax.setdefault(d.name, {})[description] = frappe._dict({
-					"tax_rate": "NA",
-					"tax_amount": flt((tax_amount * d.base_net_amount) / d.base_net_total),
-				})
-
-	tax_columns.sort()
-	for desc in tax_columns:
-		columns.append({
-			"label": _(desc + " Rate"),
-			"fieldname": frappe.scrub(desc + " Rate"),
-			"fieldtype": "Float",
-			"width": 100,
-		})
-
-		columns.append({
-			"label": _(desc + " Amount"),
-			"fieldname": frappe.scrub(desc + " Amount"),
-			"fieldtype": "Currency",
-			"options": "currency",
-			"width": 100,
-		})
+	for tax in tax_columns:
+		columns += [
+			{
+				"label": _("{0} Rate").format(tax),
+				"fieldname": frappe.scrub(tax + " Rate"),
+				"fieldtype": "Float",
+				"width": 100,
+			},
+			{
+				"label": _("{0} Amount").format(tax),
+				"fieldname": frappe.scrub(tax + " Amount"),
+				"fieldtype": "Currency",
+				"options": "currency",
+				"width": 100,
+			},
+		]
 
 	columns += [
 		{
@@ -544,98 +328,311 @@ def get_tax_accounts(item_list, columns, company_currency,
 		},
 	]
 
-	return itemised_tax, tax_columns
-
-
-def add_total_row(data, filters, prev_group_by_value, item, total_row_map,
-	group_by_field, subtotal_display_field, grand_total, tax_columns):
-	if prev_group_by_value != item.get(group_by_field, ""):
-		if prev_group_by_value:
-			total_row = total_row_map.get(prev_group_by_value)
-			data.append(total_row)
-			data.append({})
-			add_sub_total_row(total_row, total_row_map, "total_row", tax_columns)
-
-		prev_group_by_value = item.get(group_by_field, "")
-
-		total_row_map.setdefault(item.get(group_by_field, ""), {
-			subtotal_display_field: get_display_value(filters, group_by_field, item),
-			"stock_qty": 0.0,
-			"amount": 0.0,
-			"bold": 1,
-			"total_tax": 0.0,
-			"total": 0.0,
-			"percent_gt": 0.0,
+	if filters.get("group_by"):
+		columns.append({
+			"label": _("% Of Total"),
+			"fieldname": "percent_gt",
+			"fieldtype": "Percent",
+			"width": 80,
 		})
 
-		total_row_map.setdefault("total_row", {
-			subtotal_display_field: "Total",
-			"stock_qty": 0.0,
-			"amount": 0.0,
-			"bold": 1,
-			"total_tax": 0.0,
-			"total": 0.0,
-			"percent_gt": 0.0,
-		})
+	columns.append({
+		"label": _("Currency"),
+		"fieldname": "currency",
+		"fieldtype": "Link",
+		"options": "Currency",
+		"hidden": 1,
+	})
 
-	return data, prev_group_by_value
+	return columns
 
 
-def get_display_value(filters, group_by_field, item):
-	if filters.get("group_by") == "Item":
-		if item.get("item_code") != item.get("item_name"):
-			value = cstr(item.get("item_code")) + "<br><br>" + \
-			"<span style='font-weight: normal'>" + cstr(item.get("item_name")) + "</span>"
-		else:
-			value = item.get("item_code", "")
-	elif filters.get("group_by") in ("Customer", "Supplier"):
-		party = frappe.scrub(filters.get("group_by"))
-		if item.get(party) != item.get(party + "_name"):
-			value = item.get(party) + "<br><br>" + \
-			"<span style='font-weight: normal'>" + item.get(party + "_name") + "</span>"
-		else:
-			value = item.get(party)
+def get_items(filters, additional_query_columns):
+	if additional_query_columns:
+		additional_query_columns = ", " + ", ".join(additional_query_columns)
 	else:
-		value = item.get(group_by_field)
+		additional_query_columns = ""
 
-	return value
+	conditions = get_conditions(filters)
+	if match_conditions := get_report_match_conditions("Sales Invoice", alias="inv"):
+		conditions += f" and {match_conditions}"
+
+	order_by = get_order_by(filters, {
+		"Customer": "inv.bill_to",
+		"Customer Group": "c.customer_group",
+		"Territory": "inv.territory",
+	})
+
+	return frappe.db.sql(f"""
+		select
+			item.name, item.parent, item.item_code, item.item_name, item.item_group, item.description,
+			item.cost_center, ifnull(nullif(item.project, ''), inv.project) as project, item.warehouse,
+			item.income_account, item.sales_order, item.sales_order_item, item.delivery_note,
+			item.qty, item.uom, item.stock_qty, item.stock_uom, item.base_net_rate, item.base_net_amount,
+			inv.posting_date, inv.company, inv.base_net_total, inv.branch, inv.bill_to, inv.bill_to_name, c.customer_group,
+			inv.territory, inv.debit_to, inv.owner
+			{additional_query_columns}
+		from `tabSales Invoice` inv
+		inner join `tabSales Invoice Item` item on item.parent = inv.name
+		left join `tabCustomer` c on c.name = inv.bill_to
+		where inv.docstatus = 1 {conditions}
+		order by {order_by}
+	""", filters, as_dict=1)
 
 
-def get_group_by_and_display_fields(filters):
-	if filters.get("group_by") == "Item":
-		group_by_field = "item_code"
-		subtotal_display_field = "invoice"
-	elif filters.get("group_by") == "Invoice":
-		group_by_field = "parent"
-		subtotal_display_field = "item_code"
+def get_conditions(filters):
+	conditions = ""
+
+	if filters.get("company"):
+		conditions += " and inv.company = %(company)s"
+
+	if filters.get("from_date"):
+		conditions += " and inv.posting_date >= %(from_date)s"
+	if filters.get("to_date"):
+		conditions += " and inv.posting_date <= %(to_date)s"
+
+	if filters.get("customer"):
+		conditions += " and inv.bill_to = %(customer)s"
+
+	if filters.get("customer_group"):
+		filters.customer_groups = get_with_descendants("Customer Group", filters.customer_group)
+		conditions += " and c.customer_group in %(customer_groups)s"
+
+	if filters.get("owner"):
+		conditions += " and inv.owner = %(owner)s"
+
+	if filters.get("mode_of_payment"):
+		conditions += """ and exists(select name from `tabSales Invoice Payment`
+			where parent = inv.name and mode_of_payment = %(mode_of_payment)s)"""
+
+	conditions += get_item_conditions(filters)
+	return conditions
+
+
+def get_item_conditions(filters):
+	conditions = ""
+
+	if filters.get("item_code"):
+		conditions += " and item.item_code = %(item_code)s"
+
+	if filters.get("item_group"):
+		filters.item_groups = get_with_descendants("Item Group", filters.item_group)
+		conditions += " and item.item_group in %(item_groups)s"
+
+	if filters.get("brand"):
+		conditions += " and item.brand = %(brand)s"
+
+	if filters.get("warehouse"):
+		filters.warehouses = get_with_descendants("Warehouse", filters.warehouse)
+		conditions += " and item.warehouse in %(warehouses)s"
+
+	if filters.get("cost_center"):
+		filters.cost_centers = get_cost_centers_with_children(filters.cost_center)
+		conditions += " and item.cost_center in %(cost_centers)s"
+
+	accounting_dimensions = get_accounting_dimensions(as_list=False)
+	if filters.get("branch") and "branch" not in [d.fieldname for d in accounting_dimensions]:
+		conditions += " and inv.branch = %(branch)s"
+
+	for dimension in accounting_dimensions:
+		if filters.get(dimension.fieldname):
+			if frappe.get_cached_value("DocType", dimension.document_type, "is_tree"):
+				filters[dimension.fieldname] = get_dimension_with_children(dimension.document_type, filters.get(dimension.fieldname))
+				conditions += " and item.{0} in %({0})s".format(dimension.fieldname)
+			else:
+				conditions += " and item.{0} = %({0})s".format(dimension.fieldname)
+
+	return conditions
+
+
+def get_with_descendants(doctype, name):
+	return [name] + get_descendants_of(doctype, name)
+
+
+def get_order_by(filters, party_order_by):
+	order_by = {
+		"Invoice": "inv.posting_date desc, inv.creation desc, inv.name",
+		"Item": "item.item_code",
+		"Item Group": "item.item_group",
+		**party_order_by,
+	}.get(filters.get("group_by"))
+
+	default_order_by = "inv.posting_date desc, inv.creation desc, item.idx"
+	return f"{order_by}, {default_order_by}" if order_by else default_order_by
+
+
+def get_stock_uom_rate(d):
+	if d.stock_uom != d.uom and d.stock_qty:
+		return flt(d.base_net_rate) * flt(d.qty) / flt(d.stock_qty)
 	else:
-		group_by_field = frappe.scrub(filters.get("group_by"))
-		subtotal_display_field = "item_code"
-
-	return group_by_field, subtotal_display_field
+		return d.base_net_rate
 
 
-def add_sub_total_row(item, total_row_map, group_by_value, tax_columns):
-	total_row = total_row_map.get(group_by_value)
-	total_row["stock_qty"] += item["stock_qty"]
-	total_row["amount"] += item["amount"]
-	total_row["total_tax"] += item["total_tax"]
-	total_row["total"] += item["total"]
-	total_row["percent_gt"] += item["percent_gt"]
+def get_mode_of_payment_map(item_list):
+	mode_of_payment_map = {}
+	for d in frappe.db.sql("""
+		select distinct parent, mode_of_payment
+		from `tabSales Invoice Payment`
+		where parent in %s and amount != 0
+	""", [list({d.parent for d in item_list})], as_dict=1):
+		mode_of_payment_map.setdefault(d.parent, []).append(d.mode_of_payment)
 
+	return mode_of_payment_map
+
+
+def get_delivery_notes_against_sales_order(item_list):
+	delivery_note_map = {}
+	sales_order_items = list({d.sales_order_item for d in item_list if d.sales_order_item and not d.delivery_note})
+
+	if sales_order_items:
+		for d in frappe.db.sql("""
+			select distinct parent, sales_order_item
+			from `tabDelivery Note Item`
+			where docstatus = 1 and sales_order_item in %s
+		""", [sales_order_items], as_dict=1):
+			delivery_note_map.setdefault(d.sales_order_item, []).append(d.parent)
+
+	return delivery_note_map
+
+
+def get_itemised_taxes(item_list, doctype="Sales Invoice", tax_doctype="Sales Taxes and Charges"):
+	"""Returns each item row's tax rate and amount per tax description, in company currency"""
+	item_rows = {}
+	for d in item_list:
+		item_rows.setdefault(d.parent, {}).setdefault(d.item_code or d.item_name or "", []).append(d)
+
+	fields = conditions = ""
+	if doctype == "Purchase Invoice":
+		fields = ", add_deduct_tax"
+		conditions = " and category in ('Total', 'Valuation and Total')"
+
+	invoice_rows = {}
+	for d in item_list:
+		invoice_rows.setdefault(d.parent, []).append(d)
+
+	tax_details = frappe.db.sql(f"""
+		select parent, description, item_wise_tax_detail, charge_type,
+			base_tax_amount_after_discount_amount as tax_amount {fields}
+		from `tab{tax_doctype}`
+		where parenttype = %s and parent in %s
+			and ifnull(description, '') != '' and base_tax_amount_after_discount_amount != 0
+			{conditions}
+		order by idx
+	""", [doctype, list(item_rows)], as_dict=1)
+
+	itemised_tax = {}
+	tax_columns = set()
+
+	for tax in tax_details:
+		description = handle_html(tax.description)
+		sign = -1 if tax.get("add_deduct_tax") == "Deduct" else 1
+
+		try:
+			item_wise_tax_detail = json.loads(tax.item_wise_tax_detail or "{}")
+		except ValueError:
+			item_wise_tax_detail = {}
+
+		# an actual charge without a breakup is shared by the items' net amounts
+		if not item_wise_tax_detail and tax.charge_type == "Actual":
+			for d in invoice_rows[tax.parent]:
+				item_tax_amount = flt(tax.tax_amount) * flt(d.base_net_amount) / flt(d.base_net_total) if flt(d.base_net_total) else 0
+				if item_tax_amount:
+					tax_columns.add(description)
+					add_item_tax(itemised_tax, d.name, description, "NA", item_tax_amount * sign)
+
+		for item_key, tax_data in item_wise_tax_detail.items():
+			rows = item_rows[tax.parent].get(item_key, [])
+			tax_rate, tax_amount = tax_data if isinstance(tax_data, list) else (tax_data, 0)
+			if tax.charge_type == "Actual" and not tax_rate:
+				tax_rate = "NA"
+
+			# rows of the same item share its tax by net amount, or evenly when the item has none
+			item_net_amount = sum(flt(d.base_net_amount) for d in rows)
+			for d in rows:
+				if item_net_amount:
+					item_tax_amount = flt(tax_amount) * flt(d.base_net_amount) / item_net_amount
+				else:
+					item_tax_amount = flt(tax_amount) / len(rows)
+				if item_tax_amount:
+					tax_columns.add(description)
+					add_item_tax(itemised_tax, d.name, description, tax_rate, item_tax_amount * sign)
+
+	return itemised_tax, sorted(tax_columns)
+
+
+def add_item_tax(itemised_tax, item_row, description, tax_rate, tax_amount):
+	# taxes with the same description share a column
+	item_tax = itemised_tax.setdefault(item_row, {}).get(description)
+	if item_tax:
+		item_tax.tax_amount += tax_amount
+		if item_tax.tax_rate != tax_rate:
+			item_tax.tax_rate = "NA"
+	else:
+		itemised_tax[item_row][description] = frappe._dict({"tax_rate": tax_rate, "tax_amount": tax_amount})
+
+
+def set_tax_amounts(row, item_taxes, tax_columns):
+	total_tax = 0
 	for tax in tax_columns:
-		total_row.setdefault(frappe.scrub(tax + " Amount"), 0.0)
-		total_row[frappe.scrub(tax + " Amount")] += flt(item[frappe.scrub(tax + " Amount")])
+		item_tax = item_taxes.get(tax, {})
+		row[frappe.scrub(tax + " Rate")] = item_tax.get("tax_rate", 0)
+		row[frappe.scrub(tax + " Amount")] = flt(item_tax.get("tax_amount"))
+		total_tax += flt(item_tax.get("tax_amount"))
+
+	row["total_tax"] = total_tax
+	row["total"] = flt(row["amount"]) + total_tax
 
 
-def get_mode_of_payments(invoice_list):
-	mode_of_payments = {}
-	if invoice_list:
-		inv_mop = frappe.db.sql("""select parent, mode_of_payment
-			from `tabSales Invoice Payment` where parent in (%s) group by parent, mode_of_payment""" %
-			", ".join(["%s"] * len(invoice_list)), tuple(invoice_list), as_dict=1)
+def get_grouped_data(data, filters, tax_columns, party_field):
+	"""Rows of each group followed by the group's total and a blank row, then the grand total"""
+	group_by = filters.get("group_by")
+	group_by_field = {
+		"Item": "item_code",
+		"Invoice": "invoice",
+	}.get(group_by, frappe.scrub(group_by))
+	display_field = "invoice" if group_by == "Item" else "item_code"
 
-		for d in inv_mop:
-			mode_of_payments.setdefault(d.parent, []).append(d.mode_of_payment)
+	report_total = sum(flt(row.total) for row in data)
+	for row in data:
+		row.percent_gt = flt(row.total) / report_total * 100 if report_total else 0
 
-	return mode_of_payments
+	groups = {}
+	for row in data:
+		groups.setdefault(row.get(group_by_field) or "", []).append(row)
+
+	total_fields = ["stock_qty", "amount", "total_tax", "total", "percent_gt"]
+	total_fields += [frappe.scrub(tax + " Amount") for tax in tax_columns]
+
+	grand_total_row = frappe._dict({display_field: _("Total"), "bold": 1})
+	out = []
+	for group_value, rows in groups.items():
+		total_row = frappe._dict({
+			display_field: get_group_label(group_by, group_value, rows[0], party_field),
+			"bold": 1,
+		})
+		for field in total_fields:
+			total_row[field] = sum(flt(row.get(field)) for row in rows)
+			grand_total_row[field] = flt(grand_total_row.get(field)) + total_row[field]
+
+		out += rows
+		out += [total_row, {}]
+
+	out.append(grand_total_row)
+	return out
+
+
+def get_group_label(group_by, group_value, row, party_field):
+	if not group_value:
+		return _("Not Set")
+
+	if group_by == "Item":
+		name_field = "item_name"
+	elif group_by == party_field.title():
+		name_field = party_field + "_name"
+	else:
+		return group_value
+
+	if cstr(row.get(name_field)) in ("", group_value):
+		return group_value
+
+	return "{0}<br><br><span style='font-weight: normal'>{1}</span>".format(group_value, row.get(name_field))

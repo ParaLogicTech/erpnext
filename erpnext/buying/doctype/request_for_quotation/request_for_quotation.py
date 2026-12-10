@@ -52,7 +52,7 @@ class RequestforQuotation(BuyingController):
 
 	def validate_email_id(self, args):
 		if not args.email_id:
-			frappe.throw(_("Row {0}: For Supplier {0}, Email Address is Required to Send Email").format(args.idx, args.supplier))
+			frappe.throw(_("Row {0}: For Supplier {1}, Email Address is Required to Send Email").format(args.idx, args.supplier))
 
 	def on_submit(self):
 		self.db_set("status", "Submitted")
@@ -205,8 +205,9 @@ def get_supplier_contacts(doctype: str, txt: str, searchfield: str, start: int, 
 	check_form_permission("Request for Quotation")
 
 	return frappe.db.sql("""select `tabContact`.name from `tabContact`, `tabDynamic Link`
-		where `tabDynamic Link`.link_doctype = 'Supplier' and (`tabDynamic Link`.link_name=%(name)s
-		and `tabDynamic Link`.link_name like %(txt)s) and `tabContact`.name = `tabDynamic Link`.parent
+		where `tabDynamic Link`.link_doctype = 'Supplier' and `tabDynamic Link`.link_name=%(name)s
+		and (`tabContact`.name like %(txt)s or `tabContact`.full_name like %(txt)s)
+		and `tabContact`.name = `tabDynamic Link`.parent
 		limit %(start)s, %(page_len)s""", {"start": start, "page_len": page_len, "txt": "%%%s%%" % txt, "name": filters.get("supplier")})
 
 

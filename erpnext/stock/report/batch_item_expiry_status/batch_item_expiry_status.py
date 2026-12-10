@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	if not filters:
@@ -48,6 +50,9 @@ def get_conditions(filters):
 		conditions += " and posting_date <= %(to_date)s"
 	else:
 		frappe.throw(_("'To Date' is required"))
+
+	if match_conditions := get_report_match_conditions("Stock Ledger Entry"):
+		conditions += f" and {match_conditions}"
 
 	return conditions
 

@@ -8,6 +8,7 @@ from frappe.utils import flt
 from erpnext.hr.doctype.leave_application.leave_application import get_leave_balance_on, get_leaves_for_period
 from erpnext.hr.report.employee_leave_balance.employee_leave_balance import (
 	calculate_leaves_details,
+	get_conditions,
 	get_department_leave_approver_map,
 )
 
@@ -78,7 +79,7 @@ def get_data(filters):
 	user = frappe.session.user
 	department_approver_map = get_department_leave_approver_map(filters.get("department"))
 
-	active_employees = frappe.get_list("Employee",
+	active_employees = frappe.get_all("Employee",
 		filters=conditions,
 		fields=["name", "employee_name", "department", "user_id", "leave_approver"])
 
@@ -89,10 +90,11 @@ def get_data(filters):
 			"leave_type": leave_type,
 		})
 		for employee in active_employees:
+			leave_approvers = list(department_approver_map.get(employee.department, []))
+			if employee.leave_approver:
+				leave_approvers.append(employee.leave_approver)
 
-			leave_approvers = department_approver_map.get(employee.department_name, []).append(employee.leave_approver)
-
-			if (leave_approvers and len(leave_approvers) and user in leave_approvers) or (user in ["Administrator", employee.user_id]) \
+			if user in leave_approvers or user in ["Administrator", employee.user_id] \
 				or ("HR Manager" in frappe.get_roles(user)):
 				row = frappe._dict({
 					"employee": employee.name,
@@ -109,16 +111,3 @@ def get_data(filters):
 				data.append(row)
 
 	return data
-
-
-def get_conditions(filters):
-	conditions = {
-		"status": "Active",
-	}
-	if filters.get("employee"):
-		conditions["name"] = filters.get("employee")
-
-	if filters.get("employee"):
-		conditions["name"] = filters.get("employee")
-
-	return conditions

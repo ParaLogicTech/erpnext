@@ -11,6 +11,7 @@ from erpnext.buying.report.purchase_details.purchase_details import execute as e
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.selling.report.sales_details.sales_details import SalesPurchaseDetailsReport, execute
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
 
@@ -201,8 +202,17 @@ class TestSalesDetails(FrappeTestCase):
 		})[1]
 		self.assertEqual([(d.reference_type, d.qty) for d in data[0].rows], [("Supplier Group", 3)])
 
+	def test_user_permissions(self):
+		make_invoice([(ITEM, 2, 100)], cost_center="_Test Cost Center - _TC")
+		other = make_invoice([(ITEM, 3, 100)], cost_center="_Test Cost Center 2 - _TC")
+		self.assertEqual(len(run_report()[1]), 2)
 
-def make_invoice(items, tax_rate=0, sales_team=None, customer=CUSTOMER):
+		# Rows go by the parent document's User Permissions
+		make_restricted_user(self, ["Sales User"], "Cost Center", "_Test Cost Center 2 - _TC")
+		self.assertEqual([d.parent for d in run_report()[1]], [other.name])
+
+
+def make_invoice(items, tax_rate=0, sales_team=None, customer=CUSTOMER, cost_center=None):
 	si = create_sales_invoice(customer=customer, item_code=items[0][0], qty=items[0][1], rate=items[0][2], do_not_save=1)
 	for item_code, qty, rate in items[1:]:
 		si.append("items", {
@@ -217,6 +227,8 @@ def make_invoice(items, tax_rate=0, sales_team=None, customer=CUSTOMER):
 			"description": "VAT",
 			"rate": tax_rate,
 		})
+	if cost_center:
+		si.cost_center = cost_center
 	for sales_person, percentage in (sales_team or {}).items():
 		si.append("sales_team", {"sales_person": sales_person, "allocated_percentage": percentage})
 	si.insert()

@@ -29,6 +29,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Further reports: customer and supplier payment ageing, sales, purchase and claim items to be billed, Unbilled
   Stock Balance, Monthly Trial Balance, Sales Tax Summary, and Pakistan's FBR sales tax, FBR advance tax and SRB
   service tax reports.
+- **User Permissions in reports**: reports apply them in their own queries, so totals and charts are restricted
+  too. Reports built from ledgers (GL Entry, Stock Ledger Entry, Bin) go by the ledger's fields: company, account,
+  cost center, warehouse and project. An Accounting Dimension's **Apply User Permissions** adds the dimension.
 
 ### Accounts and payments
 - **Bank Deposit Tool**, inspired by QuickBooks: deposit undeposited receipts together, with adjustments and deposit

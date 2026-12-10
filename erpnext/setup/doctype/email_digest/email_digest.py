@@ -8,6 +8,7 @@ import frappe.desk.notifications
 from dateutil.relativedelta import relativedelta
 from frappe import _
 from frappe.core.doctype.user.user import STANDARD_USERS
+from frappe.email.doctype.email_account.email_account import EmailAccount
 from frappe.utils import (
 	add_to_date,
 	flt,
@@ -65,7 +66,7 @@ class EmailDigest(Document):
 
 		original_user = frappe.session.user
 
-		if recipients:
+		try:
 			for user_id in recipients:
 				frappe.set_user(user_id)
 				frappe.set_user_lang(user_id)
@@ -78,9 +79,9 @@ class EmailDigest(Document):
 						reference_doctype=self.doctype,
 						reference_name=self.name,
 						unsubscribe_message=_("Unsubscribe from this Email Digest"))
-
-		frappe.set_user(original_user)
-		frappe.set_user_lang(original_user)
+		finally:
+			frappe.set_user(original_user)
+			frappe.set_user_lang(original_user)
 
 	def get_msg_html(self):
 		"""Build email digest content"""
@@ -113,8 +114,6 @@ class EmailDigest(Document):
 
 		if self.get("purchase_orders_items_overdue"):
 			context.purchase_order_list, context.purchase_orders_items_overdue_list = self.get_purchase_orders_items_overdue_list()
-			if not context.purchase_order_list:
-				frappe.throw(_("No items to be received are overdue"))
 
 		if not context:
 			return None
@@ -236,7 +235,7 @@ class EmailDigest(Document):
 			order by modified asc limit 10""", as_dict=True)
 
 		for t in project_list:
-			t.link = get_url_to_form("Issue", t.name)
+			t.link = get_url_to_form("Project", t.name)
 
 		return project_list
 
@@ -248,7 +247,6 @@ class EmailDigest(Document):
 	def set_accounting_cards(self, context):
 		"""Create accounting cards if checked"""
 
-		cache = frappe.cache
 		context.cards = []
 		for key in ("income", "expenses_booked", "income_year_to_date", "expense_year_to_date",
 					"bank_balance", "credit_balance", "invoiced_amount", "payables",
@@ -256,48 +254,41 @@ class EmailDigest(Document):
 					"sales_orders_to_deliver", "purchase_orders_to_receive", "sales_invoice", "purchase_invoice",
 					"new_quotations", "pending_quotations"):
 
-			if self.get(key):
-				cache_key = "email_digest:card:{0}:{1}:{2}:{3}".format(self.company, self.frequency, key, self.from_date)
-				card = cache.get_value(cache_key)
+			if not self.get(key):
+				continue
 
-				if card:
-					card = frappe.safe_eval(card) if isinstance(card) else card
+			card = frappe._dict(getattr(self, "get_" + key)())
 
+			# format values
+			if card.last_value:
+				card.diff = int(flt(card.value - card.last_value) / card.last_value * 100)
+				if card.diff < 0:
+					card.diff = str(card.diff)
+					card.gain = False
 				else:
-					card = frappe._dict(getattr(self, "get_" + key)())
+					card.diff = "+" + str(card.diff)
+					card.gain = True
 
-					# format values
-					if card.last_value:
-						card.diff = int(flt(card.value - card.last_value) / card.last_value * 100)
-						if card.diff < 0:
-							card.diff = str(card.diff)
-							card.gain = False
-						else:
-							card.diff = "+" + str(card.diff)
-							card.gain = True
+				if key == "credit_balance":
+					card.last_value = card.last_value * -1
+				card.last_value = self.fmt_money(card.last_value, False if key in ("bank_balance", "credit_balance") else True)
 
-						if key == "credit_balance":
-							card.last_value = card.last_value * -1
-						card.last_value = self.fmt_money(card.last_value, False if key in ("bank_balance", "credit_balance") else True)
+			if card.billed_value:
+				card.billed = int(flt(card.billed_value) / card.value * 100)
+				card.billed = "% Billed " + str(card.billed)
 
-					if card.billed_value:
-						card.billed = int(flt(card.billed_value) / card.value * 100)
-						card.billed = "% Billed " + str(card.billed)
+			if card.delivered_value:
+				card.delivered = int(flt(card.delivered_value) / card.value * 100)
+				if key == "pending_sales_orders":
+					card.delivered = "% Delivered " + str(card.delivered)
+				else:
+					card.delivered = "% Received " + str(card.delivered)
 
-					if card.delivered_value:
-						card.delivered = int(flt(card.delivered_value) / card.value * 100)
-						if key == "pending_sales_orders":
-							card.delivered = "% Delivered " + str(card.delivered)
-						else:
-							card.delivered = "% Received " + str(card.delivered)
+			if key == "credit_balance":
+				card.value = card.value * -1
+			card.value = self.fmt_money(card.value, False if key in ("bank_balance", "credit_balance") else True)
 
-					if key == "credit_balance":
-						card.value = card.value * -1
-					card.value = self.fmt_money(card.value, False if key in ("bank_balance", "credit_balance") else True)
-
-					cache.set_value(cache_key, card, expires_in_sec=24 * 60 * 60)
-
-				context.cards.append(card)
+			context.cards.append(card)
 
 	def get_income(self):
 		"""Get income for given period"""
@@ -421,7 +412,7 @@ class EmailDigest(Document):
 				count(*)
 			from `tabSales Order`
 			where transaction_date <= %(to_date)s and billing_status = 'To Bill' and docstatus = 1
-				and status != 'Closed'""", {"to_date": self.future_to_date})[0]
+				and status != 'Closed' and company = %(company)s""", {"to_date": self.future_to_date, "company": self.company})[0]
 
 		label = get_link_to_report("Sales Order", label=self.meta.get_label("sales_orders_to_bill"),
 			report_type="Report Builder",
@@ -449,8 +440,8 @@ class EmailDigest(Document):
 				count(*)
 			from `tabSales Order`
 			where docstatus = 1 and transaction_date <= %(to_date)s and delivery_status = 'To Deliver'
-				and status != 'Closed'
-		""", {"to_date": self.future_to_date})[0]
+				and status != 'Closed' and company = %(company)s
+		""", {"to_date": self.future_to_date, "company": self.company})[0]
 
 		label = get_link_to_report("Sales Order", label=self.meta.get_label("sales_orders_to_deliver"),
 			report_type="Report Builder",
@@ -473,10 +464,13 @@ class EmailDigest(Document):
 	def get_purchase_orders_to_receive(self):
 		"""Get value not received"""
 
-		value, count = frappe.db.sql("""select ifnull((sum(grand_total))-(sum(grand_total*per_received/100)),0),
-                    count(*) from `tabPurchase Order`
-					where docstatus = 1 and transaction_date <= %(to_date)s and receipt_status = 'To Receive'
-					and status != 'Closed'""", {"to_date": self.future_to_date})[0]
+		value, count = frappe.db.sql("""
+			select ifnull((sum(grand_total)) - (sum(grand_total*per_received/100)),0),
+				count(*)
+			from `tabPurchase Order`
+			where docstatus = 1 and transaction_date <= %(to_date)s and receipt_status = 'To Receive'
+				and status != 'Closed' and company = %(company)s
+		""", {"to_date": self.future_to_date, "company": self.company})[0]
 
 		label = get_link_to_report("Purchase Order", label=self.meta.get_label("purchase_orders_to_receive"),
 			report_type="Report Builder",
@@ -504,8 +498,8 @@ class EmailDigest(Document):
 				count(*)
 			from `tabPurchase Order`
 			where docstatus = 1 and transaction_date <= %(to_date)s and per_completed < 100
-				and status != 'Closed'
-		""", {"to_date": self.future_to_date})[0]
+				and status != 'Closed' and company = %(company)s
+		""", {"to_date": self.future_to_date, "company": self.company})[0]
 
 		label = get_link_to_report("Purchase Order", label=self.meta.get_label("purchase_orders_to_bill"),
 			report_type="Report Builder",
@@ -649,9 +643,9 @@ class EmailDigest(Document):
 	def get_summary_of_pending_quotations(self, fieldname):
 
 		value, count = frappe.db.sql("""select ifnull(sum(grand_total),0), count(*) from `tabQuotation`
-			where (transaction_date <= %(to_date)s)
+			where docstatus = 1 and transaction_date <= %(to_date)s
 			and company = %(company)s
-			and status not in ('Ordered','Cancelled', 'Lost') """, {"to_date": self.future_to_date, "company": self.company})[0]
+			and status not in ('Ordered', 'Lost') """, {"to_date": self.future_to_date, "company": self.company})[0]
 
 		last_value = frappe.db.sql("""select ifnull(sum(grand_total),0) from `tabQuotation`
 			where docstatus = 1 and transaction_date <= %(to_date)s
@@ -662,7 +656,7 @@ class EmailDigest(Document):
 			report_type="Report Builder",
 			doctype="Quotation",
 			filters={
-				"status": [["!=", "Ordered"], ["!=", "Cancelled"], ["!=", "Lost"]],
+				"status": [["!=", "Ordered"], ["!=", "Lost"]],
 				"transaction_date": [["<=", self.future_to_date]],
 				"company": self.company,
 				"docstatus": 1,
@@ -688,7 +682,7 @@ class EmailDigest(Document):
 
 		filters = {
 			date_field: [[">=", self.future_from_date], ["<=", self.future_to_date]],
-			"status": [["!=", "Cancelled"]],
+			"docstatus": 1,
 			"company": self.company,
 		}
 
@@ -710,7 +704,7 @@ class EmailDigest(Document):
 		return frappe.get_all(doc_type,
 			filters={
 				date_field: ["between", (from_date, to_date)],
-				"status": ["not in", ("Cancelled")],
+				"docstatus": 1,
 				"company": self.company,
 			},
 			fields=["count(*) as count", "sum(grand_total) as grand_total"])
@@ -775,38 +769,45 @@ class EmailDigest(Document):
 			return fmt_money(value, currency=self.currency)
 
 	def get_purchase_orders_items_overdue_list(self):
-		fields_po = "distinct `tabPurchase Order Item`.parent as po"
-		fields_poi = "`tabPurchase Order Item`.parent, `tabPurchase Order Item`.schedule_date, item_code," \
-		             "received_qty, qty - received_qty as missing_qty, rate, amount"
+		items = frappe.db.sql("""
+			select item.parent, item.schedule_date, item.item_code, item.received_qty,
+				item.qty - item.received_qty as missing_qty, item.rate, item.amount, po.currency
+			from `tabPurchase Order Item` item
+			inner join `tabPurchase Order` po on po.name = item.parent
+			where po.docstatus = 1 and po.status != 'Closed' and po.company = %(company)s
+				and item.schedule_date < curdate() and item.received_qty < item.qty
+			order by item.parent desc, item.idx
+		""", {"company": self.company}, as_dict=True)
 
-		sql_po = """select {fields} from `tabPurchase Order Item`
-			left join `tabPurchase Order` on `tabPurchase Order`.name = `tabPurchase Order Item`.parent
-			where status<>'Closed' and `tabPurchase Order Item`.docstatus=1 and curdate() > `tabPurchase Order Item`.schedule_date
-			and received_qty < qty order by `tabPurchase Order Item`.parent DESC,
-			`tabPurchase Order Item`.schedule_date DESC""".format(fields=fields_po)
-
-		sql_poi = """select {fields} from `tabPurchase Order Item`
-			left join `tabPurchase Order` on `tabPurchase Order`.name = `tabPurchase Order Item`.parent
-			where status<>'Closed' and `tabPurchase Order Item`.docstatus=1 and curdate() > `tabPurchase Order Item`.schedule_date
-			and received_qty < qty order by `tabPurchase Order Item`.idx""".format(fields=fields_poi)
-		purchase_order_list = frappe.db.sql(sql_po, as_dict=True)
-		purchase_order_items_overdue_list = frappe.db.sql(sql_poi, as_dict=True)
-
-		for t in purchase_order_items_overdue_list:
+		purchase_order_list = []
+		for t in items:
+			if not purchase_order_list or purchase_order_list[-1].po != t.parent:
+				purchase_order_list.append(frappe._dict(po=t.parent))
 			t.link = get_url_to_form("Purchase Order", t.parent)
-			t.rate = fmt_money(t.rate, 2, t.currency)
-			t.amount = fmt_money(t.amount, 2, t.currency)
-		return purchase_order_list, purchase_order_items_overdue_list
+			t.rate = fmt_money(t.rate, currency=t.currency)
+			t.amount = fmt_money(t.amount, currency=t.currency)
+
+		return purchase_order_list, items
 
 
 def send():
+	if not EmailAccount.find_outgoing():
+		return
+
 	now_date = now_datetime().date()
 
 	for ed in frappe.db.sql("""select name from `tabEmail Digest`
 			where enabled=1 and docstatus<2""", as_list=1):
 		ed_obj = frappe.get_doc("Email Digest", ed[0])
-		if (now_date == ed_obj.get_next_sending()):
+		if now_date != ed_obj.get_next_sending():
+			continue
+
+		frappe.db.savepoint("send_email_digest")
+		try:
 			ed_obj.send()
+		except Exception:
+			frappe.db.rollback(save_point="send_email_digest")
+			ed_obj.log_error("Email Digest failed")
 
 
 @frappe.whitelist()
@@ -831,7 +832,6 @@ def get_incomes_expenses_for_period(account, from_date, to_date):
 			val = balance_on_to_date - balance_before_from_date
 		else:
 			last_year_closing_balance = get_balance_on(account, date=fy_start_date - timedelta(days=1))
-			print(fy_start_date - timedelta(days=1), last_year_closing_balance)
 			val = balance_on_to_date + (last_year_closing_balance - balance_before_from_date)
 
 		return val

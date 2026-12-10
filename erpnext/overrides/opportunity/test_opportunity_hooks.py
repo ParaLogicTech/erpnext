@@ -14,6 +14,8 @@ from erpnext.projects.doctype.task.test_task import make_service_template
 from erpnext.selling.doctype.quotation.test_quotation import make_sales_order_from_quotation
 from erpnext.stock.doctype.item.test_item import make_item
 
+test_dependencies = ["Currency Exchange"]
+
 ITEM = "_Test Opportunity Hooks Item"
 TEMPLATE_ITEM = "_Test Opportunity Hooks Template Item"
 

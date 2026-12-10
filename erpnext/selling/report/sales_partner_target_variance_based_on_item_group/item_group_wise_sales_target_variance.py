@@ -152,14 +152,14 @@ def prepare_data(filters, sales_users_data, actual_data, date_field, period_list
 			target_key = "target_{}".format(p_key)
 			variance_key = "variance_{}".format(p_key)
 			details[target_key] = (d.get(target_qty_amt_field) * dist_data.get(p_key)) / 100
-			details[variance_key] = 0
 			details["total_target"] += details[target_key]
 
 			for r in actual_data:
 				if (r.get(sales_field) == d.parent and r.item_group == d.item_group and
 					period.from_date <= r.get(date_field) and r.get(date_field) <= period.to_date):
 					details[p_key] += r.get(qty_or_amount_field, 0)
-					details[variance_key] = details.get(target_key) - details.get(p_key)
+
+			details[variance_key] = details.get(target_key) - details.get(p_key)
 
 			details["total_achieved"] += details.get(p_key)
 			details["total_variance"] = details.get("total_target") - details.get("total_achieved")
@@ -188,6 +188,13 @@ def get_actual_data(filters, item_groups, sales_users_or_territory_data, date_fi
 		cond = "`tab{0}`.{1} in ({2})".format(doctype, sales_field,
 			",".join(["%s"] * len(sales_users_or_territory_data)))
 
+	values = list(sales_users_or_territory_data)
+	if filters.get("company"):
+		cond += " and `tab{0}`.company = %s".format(doctype)
+		values.append(filters.get("company"))
+
+	values += item_groups + dates
+
 	return frappe.db.sql(""" SELECT `tab{child_doc}`.item_group,
 			`tab{child_doc}`.stock_qty, `tab{child_doc}`.base_net_amount,
 			{select_field}, `tab{parent_doc}`.{date_field}
@@ -205,7 +212,7 @@ def get_actual_data(filters, item_groups, sales_users_or_territory_data, date_fi
 				parent_doc=doctype,
 				child_doc=doctype + " Item",
 				item_groups=",".join(["%s"] * len(item_groups)),
-			), tuple(sales_users_or_territory_data + item_groups + dates), as_dict=1)
+			), tuple(values), as_dict=1)
 
 
 def get_parents_data(filters, partner_doctype):

@@ -7,7 +7,7 @@ from datetime import timedelta
 import frappe
 from frappe import _, throw
 from frappe.model.document import Document
-from frappe.utils import add_days, add_years, get_last_day, getdate, nowdate
+from frappe.utils import add_days, add_years, flt, get_last_day, getdate, nowdate
 
 from erpnext.buying.doctype.supplier_scorecard_period.supplier_scorecard_period import make_supplier_scorecard
 
@@ -86,8 +86,9 @@ class SupplierScorecard(Document):
 		# Get the setup document
 
 		for standing in self.standings:
-			if (not standing.min_grade or (standing.min_grade <= self.supplier_score)) and \
-				(not standing.max_grade or (standing.max_grade > self.supplier_score)):
+			# the top standing includes full marks
+			below_max = not standing.max_grade or self.supplier_score < standing.max_grade or standing.max_grade >= 100
+			if flt(standing.min_grade) <= self.supplier_score and below_max:
 				self.status = standing.standing_name
 				self.indicator_color = standing.standing_color
 				self.notify_supplier = standing.notify_supplier
@@ -167,12 +168,8 @@ def make_all_scorecards(docname: str):
 			WHERE
 				scp.scorecard = %(sc)s
 				AND scp.docstatus = 1
-				AND (
-					(scp.start_date > %(end_date)s
-					AND scp.end_date < %(start_date)s)
-				OR
-					(scp.start_date < %(end_date)s
-					AND scp.end_date > %(start_date)s))
+				AND scp.start_date <= %(end_date)s
+				AND scp.end_date >= %(start_date)s
 			ORDER BY
 				scp.end_date DESC""",
 				{"sc": docname, "start_date": start_date, "end_date": end_date}, as_dict=1)
@@ -196,7 +193,7 @@ def make_all_scorecards(docname: str):
 
 def get_scorecard_date(period, start_date):
 	if period == "Per Week":
-		end_date = getdate(add_days(start_date, 7))
+		end_date = getdate(add_days(start_date, 6))
 	elif period == "Per Month":
 		end_date = get_last_day(start_date)
 	elif period == "Per Year":

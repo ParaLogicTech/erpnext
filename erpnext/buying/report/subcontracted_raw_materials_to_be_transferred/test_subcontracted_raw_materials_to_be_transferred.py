@@ -11,6 +11,7 @@ from erpnext.buying.report.subcontracted_raw_materials_to_be_transferred.subcont
 	execute,
 )
 from erpnext.stock.doctype.stock_entry.test_stock_entry import make_stock_entry
+from erpnext.tests.utils import insert_record, make_restricted_user
 
 
 class TestSubcontractedItemToBeReceived(FrappeTestCase):
@@ -32,6 +33,55 @@ class TestSubcontractedItemToBeReceived(FrappeTestCase):
 		self.assertIn(data[1]["rm_item_code"], ["_Test Item", "_Test Item Home Desktop 100"])
 		self.assertIn(data[1]["p_qty"], [9, 18])
 		self.assertIn(data[1]["t_qty"], [1, 2])
+
+	def test_user_permissions(self):
+		make_partly_transferred_order("_Test Company")
+		other = make_partly_transferred_order("_Test Company 1")
+		self.assertEqual(len(run_report()), 2)
+
+		make_restricted_user(self, ["Purchase User"], "Company", "_Test Company 1")
+		self.assertEqual([d["purchase_order"] for d in run_report()], [other])
+
+
+def make_partly_transferred_order(company):
+	po = insert_record(
+		"Purchase Order",
+		company=company,
+		supplier="_Test Supplier",
+		is_subcontracted=1,
+		transaction_date="2045-06-15",
+		docstatus=1,
+	)
+	insert_record(
+		"Purchase Order Item Supplied",
+		parent=po,
+		parenttype="Purchase Order",
+		parentfield="supplied_items",
+		rm_item_code="_Test Item",
+		required_qty=10,
+		docstatus=1,
+	)
+	entry = insert_record(
+		"Stock Entry",
+		company=company,
+		purchase_order=po,
+		stock_entry_type="Send to Subcontractor",
+		docstatus=1,
+	)
+	insert_record(
+		"Stock Entry Detail",
+		parent=entry,
+		parenttype="Stock Entry",
+		parentfield="items",
+		item_code="_Test Item",
+		qty=4,
+		docstatus=1,
+	)
+	return po
+
+
+def run_report():
+	return execute(frappe._dict({"supplier": "_Test Supplier", "from_date": "2045-06-01", "to_date": "2045-06-30"}))[1]
 
 
 def transfer_subcontracted_raw_materials(po):

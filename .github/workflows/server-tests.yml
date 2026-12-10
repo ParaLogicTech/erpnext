@@ -254,6 +254,7 @@ jobs:
           crm_repo: ${{ inputs.crm_repo }}
           crm_branch: ${{ inputs.crm_branch }}
           github_token: ${{ github.token }}
+          setup_for_tests: false
 
       # Printing (e.g. emailed salary slips) needs frappe's built assets and wkhtmltopdf, installed as in frappe's CI
       - name: Build

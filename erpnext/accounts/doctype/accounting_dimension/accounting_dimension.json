@@ -10,7 +10,8 @@
   "fieldname",
   "dimension_defaults",
   "disabled",
-  "disable_pcv"
+  "disable_pcv",
+  "apply_user_permissions"
  ],
  "fields": [
   {
@@ -51,10 +52,17 @@
    "fieldname": "disable_pcv",
    "fieldtype": "Check",
    "label": "Disable PCV"
+  },
+  {
+   "default": "0",
+   "description": "Restrict this dimension's fields, including on GL Entries, by User Permissions on its Document Type, so ledger-based reports apply them too",
+   "fieldname": "apply_user_permissions",
+   "fieldtype": "Check",
+   "label": "Apply User Permissions"
   }
  ],
  "links": [],
- "modified": "2026-09-22 12:23:59.536674",
+ "modified": "2026-12-10 10:26:05.489881",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounting Dimension",

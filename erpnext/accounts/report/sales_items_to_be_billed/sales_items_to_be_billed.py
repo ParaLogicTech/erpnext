@@ -5,6 +5,8 @@ import frappe
 from frappe import _, scrub
 from frappe.utils import cint, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	return ItemsToBeBilled(filters).run("Customer")
@@ -241,6 +243,9 @@ class ItemsToBeBilled:
 			conditions.append("o.skip_sales_invoice = 0")
 		if frappe.get_meta(doctype + " Item").has_field("skip_sales_invoice"):
 			conditions.append("i.skip_sales_invoice = 0")
+
+		if match_conditions := get_report_match_conditions(doctype, alias="o"):
+			conditions.append(match_conditions)
 
 		return conditions
 

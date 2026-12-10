@@ -20,6 +20,9 @@ inputs:
   app_path:
     description: "erpnext checkout to install (default: this workflow's checkout)"
     default: ""
+  setup_for_tests:
+    description: "Run before_tests after installing. The Test job leaves it to the test runner, which runs it under coverage"
+    default: "true"
 
 runs:
   using: composite
@@ -164,6 +167,7 @@ runs:
 
     # The setup every test run needs: setup wizard (company, chart of accounts, fiscal year), roles and domains
     - name: Setup for Tests
+      if: ${{ inputs.setup_for_tests == 'true' }}
       shell: bash
       working-directory: /home/runner/frappe-bench
       run: bench --site test_site execute erpnext.setup.utils.before_tests

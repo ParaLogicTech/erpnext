@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
+from erpnext.permissions import get_report_match_conditions
+
 
 def execute(filters=None):
 	return OrderItemFulfilmentTracker(filters).run("Sales Order")
@@ -187,6 +189,9 @@ class OrderItemFulfilmentTracker:
 			conditions.append("o.skip_delivery_note = 0")
 		if frappe.get_meta(self.filters.doctype + " Item").has_field("skip_delivery_note"):
 			conditions.append("i.skip_delivery_note = 0")
+
+		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="o"):
+			conditions.append(match_conditions)
 
 		return "AND {}".format(" AND ".join(conditions)) if conditions else ""
 

@@ -108,6 +108,8 @@ def get_user_with_roles(email, *roles):
 def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	"""Signs in as a user with only these roles until the test ends. With `allow`, the user's User Permission
 	allows only `for_value` of it."""
+	# Users can't change their own roles, so a second call made while signed in as this user must switch back first
+	frappe.set_user("Administrator")
 	email = "test_restricted@example.com"
 	if not frappe.db.exists("User", email):
 		frappe.get_doc({
@@ -131,6 +133,14 @@ def make_restricted_user(test_case, roles, allow=None, for_value=None):
 	test_case.addCleanup(frappe.set_user, "Administrator")
 	frappe.set_user(email)
 	return email
+
+
+def insert_record(doctype, **values):
+	"""Inserts the record as it is, without validations, for tests of reports that only read it. Returns its name."""
+	doc = frappe.get_doc({"doctype": doctype, **values})
+	doc.name = frappe.generate_hash(length=10)
+	doc.db_insert()
+	return doc.name
 
 
 def make_branch_dimension(test_class, branches=()):
