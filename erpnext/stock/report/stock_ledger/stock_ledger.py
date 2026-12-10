@@ -27,16 +27,19 @@ def execute(filters=None):
 	data = []
 	conversion_factors = []
 	if opening_row:
-		item_detail = item_details.get(opening_row.item_code) or frappe._dict()
-		alt_uom_size = get_alt_uom_size(item_detail, filters)
-		set_opening_in_contents_qty(opening_row, alt_uom_size)
 		data.append(opening_row)
 		if include_uom:
-			conversion_factors.append(flt(item_detail.conversion_factor) * alt_uom_size)
+			conversion_factor = 1
+			alt_uom_size = 1
+			if opening_row.get("item_code"):
+				item_detail = item_details.get(opening_row.get("item_code"), {})
+				conversion_factor = flt(item_detail.get("conversion_factor")) or 1
+				alt_uom_size = item_detail.alt_uom_size if filters.qty_field == "Contents Qty" and item_detail.alt_uom else 1.0
+			conversion_factors.append(conversion_factor * alt_uom_size)
 
 	for sle in sl_entries:
 		item_detail = item_details[sle.item_code]
-		alt_uom_size = get_alt_uom_size(item_detail, filters)
+		alt_uom_size = item_detail.alt_uom_size if filters.qty_field == "Contents Qty" and item_detail.alt_uom else 1.0
 
 		row = frappe._dict({
 			"date": sle.date,
@@ -92,7 +95,7 @@ def execute(filters=None):
 
 	set_party_name_in_list(data)
 
-	data = get_grouped_data(filters, data, item_details)
+	data = get_grouped_data(filters, data)
 
 	skip_total_row = False if filters.get("voucher_no") else True
 
@@ -155,20 +158,7 @@ def get_columns(filters, item_details, show_amounts=True, show_item_name=True):
 	return columns
 
 
-def get_alt_uom_size(item_detail, filters):
-	return item_detail.alt_uom_size if filters.qty_field == "Contents Qty" and item_detail.alt_uom else 1.0
-
-
-def set_opening_in_contents_qty(row, alt_uom_size):
-	row.qty_after_transaction *= alt_uom_size
-	row.valuation_rate /= alt_uom_size
-
-
 def get_stock_ledger_entries(filters, items):
-	# an item filter that no item matches
-	if items is not None and not items:
-		return []
-
 	item_conditions_sql = ""
 	if items:
 		item_conditions_sql = "and item_code in ({})"\
@@ -261,43 +251,21 @@ def get_opening_balance(item_code, warehouse, from_date, from_time="00:00:00"):
 		return frappe._dict()
 
 	from erpnext.stock.stock_ledger import get_previous_sle
-
-	row = frappe._dict({
+	last_entry = get_previous_sle({
 		"item_code": item_code,
-		"voucher_type": _("Opening"),
-		"qty_after_transaction": 0,
-		"stock_value": 0,
+		"warehouse_condition": get_warehouse_condition(warehouse),
+		"posting_date": from_date,
+		"posting_time": from_time,
 	})
+	row = frappe._dict()
+	row["voucher_type"] = _("Opening")
+	for f in ("qty_after_transaction", "valuation_rate", "stock_value"):
+		row[f] = last_entry.get(f, 0)
 
-	# a group warehouse opens with the total of its warehouses
-	for stock_warehouse in get_warehouses_with_entries(item_code, warehouse):
-		last_entry = get_previous_sle({
-			"item_code": item_code,
-			"warehouse": stock_warehouse,
-			"posting_date": from_date,
-			"posting_time": from_time,
-		})
-		row.qty_after_transaction += flt(last_entry.get("qty_after_transaction"))
-		row.stock_value += flt(last_entry.get("stock_value"))
-
-	row.valuation_rate = row.stock_value / row.qty_after_transaction if row.qty_after_transaction else 0
 	return row
 
 
-def get_warehouses_with_entries(item_code, warehouse):
-	warehouse_details = frappe.db.get_value("Warehouse", warehouse, ["lft", "rgt"], as_dict=1)
-	if not warehouse_details:
-		return []
-
-	return frappe.db.sql_list("""
-		select distinct sle.warehouse
-		from `tabStock Ledger Entry` sle
-		inner join `tabWarehouse` wh on wh.name = sle.warehouse
-		where sle.item_code = %s and wh.lft >= %s and wh.rgt <= %s
-	""", (item_code, warehouse_details.lft, warehouse_details.rgt))
-
-
-def get_grouped_data(filters, data, item_details):
+def get_grouped_data(filters, data):
 	if not filters.get("group_by"):
 		return data
 
@@ -323,14 +291,6 @@ def get_grouped_data(filters, data, item_details):
 			opening_dt = frappe.utils.get_datetime(group_object.rows[0].date)
 			opening_dt -= opening_dt.resolution
 			group_header = get_opening_balance(group_object.item_code, group_object.warehouse, opening_dt.date(), opening_dt.time())
-
-			item_detail = item_details.get(group_object.item_code) or frappe._dict()
-			alt_uom_size = get_alt_uom_size(item_detail, filters)
-			set_opening_in_contents_qty(group_header, alt_uom_size)
-			conversion_factor = flt(item_detail.conversion_factor) * alt_uom_size
-			if filters.include_uom and conversion_factor:
-				group_header.qty_after_transaction_alt = group_header.qty_after_transaction / conversion_factor
-				group_header.valuation_rate_alt = group_header.valuation_rate * conversion_factor
 
 		if "item_code" in grouped_by:
 			group_object.item_name = group_object.rows[0].get("item_name")
