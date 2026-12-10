@@ -49,6 +49,9 @@ class AccountingDimension(Document):
 		frappe.cache.delete_key("bootinfo")
 		clear_dimension_local_cache()
 
+		if not self.flags.in_insert and self.has_value_changed("apply_user_permissions"):
+			set_user_permissions_on_dimension_fields(self)
+
 	def on_trash(self):
 		frappe.cache.delete_key("bootinfo")
 		clear_dimension_local_cache()
@@ -100,7 +103,7 @@ def make_dimension_field_for_doctype(doctype, dimension_doc, dimension_count=Non
 		"fieldtype": "Link",
 		"options": dimension_doc.document_type,
 		"insert_after": insert_after_field,
-		"ignore_user_permissions": 1,
+		"ignore_user_permissions": 0 if dimension_doc.get("apply_user_permissions") else 1,
 		"owner": "Administrator",
 	}
 
@@ -195,6 +198,19 @@ def toggle_disabling(doc):
 			custom_field.save()
 
 		frappe.clear_cache(doctype=doctype)
+
+
+def set_user_permissions_on_dimension_fields(dimension_doc):
+	# Only the fields the dimension added: fields a DocType has of its own keep their setting
+	ignore_user_permissions = 0 if dimension_doc.apply_user_permissions else 1
+	custom_fields = frappe.get_all("Custom Field", filters={
+		"fieldname": dimension_doc.fieldname,
+		"dt": ["in", get_doctypes_with_dimensions()],
+	}, fields=["name", "dt"])
+
+	for d in custom_fields:
+		frappe.db.set_value("Custom Field", d.name, "ignore_user_permissions", ignore_user_permissions)
+		frappe.clear_cache(doctype=d.dt)
 
 
 def get_doctypes_with_dimensions():
