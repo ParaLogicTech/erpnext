@@ -126,6 +126,16 @@ class TestStockLedgerReport(FrappeTestCase):
 		# none without an item
 		self.assertNotEqual(get_rows(item_code=None, warehouse=WAREHOUSE)[0].voucher_type, "Opening")
 
+	def test_entry_at_start_of_period(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		entry = make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=1, rate=50, posting_date=FROM_DATE,
+			posting_time="00:00:00")
+
+		# the opening is before the entry, which is the first row
+		data = get_rows(warehouse=WAREHOUSE)
+		self.assertEqual([(d.voucher_no, d.qty_after_transaction) for d in data[:2]], [(None, 10), (entry.name, 11)])
+
 	def test_running_balance_across_warehouses(self):
 		# one item in a group warehouse, or in all warehouses, shows the total balance of its warehouses
 		for warehouse in (GROUP, None):
@@ -146,9 +156,9 @@ class TestStockLedgerReport(FrappeTestCase):
 		data = get_rows(warehouse=GROUP, qty_field="Contents Qty")
 		self.assertEqual((data[1].qty_after_transaction, flt(data[1].valuation_rate, 6)), (95, flt(1120 / 95, 6)))
 
-		# grouping by item keeps the item's whole sequence
+		# grouping by item keeps the item's whole sequence, after its opening
 		data = flatten(get_rows(warehouse=GROUP, group_by="Group by Item"))
-		self.assertEqual([d.qty_after_transaction for d in data if d.voucher_no], [19, 16, 14, 16])
+		self.assertEqual([d.qty_after_transaction for d in data if not d.get("_isGroupTotal")], [14, 19, 16, 14, 16])
 
 	def test_balance_of_each_warehouse(self):
 		per_warehouse = [15, 12, 10, 6]
@@ -176,6 +186,18 @@ class TestStockLedgerReport(FrappeTestCase):
 		self.assertEqual((header.qty_after_transaction, header.valuation_rate), (50, 10))
 		header = get_group_headers(get_rows(group_by="Group by Item-Warehouse", include_uom="_Test UOM 1"))[0]
 		self.assertEqual((header.qty_after_transaction_alt, header.valuation_rate_alt), (50, 10))
+
+		# with one warehouse, the group's own opening replaces the one above the rows
+		data = get_rows(warehouse=WAREHOUSE, group_by="Group by Item-Warehouse")
+		self.assertEqual([(d.warehouse, d.qty_after_transaction) for d in get_group_headers(data)], [(WAREHOUSE, 10)])
+		self.assertNotIn("Opening", [d.voucher_type for d in flatten(data) if not d.get("_isGroupTotal")])
+
+	def test_no_opening_in_other_groups(self):
+		# an opening without a warehouse, party or voucher would be a group of its own
+		for group_by in ("Group by Warehouse", "Group by Party", "Group by Voucher"):
+			with self.subTest(group_by=group_by):
+				data = get_rows(warehouse=WAREHOUSE, group_by=group_by)
+				self.assertNotIn("Opening", [d.voucher_type for d in flatten(data)])
 
 	def test_group_by(self):
 		def groups(group_by, key):

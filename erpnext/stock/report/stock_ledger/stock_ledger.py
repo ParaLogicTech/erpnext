@@ -5,7 +5,7 @@ import frappe
 from frappe import _, scrub
 from frappe.desk.query_report import group_report_data
 from frappe.desk.reportview import build_match_conditions
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, get_datetime
 
 from erpnext.accounts.party import set_party_name_in_list
 from erpnext.permissions import has_valuation_read_permission
@@ -31,9 +31,7 @@ def execute(filters=None):
 	opening_row = get_opening_balance(filters.item_code, filters.warehouse, filters.from_date, company=filters.company,
 		warehouse_balances=warehouse_balances)
 	running_balance = needs_running_balance(filters, sl_entries, warehouse_balances)
-
-	# a total opening of several warehouses would not match rows that show each warehouse's balance
-	if len(warehouse_balances) > 1 and not running_balance:
+	if not shows_opening_row(filters, warehouse_balances, running_balance):
 		opening_row = None
 
 	data = []
@@ -278,12 +276,17 @@ def get_sle_conditions(filters):
 	return "and {}".format(" and ".join(conditions)) if conditions else ""
 
 
-def get_opening_balance(item_code, warehouse, from_date, from_time="00:00:00", company=None, warehouse_balances=None):
-	"""warehouse_balances, if given, is filled with each warehouse's opening (qty, value)"""
-	if not (item_code and from_date):
+def get_opening_balance(item_code, warehouse, before, company=None, warehouse_balances=None):
+	"""The balance before the given date or datetime.
+	warehouse_balances, if given, is filled with each warehouse's opening (qty, value)"""
+	if not (item_code and before):
 		return frappe._dict()
 
 	from erpnext.stock.stock_ledger import get_previous_sle
+
+	# get_previous_sle includes entries posted at that time, which the report lists as rows
+	opening_dt = get_datetime(before)
+	opening_dt -= opening_dt.resolution
 
 	row = frappe._dict({
 		"item_code": item_code,
@@ -297,8 +300,8 @@ def get_opening_balance(item_code, warehouse, from_date, from_time="00:00:00", c
 		last_entry = get_previous_sle({
 			"item_code": item_code,
 			"warehouse": stock_warehouse,
-			"posting_date": from_date,
-			"posting_time": from_time,
+			"posting_date": opening_dt.date(),
+			"posting_time": opening_dt.time(),
 		})
 		qty, value = flt(last_entry.get("qty_after_transaction")), flt(last_entry.get("stock_value"))
 		row.qty_after_transaction += qty
@@ -353,6 +356,16 @@ def needs_running_balance(filters, sl_entries, opening_warehouses):
 	return len(set(opening_warehouses) | {sle.warehouse for sle in sl_entries}) > 1
 
 
+def shows_opening_row(filters, opening_warehouses, running_balance):
+	"""Whether one opening above the rows matches their balances"""
+	# other groupings split the rows, and Item-Warehouse groups have openings of their own
+	if filters.get("group_by") and filters.group_by != "Group by Item":
+		return False
+
+	# a total opening of several warehouses doesn't match rows that show each warehouse's balance
+	return len(opening_warehouses) <= 1 or running_balance
+
+
 def set_running_balance(sle, warehouse_balances):
 	warehouse_balances[sle.warehouse] = (flt(sle.qty_after_transaction), flt(sle.stock_value))
 
@@ -384,9 +397,7 @@ def get_grouped_data(filters, data, item_details, show_amounts=True):
 
 		group_header = frappe._dict({})
 		if "item_code" in grouped_by and "warehouse" in grouped_by and filters.from_date:
-			opening_dt = frappe.utils.get_datetime(group_object.rows[0].date)
-			opening_dt -= opening_dt.resolution
-			group_header = get_opening_balance(group_object.item_code, group_object.warehouse, opening_dt.date(), opening_dt.time())
+			group_header = get_opening_balance(group_object.item_code, group_object.warehouse, group_object.rows[0].date)
 
 			item_detail = item_details.get(group_object.item_code) or frappe._dict()
 			alt_uom_size = get_alt_uom_size(item_detail, filters)
