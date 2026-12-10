@@ -243,18 +243,17 @@ class TestStockLedgerReport(FrappeTestCase):
 		headers = get_group_headers(get_rows(item_code=None, warehouse=GROUP, group_by="Group by Warehouse"))
 		self.assertEqual({d.qty_after_transaction for d in headers}, {None})
 
-	def test_no_opening_in_other_groups(self):
-		# an opening without a party or voucher would be a group of its own
-		for group_by in ("Group by Party", "Group by Voucher"):
-			with self.subTest(group_by=group_by):
-				data = get_rows(warehouse=WAREHOUSE, group_by=group_by)
-				self.assertNotIn("Opening", [d.voucher_type for d in flatten(data)])
-
-	def test_no_opening_with_entries_left_out(self):
-		# the opening and the balances after it wouldn't add up, even in one warehouse
-		for group_by in (None, "Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
-			with self.subTest(group_by=group_by):
-				data = get_rows(warehouse=WAREHOUSE, group_by=group_by, party_type="Supplier", party="_Test Supplier")
+	def test_no_opening(self):
+		party = {"party_type": "Supplier", "party": "_Test Supplier"}
+		for filters in (
+			# an opening without a party or voucher would be a group of its own
+			{"group_by": "Group by Party"},
+			{"group_by": "Group by Voucher"},
+			# with entries left out, the opening and the balances after it wouldn't add up, even in one warehouse
+			*({"group_by": group_by, **party} for group_by in (None, "Group by Item", "Group by Item-Warehouse", "Group by Warehouse")),
+		):
+			with self.subTest(filters=filters):
+				data = get_rows(warehouse=WAREHOUSE, **filters)
 				self.assertNotIn("Opening", [d.voucher_type for d in flatten(data)])
 
 	def test_items_without_entries(self):
@@ -275,27 +274,23 @@ class TestStockLedgerReport(FrappeTestCase):
 		self.assertIn(ITEM, groups)
 		self.assertNotIn(emptied, groups)
 
-		# one item shows its opening even without stock, grouped or not
-		self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in get_rows(item_code=emptied)], [("Opening", 0)])
-		for group_by in ("Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
-			with self.subTest(group_by=group_by):
-				headers = get_group_headers(get_rows(item_code=emptied, group_by=group_by))
-				self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in headers], [("Opening", 0)])
+		headers = get_group_headers(get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item-Warehouse",
+			show_items_without_entries=1))
+		self.assertIn((still, WAREHOUSE, 6), [(d.item_code, d.warehouse, d.qty_after_transaction) for d in headers])
 
 		# off by default
 		data = get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item")
 		self.assertNotIn(still, [d.group_value for d in data])
 
-		headers = get_group_headers(get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item-Warehouse",
-			show_items_without_entries=1))
-		self.assertIn((still, WAREHOUSE, 6), [(d.item_code, d.warehouse, d.qty_after_transaction) for d in headers])
-
-		# one item lists all its stock, also without the option and without entries in the period
+		# one item shows all its openings without the option, also at 0, grouped or not
+		self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in get_rows(item_code=emptied)], [("Opening", 0)])
 		for group_by in ("Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
 			with self.subTest(group_by=group_by):
-				headers = get_group_headers(get_rows(item_code=still, group_by=group_by))
-				self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in headers], [("Opening", 6)])
+				for item_code, qty in ((still, 6), (emptied, 0)):
+					headers = get_group_headers(get_rows(item_code=item_code, group_by=group_by))
+					self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in headers], [("Opening", qty)])
 
+		# including warehouses without entries
 		headers = get_group_headers(get_rows(group_by="Group by Warehouse"))
 		self.assertIn(("_Test Warehouse - _TC", 1), [(d.warehouse, d.qty_after_transaction) for d in headers])
 

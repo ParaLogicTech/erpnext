@@ -32,10 +32,10 @@ def execute(filters=None):
 	sl_entries = get_stock_ledger_entries(filters, items)
 	item_details = get_item_details(items, sl_entries, include_uom)
 
-	# one item's report lists all its stock, even without a balance, as the row above its entries does without grouping
+	# a template's variants are several items; one item's openings all show, also at 0 and grouped
 	one_item = bool(items and len(items) == 1)
 	show_without_entries = filters.get("show_items_without_entries") or one_item
-	opening_items = get_opening_items(filters, items, sl_entries, show_without_entries)
+	opening_items = get_opening_items(filters, items, sl_entries, one_item, show_without_entries)
 	opening_entries = get_opening_entries(filters, opening_items)
 	warehouse_balances = get_warehouse_balances(opening_items, opening_entries, sl_entries)
 	running_balance_items = get_running_balance_items(filters, warehouse_balances)
@@ -310,7 +310,7 @@ def get_sle_conditions(filters):
 	return "and {}".format(" and ".join(conditions)) if conditions else ""
 
 
-def get_opening_items(filters, items, sl_entries, show_without_entries):
+def get_opening_items(filters, items, sl_entries, one_item, show_without_entries):
 	"""The items whose openings the report shows, in the row above the entries or in group headers,
 	or None for every item with entries before From Date"""
 	# with entries left out in between, an opening and the balances after it wouldn't add up,
@@ -325,8 +325,8 @@ def get_opening_items(filters, items, sl_entries, show_without_entries):
 
 		return {sle.item_code for sle in sl_entries}
 
-	# a single item's list, or its warehouses (a template's variants are several items)
-	if group_by in (None, "", "Group by Warehouse") and items and len(items) == 1:
+	# one item's list, or its warehouses
+	if group_by in (None, "", "Group by Warehouse") and one_item:
 		return set(items)
 
 	return set()
@@ -467,11 +467,12 @@ def get_opening_row(item_code, warehouses, opening_entries):
 	return row
 
 
-def set_running_balance(sle, warehouse_balances):
-	warehouse_balances[sle.warehouse] = (flt(sle.qty_after_transaction), flt(sle.stock_value))
+def set_running_balance(sle, balances):
+	"""balances: the (qty, value) of each of the item's warehouses, updated with the entry's"""
+	balances[sle.warehouse] = (flt(sle.qty_after_transaction), flt(sle.stock_value))
 
-	sle.qty_after_transaction = sum(qty for qty, _value in warehouse_balances.values())
-	sle.stock_value = sum(value for _qty, value in warehouse_balances.values())
+	sle.qty_after_transaction = sum(qty for qty, _value in balances.values())
+	sle.stock_value = sum(value for _qty, value in balances.values())
 	# without stock, the rate stays the entry's own, as in its warehouse's ledger
 	if sle.qty_after_transaction:
 		sle.valuation_rate = sle.stock_value / sle.qty_after_transaction
