@@ -77,11 +77,12 @@ def get_stock_ledger_data(report_filters, conditions):
 	if match_conditions := get_report_match_conditions("Stock Ledger Entry"):
 		having = f"having sum(case when {match_conditions} then 0 else 1 end) = 0"
 
+	# Grouped in the voucher index's column order, so the database can read the index instead of sorting
 	return frappe.db.sql(f"""
 		select name, voucher_type, voucher_no, sum(stock_value_difference) as stock_value, posting_date, posting_time
 		from `tabStock Ledger Entry`
 		{get_where(conditions)}
-		group by voucher_type, voucher_no
+		group by voucher_no, voucher_type
 		{having}
 		order by posting_date, posting_time
 	""", values, as_dict=1)
@@ -106,7 +107,7 @@ def get_gl_data(report_filters, conditions):
 			{visible} as visible
 		from `tabGL Entry`
 		{get_where([*conditions, "account in %(stock_accounts)s"])}
-		group by voucher_type, voucher_no
+		group by voucher_no, voucher_type
 	""", {**report_filters, "stock_accounts": stock_accounts}, as_dict=1)
 
 	voucher_wise_gl_data = {}
