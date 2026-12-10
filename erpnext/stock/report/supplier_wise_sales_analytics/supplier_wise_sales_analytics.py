@@ -5,43 +5,66 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import get_report_match_conditions, has_valuation_read_permission
 
 
 def execute(filters=None):
-	columns = get_columns(filters)
+	# Amounts are the stock value (cost) of the goods going out
+	show_amounts = has_valuation_read_permission()
+	columns = get_columns(show_amounts)
 	consumed_details = get_consumed_details(filters)
 	supplier_details = get_suppliers_details(filters)
 	material_transfer_vouchers = get_material_transfer_vouchers()
 	data = []
 
 	for item_code, suppliers in supplier_details.items():
-		consumed_qty = delivered_qty = 0.0
+		consumed_qty = consumed_amount = delivered_qty = delivered_amount = 0.0
+		total_qty = total_amount = 0.0
 		if consumed_details.get(item_code):
 			for cd in consumed_details.get(item_code):
 
 				if (cd.voucher_no not in material_transfer_vouchers):
 					if cd.voucher_type in ["Delivery Note", "Sales Invoice"]:
 						delivered_qty += abs(flt(cd.actual_qty))
+						delivered_amount += abs(flt(cd.stock_value_difference))
 					elif cd.voucher_type != "Delivery Note":
 						consumed_qty += abs(flt(cd.actual_qty))
+						consumed_amount += abs(flt(cd.stock_value_difference))
 
-			if consumed_qty or delivered_qty:
-				row = [cd.item_code, cd.item_name, cd.description, cd.stock_uom,
-					consumed_qty, delivered_qty, consumed_qty + delivered_qty, ",".join(list(set(suppliers)))]
+			if consumed_qty or consumed_amount or delivered_qty or delivered_amount:
+				total_qty += delivered_qty + consumed_qty
+				total_amount += delivered_amount + consumed_amount
+
+				row = [cd.item_code, cd.item_name, cd.description, cd.stock_uom]
+				for qty, amount in (
+					(consumed_qty, consumed_amount),
+					(delivered_qty, delivered_amount),
+					(total_qty, total_amount),
+				):
+					row.append(qty)
+					if show_amounts:
+						row.append(amount)
+
+				row.append(",".join(list(set(suppliers))))
 				data.append(row)
 
 	return columns, data
 
 
-def get_columns(filters):
-	"""return columns based on filters"""
-
+def get_columns(show_amounts):
 	columns = [_("Item") + ":Link/Item:100"] + [_("Item Name") + "::100"] + \
-	[_("Description") + "::150"] + [_("UOM") + ":Link/UOM:90"] + \
-	[_("Consumed Qty") + ":Float:110"] + [_("Delivered Qty") + ":Float:110"] + [_("Total Qty") + ":Float:110"] + \
-	[_("Supplier(s)") + "::250"]
+	[_("Description") + "::150"] + [_("UOM") + ":Link/UOM:90"]
 
+	for qty_label, amount_label in (
+		(_("Consumed Qty"), _("Consumed Amount")),
+		(_("Delivered Qty"), _("Delivered Amount")),
+		(_("Total Qty"), _("Total Amount")),
+	):
+		columns.append(qty_label + ":Float:110")
+		if show_amounts:
+			columns.append(amount_label + ":Currency:130")
+
+	columns.append(_("Supplier(s)") + "::250")
 	return columns
 
 
@@ -62,7 +85,8 @@ def get_consumed_details(filters):
 	consumed_details = {}
 
 	for d in frappe.db.sql("""select sle.item_code, i.item_name, i.description,
-		i.stock_uom, sle.actual_qty, sle.voucher_no, sle.voucher_type
+		i.stock_uom, sle.actual_qty, sle.stock_value_difference,
+		sle.voucher_no, sle.voucher_type
 		from `tabStock Ledger Entry` sle, `tabItem` i
 		where sle.item_code=i.name and sle.actual_qty < 0 %s""" % conditions, values, as_dict=1):
 			consumed_details.setdefault(d.item_code, []).append(d)

@@ -25,6 +25,18 @@ class TestSupplierWiseSalesAnalytics(FrappeTestCase):
 		make_restricted_user(self, ["Stock User"], "Company", "_Test Company 1")
 		self.assertEqual(get_row(), (3, {"_Test Supplier 1"}))
 
+	def test_valuation_permission(self):
+		make_item(ITEM, {"is_stock_item": 1})
+		make_purchase_and_consumption("_Test Company", "_Test Supplier", 2)
+		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "Accounts Manager")
+
+		# Amounts are stock value: only the role Stock Settings names sees them
+		make_restricted_user(self, ["Stock User"])
+		self.assertNotIn("Consumed Amount", get_column_labels())
+
+		make_restricted_user(self, ["Stock User", "Accounts Manager"])
+		self.assertIn("Consumed Amount", get_column_labels())
+
 
 def make_purchase_and_consumption(company, supplier, consumed_qty):
 	receipt = insert_record("Purchase Receipt", company=company, supplier=supplier, docstatus=1)
@@ -54,4 +66,11 @@ def get_row():
 	data = execute({"from_date": "2045-06-01", "to_date": "2045-06-30"})[1]
 	row = next(d for d in data if d[0] == ITEM)
 	# Consumed quantity and suppliers
-	return row[4], set(row[7].split(","))
+	return row[4], set(row[-1].split(","))
+
+
+def get_column_labels():
+	columns, data = execute({"from_date": "2045-06-01", "to_date": "2045-06-30"})
+	row = next(d for d in data if d[0] == ITEM)
+	assert len(row) == len(columns)
+	return [c.split(":")[0] for c in columns]
