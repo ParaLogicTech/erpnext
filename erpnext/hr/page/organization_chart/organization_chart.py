@@ -12,7 +12,7 @@ def get_children(parent: str | None = None, company: str | None = None, exclude_
 	if company and company != "All Companies":
 		filters.append(["company", "=", company])
 
-	if parent and company and parent != company:
+	if parent and parent != company:
 		filters.append(["reports_to", "=", parent])
 	else:
 		filters.append(["reports_to", "=", ""])

@@ -298,6 +298,133 @@ def create_sales_orders():
 		currency="EUR")
 
 
+class TestAnalyticsPeriods(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.customer = "_Test Analytics Customer"
+		if not frappe.db.exists("Customer", cls.customer):
+			frappe.get_doc({
+				"doctype": "Customer",
+				"customer_name": cls.customer,
+				"customer_group": "_Test Customer Group",
+				"territory": "_Test Territory",
+			}).insert()
+
+	def setUp(self):
+		frappe.db.savepoint("analytics_periods")
+		self.addCleanup(frappe.db.rollback, save_point="analytics_periods")
+
+	def get_report(self, **filters):
+		filters = frappe._dict({
+			"doctype": "Sales Order",
+			"range": "Monthly",
+			"tree_type": "Customer",
+			"company": "_Test Company",
+			"customer": self.customer,
+			"value_field": "Net Amount",
+			**filters,
+		})
+		columns, data, _message, _chart = execute(filters)
+		return columns, {d["entity"]: d for d in data}
+
+	def make_order(self, transaction_date, rate=100, **kwargs):
+		kwargs.setdefault("qty", 1)
+		return make_sales_order(customer=self.customer, transaction_date=transaction_date, rate=rate, **kwargs)
+
+	def test_quarterly_from_mid_quarter(self):
+		self.make_order("2019-02-20", rate=100)
+		self.make_order("2019-04-10", rate=200)
+		self.make_order("2019-06-05", rate=400)
+
+		columns, data = self.get_report(range="Quarterly", from_date="2019-02-15", to_date="2019-06-30")
+
+		period_columns = [c["fieldname"] for c in columns if c.get("period_column")]
+		self.assertEqual(period_columns, ["quarter_1_2019", "quarter_2_2019"])
+
+		row = data[self.customer]
+		self.assertEqual(row["quarter_1_2019"], 100)
+		self.assertEqual(row["quarter_2_2019"], 600)
+		self.assertEqual(row["total"], 700)
+
+	def test_weekly_periods(self):
+		# 2018-12-31 is the Monday of ISO week 1 of 2019
+		self.make_order("2019-01-02", rate=100)
+		self.make_order("2019-01-06", rate=50)
+		self.make_order("2019-01-07", rate=200)
+
+		columns, data = self.get_report(range="Weekly", from_date="2019-01-02", to_date="2019-01-13")
+
+		period_columns = [c["fieldname"] for c in columns if c.get("period_column")]
+		self.assertEqual(period_columns, ["week_1_2019", "week_2_2019"])
+		self.assertEqual(data[self.customer]["week_1_2019"], 150)
+		self.assertEqual(data[self.customer]["week_2_2019"], 200)
+
+	def test_yearly_periods(self):
+		self.make_order("2019-03-01", rate=100)
+		self.make_order("2020-03-01", rate=200)
+
+		columns, data = self.get_report(range="Yearly", from_date="2019-02-01", to_date="2020-12-31")
+
+		period_columns = [c["fieldname"] for c in columns if c.get("period_column")]
+		self.assertEqual(period_columns, ["_test_fiscal_year_2019", "_test_fiscal_year_2020"])
+		self.assertEqual(data[self.customer]["_test_fiscal_year_2019"], 100)
+		self.assertEqual(data[self.customer]["_test_fiscal_year_2020"], 200)
+
+	def test_sales_person_split_and_rollup(self):
+		so = self.make_order("2019-05-10", rate=1000, do_not_save=1)
+		so.append("sales_team", {"sales_person": "_Test Sales Person 1", "allocated_percentage": 60})
+		so.append("sales_team", {"sales_person": "_Test Sales Person 2", "allocated_percentage": 40})
+		so.insert()
+		so.submit()
+
+		_columns, data = self.get_report(tree_type="Sales Person", from_date="2019-05-01", to_date="2019-05-31")
+
+		self.assertEqual(data["_Test Sales Person 1"]["total"], 600)
+		self.assertEqual(data["_Test Sales Person 2"]["total"], 400)
+		self.assertEqual(data["Sales Team"]["total"], 1000)
+		self.assertEqual(data["Sales Team"]["indent"], data["_Test Sales Person 1"]["indent"] - 1)
+
+		# filtering on a sales person counts only their share
+		_columns, data = self.get_report(sales_person="_Test Sales Person 2", from_date="2019-05-01", to_date="2019-05-31")
+		self.assertEqual(data[self.customer]["total"], 400)
+
+	def test_item_group_rollup_and_filter(self):
+		self.make_order("2019-05-10", rate=100)
+		self.make_order("2019-05-11", rate=300, item_code="_Test Item Inherit Group Item Tax Template 2")
+
+		_columns, data = self.get_report(tree_type="Item Group", from_date="2019-05-01", to_date="2019-05-31")
+		self.assertEqual(data["_Test Item Group"]["total"], 100)
+		self.assertEqual(data["_Test Item Group Tax Child Override"]["total"], 300)
+		self.assertEqual(data["_Test Item Group Tax Parent"]["total"], 300)
+		self.assertEqual(data["All Item Groups"]["total"], 400)
+
+		# a group filter includes its subgroups
+		_columns, data = self.get_report(item_group="_Test Item Group Tax Parent", from_date="2019-05-01", to_date="2019-05-31")
+		self.assertEqual(data[self.customer]["total"], 300)
+
+	def test_item_tree_and_quantity(self):
+		self.make_order("2019-05-10", qty=1)
+		self.make_order("2019-05-12", qty=3)
+
+		columns, data = self.get_report(
+			tree_type="Item", value_field="Stock Qty", from_date="2019-05-01", to_date="2019-05-31",
+		)
+		self.assertIn("entity_name", [c["fieldname"] for c in columns])
+		self.assertEqual(data["_Test Item"]["total"], 4)
+		self.assertEqual(data["_Test Item"]["entity_name"], frappe.db.get_value("Item", "_Test Item", "item_name"))
+
+	def test_unsubmitted_orders_are_ignored(self):
+		self.make_order("2019-05-10", rate=100)
+		self.make_order("2019-05-11", rate=500, do_not_submit=1)
+
+		_columns, data = self.get_report(from_date="2019-05-01", to_date="2019-05-31")
+		self.assertEqual(data[self.customer]["total"], 100)
+
+	def test_invalid_document_type(self):
+		self.assertRaises(frappe.ValidationError, self.get_report, doctype="Journal Entry", from_date="2019-05-01", to_date="2019-05-31")
+
+
 def get_total(filters):
 	data = execute(filters)[1]
 	return next(row["total"] for row in data if row["entity"] == "'Total'")

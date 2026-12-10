@@ -424,8 +424,11 @@ class Analytics:
 			"Yearly": 12,
 		}.get(self.filters.range, 1)
 
-		if self.filters.range in ["Monthly", "Quarterly"]:
+		if self.filters.range == "Monthly":
 			from_date = from_date.replace(day=1)
+		elif self.filters.range == "Quarterly":
+			# periods follow calendar quarters, as get_period labels them
+			from_date = from_date.replace(month=((from_date.month - 1) // 3) * 3 + 1, day=1)
 		elif self.filters.range == "Yearly":
 			from_date = get_fiscal_year(from_date)[1]
 		else:

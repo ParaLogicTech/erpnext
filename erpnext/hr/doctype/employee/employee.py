@@ -510,6 +510,8 @@ def get_company_standard_hours(company, date, standard_hours_field, non_standard
 @frappe.whitelist()
 def create_user(employee: str, user: str | None = None, email: str | None = None):
 	emp = frappe.get_doc("Employee", employee)
+	# the form links the new user to the employee
+	emp.check_permission("write")
 
 	employee_name = emp.employee_name.split(" ")
 	middle_name = last_name = ""

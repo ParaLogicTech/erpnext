@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, getdate
 
-from erpnext.permissions import get_report_match_conditions
+from erpnext.permissions import check_valuation_read_permission, get_report_match_conditions
 
 
 class LCCostingReport:
@@ -124,4 +124,5 @@ class LCCostingReport:
 
 
 def execute(filters=None):
+	check_valuation_read_permission()
 	return LCCostingReport(filters).run()

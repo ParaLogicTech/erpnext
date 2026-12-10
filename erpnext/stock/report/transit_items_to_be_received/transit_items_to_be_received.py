@@ -90,12 +90,7 @@ class GoodsInTransitTracker:
 			if isinstance(self.filters.project, str):
 				self.filters.project = [self.filters.project]
 
-			if frappe.get_meta(self.filters.doctype + " Item").has_field("project") and frappe.get_meta(self.filters.doctype).has_field("project"):
-				conditions.append("(i.project in %(project)s or ((i.project IS NULL or i.project = '') and o.project in %(project)s))")
-			elif frappe.get_meta(self.filters.doctype + " Item").has_field("project"):
-				conditions.append("i.project in %(project)s")
-			elif frappe.get_meta(self.filters.doctype).has_field("project"):
-				conditions.append("o.project in %(project)s")
+			conditions.append("(i.project in %(project)s or ((i.project IS NULL or i.project = '') and o.project in %(project)s))")
 
 		if self.filters.get("from_warehouse"):
 			lft, rgt = frappe.db.get_value("Warehouse", self.filters.from_warehouse, ["lft", "rgt"])
@@ -129,6 +124,7 @@ class GoodsInTransitTracker:
 			d["delay_days"] = max((today_date - getdate(d["posting_date"])).days, 0)
 
 			d["disable_item_formatter"] = cint(self.show_item_name)
+			d.project = d.item_project or d.parent_project
 
 			if d.get("project"):
 				self.has_project = True
