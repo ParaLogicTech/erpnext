@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+from unittest.mock import patch
 
 import frappe
 import frappe.utils
@@ -170,7 +171,9 @@ class TestEmployeeRecord(FrappeTestCase):
 
 		# moving the employee to another user moves the permissions
 		old_user = employee.user_id
-		frappe.get_doc({"doctype": "User", "email": "test_employee_new_user@example.com", "first_name": "New"}).insert()
+		frappe.get_doc({
+			"doctype": "User", "email": "test_employee_new_user@example.com", "first_name": "New", "send_welcome_email": 0,
+		}).insert()
 		employee.user_id = "test_employee_new_user@example.com"
 		employee.save()
 		self.assertFalse(permissions(old_user) & {("Employee", employee.name), ("Branch", "_Test Branch")})
@@ -180,7 +183,10 @@ class TestEmployeeRecord(FrappeTestCase):
 		from erpnext.hr.doctype.employee.employee import create_user
 
 		employee = self.new_employee(first_name="_Test", middle_name="Middle", last_name="Long Last").insert()
-		user = frappe.get_doc("User", create_user(employee.name, email="test_employee_created@example.com"))
+		# sending the welcome email commits, which would end the test's savepoint
+		with patch("frappe.core.doctype.user.user.User.send_welcome_mail_to_user") as send_welcome_mail:
+			user = frappe.get_doc("User", create_user(employee.name, email="test_employee_created@example.com"))
+		send_welcome_mail.assert_called_once()
 		self.assertEqual((user.email, user.first_name, user.middle_name, user.last_name, str(user.birth_date)),
 			("test_employee_created@example.com", "_Test", "Middle", "Long Last", "1990-05-01"))
 
