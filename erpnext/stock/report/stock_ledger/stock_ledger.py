@@ -5,7 +5,7 @@ import frappe
 from frappe import _, scrub
 from frappe.desk.query_report import group_report_data
 from frappe.desk.reportview import build_match_conditions
-from frappe.utils import cint, flt, get_datetime
+from frappe.utils import cint, flt
 
 from erpnext.accounts.party import set_party_name_in_list
 from erpnext.permissions import has_valuation_read_permission
@@ -14,8 +14,12 @@ from erpnext.stock.utils import update_included_uom_in_dict_report
 
 # filters that leave out some of an item's entries
 partial_entry_filters = ["voucher_no", "batch_no", "packing_slip", "project", "party_type", "party", "serial_no"]
-# groupings whose rows aren't a single item's full sequence across warehouses
-per_warehouse_or_partial_groups = ["Group by Item-Warehouse", "Group by Warehouse", "Group by Party", "Group by Voucher"]
+# the fields of the groups that open with a balance
+opening_group_fields = {
+	"Group by Item": ("item_code",),
+	"Group by Item-Warehouse": ("item_code", "warehouse"),
+	"Group by Warehouse": ("warehouse",),
+}
 
 
 def execute(filters=None):
@@ -27,28 +31,29 @@ def execute(filters=None):
 	items = get_items_for_stock_report(filters)
 	sl_entries = get_stock_ledger_entries(filters, items)
 	item_details = get_item_details(items, sl_entries, include_uom)
-	warehouse_balances = {}
-	opening_row = get_opening_balance(filters.item_code, filters.warehouse, filters.from_date, company=filters.company,
-		warehouse_balances=warehouse_balances)
-	running_balance = needs_running_balance(filters, sl_entries, warehouse_balances)
-	if not shows_opening_row(filters, warehouse_balances, running_balance):
-		opening_row = None
+
+	# one item's report lists all its stock, even without a balance, as the row above its entries does without grouping
+	one_item = bool(items and len(items) == 1)
+	show_without_entries = filters.get("show_items_without_entries") or one_item
+	opening_items = get_opening_items(filters, items, sl_entries, show_without_entries)
+	opening_entries = get_opening_entries(filters, opening_items)
+	warehouse_balances = get_warehouse_balances(opening_items, opening_entries, sl_entries)
+	running_balance_items = get_running_balance_items(filters, warehouse_balances)
+
+	# items without entries in the period aren't in the item details yet
+	items_without_details = list({item_code for item_code, _warehouse in opening_entries} - set(item_details))
+	if items_without_details:
+		item_details.update(get_item_details(items_without_details, include_uom=include_uom))
+
+	openings = get_openings(filters, opening_entries, warehouse_balances)
+	for opening in openings.values():
+		set_opening_details(opening, item_details.get(opening.item_code), filters, show_amounts, show_item_name)
 
 	data = []
 	conversion_factors = []
-	if opening_row:
-		item_detail = item_details.get(opening_row.item_code) or frappe._dict()
-		alt_uom_size = get_alt_uom_size(item_detail, filters)
-		set_opening_in_contents_qty(opening_row, alt_uom_size)
-		if not show_amounts:
-			remove_opening_amounts(opening_row)
-		data.append(opening_row)
-		if include_uom:
-			conversion_factors.append(flt(item_detail.conversion_factor) * alt_uom_size)
-
 	for sle in sl_entries:
-		if running_balance:
-			set_running_balance(sle, warehouse_balances)
+		if sle.item_code in running_balance_items:
+			set_running_balance(sle, warehouse_balances[sle.item_code])
 
 		item_detail = item_details[sle.item_code]
 		alt_uom_size = get_alt_uom_size(item_detail, filters)
@@ -56,15 +61,10 @@ def execute(filters=None):
 		row = frappe._dict({
 			"date": sle.date,
 			"item_code": sle.item_code,
-			"item_name": item_detail.item_name,
-			"disable_item_formatter": cint(show_item_name),
-			"item_group": item_detail.item_group,
-			"brand": item_detail.brand,
-			"description": item_detail.description,
+			**get_item_fields(item_detail, filters, show_item_name),
 			"warehouse": sle.warehouse,
 			"party_type": sle.party_type,
 			"party": sle.party,
-			"uom": item_detail.alt_uom or item_detail.stock_uom if filters.qty_field == "Contents Qty" else item_detail.stock_uom,
 			"actual_qty": sle.actual_qty * alt_uom_size,
 			"qty_after_transaction": sle.qty_after_transaction * alt_uom_size,
 			"batch_qty_after_transaction": sle.batch_qty_after_transaction * alt_uom_size,
@@ -80,6 +80,8 @@ def execute(filters=None):
 
 		if row.get("packing_slip"):
 			filters.has_packing_slip = True
+		if row.get("serial_no"):
+			filters.has_serial_no = True
 
 		if show_amounts:
 			row.update({
@@ -105,9 +107,17 @@ def execute(filters=None):
 	columns = get_columns(filters, item_details, show_amounts, show_item_name)
 	update_included_uom_in_dict_report(columns, data, include_uom, conversion_factors)
 
+	# grouped, the openings go in the group headers
+	if openings.get(()):
+		openings[()]._bold = True
+		data.insert(0, openings[()])
+
+	if show_without_entries:
+		data += get_rows_without_entries(filters, data, openings, include_without_balance=one_item)
+
 	set_party_name_in_list(data)
 
-	data = get_grouped_data(filters, data, item_details, show_amounts)
+	data = get_grouped_data(filters, data, openings)
 
 	skip_total_row = False if filters.get("voucher_no") else True
 
@@ -150,7 +160,7 @@ def get_columns(filters, item_details, show_amounts=True, show_item_name=True):
 	columns += [
 		{"label": _("Party Type"), "fieldname": "party_type", "fieldtype": "Data", "width": 70, "hide_if_filtered": 1},
 		{"label": _("Party"), "fieldname": "party", "fieldtype": "Dynamic Link", "options": "party_type", "width": 150, "hide_if_filtered": 1},
-		{"label": _("Serial #"), "fieldname": "serial_no", "fieldtype": "Link", "options": "Serial No", "width": 100},
+		{"label": _("Serial #"), "fieldname": "serial_no", "fieldtype": "Link", "options": "Serial No", "width": 100, "is_serial_no": 1},
 		{"label": _("Project"), "fieldname": "project", "fieldtype": "Link", "options": "Project", "width": 100, "hide_if_filtered": 1},
 		{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group", "width": 100, "hide_if_filtered": 1, "filter_fieldname": "item_code"},
 		{"label": _("Brand"), "fieldname": "brand", "fieldtype": "Link", "options": "Brand", "width": 100, "hide_if_filtered": 1, "filter_fieldname": "item_code"},
@@ -164,6 +174,9 @@ def get_columns(filters, item_details, show_amounts=True, show_item_name=True):
 	if not filters.has_packing_slip:
 		columns = [c for c in columns if not c.get("is_packing_slip")]
 
+	if not filters.has_serial_no:
+		columns = [c for c in columns if not c.get("is_serial_no")]
+
 	if not show_item_name:
 		columns = [c for c in columns if c.get("fieldname") != "item_name"]
 
@@ -174,14 +187,35 @@ def get_alt_uom_size(item_detail, filters):
 	return item_detail.alt_uom_size if filters.qty_field == "Contents Qty" and item_detail.alt_uom else 1.0
 
 
-def set_opening_in_contents_qty(row, alt_uom_size):
+def get_item_fields(item_detail, filters, show_item_name):
+	return {
+		"item_name": item_detail.item_name,
+		"disable_item_formatter": cint(show_item_name),
+		"item_group": item_detail.item_group,
+		"brand": item_detail.brand,
+		"description": item_detail.description,
+		"uom": item_detail.alt_uom or item_detail.stock_uom if filters.qty_field == "Contents Qty" else item_detail.stock_uom,
+	}
+
+
+def set_opening_details(row, item_detail, filters, show_amounts, show_item_name):
+	"""Adds the item's details to an opening, applies Contents Qty and Include UOM,
+	and leaves out its amounts without the valuation role"""
+	item_detail = item_detail or frappe._dict()
+	row.update(get_item_fields(item_detail, filters, show_item_name))
+
+	alt_uom_size = get_alt_uom_size(item_detail, filters)
 	row.qty_after_transaction *= alt_uom_size
 	row.valuation_rate /= alt_uom_size
 
+	conversion_factor = flt(item_detail.conversion_factor) * alt_uom_size
+	if filters.include_uom and conversion_factor:
+		row.qty_after_transaction_alt = row.qty_after_transaction / conversion_factor
+		row.valuation_rate_alt = row.valuation_rate * conversion_factor
 
-def remove_opening_amounts(row):
-	for f in ("stock_value", "valuation_rate", "valuation_rate_alt"):
-		row.pop(f, None)
+	if not show_amounts:
+		for f in ("stock_value", "valuation_rate", "valuation_rate_alt"):
+			row.pop(f, None)
 
 
 def get_stock_ledger_entries(filters, items):
@@ -276,57 +310,43 @@ def get_sle_conditions(filters):
 	return "and {}".format(" and ".join(conditions)) if conditions else ""
 
 
-def get_opening_balance(item_code, warehouse, before, company=None, warehouse_balances=None):
-	"""The balance before the given date or datetime.
-	warehouse_balances, if given, is filled with each warehouse's opening (qty, value)"""
-	if not (item_code and before):
-		return frappe._dict()
+def get_opening_items(filters, items, sl_entries, show_without_entries):
+	"""The items whose openings the report shows, in the row above the entries or in group headers,
+	or None for every item with entries before From Date"""
+	# with entries left out in between, an opening and the balances after it wouldn't add up,
+	# and neither would running totals
+	if any(filters.get(f) for f in partial_entry_filters):
+		return set()
 
-	from erpnext.stock.stock_ledger import get_previous_sle
+	group_by = filters.get("group_by")
+	if group_by in ("Group by Item", "Group by Item-Warehouse"):
+		if show_without_entries:
+			return set(items) if items is not None else None
 
-	# get_previous_sle includes entries posted at that time, which the report lists as rows
-	opening_dt = get_datetime(before)
-	opening_dt -= opening_dt.resolution
+		return {sle.item_code for sle in sl_entries}
 
-	row = frappe._dict({
-		"item_code": item_code,
-		"voucher_type": _("Opening"),
-		"qty_after_transaction": 0,
-		"stock_value": 0,
-	})
+	# a single item's list, or its warehouses (a template's variants are several items)
+	if group_by in (None, "", "Group by Warehouse") and items and len(items) == 1:
+		return set(items)
 
-	# a group warehouse, or no warehouse filter, opens with the total of the warehouses
-	for stock_warehouse in get_warehouses_with_entries(item_code, warehouse, company):
-		last_entry = get_previous_sle({
-			"item_code": item_code,
-			"warehouse": stock_warehouse,
-			"posting_date": opening_dt.date(),
-			"posting_time": opening_dt.time(),
-		})
-		qty, value = flt(last_entry.get("qty_after_transaction")), flt(last_entry.get("stock_value"))
-		row.qty_after_transaction += qty
-		row.stock_value += value
-		if warehouse_balances is not None:
-			warehouse_balances[stock_warehouse] = (qty, value)
-
-	row.valuation_rate = row.stock_value / row.qty_after_transaction if row.qty_after_transaction else 0
-	return row
+	return set()
 
 
-def get_warehouses_with_entries(item_code, warehouse=None, company=None):
+def get_opening_entries(filters, items):
+	"""The last entry before From Date of each item in each warehouse, by (item_code, warehouse).
+	items None is every item"""
+	if (items is not None and not items) or not filters.get("from_date"):
+		return {}
+
 	conditions = []
-	values = {"item_code": item_code, "company": company}
-	if warehouse:
-		warehouse_details = frappe.db.get_value("Warehouse", warehouse, ["lft", "rgt"], as_dict=1)
-		if not warehouse_details:
-			return []
-
-		conditions.append("exists(select wh.name from `tabWarehouse` wh"
-			" where wh.name = `tabStock Ledger Entry`.warehouse and wh.lft >= %(lft)s and wh.rgt <= %(rgt)s)")
-		values.update(warehouse_details)
-
-	if company:
-		conditions.append("`tabStock Ledger Entry`.company = %(company)s")
+	if items is not None:
+		conditions.append("item_code in %(items)s")
+	if filters.get("company"):
+		conditions.append("company = %(company)s")
+	if filters.get("warehouse"):
+		warehouse_condition = get_warehouse_condition(filters.get("warehouse"))
+		if warehouse_condition:
+			conditions.append(warehouse_condition)
 
 	# the warehouses the user may see, as for the report's rows
 	match_conditions = build_match_conditions("Stock Ledger Entry")
@@ -334,36 +354,117 @@ def get_warehouses_with_entries(item_code, warehouse=None, company=None):
 		conditions.append(match_conditions)
 
 	conditions_sql = "".join(" and " + c for c in conditions)
-	return frappe.db.sql_list(f"""
-		select distinct warehouse
-		from `tabStock Ledger Entry`
-		where item_code = %(item_code)s {conditions_sql}
-	""", values)
+	entries = frappe.db.sql(f"""
+		select item_code, warehouse, qty_after_transaction, stock_value, valuation_rate,
+			posting_date, posting_time, creation
+		from (
+			select item_code, warehouse, qty_after_transaction, stock_value, valuation_rate,
+				posting_date, posting_time, creation,
+				row_number() over (partition by item_code, warehouse
+					order by posting_date desc, posting_time desc, creation desc) as entry_rank
+			from `tabStock Ledger Entry`
+			where posting_date < %(from_date)s
+				and ifnull(is_cancelled, 'No') = 'No' and is_processed = 1 {conditions_sql}
+		) last_entries
+		where entry_rank = 1
+	""", {"items": list(items or []), "from_date": filters.from_date, "company": filters.get("company")}, as_dict=1)
+
+	return {(d.item_code, d.warehouse): d for d in entries}
 
 
-def needs_running_balance(filters, sl_entries, opening_warehouses):
-	"""Whether the balance columns show the total of several warehouses instead of each entry's own warehouse"""
-	if not filters.get("item_code"):
-		return False
+def get_warehouse_balances(items, opening_entries, sl_entries):
+	"""Each item's opening (qty, value) in each warehouse it has entries in, by item and warehouse.
+	items None is every item"""
+	balances = {item_code: {} for item_code in items or []}
+	for (item_code, warehouse), entry in opening_entries.items():
+		balances.setdefault(item_code, {})[warehouse] = (flt(entry.qty_after_transaction), flt(entry.stock_value))
 
-	if filters.get("group_by") in per_warehouse_or_partial_groups:
-		return False
+	for sle in sl_entries:
+		if items is None or sle.item_code in items:
+			balances.setdefault(sle.item_code, {}).setdefault(sle.warehouse, (0, 0))
 
-	# with only some of the item's entries, a running total would be wrong
-	if any(filters.get(f) for f in partial_entry_filters):
-		return False
-
-	return len(set(opening_warehouses) | {sle.warehouse for sle in sl_entries}) > 1
+	return balances
 
 
-def shows_opening_row(filters, opening_warehouses, running_balance):
-	"""Whether one opening above the rows matches their balances"""
-	# other groupings split the rows, and Item-Warehouse groups have openings of their own
-	if filters.get("group_by") and filters.group_by != "Group by Item":
-		return False
+def get_running_balance_items(filters, warehouse_balances):
+	"""The items whose balance columns show the total of their warehouses instead of each entry's own warehouse"""
+	# only where the rows of an item are listed together: one item, or a group by item
+	if filters.get("group_by") not in (None, "", "Group by Item"):
+		return set()
 
-	# a total opening of several warehouses doesn't match rows that show each warehouse's balance
-	return len(opening_warehouses) <= 1 or running_balance
+	return {item_code for item_code, balances in warehouse_balances.items() if len(balances) > 1}
+
+
+def get_openings(filters, opening_entries, warehouse_balances):
+	"""Opening rows by the values of the group they head: (item_code,), (item_code, warehouse) or (warehouse,),
+	or () for the row above the entries without grouping"""
+	group_by = filters.get("group_by")
+	openings = {}
+	for item_code, balances in warehouse_balances.items():
+		if group_by in ("Group by Item-Warehouse", "Group by Warehouse"):
+			for warehouse in balances:
+				key = (item_code, warehouse) if group_by == "Group by Item-Warehouse" else (warehouse,)
+				openings[key] = get_opening_row(item_code, [warehouse], opening_entries)
+
+		# an item's rows show the total of its warehouses (see get_running_balance_items), as its opening does
+		else:
+			key = (item_code,) if group_by else ()
+			openings[key] = get_opening_row(item_code, list(balances), opening_entries)
+
+	return openings
+
+
+def get_rows_without_entries(filters, data, openings, include_without_balance=False):
+	"""Placeholder rows for groups of stock without entries in the period, so that grouping lists them with only
+	their opening. Only stock with a balance, unless include_without_balance"""
+	fields = opening_group_fields.get(filters.get("group_by"))
+	if not fields:
+		return []
+
+	groups_with_entries = {tuple(d.get(f) for f in fields) for d in data}
+
+	rows = []
+	for key, opening in sorted(openings.items()):
+		if key in groups_with_entries:
+			continue
+
+		if not include_without_balance and not has_balance(opening):
+			continue
+
+		rows.append(frappe._dict({
+			**dict(zip(fields, key, strict=True)),
+			"item_code": opening.item_code,
+			"item_name": opening.item_name,
+			"_without_entries": 1,
+		}))
+
+	return rows
+
+
+def has_balance(opening):
+	return bool(flt(opening.qty_after_transaction, frappe.get_precision("Stock Ledger Entry", "qty_after_transaction")))
+
+
+def get_opening_row(item_code, warehouses, opening_entries):
+	last_entries = [opening_entries[item_code, w] for w in warehouses if (item_code, w) in opening_entries]
+	row = frappe._dict({
+		"item_code": item_code,
+		"warehouse": warehouses[0] if len(warehouses) == 1 else None,
+		"voucher_type": _("Opening"),
+		"qty_after_transaction": sum(flt(d.qty_after_transaction) for d in last_entries),
+		"stock_value": sum(flt(d.stock_value) for d in last_entries),
+	})
+
+	if row.qty_after_transaction:
+		row.valuation_rate = row.stock_value / row.qty_after_transaction
+	elif last_entries:
+		# without stock, the rate stays that of the latest entry, as in a warehouse's own ledger
+		latest_entry = max(last_entries, key=lambda d: (d.posting_date, d.posting_time, d.creation))
+		row.valuation_rate = flt(latest_entry.valuation_rate)
+	else:
+		row.valuation_rate = 0
+
+	return row
 
 
 def set_running_balance(sle, warehouse_balances):
@@ -371,10 +472,12 @@ def set_running_balance(sle, warehouse_balances):
 
 	sle.qty_after_transaction = sum(qty for qty, _value in warehouse_balances.values())
 	sle.stock_value = sum(value for _qty, value in warehouse_balances.values())
-	sle.valuation_rate = sle.stock_value / sle.qty_after_transaction if sle.qty_after_transaction else 0
+	# without stock, the rate stays the entry's own, as in its warehouse's ledger
+	if sle.qty_after_transaction:
+		sle.valuation_rate = sle.stock_value / sle.qty_after_transaction
 
 
-def get_grouped_data(filters, data, item_details, show_amounts=True):
+def get_grouped_data(filters, data, openings):
 	if not filters.get("group_by"):
 		return data
 
@@ -395,26 +498,16 @@ def get_grouped_data(filters, data, item_details, show_amounts=True):
 		if group_by_label in ["Item-Warehouse", "Party"] and len(grouped_by) < 2:
 			return
 
-		group_header = frappe._dict({})
-		if "item_code" in grouped_by and "warehouse" in grouped_by and filters.from_date:
-			group_header = get_opening_balance(group_object.item_code, group_object.warehouse, group_object.rows[0].date)
-
-			item_detail = item_details.get(group_object.item_code) or frappe._dict()
-			alt_uom_size = get_alt_uom_size(item_detail, filters)
-			set_opening_in_contents_qty(group_header, alt_uom_size)
-			conversion_factor = flt(item_detail.conversion_factor) * alt_uom_size
-			if filters.include_uom and conversion_factor:
-				group_header.qty_after_transaction_alt = group_header.qty_after_transaction / conversion_factor
-				group_header.valuation_rate_alt = group_header.valuation_rate * conversion_factor
-
-			if not show_amounts:
-				remove_opening_amounts(group_header)
+		group_header = openings.get(tuple(grouped_by.values())) or frappe._dict()
 
 		if "item_code" in grouped_by:
 			group_object.item_name = group_object.rows[0].get("item_name")
 
 		if "party" in grouped_by:
 			group_object.party_name = group_object.rows[0].get("party_name")
+
+		# placeholders of stock without entries only make the group
+		group_object.rows = [d for d in group_object.rows if not d.get("_without_entries")]
 
 		for f, g in grouped_by.items():
 			group_header[f] = g

@@ -151,6 +151,12 @@ frappe.query_reports["Stock Ledger"] = {
 			"default": "Group by Item-Warehouse",
 		},
 		{
+			"fieldname": "show_items_without_entries",
+			"label": __("Show Items Without Entries"),
+			"fieldtype": "Check",
+			"default": 0,
+		},
+		{
 			"fieldname": "show_amounts_in_print",
 			"label": __("Print with Amounts"),
 			"fieldtype": "Check",

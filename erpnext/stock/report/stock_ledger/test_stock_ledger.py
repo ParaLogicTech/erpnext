@@ -90,12 +90,21 @@ class TestStockLedgerReport(FrappeTestCase):
 
 		fieldnames = [c["fieldname"] for c in columns]
 		self.assertIn("stock_value", fieldnames)
-		for fieldname in ("batch_no", "packing_slip"):
+		for fieldname in ("batch_no", "packing_slip", "serial_no"):
 			self.assertNotIn(fieldname, fieldnames)
 
 		# a voucher's rows get a total
 		data, *_rest, skip_total_row = run_report(voucher_no=self.transfer.name)[1:]
 		self.assertEqual(([d.actual_qty for d in data], skip_total_row), ([-2, 2], False))
+
+	def test_serial_no_column(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		item_code = "_Test Serialized Item With Series"
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=1, rate=10, posting_date="2026-09-03")
+		columns, data = run_report(item_code=item_code)[:2]
+		self.assertIn("serial_no", [c["fieldname"] for c in columns])
+		self.assertTrue(data[-1].serial_no)
 
 	def test_without_valuation_role(self):
 		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "System Manager")
@@ -120,11 +129,22 @@ class TestStockLedgerReport(FrappeTestCase):
 
 	def test_opening_balance(self):
 		opening = get_rows(warehouse=WAREHOUSE)[0]
-		self.assertEqual((opening.voucher_type, opening.qty_after_transaction, opening.stock_value, opening.valuation_rate),
-			("Opening", 10, 500, 50))
+		self.assertEqual((opening.voucher_type, opening.warehouse, opening.qty_after_transaction, opening.stock_value,
+			opening.valuation_rate), ("Opening", WAREHOUSE, 10, 500, 50))
+		# with the item's details, as on its entries
+		self.assertEqual((opening.item_name, opening.item_group, opening.uom), (ITEM, "Products", "_Test UOM"))
 
 		# none without an item
 		self.assertNotEqual(get_rows(item_code=None, warehouse=WAREHOUSE)[0].voucher_type, "Opening")
+
+	def test_opening_of_the_company(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_stock_entry(item_code=ITEM, target="_Test Warehouse 2 - _TC1", qty=7, rate=10, posting_date="2026-08-15")
+
+		# stock of another company stays out
+		opening = get_rows()[0]
+		self.assertEqual((opening.voucher_type, opening.qty_after_transaction), ("Opening", 14))
 
 	def test_entry_at_start_of_period(self):
 		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -156,9 +176,29 @@ class TestStockLedgerReport(FrappeTestCase):
 		data = get_rows(warehouse=GROUP, qty_field="Contents Qty")
 		self.assertEqual((data[1].qty_after_transaction, flt(data[1].valuation_rate, 6)), (95, flt(1120 / 95, 6)))
 
-		# grouping by item keeps the item's whole sequence, after its opening
-		data = flatten(get_rows(warehouse=GROUP, group_by="Group by Item"))
-		self.assertEqual([d.qty_after_transaction for d in data if not d.get("_isGroupTotal")], [14, 19, 16, 14, 16])
+		# grouping by item keeps each item's whole sequence, with the opening in the header, also for several items
+		for item_code in (ITEM, None):
+			with self.subTest(item_code=item_code):
+				group = next(d for d in get_rows(item_code=item_code, warehouse=GROUP, group_by="Group by Item")
+					if d.group_value == ITEM)
+				header, *rows = group.rows
+				self.assertEqual((header.voucher_type, header.qty_after_transaction, header.item_name, header.uom),
+					("Opening", 14, ITEM, "_Test UOM"))
+				self.assertEqual([d.qty_after_transaction for d in rows], [19, 16, 14, 16])
+
+	def test_rate_without_stock(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		make_stock_entry(item_code=ITEM, source=WAREHOUSE, qty=10, posting_date="2026-09-20")
+		last_issue = make_stock_entry(item_code=ITEM, source=OTHER_WAREHOUSE, qty=6, posting_date="2026-09-20")
+		own_rate = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": last_issue.name}, "valuation_rate")
+		self.assertTrue(own_rate)
+
+		# the total reaches 0 and keeps the rate of the latest entry, in the rows and in the next opening
+		row = get_rows(warehouse=GROUP)[-1]
+		self.assertEqual((row.qty_after_transaction, row.valuation_rate), (0, own_rate))
+		opening = get_rows(warehouse=GROUP, from_date="2026-09-21", to_date="2026-10-31")[0]
+		self.assertEqual((opening.voucher_type, opening.qty_after_transaction, opening.valuation_rate), ("Opening", 0, own_rate))
 
 	def test_balance_of_each_warehouse(self):
 		per_warehouse = [15, 12, 10, 6]
@@ -170,6 +210,7 @@ class TestStockLedgerReport(FrappeTestCase):
 			{"warehouse": GROUP, "group_by": "Group by Voucher"},
 			{"warehouse": GROUP, "group_by": "Group by Party"},
 			{"warehouse": GROUP, "party_type": "Supplier", "party": "_Test Supplier"},
+			{"item_code": None, "warehouse": GROUP, "group_by": "Group by Item", "party_type": "Supplier", "party": "_Test Supplier"},
 		):
 			with self.subTest(filters=filters):
 				data = flatten(get_rows(**filters))
@@ -189,15 +230,97 @@ class TestStockLedgerReport(FrappeTestCase):
 
 		# with one warehouse, the group's own opening replaces the one above the rows
 		data = get_rows(warehouse=WAREHOUSE, group_by="Group by Item-Warehouse")
-		self.assertEqual([(d.warehouse, d.qty_after_transaction) for d in get_group_headers(data)], [(WAREHOUSE, 10)])
+		self.assertEqual([(d.warehouse, d.qty_after_transaction, d.item_name) for d in get_group_headers(data)], [(WAREHOUSE, 10, ITEM)])
 		self.assertNotIn("Opening", [d.voucher_type for d in flatten(data) if not d.get("_isGroupTotal")])
 
+	def test_group_by_warehouse(self):
+		# one item's warehouse groups open with the warehouse's balance
+		headers = get_group_headers(get_rows(group_by="Group by Warehouse"))
+		self.assertEqual([(d.warehouse, d.voucher_type, d.qty_after_transaction, d.stock_value) for d in headers],
+			[(WAREHOUSE, "Opening", 10, 500), (OTHER_WAREHOUSE, "Opening", 4, 320)])
+
+		# several items have no opening
+		headers = get_group_headers(get_rows(item_code=None, warehouse=GROUP, group_by="Group by Warehouse"))
+		self.assertEqual({d.qty_after_transaction for d in headers}, {None})
+
 	def test_no_opening_in_other_groups(self):
-		# an opening without a warehouse, party or voucher would be a group of its own
-		for group_by in ("Group by Warehouse", "Group by Party", "Group by Voucher"):
+		# an opening without a party or voucher would be a group of its own
+		for group_by in ("Group by Party", "Group by Voucher"):
 			with self.subTest(group_by=group_by):
 				data = get_rows(warehouse=WAREHOUSE, group_by=group_by)
 				self.assertNotIn("Opening", [d.voucher_type for d in flatten(data)])
+
+	def test_no_opening_with_entries_left_out(self):
+		# the opening and the balances after it wouldn't add up, even in one warehouse
+		for group_by in (None, "Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
+			with self.subTest(group_by=group_by):
+				data = get_rows(warehouse=WAREHOUSE, group_by=group_by, party_type="Supplier", party="_Test Supplier")
+				self.assertNotIn("Opening", [d.voucher_type for d in flatten(data)])
+
+	def test_items_without_entries(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		still = make_item("_Test Stock Ledger Still Item", {"is_stock_item": 1}).name
+		emptied = make_item("_Test Stock Ledger Emptied Item", {"is_stock_item": 1}).name
+		make_stock_entry(item_code=still, target=WAREHOUSE, qty=6, rate=10, posting_date="2026-08-20")
+		make_stock_entry(item_code=emptied, target=WAREHOUSE, qty=2, rate=10, posting_date="2026-08-20")
+		make_stock_entry(item_code=emptied, source=WAREHOUSE, qty=2, posting_date="2026-08-21")
+		make_stock_entry(item_code=ITEM, target="_Test Warehouse - _TC", qty=1, rate=50, posting_date="2026-08-20")
+
+		# items with a balance get a group of only their opening, and items without stock none
+		data = get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item", show_items_without_entries=1)
+		groups = {d.group_value: d.rows for d in data}
+		self.assertEqual([(d.voucher_type, d.qty_after_transaction, d.item_name) for d in groups[still]], [("Opening", 6, still)])
+		self.assertIn(ITEM, groups)
+		self.assertNotIn(emptied, groups)
+
+		# one item shows its opening even without stock, grouped or not
+		self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in get_rows(item_code=emptied)], [("Opening", 0)])
+		for group_by in ("Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
+			with self.subTest(group_by=group_by):
+				headers = get_group_headers(get_rows(item_code=emptied, group_by=group_by))
+				self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in headers], [("Opening", 0)])
+
+		# off by default
+		data = get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item")
+		self.assertNotIn(still, [d.group_value for d in data])
+
+		headers = get_group_headers(get_rows(item_code=None, warehouse=WAREHOUSE, group_by="Group by Item-Warehouse",
+			show_items_without_entries=1))
+		self.assertIn((still, WAREHOUSE, 6), [(d.item_code, d.warehouse, d.qty_after_transaction) for d in headers])
+
+		# one item lists all its stock, also without the option and without entries in the period
+		for group_by in ("Group by Item", "Group by Item-Warehouse", "Group by Warehouse"):
+			with self.subTest(group_by=group_by):
+				headers = get_group_headers(get_rows(item_code=still, group_by=group_by))
+				self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in headers], [("Opening", 6)])
+
+		headers = get_group_headers(get_rows(group_by="Group by Warehouse"))
+		self.assertIn(("_Test Warehouse - _TC", 1), [(d.warehouse, d.qty_after_transaction) for d in headers])
+
+	def test_template_item(self):
+		from erpnext.controllers.item_variant import create_variant
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		template = make_item("_Test Stock Ledger Template", {
+			"is_stock_item": 1, "has_variants": 1, "attributes": [{"attribute": "Test Size"}],
+		}).name
+		small = create_variant(template, {"Test Size": "Small"}).insert().name
+		make_stock_entry(item_code=small, target=WAREHOUSE, qty=3, rate=10, posting_date="2026-08-20")
+		make_stock_entry(item_code=small, target=OTHER_WAREHOUSE, qty=2, rate=10, posting_date="2026-09-03")
+
+		# one variant is one item, with its opening and running total
+		data = get_rows(item_code=template, warehouse=GROUP)
+		self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in data], [("Opening", 3), ("Stock Entry", 5)])
+
+		medium = create_variant(template, {"Test Size": "Medium"}).insert().name
+		make_stock_entry(item_code=medium, target=OTHER_WAREHOUSE, qty=7, rate=10, posting_date="2026-09-04")
+
+		# several variants are several items: each row keeps its own balance, and there is no opening
+		data = get_rows(item_code=template, warehouse=GROUP)
+		self.assertEqual([(d.voucher_type, d.qty_after_transaction) for d in data], [("Stock Entry", 2), ("Stock Entry", 7)])
 
 	def test_group_by(self):
 		def groups(group_by, key):
@@ -209,7 +332,7 @@ class TestStockLedgerReport(FrappeTestCase):
 		self.assertEqual(groups("Group by Party", "party"), ["_Test Supplier", None])
 
 		self.assertEqual([(d.item_code, d.voucher_type) for d in get_group_headers(get_rows(group_by="Group by Item"))],
-			[(ITEM, None)])
+			[(ITEM, "Opening")])
 
 	def test_include_uom(self):
 		# 5 of the alternate UOM to a stock unit
@@ -222,7 +345,7 @@ class TestStockLedgerReport(FrappeTestCase):
 		self.assertEqual([(d.uom, d.actual_qty, d.qty_after_transaction) for d in data[1:]],
 			[("_Test UOM 1", 25, 75), ("_Test UOM 1", -15, 60), ("_Test UOM 1", -10, 50)])
 		self.assertEqual((data[1].transaction_rate, data[2].transaction_rate), (12, 10))
-		self.assertEqual((data[0].qty_after_transaction, data[0].valuation_rate), (50, 10))
+		self.assertEqual((data[0].qty_after_transaction, data[0].valuation_rate, data[0].uom), (50, 10, "_Test UOM 1"))
 
 	def test_filters(self):
 		def vouchers(**filters):
