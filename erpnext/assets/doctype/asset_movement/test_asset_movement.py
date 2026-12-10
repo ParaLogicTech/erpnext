@@ -118,6 +118,68 @@ class TestAssetMovement(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "location"), "Test Location")
 
 
+class TestAssetMovementValidation(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		create_asset_data()
+		make_location()
+		cls.employee = make_employee("testassetmovevalidation@example.com", company="_Test Company")
+		cls.other_employee = make_employee("testassetmovevalidation1@example.com", company="_Test Company 1")
+
+	def setUp(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset
+
+		frappe.db.savepoint("before_test_asset_movement_validation")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_asset_movement_validation")
+		self.asset = create_asset(asset_name="_Test Movement Validation Asset", is_existing_asset=1, submit=1)
+
+	def assertMovementFails(self, purpose, message, **row):
+		movement = frappe.get_doc({
+			"doctype": "Asset Movement",
+			"company": "_Test Company",
+			"purpose": purpose,
+			"transaction_date": now(),
+			"assets": [{"asset": self.asset.name, **row}],
+		})
+		self.assertRaisesRegex(frappe.ValidationError, message, movement.insert)
+
+	def test_transfer(self):
+		self.assertMovementFails("Transfer", "Transferring cannot be done to an Employee", target_location="Pune", to_employee=self.employee)
+		self.assertMovementFails("Transfer", "Target Location is required while transferring", source_location="Test Location")
+		self.assertMovementFails("Transfer", "Source and Target Location cannot be same", target_location="Test Location")
+		self.assertMovementFails("Transfer", "does not belongs to the location Pune", source_location="Pune", target_location="Mumbai")
+
+		frappe.db.set_value("Asset", self.asset.name, "status", "Scrapped")
+		self.assertMovementFails("Transfer", "Scrapped asset cannot be transferred", target_location="Pune")
+
+	def test_issue(self):
+		self.assertMovementFails("Issue", "Issuing cannot be done to a location", target_location="Pune", to_employee=self.employee)
+		self.assertMovementFails("Issue", "Employee is required while issuing", source_location="Test Location")
+		self.assertMovementFails("Issue", "does not belongs to the company _Test Company", to_employee=self.other_employee)
+
+	def test_receipt(self):
+		self.assertMovementFails("Receipt", "Either location or employee must be required")
+		self.assertMovementFails("Receipt", "From employee is required", source_location="Test Location", target_location="Pune")
+		self.assertMovementFails(
+			"Receipt", "Target Location is required while receiving",
+			source_location="Test Location", from_employee=self.employee,
+		)
+		self.assertMovementFails(
+			"Receipt", "cannot be received at a location and given to employee",
+			source_location="Test Location", from_employee=self.employee, target_location="Pune", to_employee=self.employee,
+		)
+		# the asset isn't with this employee
+		self.assertMovementFails(
+			"Receipt", "does not belongs to the custodian",
+			source_location="Test Location", from_employee=self.employee, target_location="Pune",
+		)
+
+	def test_other_company(self):
+		frappe.db.set_value("Asset", self.asset.name, "company", "_Test Company 1")
+		self.assertMovementFails("Transfer", "does not belong to company _Test Company", target_location="Pune")
+
+
 def create_asset_movement(**args):
 	args = frappe._dict(args)
 
