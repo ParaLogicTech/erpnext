@@ -28,6 +28,14 @@ class TestLandedCostVoucher(FrappeTestCase):
 		finally:
 			rollback_to_savepoint("revaluation")
 
+	def assertAssetCosts(self, pr, costs):
+		# gross and purchase receipt amounts of the receipt's assets, row by row
+		amounts = [
+			frappe.db.get_value("Asset", asset, ["gross_purchase_amount", "purchase_receipt_amount"])
+			for row in pr.items for asset in get_row_assets(row)
+		]
+		self.assertEqual(amounts, [(cost, cost) for cost in costs])
+
 	@change_settings("Buying Settings", {"allow_multiple_items": 1})
 	def test_landed_cost_voucher(self):
 		pr = make_purchase_receipt(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1", supplier_warehouse="Work in Progress - TCP1", get_multiple_items=True, get_taxes_and_charges=True)
@@ -220,7 +228,7 @@ class TestLandedCostVoucher(FrappeTestCase):
 			account_head="Expenses Included In Valuation - _TC")
 
 		# shared by amount: 200 to each row, so 100 to each asset of the first row
-		self.assertEqual(get_asset_costs(pr), [1100, 1100, 2200])
+		self.assertAssetCosts(pr, [1100, 1100, 2200])
 		self.assertEqual(get_gl_balances(pr.name), {
 			"Asset Received But Not Billed - _TC": -4000,
 			"CWIP Account - _TC": 4400,
@@ -243,7 +251,7 @@ class TestLandedCostVoucher(FrappeTestCase):
 		amended_asset.insert()
 
 		lcv.cancel()
-		self.assertEqual(get_asset_costs(pr), [1000, 1000, 2000])
+		self.assertAssetCosts(pr, [1000, 1000, 2000])
 		self.assertEqual(get_gl_balances(pr.name)["CWIP Account - _TC"], 4000)
 
 	def test_landed_cost_on_assets_without_cwip(self):
@@ -275,7 +283,7 @@ class TestLandedCostVoucher(FrappeTestCase):
 		lcv.remove(lcv.items[0])
 		lcv.save()
 		lcv.submit()
-		self.assertEqual(get_asset_costs(pr), [1000, 1000, 2400])
+		self.assertAssetCosts(pr, [1000, 1000, 2400])
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "gross_purchase_amount"), 1000)
 
 	def test_landed_cost_on_assets_of_invoice(self):
@@ -320,17 +328,6 @@ def submit_asset(name):
 def get_row_assets(row):
 	return frappe.get_all("Asset", {"purchase_receipt": row.parent, "item_detail": row.name, "docstatus": ("<", 2)},
 		pluck="name", order_by="name")
-
-
-def get_asset_costs(pr):
-	costs = []
-	for row in pr.items:
-		for asset in get_row_assets(row):
-			gross_purchase_amount, purchase_receipt_amount = frappe.db.get_value("Asset", asset,
-				["gross_purchase_amount", "purchase_receipt_amount"])
-			assert gross_purchase_amount == purchase_receipt_amount
-			costs.append(gross_purchase_amount)
-	return costs
 
 
 def get_gl_balances(voucher_no):
