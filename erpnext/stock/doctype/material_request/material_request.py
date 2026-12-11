@@ -878,7 +878,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 			"doctype": "Pick List Item",
 			"field_map": {
 				"name": "material_request_item",
-				"qty": "stock_qty",
+				"stock_qty": "stock_qty",
 			},
 		},
 	}, target_doc)

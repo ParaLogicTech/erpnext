@@ -103,6 +103,7 @@ def validate_item_locations(pick_list):
 def get_items_with_location_and_quantity(item_doc, item_location_map):
 	available_locations = item_location_map.get(item_doc.item_code)
 	locations = []
+	skipped_locations = []
 
 	remaining_stock_qty = item_doc.stock_qty
 	while remaining_stock_qty > 0 and available_locations:
@@ -115,8 +116,15 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 		uom_must_be_whole_number = frappe.db.get_value("UOM", item_doc.uom, "must_be_whole_number")
 		if uom_must_be_whole_number:
 			qty = floor(qty)
-			stock_qty = qty * item_doc.conversion_factor
+			stock_qty = qty * (item_doc.conversion_factor or 1)
 			if not stock_qty:
+				if item_location.qty < remaining_stock_qty:
+					# less than a whole unit in this warehouse: try the next one, and keep this one for other rows
+					skipped_locations.append(item_location)
+					continue
+
+				# less than a whole unit left to pick
+				available_locations = [item_location] + available_locations
 				break
 
 		serial_nos = None
@@ -145,7 +153,7 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 			available_locations = [item_location] + available_locations
 
 	# update available locations for the item
-	item_location_map[item_doc.item_code] = available_locations
+	item_location_map[item_doc.item_code] = skipped_locations + available_locations
 	return locations
 
 
@@ -156,7 +164,7 @@ def get_available_item_locations(item_code, from_warehouses, required_qty, compa
 	elif frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		locations = get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company)
 	else:
-		locations = get_available_item_locations_for_other_item(item_code, from_warehouses, required_qty, company)
+		locations = get_available_item_locations_for_other_item(item_code, from_warehouses, company)
 
 	total_qty_available = sum(location.get("qty") for location in locations)
 
@@ -233,7 +241,7 @@ def get_available_item_locations_for_batched_item(item_code, from_warehouses, re
 	return batch_locations
 
 
-def get_available_item_locations_for_other_item(item_code, from_warehouses, required_qty, company):
+def get_available_item_locations_for_other_item(item_code, from_warehouses, company):
 	# gets all items available in different warehouses
 	warehouses = [x.get("name") for x in frappe.get_list("Warehouse", {"company": company}, "name")]
 
@@ -249,7 +257,6 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses, requ
 	item_locations = frappe.get_all("Bin",
 		fields=["warehouse", "actual_qty as qty"],
 		filters=filters,
-		limit=required_qty,
 		order_by="creation")
 
 	return item_locations
@@ -272,6 +279,8 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	# map rows without sales orders as well
 	if not delivery_note:
 		delivery_note = frappe.new_doc("Delivery Note")
+		delivery_note.company = pick_list.company
+		delivery_note.customer = pick_list.customer
 
 	item_table_mapper = {
 		"doctype": "Delivery Note Item",
@@ -280,16 +289,10 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 			"name": "sales_order_item",
 			"parent": "sales_order",
 		},
-		"condition": lambda doc, source, target: abs(doc.delivered_qty) < abs(doc.qty) and doc.delivered_by_supplier != 1,
 	}
 
 	item_table_mapper_without_so = {
 		"doctype": "Delivery Note Item",
-		"field_map": {
-			"rate": "rate",
-			"name": "name",
-			"parent": "",
-		},
 	}
 
 	for location in pick_list.locations:
@@ -297,6 +300,13 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 			sales_order_item = frappe.get_cached_doc("Sales Order Item", {"name": location.sales_order_item})
 		else:
 			sales_order_item = None
+
+		# skip order rows already delivered, by another Delivery Note or by the supplier
+		if sales_order_item and (
+			abs(sales_order_item.delivered_qty) >= abs(sales_order_item.qty)
+			or sales_order_item.delivered_by_supplier
+		):
+			continue
 
 		source_doc, table_mapper = [sales_order_item, item_table_mapper] if sales_order_item \
 			else [location, item_table_mapper_without_so]
@@ -312,7 +322,6 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	set_delivery_note_missing_values(delivery_note)
 
 	delivery_note.pick_list = pick_list.name
-	delivery_note.customer = pick_list.customer if pick_list.customer else None
 
 	return delivery_note
 
@@ -329,6 +338,7 @@ def create_stock_entry(pick_list: str):
 	stock_entry = frappe.new_doc("Stock Entry")
 	stock_entry.pick_list = pick_list.get("name")
 	stock_entry.purpose = pick_list.get("purpose")
+	stock_entry.company = pick_list.get("company")
 	stock_entry.set_stock_entry_type()
 
 	if pick_list.get("work_order"):
@@ -382,6 +392,7 @@ def target_document_exists(pick_list_name: str, purpose: str):
 	if purpose == "Delivery":
 		return frappe.db.exists("Delivery Note", {
 			"pick_list": pick_list_name,
+			"docstatus": ["<", 2],
 		})
 
 	return stock_entry_exists(pick_list_name)
@@ -404,6 +415,7 @@ def set_delivery_note_missing_values(target):
 def stock_entry_exists(pick_list_name):
 	return frappe.db.exists("Stock Entry", {
 		"pick_list": pick_list_name,
+		"docstatus": ["<", 2],
 	})
 
 
@@ -466,7 +478,7 @@ def update_stock_entry_items_with_no_reference(pick_list, stock_entry):
 def update_common_item_properties(item, location):
 	item.item_code = location.item_code
 	item.s_warehouse = location.warehouse
-	item.qty = location.picked_qty * location.conversion_factor
+	item.qty = location.picked_qty / (flt(location.conversion_factor) or 1)
 	item.stock_qty = location.picked_qty
 	item.uom = location.uom
 	item.conversion_factor = location.conversion_factor
