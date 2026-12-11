@@ -272,6 +272,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	# map rows without sales orders as well
 	if not delivery_note:
 		delivery_note = frappe.new_doc("Delivery Note")
+		delivery_note.company = pick_list.company
 
 	item_table_mapper = {
 		"doctype": "Delivery Note Item",
@@ -335,6 +336,7 @@ def create_stock_entry(pick_list: str):
 	stock_entry = frappe.new_doc("Stock Entry")
 	stock_entry.pick_list = pick_list.get("name")
 	stock_entry.purpose = pick_list.get("purpose")
+	stock_entry.company = pick_list.get("company")
 	stock_entry.set_stock_entry_type()
 
 	if pick_list.get("work_order"):
