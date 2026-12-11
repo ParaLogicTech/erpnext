@@ -9,6 +9,7 @@ from frappe.utils import flt, today
 test_dependencies = ["Item", "Sales Invoice", "Stock Entry", "Batch"]
 
 from erpnext.selling.doctype.sales_order.sales_order import create_pick_list as create_pick_list_from_sales_order
+from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.material_request.material_request import (
 	create_pick_list as create_pick_list_from_material_request,
@@ -259,6 +260,21 @@ class TestPickList(FrappeTestCase):
 		dn.submit()
 		dn.cancel()
 		self.assertFalse(target_document_exists(pick_list.name, "Delivery"))
+
+		# the order row delivered without the pick list is left out
+		make_delivery_note(so.name).submit()
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual([d.item_code for d in dn.items], [PICK_ITEM])
+
+	def test_documents_take_the_pick_list_company(self):
+		frappe.defaults.set_user_default("company", "_Test Company 1")
+		self.addCleanup(frappe.defaults.clear_user_default, "company")
+
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer").insert()
+		self.assertEqual(create_delivery_note(pick_list.name).company, "_Test Company")
+
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer")
+		self.assertEqual(create_stock_entry(pick_list.as_json())["company"], "_Test Company")
 
 	def test_pick_from_parent_warehouse(self):
 		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse Group-C1 - _TC", qty=3, basic_rate=100)
