@@ -1274,8 +1274,7 @@ def make_delivery_note_from_packing_slips(
 
 def get_item_mapper_for_delivery(allow_duplicate=False):
 	def update_item(source, target, source_parent, target_parent):
-		undelivered_qty, unpacked_qty = get_remaining_qty(source)
-		target.qty = min(undelivered_qty, unpacked_qty)
+		target.qty = get_pending_delivery_qty(source)
 
 	def item_condition(source, source_parent, target_parent):
 		if not allow_duplicate:
@@ -1285,14 +1284,7 @@ def get_item_mapper_for_delivery(allow_duplicate=False):
 		if source.skip_delivery_note:
 			return False
 
-		undelivered_qty, unpacked_qty = get_remaining_qty(source)
-		return undelivered_qty > 0 and unpacked_qty > 0
-
-	def get_remaining_qty(source):
-		undelivered_qty = flt(source.qty) - flt(source.delivered_qty)
-		unpacked_qty = flt(source.qty) - flt(source.packed_qty)
-
-		return undelivered_qty, unpacked_qty
+		return get_pending_delivery_qty(source) > 0
 
 	return {
 		"doctype": "Delivery Note Item",
@@ -1308,6 +1300,12 @@ def get_item_mapper_for_delivery(allow_duplicate=False):
 		"postprocess": update_item,
 		"condition": item_condition,
 	}
+
+
+def get_pending_delivery_qty(so_item):
+	undelivered_qty = flt(so_item.qty) - flt(so_item.delivered_qty)
+	unpacked_qty = flt(so_item.qty) - flt(so_item.packed_qty)
+	return min(undelivered_qty, unpacked_qty)
 
 
 def postprocess_delivery_note(source, target, set_warehouse=None, skip_item_mapping=False):
@@ -1941,8 +1939,7 @@ def make_inter_company_purchase_order(source_name: str, target_doc: str | Docume
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
 	def update_item_quantity(source, target, source_parent, target_parent):
-		target.qty = flt(source.qty) - flt(source.delivered_qty)
-		target.stock_qty = (flt(source.qty) - flt(source.delivered_qty)) * flt(source.conversion_factor)
+		target.qty = get_pending_delivery_qty(source)
 
 	doc = get_mapped_doc("Sales Order", source_name, {
 		"Sales Order": {
@@ -1958,7 +1955,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 				"name": "sales_order_item",
 			},
 			"postprocess": update_item_quantity,
-			"condition": lambda doc, source, target: abs(doc.delivered_qty) < abs(doc.qty) and not doc.skip_delivery_note,
+			"condition": lambda doc, source, target: not doc.skip_delivery_note and get_pending_delivery_qty(doc) > 0,
 		},
 	}, target_doc)
 

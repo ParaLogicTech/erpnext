@@ -1681,6 +1681,7 @@ def make_stock_entry(
 	job_card: str | None = None,
 	auto_submit: bool = False,
 	args: str | dict | None = None,
+	skip_submit: bool = False,
 ):
 	if args and isinstance(args, str):
 		args = json.loads(args)
@@ -1689,7 +1690,7 @@ def make_stock_entry(
 		args = {}
 
 	settings = frappe.get_cached_doc("Manufacturing Settings", None)
-	for_submit = (
+	for_submit = not skip_submit and (
 		auto_submit
 		or (purpose == "Material Transfer for Manufacture" and settings.auto_submit_material_transfer_entry)
 		or (purpose == "Manufacture" and settings.auto_submit_manufacture_entry)
@@ -1909,7 +1910,6 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 
 		if qty:
 			target.qty = qty
-			target.stock_qty = qty
 			target.uom = frappe.get_value("Item", source.item_code, "stock_uom")
 			target.stock_uom = target.uom
 			target.conversion_factor = 1

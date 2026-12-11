@@ -57,6 +57,7 @@ frappe.ui.form.on("Pick List", {
 	},
 	refresh: (frm) => {
 		frm.trigger("add_get_items_button");
+		frm.trigger("toggle_warehouse_read_only");
 		if (frm.doc.docstatus === 1) {
 			frappe.xcall("erpnext.stock.doctype.pick_list.pick_list.target_document_exists", {
 				"pick_list_name": frm.doc.name,
@@ -114,6 +115,12 @@ frappe.ui.form.on("Pick List", {
 	purpose: (frm) => {
 		frm.clear_table("locations");
 		frm.trigger("add_get_items_button");
+	},
+	pick_manually: (frm) => {
+		frm.trigger("toggle_warehouse_read_only");
+	},
+	toggle_warehouse_read_only: (frm) => {
+		frm.fields_dict.locations.grid.update_docfield_property("warehouse", "read_only", !frm.doc.pick_manually);
 	},
 	create_delivery_note: (frm) => {
 		frappe.model.open_mapped_doc({

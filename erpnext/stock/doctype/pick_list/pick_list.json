@@ -16,6 +16,7 @@
   "column_break_4",
   "parent_warehouse",
   "get_item_locations",
+  "pick_manually",
   "section_break_6",
   "locations",
   "amended_from"
@@ -112,12 +113,19 @@
    "no_copy": 1,
    "options": "PICK-",
    "set_only_once": 1
+  },
+  {
+   "default": "0",
+   "description": "If enabled then system won't override the picked qty / batches / serial numbers / warehouse.",
+   "fieldname": "pick_manually",
+   "fieldtype": "Check",
+   "label": "Pick Manually"
   }
  ],
  "grid_page_length": 500,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-11 22:29:04.530001",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List",

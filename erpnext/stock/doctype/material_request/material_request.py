@@ -694,10 +694,10 @@ def make_stock_entry(source_name: str, target_doc: str | Document | None = None)
 		if source.name in [d.material_request_item for d in target_parent.get("items") if d.material_request_item]:
 			return False
 
-		return flt(source.ordered_qty) < flt(source.stock_qty)
+		return get_pending_stock_qty(source) > 0
 
 	def update_item(source, target, source_parent, target_parent):
-		target.qty = max(flt(flt(source.stock_qty) - flt(source.ordered_qty)) / source.conversion_factor, 0)
+		target.qty = get_pending_stock_qty(source) / source.conversion_factor
 
 		if source_parent.material_request_type == "Material Transfer":
 			target.t_warehouse = source.warehouse
@@ -864,6 +864,9 @@ def make_procurement_request(
 
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
+	def update_item(source, target, source_parent, target_parent):
+		target.qty = get_pending_stock_qty(source) / source.conversion_factor
+
 	doc = get_mapped_doc("Material Request", source_name, {
 		"Material Request": {
 			"doctype": "Pick List",
@@ -878,11 +881,17 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 			"doctype": "Pick List Item",
 			"field_map": {
 				"name": "material_request_item",
-				"stock_qty": "stock_qty",
+				"parent": "material_request",
 			},
+			"postprocess": update_item,
+			"condition": lambda doc, source, target: get_pending_stock_qty(doc) > 0,
 		},
 	}, target_doc)
 
 	doc.set_item_locations()
 
 	return doc
+
+
+def get_pending_stock_qty(mr_item):
+	return max(flt(mr_item.stock_qty) - flt(mr_item.ordered_qty), 0)
