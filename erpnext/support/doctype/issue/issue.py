@@ -88,6 +88,9 @@ class Issue(Document):
 			self.resolution_date = frappe.flags.current_time or now_datetime()
 			if frappe.db.get_value("Issue", self.name, "agreement_fulfilled") == "Ongoing":
 				set_service_level_agreement_variance(issue=self.name)
+				self.response_by_variance, self.resolution_by_variance = frappe.db.get_value("Issue", self.name, [
+					"response_by_variance", "resolution_by_variance",
+				])
 				self.update_agreement_status()
 
 		# Not Closed
