@@ -9,7 +9,7 @@
  "filters": [],
  "idx": 0,
  "is_standard": "Yes",
- "modified": "2026-03-24 13:51:24.992795",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Transit Items To Be Received",
@@ -21,6 +21,9 @@
  "roles": [
   {
    "role": "Manufacturing User"
+  },
+  {
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "role": "Stock User"

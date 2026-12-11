@@ -755,7 +755,7 @@
  "image_field": "image",
  "is_submittable": 1,
  "links": [],
- "modified": "2026-10-09 04:52:53.915683",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "BOM",
@@ -788,6 +788,13 @@
    "share": 1,
    "submit": 1,
    "write": 1
+  },
+  {
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User (Read Only)"
   }
  ],
  "row_format": "Dynamic",

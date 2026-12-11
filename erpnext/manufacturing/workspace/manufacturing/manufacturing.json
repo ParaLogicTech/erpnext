@@ -266,7 +266,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-10-30 02:27:16.430751",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing",
@@ -279,6 +279,9 @@
  "roles": [
   {
    "role": "Manufacturing User"
+  },
+  {
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "role": "Stock User"
