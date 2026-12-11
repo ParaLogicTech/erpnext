@@ -280,7 +280,6 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 			"name": "sales_order_item",
 			"parent": "sales_order",
 		},
-		"condition": lambda doc, source, target: abs(doc.delivered_qty) < abs(doc.qty) and doc.delivered_by_supplier != 1,
 	}
 
 	item_table_mapper_without_so = {
@@ -297,6 +296,13 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 			sales_order_item = frappe.get_cached_doc("Sales Order Item", {"name": location.sales_order_item})
 		else:
 			sales_order_item = None
+
+		# skip order rows already delivered, by another Delivery Note or by the supplier
+		if sales_order_item and (
+			abs(sales_order_item.delivered_qty) >= abs(sales_order_item.qty)
+			or sales_order_item.delivered_by_supplier
+		):
+			continue
 
 		source_doc, table_mapper = [sales_order_item, item_table_mapper] if sales_order_item \
 			else [location, item_table_mapper_without_so]
