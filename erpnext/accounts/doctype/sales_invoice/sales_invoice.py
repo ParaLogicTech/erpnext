@@ -529,7 +529,7 @@ class SalesInvoice(SellingController):
 		deliverable_by_dn_rows = [d.name for d in self.items if not d.delivery_note_item]
 
 		for d in self.items:
-			if self.update_stock and self.docstatus == 1:
+			if (self.update_stock or d.get("asset")) and self.docstatus == 1:
 				out.delivered_qty_map[d.name] = flt(d.qty)
 
 		if already_delivered_rows and not self.update_stock:
@@ -656,8 +656,14 @@ class SalesInvoice(SellingController):
 
 	def validate_fixed_asset(self):
 		for d in self.get("items"):
-			if not d.is_fixed_asset or not d.meta.get_field("asset") or not d.asset:
+			if not d.is_fixed_asset or not d.meta.get_field("asset"):
 				continue
+
+			if not d.asset:
+				frappe.throw(
+					_("Row #{0}: You must select an Asset for Item {1}").format(d.idx, frappe.bold(d.item_code)),
+					title=_("Missing Asset"),
+				)
 
 			# a row sells one asset
 			if abs(flt(d.qty)) != 1:
