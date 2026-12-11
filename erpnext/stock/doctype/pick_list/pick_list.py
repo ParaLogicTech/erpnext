@@ -382,6 +382,7 @@ def target_document_exists(pick_list_name: str, purpose: str):
 	if purpose == "Delivery":
 		return frappe.db.exists("Delivery Note", {
 			"pick_list": pick_list_name,
+			"docstatus": ["<", 2],
 		})
 
 	return stock_entry_exists(pick_list_name)
@@ -404,6 +405,7 @@ def set_delivery_note_missing_values(target):
 def stock_entry_exists(pick_list_name):
 	return frappe.db.exists("Stock Entry", {
 		"pick_list": pick_list_name,
+		"docstatus": ["<", 2],
 	})
 
 
