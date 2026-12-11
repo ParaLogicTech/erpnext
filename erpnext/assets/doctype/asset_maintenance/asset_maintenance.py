@@ -15,7 +15,8 @@ class AssetMaintenance(Document):
 		for task in self.get("asset_maintenance_tasks"):
 			if task.end_date and (getdate(task.start_date) >= getdate(task.end_date)):
 				throw(_("Start date should be less than end date for task {0}").format(task.maintenance_task))
-			if not task.next_due_date and task.periodicity:
+			# rows added through the API; the form sets it, and finished or skipped tasks keep theirs blank
+			if task.is_new() and not task.next_due_date and task.periodicity:
 				task.next_due_date = calculate_next_due_date(
 					task.periodicity, task.start_date, task.end_date, task.last_completion_date,
 				) or None
@@ -74,11 +75,12 @@ def calculate_next_due_date(
 	last_completion_date: str | datetime.date | None = None,
 	next_due_date: str | datetime.date | None = None,
 ):
-	if not start_date and not last_completion_date:
-		start_date = frappe.utils.now()
+	start_date = getdate(start_date) if start_date else None
+	if last_completion_date and (not start_date or getdate(last_completion_date) > start_date):
+		start_date = getdate(last_completion_date)
+	if not start_date:
+		start_date = getdate()
 
-	if last_completion_date and ((start_date and last_completion_date > start_date) or not start_date):
-		start_date = last_completion_date
 	if periodicity == "Daily":
 		next_due_date = add_days(start_date, 1)
 	if periodicity == "Weekly":
@@ -91,12 +93,16 @@ def calculate_next_due_date(
 		next_due_date = add_years(start_date, 2)
 	if periodicity == "Quarterly":
 		next_due_date = add_months(start_date, 3)
-	if end_date and ((start_date and start_date >= end_date) or (last_completion_date and last_completion_date >= end_date) or next_due_date):
+	if end_date and next_due_date and getdate(next_due_date) > getdate(end_date):
 		next_due_date = ""
 	return next_due_date
 
 
 def update_maintenance_log(asset_maintenance, item_code, item_name, task):
+	# a task past its end date has nothing left to plan
+	if not task.next_due_date:
+		return
+
 	asset_maintenance_log = frappe.get_value("Asset Maintenance Log", {"asset_maintenance": asset_maintenance,
 		"task": task.name, "maintenance_status": ("in", ["Planned", "Overdue"])})
 

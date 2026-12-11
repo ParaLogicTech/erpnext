@@ -26,19 +26,31 @@ class AssetMaintenanceLog(Document):
 		self.update_maintenance_task()
 
 	def update_maintenance_task(self):
-		asset_maintenance_doc = frappe.get_doc("Asset Maintenance Task", self.task)
+		task = frappe.get_doc("Asset Maintenance Task", self.task)
 		if self.maintenance_status == "Completed":
-			if asset_maintenance_doc.last_completion_date != self.completion_date:
-				next_due_date = calculate_next_due_date(periodicity=self.periodicity, last_completion_date=self.completion_date)
-				asset_maintenance_doc.last_completion_date = self.completion_date
-				asset_maintenance_doc.next_due_date = next_due_date
-				asset_maintenance_doc.maintenance_status = "Planned"
-				asset_maintenance_doc.save()
+			if not task.last_completion_date or getdate(task.last_completion_date) != getdate(self.completion_date):
+				task.last_completion_date = self.completion_date
+				task.next_due_date = calculate_next_due_date(
+					self.periodicity, end_date=task.end_date, last_completion_date=self.completion_date,
+				)
+				task.maintenance_status = "Planned"
+				task.save()
 		if self.maintenance_status == "Cancelled":
-			asset_maintenance_doc.maintenance_status = "Cancelled"
-			asset_maintenance_doc.save()
+			# skips this occurrence: the next log is planned for the one after it
+			task.next_due_date = calculate_next_due_date(
+				self.periodicity, start_date=self.due_date or task.next_due_date, end_date=task.end_date,
+			)
+			task.maintenance_status = "Planned"
+			task.save()
 		asset_maintenance_doc = frappe.get_doc("Asset Maintenance", self.asset_maintenance)
 		asset_maintenance_doc.save()
+
+
+def update_asset_maintenance_log_status():
+	frappe.db.set_value("Asset Maintenance Log", {
+		"maintenance_status": "Planned",
+		"due_date": ("<", getdate()),
+	}, "maintenance_status", "Overdue", update_modified=False)
 
 
 @frappe.whitelist()
