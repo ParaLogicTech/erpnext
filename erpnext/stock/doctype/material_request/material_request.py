@@ -697,7 +697,7 @@ def make_stock_entry(source_name: str, target_doc: str | Document | None = None)
 		return get_pending_stock_qty(source) > 0
 
 	def update_item(source, target, source_parent, target_parent):
-		target.qty = get_pending_stock_qty(source) / source.conversion_factor
+		target.qty = get_pending_stock_qty(source) / (flt(source.conversion_factor) or 1)
 
 		if source_parent.material_request_type == "Material Transfer":
 			target.t_warehouse = source.warehouse
@@ -865,7 +865,7 @@ def make_procurement_request(
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
 	def update_item(source, target, source_parent, target_parent):
-		target.qty = get_pending_stock_qty(source) / source.conversion_factor
+		target.qty = get_pending_stock_qty(source) / (flt(source.conversion_factor) or 1)
 
 	doc = get_mapped_doc("Material Request", source_name, {
 		"Material Request": {
