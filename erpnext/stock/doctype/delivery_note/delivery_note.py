@@ -44,7 +44,6 @@ class DeliveryNote(SellingController):
 		self.validate_project()
 		self.validate_warehouse()
 		self.validate_campaign()
-		self.validate_fixed_asset_items()
 		self.set_unbilled_stock_account()
 
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import validate_inter_company_party
@@ -61,14 +60,6 @@ class DeliveryNote(SellingController):
 		self.set_title()
 
 		self.update_current_stock()
-
-	def validate_fixed_asset_items(self):
-		# delivering an asset neither moves stock nor disposes of the asset
-		for d in self.get("items"):
-			if d.is_fixed_asset:
-				frappe.throw(_("Row #{0}: {1} is an Asset Item. Assets are sold with a Sales Invoice, selecting the Asset on its row").format(
-					d.idx, frappe.bold(d.item_code),
-				))
 
 	def before_submit(self):
 		super().before_submit()

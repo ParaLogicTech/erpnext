@@ -780,13 +780,6 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.set_company_address_doc_before_print()
 		self.assertTrue(hasattr(dn, "company_address_doc"))
 
-	def test_asset_item_is_not_delivered(self):
-		from erpnext.assets.doctype.asset.test_asset import create_asset_data
-
-		create_asset_data()
-		dn = create_delivery_note(item_code="Macbook Pro", do_not_save=True)
-		self.assertRaisesRegex(frappe.ValidationError, "Assets are sold with a Sales Invoice", dn.insert)
-
 
 def create_delivery_note(**args):
 	dn = frappe.new_doc("Delivery Note")
