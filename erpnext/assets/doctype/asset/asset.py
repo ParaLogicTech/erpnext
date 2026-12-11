@@ -891,7 +891,9 @@ def get_assets_of_purchase_row(purchase_doctype, purchase_document, row_name, it
 	}, fields=["name", "item_detail"])
 
 	# an asset not linked to a row yet takes the first row of its item when saved
-	return [d.name for d in assets if d.item_detail in (row_name, "", None)]
+	first_row = frappe.db.get_value(f"{purchase_doctype} Item", {"parent": purchase_document, "item_code": item_code},
+		"name", order_by="idx")
+	return [d.name for d in assets if d.item_detail == row_name or (not d.item_detail and row_name == first_row)]
 
 
 def is_cwip_accounting_enabled(asset_category):
