@@ -440,7 +440,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 				target_doc.warehouse = default_warehouse_for_sales_return
 
 		elif doctype == "Sales Invoice":
-			# not copied to other invoices, which would sell the asset again
 			target_doc.asset = source_doc.asset
 			target_doc.sales_invoice_item = source_doc.name
 			target_doc.sales_order = source_doc.sales_order

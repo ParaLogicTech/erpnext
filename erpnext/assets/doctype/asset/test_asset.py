@@ -1233,7 +1233,6 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 				(finance_book, getdate("2030-07-15")),
 			)
 
-		# a skipped row stays unbooked
 		self.assertFalse(self.get_schedule_entry(asset, "2030-05-31"))
 		self.assertEqual([d.value_after_depreciation for d in asset.finance_books], [70000, 60000])
 

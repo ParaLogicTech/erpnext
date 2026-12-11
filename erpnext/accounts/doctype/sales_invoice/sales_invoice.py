@@ -656,35 +656,41 @@ class SalesInvoice(SellingController):
 
 	def validate_fixed_asset(self):
 		for d in self.get("items"):
-			if d.is_fixed_asset and d.meta.get_field("asset") and d.asset:
-				asset = frappe.get_doc("Asset", d.asset)
-				# a row sells one asset
-				if abs(flt(d.qty)) != 1:
-					frappe.throw(_("Row #{0}: Qty must be 1 to sell Asset {1}").format(d.idx, d.asset))
+			if not d.is_fixed_asset or not d.meta.get_field("asset") or not d.asset:
+				continue
 
-				if self.doctype == "Sales Invoice" and self.docstatus == 1 and self.is_return:
-					self.validate_asset_return(d, asset)
+			# a row sells one asset
+			if abs(flt(d.qty)) != 1:
+				frappe.throw(_("Row #{0}: Qty must be 1 to sell Asset {1}").format(d.idx, d.asset))
 
-				elif self.doctype == "Sales Invoice" and self.docstatus == 1:
-					if self.update_stock:
-						frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
+			if self.doctype != "Sales Invoice" or self.docstatus != 1:
+				continue
 
-					elif asset.docstatus != 1:
-						frappe.throw(_("Row #{0}: Asset {1} must be submitted").format(d.idx, d.asset))
+			if self.update_stock:
+				frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
 
-					elif asset.status in ("Scrapped", "Cancelled", "Sold"):
-						frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(d.idx, d.asset, asset.status))
+			asset = frappe.get_doc("Asset", d.asset)
+			if self.is_return:
+				self.validate_asset_return(d, asset)
+			else:
+				self.validate_asset_sale(d, asset)
 
-					last_depreciation_date = get_last_depreciation_date(d.asset)
-					if last_depreciation_date and getdate(self.posting_date) < getdate(last_depreciation_date):
-						frappe.throw(_("Row #{0}: Asset {1} cannot be sold before its last depreciation entry dated {2}").format(
-							d.idx, d.asset, frappe.format(last_depreciation_date, "Date"),
-						))
+	def validate_asset_sale(self, row, asset):
+		if asset.docstatus != 1:
+			frappe.throw(_("Row #{0}: Asset {1} must be submitted").format(row.idx, row.asset))
+
+		if asset.status in ("Scrapped", "Cancelled", "Sold"):
+			frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(
+				row.idx, row.asset, asset.status,
+			))
+
+		last_depreciation_date = get_last_depreciation_date(row.asset)
+		if last_depreciation_date and getdate(self.posting_date) < getdate(last_depreciation_date):
+			frappe.throw(_("Row #{0}: Asset {1} cannot be sold before its last depreciation entry dated {2}").format(
+				row.idx, row.asset, frappe.format(last_depreciation_date, "Date"),
+			))
 
 	def validate_asset_return(self, row, asset):
-		if self.update_stock:
-			frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
-
 		if not self.return_against:
 			frappe.throw(_("Row #{0}: Return Against is required to return Asset {1}").format(row.idx, row.asset))
 

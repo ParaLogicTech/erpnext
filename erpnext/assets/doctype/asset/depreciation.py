@@ -78,7 +78,6 @@ def book_depreciation_entries(asset, date):
 
 
 def book_depreciation_due_on_return(asset, date):
-	# rows that fell due while the asset was sold are booked in one entry per finance book on its return date
 	due_rows = {}
 	for d in asset.get("schedules"):
 		if (
@@ -104,7 +103,6 @@ def reverse_depreciation_due_on_return(asset, sale_date, return_date):
 	for journal_entry in journal_entries:
 		je = frappe.get_doc("Journal Entry", journal_entry)
 		je.flags.ignore_permissions = True
-		# unlinks its rows and adds their amounts back to the asset's value
 		je.cancel()
 
 
@@ -254,8 +252,7 @@ def split_depreciation_at_disposal_date(asset, finance_book, date):
 
 
 def reverse_depreciation_on_disposal(asset_name, date):
-	# a cancelled sale or restored scrap merges the split period back into its row;
-	# a split of an earlier sale, before the asset was returned, stays
+	# a cancelled sale or restored scrap merges the split period back into its row
 	asset = frappe.get_doc("Asset", asset_name)
 	split_rows = get_disposal_split_rows(asset, date)
 	if not split_rows:
@@ -451,7 +448,6 @@ def get_gl_entries_on_asset_disposal(asset: Document, selling_amount: float = 0,
 
 
 def get_gl_entries_on_asset_regain(asset: Document, refunded_amount: float = 0, finance_book: str | None = None):
-	# a returned asset comes back at its value when sold: the reverse of selling it for the refunded amount
 	gl_entries = get_gl_entries_on_asset_disposal(asset, refunded_amount, finance_book)
 	for gle in gl_entries:
 		for debit, credit in (("debit", "credit"), ("debit_in_account_currency", "credit_in_account_currency")):
