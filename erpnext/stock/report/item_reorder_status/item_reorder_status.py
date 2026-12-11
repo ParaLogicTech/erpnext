@@ -54,7 +54,6 @@ def execute(filters=None):
 	group_by = get_group_by(filters, GROUP_FIELDS)
 	if group_by:
 		data = get_grouped_data(columns, data, group_by)
-		# The Reference column holds the groups and, under them, the items
 		columns = [c for c in columns if c["fieldname"] != "item_code"]
 		columns.insert(0, {"label": _("Reference"), "fieldname": "reference", "fieldtype": "Dynamic Link",
 			"options": "reference_type", "width": 160})
@@ -175,7 +174,6 @@ def get_grouped_data(columns, data, group_by):
 
 	data = sorted(data, key=sort_key)
 
-	# Rows under the groups reference their item
 	for d in data:
 		d.reference_type = "Item"
 		d.reference = d.item_code

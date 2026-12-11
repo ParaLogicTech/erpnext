@@ -297,13 +297,11 @@ def get_columns(group_by):
 		columns.append({"label": _("Items"), "fieldname": "items", "fieldtype": "Int", "width": 70})
 
 	def supplier_columns(fieldname, label):
-		# The name is shown in place of the code (link title), still linking to the supplier
 		return [{"label": label, "fieldname": fieldname, "fieldtype": "Link", "options": "Supplier", "width": 180}]
 
 	return columns + [
 		{"label": _("Receipts"), "fieldname": "receipts", "fieldtype": "Int", "width": 75},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 85},
-		# Shows the action note when there's no action
 		{"label": _("Action"), "fieldname": "action", "fieldtype": "Data", "width": 160},
 		*supplier_columns("suggested_supplier", _("Suggested")),
 		# The share that decided the suggestion: of recent receipts once there are enough, else of all of them

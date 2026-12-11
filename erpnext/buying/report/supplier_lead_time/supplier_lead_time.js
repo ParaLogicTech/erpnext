@@ -70,7 +70,6 @@ frappe.query_reports["Supplier Lead Time"] = {
 			options: [
 				"",
 				{value: "For Stock", label: __("For Stock")},
-				// The DocType names are translated on their own, the same as everywhere else
 				{value: "For Sales Order or Project", label: __("For {0} or {1}", [__("Sales Order"), __("Project")])},
 			],
 		},

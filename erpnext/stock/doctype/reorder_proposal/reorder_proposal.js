@@ -20,7 +20,6 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 			df.formatter = (value, df, options, row) => {
 				options = Object.assign({}, options);
 				options.css = this.get_row_style(df.fieldname, row || {});
-				// Statuses are fixed keys: show them translated
 				if (df.fieldname == "reorder_status" && value) {
 					value = __(value);
 				}

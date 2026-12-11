@@ -70,7 +70,6 @@ frappe.query_reports["Item Default Supplier"] = {
 			options: [
 				"",
 				{value: "For Stock", label: __("For Stock")},
-				// The DocType names are translated on their own, the same as everywhere else
 				{value: "For Sales Order or Project", label: __("For {0} or {1}", [__("Sales Order"), __("Project")])},
 			],
 		},
@@ -210,7 +209,6 @@ frappe.query_reports["Item Default Supplier"] = {
 	formatter(value, row, column, data, default_formatter) {
 		let options = {css: {}};
 
-		// Supplier columns show the name in place of the code, still linking to the supplier
 		if (data?.supplier_names && column.options == "Supplier" && value && data.supplier_names[value]) {
 			frappe.utils.add_link_title("Supplier", value, data.supplier_names[value]);
 		}
@@ -225,7 +223,6 @@ frappe.query_reports["Item Default Supplier"] = {
 			if (colors[data.status]) {
 				options.css["color"] = colors[data.status];
 			}
-			// The status is a fixed key in the data: show it translated
 			value = data.status ? __(data.status) : value;
 		}
 

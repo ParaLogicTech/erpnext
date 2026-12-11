@@ -114,7 +114,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 			options.css["font-weight"] = "bold";
 		}
 
-		// URLS: each value opens the Item Reorder Status rows it counts
+		// Each value opens the Item Reorder Status rows it counts
 		if (is_data_row && data.group_field && column.fieldname) {
 			let filters = frappe.query_report.get_filter_values();
 			delete filters.group_by_1;

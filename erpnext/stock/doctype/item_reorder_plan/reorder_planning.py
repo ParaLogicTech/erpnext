@@ -54,7 +54,6 @@ STOCK_POSITION_FIELDS = (
 	"actual_qty", "ordered_qty", "indented_qty", "planned_qty", "reserved_qty", "reserved_qty_for_production",
 	"reserved_qty_for_sub_contract",
 )
-# Bin quantities summed over an area's warehouses
 BIN_FIELDS = (*STOCK_POSITION_FIELDS, "projected_qty", "stock_value")
 
 PLAN_FIELDS = (

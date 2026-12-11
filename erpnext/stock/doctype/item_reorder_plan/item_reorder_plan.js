@@ -34,7 +34,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 			df.formatter = (value, df, options, doc) => {
 				options = Object.assign({}, options);
 				options.css = frm.events.get_field_style(frm, df.fieldname, doc || {});
-				// Statuses and lead time sources are fixed keys: show them translated
 				if (["status", "lead_time_source"].includes(df.fieldname) && value) {
 					value = __(value);
 				}
@@ -126,7 +125,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 	},
 
 	set_status_indicator(frm) {
-		// Live stock and status come with the form (onload): read only when it's open
 		if (frm.doc.status) {
 			let color = erpnext.stock.reorder.status_colors[frm.doc.status] || "gray";
 			frm.page.set_indicator(__(frm.doc.status), color);

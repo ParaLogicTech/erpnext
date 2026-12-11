@@ -115,7 +115,6 @@ frappe.query_reports["Item Reorder Status"] = {
 				style["color"] = theme_color(color);
 			}
 
-			// The status is a fixed key in the data: show it translated
 			value = data.status ? __(data.status) : value;
 		}
 
