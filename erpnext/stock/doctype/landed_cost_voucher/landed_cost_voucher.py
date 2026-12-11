@@ -55,7 +55,6 @@ class LandedCostVoucher(AccountsController):
 
 	def before_submit(self):
 		self.validate_manual_distribution_totals(throw=True)
-		self.validate_asset_qty_and_status()
 
 	def on_submit(self):
 		self.validate_applicable_charges_for_item()
@@ -206,7 +205,7 @@ class LandedCostVoucher(AccountsController):
 						pr_item.purchase_order_item, pr_item.purchase_order,
 						pr_item.cost_center, pr_item.is_fixed_asset
 					from `tab{doctype} Item` pr_item
-					inner join tabItem i on i.name = pr_item.item_code and i.is_stock_item = 1
+					inner join tabItem i on i.name = pr_item.item_code and (i.is_stock_item = 1 or i.is_fixed_asset = 1)
 					where pr_item.parent = %(receipt_document)s {conditions}
 					order by pr_item.idx
 				""".format(doctype=receipt_document_type, conditions=conditions), filter_values, as_dict=True)
@@ -456,7 +455,9 @@ class LandedCostVoucher(AccountsController):
 			docs.append(doc)
 
 			doc.set_landed_cost_voucher_amount()
+			previous_valuation_rates = {d.name: d.valuation_rate for d in doc.get("items")}
 			doc.update_valuation_rate("items")
+			doc.update_purchase_amount_of_assets(previous_valuation_rates)
 			for item in doc.get("items"):
 				item.db_update()
 
@@ -541,26 +542,6 @@ class LandedCostVoucher(AccountsController):
 
 		if update:
 			self.db_set("outstanding_amount", self.outstanding_amount, update_modified=update_modified)
-
-	def validate_asset_qty_and_status(self):
-		for item in self.get("items"):
-			receipt_document = item.get("purchase_receipt") or item.get("purchase_invoice")
-			if item.get("is_fixed_asset") and receipt_document:
-				receipt_document_type = "purchase_invoice" if item.purchase_invoice else "purchase_receipt"
-				assets = frappe.db.get_all("Asset", filters={
-					receipt_document_type: item.receipt_document,
-					"item_code": item.item_code,
-				}, fields=["name", "docstatus"])
-
-				if not assets or len(assets) != item.qty:
-					frappe.throw(_("There are not enough asset created or linked to {0}. \
-						Please create or link {1} Assets with respective document.").format(receipt_document, item.qty))
-
-				for d in assets:
-					if d.docstatus == 1:
-						frappe.throw(_("{2} <b>{0}</b> has submitted Assets.\
-							Remove Item <b>{1}</b> from table to continue.").format(
-								receipt_document, item.item_code, item.receipt_document_type))
 
 
 def get_purchase_landed_cost_gl_details(doc, item):

@@ -606,9 +606,10 @@ class Asset(AccountsController):
 		if cwip_enabled and (expense_booked or not cwip_booked):
 			# if expense has already booked from invoice or cwip is booked from receipt
 			return False
-		elif not cwip_enabled and (not expense_booked or cwip_booked):
-			# if cwip is disabled but expense hasn't been booked yet
-			return True
+		elif not cwip_enabled:
+			# without cwip the purchase invoice books the fixed asset account itself, unless cwip was enabled when
+			# the asset was received
+			return bool(cwip_booked)
 		elif cwip_enabled:
 			# default condition
 			return True
@@ -869,6 +870,30 @@ def get_purchase_amount_per_asset(row):
 	# one asset per unit: the valuation rate already holds the unit's share of discounts, valuation taxes and landed
 	# costs, and is per stock UOM
 	return flt(flt(row.valuation_rate) * flt(row.conversion_factor or 1), row.precision("base_net_rate"))
+
+
+def update_purchase_amount_of_assets(purchase_doc, row):
+	# landed costs and invoices change the row's valuation rate after its draft assets were made
+	purchase_amount = get_purchase_amount_per_asset(row)
+	for asset in get_assets_of_purchase_row(purchase_doc.doctype, purchase_doc.name, row.name, row.item_code, docstatus=0):
+		frappe.db.set_value("Asset", asset, {
+			"gross_purchase_amount": purchase_amount,
+			"purchase_receipt_amount": purchase_amount,
+		})
+
+
+def get_assets_of_purchase_row(purchase_doctype, purchase_document, row_name, item_code, docstatus):
+	purchase_field = "purchase_receipt" if purchase_doctype == "Purchase Receipt" else "purchase_invoice"
+	assets = frappe.get_all("Asset", filters={
+		purchase_field: purchase_document,
+		"item_code": item_code,
+		"docstatus": docstatus,
+	}, fields=["name", "item_detail"])
+
+	# an asset not linked to a row yet takes the first row of its item when saved
+	first_row = frappe.db.get_value(f"{purchase_doctype} Item", {"parent": purchase_document, "item_code": item_code},
+		"name", order_by="idx")
+	return [d.name for d in assets if d.item_detail == row_name or (not d.item_detail and row_name == first_row)]
 
 
 def is_cwip_accounting_enabled(asset_category):

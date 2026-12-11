@@ -455,9 +455,6 @@ class PurchaseReceipt(BuyingController):
 					self.add_asset_gl_entries(item, gl_entries)
 				if flt(item.landed_cost_voucher_amount):
 					self.add_lcv_gl_entries(item, gl_entries)
-					# update assets gross amount by its valuation rate
-					# valuation rate is total of net rate, raw mat supp cost, tax amount, lcv amount per item
-					self.update_assets(item, item.valuation_rate)
 		return gl_entries
 
 	def add_asset_gl_entries(self, item, gl_entries):
@@ -466,8 +463,10 @@ class PurchaseReceipt(BuyingController):
 		cwip_account = get_asset_account("capital_work_in_progress_account", asset_category=item.asset_category,
 			company=self.company)
 
-		asset_amount = flt(item.net_amount) + flt(item.item_tax_amount / self.conversion_rate)
-		base_asset_amount = flt(item.base_net_amount + item.item_tax_amount)
+		# at the billed amount once invoiced, as the invoice clears Asset Received But Not Billed at its own price
+		base_asset_amount = flt(self.get_item_valuation_net_amount(item) + self.get_item_valuation_tax_amount(item),
+			item.precision("base_net_amount"))
+		asset_amount = flt(base_asset_amount / self.conversion_rate, item.precision("net_amount")) if self.conversion_rate else 0
 
 		cwip_account_currency = get_account_currency(cwip_account)
 		# debit cwip account
@@ -494,40 +493,14 @@ class PurchaseReceipt(BuyingController):
 		}, item=item))
 
 	def add_lcv_gl_entries(self, item, gl_entries):
-		expenses_included_in_asset_valuation = self.get_company_default("expenses_included_in_asset_valuation")
-		if not is_cwip_accounting_enabled(item.asset_category):
-			asset_account = get_asset_category_account(asset_category=item.asset_category, fieldname="fixed_asset_account",
+		if is_cwip_accounting_enabled(item.asset_category):
+			asset_account = get_asset_account("capital_work_in_progress_account", asset_category=item.asset_category,
 				company=self.company)
 		else:
-			# This returns company's default cwip account
-			asset_account = get_asset_account("capital_work_in_progress_account", company=self.company)
+			asset_account = get_asset_category_account(asset_category=item.asset_category, fieldname="fixed_asset_account",
+				company=self.company)
 
-		gl_entries.append(self.get_gl_dict({
-			"account": expenses_included_in_asset_valuation,
-			"against": asset_account,
-			"cost_center": item.cost_center or self.get("cost_center"),
-			"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-			"credit": flt(item.landed_cost_voucher_amount),
-			"project": item.project,
-		}, item=item))
-
-		gl_entries.append(self.get_gl_dict({
-			"account": asset_account,
-			"against": expenses_included_in_asset_valuation,
-			"cost_center": item.cost_center or self.get("cost_center"),
-			"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-			"debit": flt(item.landed_cost_voucher_amount),
-			"project": item.project,
-		}, item=item))
-
-	def update_assets(self, item, valuation_rate):
-		assets = frappe.db.get_all("Asset",
-			filters={"purchase_receipt": self.name, "item_code": item.item_code},
-		)
-
-		for asset in assets:
-			frappe.db.set_value("Asset", asset.name, "gross_purchase_amount", flt(valuation_rate))
-			frappe.db.set_value("Asset", asset.name, "purchase_receipt_amount", flt(valuation_rate))
+		self.add_asset_landed_cost_gl_entries(item, asset_account, gl_entries)
 
 	def set_billed_valuation_amounts(self):
 		for d in self.get("items"):
