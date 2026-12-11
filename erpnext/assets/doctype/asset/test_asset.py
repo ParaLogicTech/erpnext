@@ -1012,6 +1012,10 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		# a row sells one asset
 		self.assertRaisesRegex(frappe.ValidationError, "Qty must be 1", self.sell, asset, qty=2)
 
+		si.reload()
+		si.items[0].asset = None
+		self.assertRaisesRegex(frappe.ValidationError, "You must select an Asset", si.save)
+
 	def test_cancelled_sale(self):
 		asset = self.make_depreciating_asset(submit=True)
 		make_depreciation_entry(asset.name, "2030-03-31")
