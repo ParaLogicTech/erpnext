@@ -8,6 +8,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_months, cstr, flt, get_last_day, getdate, nowdate
 
+from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 from erpnext.assets.doctype.asset.asset import make_asset_movement, make_journal_entry, make_sales_invoice
 from erpnext.assets.doctype.asset.depreciation import (
 	depreciate_asset_on_disposal,
@@ -1074,6 +1075,171 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be sold before its last depreciation entry dated",
 			self.sell, asset, posting_date="2030-02-15")
 
+	def return_sale(self, si, posting_date, rate=None):
+		credit_note = make_sales_return(si.name)
+		credit_note.set_posting_time = 1
+		credit_note.posting_date = credit_note.due_date = posting_date
+		if rate:
+			credit_note.items[0].rate = rate
+		credit_note.insert()
+		credit_note.submit()
+		return credit_note
+
+	def test_sale_return(self):
+		asset = self.make_depreciating_asset(submit=True)
+		si = self.sell(asset, posting_date="2030-04-15")
+		credit_note = self.return_sale(si, "2030-06-15")
+
+		# the asset comes back at its value when sold, reversing the sale's entries
+		self.assertEqual(credit_note.items[0].asset, asset.name)
+		self.assertEqual(self.get_asset_gl(credit_note.name), {
+			account: -amount for account, amount in self.get_asset_gl(si.name).items()
+		})
+
+		# rows due while it was sold are booked in one entry on its return
+		schedules = self.get_schedules(asset)
+		self.assertEqual(schedules[3:7], [
+			("2030-04-15", 5000, True, 1),
+			("2030-04-30", 5000, True, 0),
+			("2030-05-31", 10000, True, 0),
+			("2030-06-30", 10000, False, 0),
+		])
+		catch_up_entry = asset.schedules[4].journal_entry
+		self.assertEqual(asset.schedules[5].journal_entry, catch_up_entry)
+		self.assertEqual(
+			frappe.db.get_value("Journal Entry", catch_up_entry, ["posting_date", "total_debit"]),
+			(getdate("2030-06-15"), 15000),
+		)
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 70000)
+		self.assertEqual(asset.status, "Partially Depreciated")
+		self.assertFalse(asset.disposal_date)
+
+		# cancelling the return waits for later depreciation and value adjustments to be cancelled
+		make_depreciation_entry(asset.name, "2030-06-30")
+		credit_note.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "has depreciation booked after this return", credit_note.cancel)
+		credit_note.reload()
+		frappe.get_doc("Journal Entry", self.get_schedule_entry(asset, "2030-06-30")).cancel()
+
+		value_adjustment = frappe.get_doc({
+			"doctype": "Asset Value Adjustment",
+			"company": "_Test Company",
+			"asset": asset.name,
+			"date": "2030-06-20",
+			"new_asset_value": 60000,
+			"cost_center": "Main - _TC",
+		}).insert()
+		value_adjustment.submit()
+		self.assertRaisesRegex(frappe.ValidationError, "has Asset Value Adjustment", credit_note.cancel)
+		credit_note.reload()
+		frappe.get_doc("Journal Entry", value_adjustment.journal_entry).cancel()
+		value_adjustment.reload()
+		value_adjustment.cancel()
+
+		credit_note.cancel()
+		self.assertEqual(frappe.db.get_value("Journal Entry", catch_up_entry, "docstatus"), 2)
+		self.assertEqual(self.get_schedules(asset)[3:6], [
+			("2030-04-15", 5000, True, 1),
+			("2030-04-30", 5000, False, 0),
+			("2030-05-31", 10000, False, 0),
+		])
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 85000)
+		self.assertEqual(asset.status, "Sold")
+		self.assertEqual(getdate(asset.disposal_date), getdate("2030-04-15"))
+
+	def test_sale_return_after_another_sale(self):
+		asset = self.make_depreciating_asset(submit=True)
+		first_sale = self.sell(asset, posting_date="2030-04-15")
+		first_return = self.return_sale(first_sale, "2030-06-15")
+		second_sale = self.sell(asset, posting_date="2030-07-15")
+
+		# a credit note for another asset's invoice
+		other_sale = self.sell(self.make_depreciating_asset(submit=True), posting_date="2030-07-15")
+		credit_note = make_sales_return(other_sale.name)
+		credit_note.set_posting_time = 1
+		credit_note.posting_date = credit_note.due_date = "2030-07-20"
+		credit_note.items[0].asset = asset.name
+		credit_note.insert()
+		self.assertRaisesRegex(frappe.ValidationError, "was not sold by Sales Invoice", credit_note.submit)
+		credit_note.reload()
+		credit_note.update_stock = 1
+		self.assertRaisesRegex(frappe.ValidationError, "'Update Stock' cannot be checked", credit_note.submit)
+		credit_note.reload()
+		credit_note.return_against = None
+		self.assertRaisesRegex(frappe.ValidationError, "Return Against is required", credit_note.submit)
+
+		first_return.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "is Sold since this return", first_return.cancel)
+
+		# a partial refund leaves the rest as a gain: the asset is worth 55161.29 when it comes back for 30000
+		second_return = self.return_sale(second_sale, "2030-07-20", rate=30000)
+		self.assertEqual(self.get_asset_gl(second_return.name), {
+			"_Test Accumulated Depreciations - _TC": -64838.71,
+			"_Test Fixed Asset - _TC": 120000,
+			"_Test Gain/Loss on Asset Disposal - _TC": -25161.29,
+		})
+
+		# cancelling the second sale undoes its split only
+		second_return.cancel()
+		second_sale.reload()
+		second_sale.cancel()
+		schedules = self.get_schedules(asset)
+		self.assertEqual(schedules[3], ("2030-04-15", 5000, True, 1))
+		self.assertEqual(schedules[7], ("2030-07-31", 10000, False, 0))
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 60000)
+
+		credit_note.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be returned, it is Partially Depreciated",
+			credit_note.submit)
+
+	def test_sale_return_with_two_finance_books(self):
+		for name in ("_Test Asset Finance Book", "_Test Asset Tax Book"):
+			if not frappe.db.exists("Finance Book", name):
+				frappe.get_doc({"doctype": "Finance Book", "finance_book_name": name}).insert()
+
+		asset = self.make_depreciating_asset(finance_book="_Test Asset Finance Book")
+		asset.append("finance_books", {
+			"finance_book": "_Test Asset Tax Book",
+			"depreciation_method": "Straight Line",
+			"total_number_of_depreciations": 4,
+			"frequency_of_depreciation": 3,
+			"depreciation_start_date": "2030-03-31",
+			"expected_value_after_useful_life": 0,
+		})
+		asset.save()
+		asset.submit()
+
+		si = self.sell(asset, submit=False, posting_date="2030-04-15")
+		si.items[0].finance_book = "_Test Asset Finance Book"
+		si.save()
+		si.submit()
+		frappe.db.set_value("Depreciation Schedule", {
+			"parent": asset.name,
+			"finance_book_id": 1,
+			"schedule_date": "2030-05-31",
+		}, "skip_depreciation_entry", 1)
+		self.return_sale(si, "2030-07-15")
+		asset.reload()
+
+		# each book's due rows are booked in an entry of its own
+		catch_up_entries = {
+			d.finance_book: d.journal_entry for d in asset.schedules
+			if d.schedule_date == getdate("2030-06-30")
+		}
+		self.assertEqual(len(set(catch_up_entries.values())), 2)
+		for finance_book, journal_entry in catch_up_entries.items():
+			self.assertEqual(
+				frappe.db.get_value("Journal Entry", journal_entry, ["finance_book", "posting_date"]),
+				(finance_book, getdate("2030-07-15")),
+			)
+
+		# a skipped row stays unbooked
+		self.assertFalse(self.get_schedule_entry(asset, "2030-05-31"))
+		self.assertEqual([d.value_after_depreciation for d in asset.finance_books], [70000, 60000])
+
+	def get_schedule_entry(self, asset, schedule_date):
+		return frappe.db.get_value("Depreciation Schedule", {"parent": asset.name, "schedule_date": schedule_date}, "journal_entry")
+
 	def test_scrap_depreciates_up_to_the_scrap_date(self):
 		for name in ("_Test Asset Finance Book", "_Test Asset Tax Book"):
 			if not frappe.db.exists("Finance Book", name):
@@ -1149,7 +1315,7 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		depreciate_asset_on_disposal(asset, "2030-03-15")
 		self.assertEqual(len([d for d in self.get_schedules(asset) if d[2]]), 3)
 
-		reverse_depreciation_on_disposal(asset.name)
+		reverse_depreciation_on_disposal(asset.name, "2030-03-15")
 		self.assertEqual(len([d for d in self.get_schedules(asset) if d[2]]), 2)
 
 	def test_no_depreciation_after_disposal(self):
