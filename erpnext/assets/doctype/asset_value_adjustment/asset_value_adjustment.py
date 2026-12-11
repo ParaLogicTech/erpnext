@@ -73,6 +73,12 @@ class AssetValueAdjustment(Document):
 			frappe.throw(_("New Asset Value cannot be negative"))
 
 		asset = frappe.get_doc("Asset", self.asset)
+		# the adjustment is booked as depreciation, so the value can't go above the asset's cost
+		if flt(self.new_asset_value) > flt(asset.gross_purchase_amount):
+			frappe.throw(_("New Asset Value cannot be more than the Gross Purchase Amount {0}").format(
+				frappe.format(asset.gross_purchase_amount, "Currency"),
+			))
+
 		if not asset.calculate_depreciation:
 			return
 

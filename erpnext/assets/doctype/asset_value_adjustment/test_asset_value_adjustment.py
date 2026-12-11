@@ -168,6 +168,12 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be less than the Expected Value After Useful Life",
 			make_asset_value_adjustment, asset=self.asset.name, date="2030-02-28", new_asset_value=11000)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be more than the Gross Purchase Amount",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-02-28", new_asset_value=120001)
+
+		# the value can go up to the cost
+		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=120000).submit()
+		self.assertEqual(self.get_unbooked_schedule(), [10800] * 10)
 
 		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=60000).submit()
 		self.assertEqual(self.get_unbooked_schedule(), [4800] * 10)
