@@ -118,7 +118,7 @@ frappe.ui.form.on("Asset", {
 					frm.trigger("create_asset_maintenance");
 				}, __("Manage"));
 			}
-			if (frm.doc.status != "Fully Depreciated") {
+			if (!["Fully Depreciated", "Sold", "Scrapped"].includes(frm.doc.status)) {
 				frm.add_custom_button(__("Asset Value Adjustment"), function() {
 					frm.trigger("create_asset_adjustment");
 				}, __("Manage"));

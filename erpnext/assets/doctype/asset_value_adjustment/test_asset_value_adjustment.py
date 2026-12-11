@@ -152,6 +152,30 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 			make_asset_value_adjustment, asset=self.asset.name, date="2029-12-31", new_asset_value=50000,
 		)
 
+	def test_asset_must_be_in_use(self):
+		from unittest.mock import patch
+
+		from erpnext.assets.doctype.asset.depreciation import scrap_asset
+
+		draft = frappe.copy_doc(self.asset)
+		draft.docstatus = 0
+		draft.insert()
+		self.assertRaisesRegex(frappe.ValidationError, "must be submitted",
+			make_asset_value_adjustment, asset=draft.name, date="2030-02-28", new_asset_value=50000)
+
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=50000)
+		adjustment.submit()
+		with patch("erpnext.assets.doctype.asset.depreciation.today", return_value="2030-03-15"):
+			scrap_asset(self.asset.name)
+
+		# a disposed asset's value can't be adjusted, nor an adjustment of it undone
+		self.assertRaisesRegex(frappe.ValidationError, "is disposed, its value cannot be adjusted",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-03-15", new_asset_value=40000)
+
+		frappe.get_doc("Journal Entry", adjustment.journal_entry).cancel()
+		adjustment.reload()
+		self.assertRaisesRegex(frappe.ValidationError, "is disposed, its value cannot be adjusted", adjustment.cancel)
+
 	def test_current_value_for_form(self):
 		from erpnext.assets.doctype.asset_value_adjustment.asset_value_adjustment import (
 			get_current_asset_value_for_form,
