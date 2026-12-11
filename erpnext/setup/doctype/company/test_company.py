@@ -6,7 +6,7 @@ import json
 import frappe
 from frappe import _
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import random_string
+from frappe.utils import flt, formatdate, random_string, today
 
 from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import get_charts_for_country
 
@@ -109,6 +109,110 @@ class TestCompany(FrappeTestCase):
 		delete_communications("Task", "Test Company", "company")
 		self.assertFalse(frappe.db.exists("Communication", communication))
 		self.assertFalse(frappe.db.exists("Communication Link", {"parent": communication}))
+
+	def test_default_company_address(self):
+		from erpnext.setup.doctype.company.company import get_default_company_address
+
+		company = create_child_company()
+
+		def make_address(title, is_primary):
+			return frappe.get_doc({
+				"doctype": "Address",
+				"address_title": title,
+				"address_line1": "_Test Address Line 1",
+				"city": "_Test City",
+				"country": "Pakistan",
+				"is_your_company_address": 1,
+				"is_primary_address": is_primary,
+				"links": [{"link_doctype": "Company", "link_name": company}],
+			}).insert().name
+
+		other = make_address("_Test Company Other Address", 0)
+		primary = make_address("_Test Company Primary Address", 1)
+
+		self.assertEqual(get_default_company_address(company), primary)
+		self.assertEqual(get_default_company_address(company, existing_address=other), other)
+		self.assertIsNone(get_default_company_address(company, sort_key="name"))
+
+	def test_abbreviation(self):
+		company = frappe.new_doc("Company")
+		company.company_name = "_test big blue sea"
+		company.validate_abbr()
+		self.assertEqual(company.abbr, "_BBS")
+
+		company.abbr = "_TC"
+		company.default_currency = "INR"
+		self.assertRaisesRegex(frappe.ValidationError, "is already used by Company", company.insert)
+
+	def test_default_accounts_and_warehouses(self):
+		company = frappe.get_doc("Company", "_Test Company")
+
+		for account, error in (
+			("Debtors - _TC1", "does not belong to Company"),
+			("Accounts Receivable - _TC", "is a Group Account"),
+			("Creditors - _TC", "Receivable"),
+		):
+			company.default_receivable_account = account
+			self.assertRaisesRegex(frappe.ValidationError, error, company.validate_default_accounts)
+		company.reload()
+
+		company.append("receivable_accounts", {"account_currency": "USD", "party_account": "_Test Receivable USD - _TC"})
+		company.append("receivable_accounts", {"account_currency": "USD", "party_account": "_Test Receivable USD - _TC"})
+		self.assertRaisesRegex(frappe.ValidationError, "is used more than once", company.validate_default_accounts)
+		company.reload()
+
+		for warehouse, error in (
+			(frappe.db.get_value("Warehouse", {"company": "_Test Company 1", "is_group": 0}), "does not belong to Company"),
+			("All Warehouses - _TC", "is a Group Warehouse"),
+		):
+			company.default_warehouse_for_sales_return = warehouse
+			self.assertRaisesRegex(frappe.ValidationError, error, company.validate_default_warehouses)
+
+	def test_monthly_sales_history(self):
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+		from erpnext.setup.doctype.company.company import update_company_monthly_sales
+
+		def get_current_month_sales():
+			update_company_monthly_sales("_Test Company")
+			history = json.loads(frappe.db.get_value("Company", "_Test Company", "sales_monthly_history"))
+			return flt(history.get(formatdate(today(), "MM-yyyy")))
+
+		before = get_current_month_sales()
+		si = create_sales_invoice(qty=1, rate=300)
+		create_sales_invoice(qty=1, rate=500, do_not_submit=True)
+		self.assertEqual(get_current_month_sales() - before, si.base_grand_total)
+
+	def test_replace_abbr(self):
+		from erpnext.setup.doctype.company.company import replace_abbr
+
+		company = create_child_company()
+		old = frappe.db.get_value("Company", company, "abbr")
+		self.assertRaisesRegex(frappe.ValidationError, "can not be blank", replace_abbr, company, old, " ")
+
+		replace_abbr(company, old, "_TCN")
+		self.assertEqual(frappe.db.get_value("Company", company, "abbr"), "_TCN")
+		for doctype in ("Warehouse", "Account", "Cost Center"):
+			names = frappe.get_all(doctype, {"company": company}, pluck="name")
+			self.assertTrue(names)
+			self.assertEqual([name for name in names if not name.endswith(" - _TCN")], [])
+
+	def test_delete_company_transactions(self):
+		from erpnext.setup.doctype.company.delete_company_transactions import delete_company_transactions
+		from erpnext.tests.utils import get_user_without_roles
+
+		company = create_child_company()
+		task = create_test_task_in_company(company)
+		accounts = frappe.db.count("Account", {"company": company})
+
+		frappe.set_user(get_user_without_roles())
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertRaises(frappe.PermissionError, delete_company_transactions, company)
+		frappe.set_user("Administrator")
+
+		delete_company_transactions(company)
+		self.assertFalse(frappe.db.exists("Task", task))
+		self.assertEqual(frappe.db.count("Account", {"company": company}), accounts)
+		self.assertTrue(frappe.db.exists("Company", company))
 
 	def delete_mode_of_payment(self, company):
 		frappe.db.sql(""" delete from `tabMode of Payment Account`
