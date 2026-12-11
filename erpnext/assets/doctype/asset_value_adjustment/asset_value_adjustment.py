@@ -4,39 +4,100 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, date_diff, flt, formatdate, getdate
+from frappe.utils import cint, flt, formatdate, get_link_to_form, getdate
 
-from erpnext.assets.doctype.asset.depreciation import get_depreciation_accounts
+from erpnext.assets.doctype.asset.depreciation import (
+	book_depreciation_entries,
+	get_depreciation_accounts,
+	get_last_depreciation_date,
+)
 from erpnext.permissions import check_form_permission
 
 
 class AssetValueAdjustment(Document):
 	def validate(self):
+		self.validate_asset()
 		self.validate_date()
-		self.set_difference_amount()
 		self.set_current_asset_value()
+		self.validate_new_asset_value()
+		self.set_difference_amount()
+
+	def before_submit(self):
+		# the adjustment starts from the value on its date
+		asset = frappe.get_doc("Asset", self.asset)
+		if asset.calculate_depreciation:
+			book_depreciation_entries(asset, self.date)
+			self.set_current_asset_value()
+			self.validate_new_asset_value()
+			self.set_difference_amount()
 
 	def on_submit(self):
 		self.make_depreciation_entry()
-		self.reschedule_depreciations(self.new_asset_value)
+		self.update_asset(-flt(self.difference_amount))
+
+	def before_cancel(self):
+		self.validate_asset_not_disposed()
 
 	def on_cancel(self):
 		if self.journal_entry:
 			frappe.throw(_("Cancel the journal entry {0} first").format(self.journal_entry))
 
-		self.reschedule_depreciations(self.current_asset_value)
+		self.update_asset(flt(self.difference_amount))
+
+	def validate_asset(self):
+		if frappe.db.get_value("Asset", self.asset, "docstatus") != 1:
+			frappe.throw(_("Asset {0} must be submitted").format(get_link_to_form("Asset", self.asset)))
+
+		self.validate_asset_not_disposed()
+
+	def validate_asset_not_disposed(self):
+		status, disposal_date = frappe.db.get_value("Asset", self.asset, ["status", "disposal_date"])
+		if disposal_date or status in ("Sold", "Scrapped"):
+			frappe.throw(_("Asset {0} is disposed, its value cannot be adjusted").format(
+				get_link_to_form("Asset", self.asset),
+			))
 
 	def validate_date(self):
 		asset_purchase_date = frappe.db.get_value("Asset", self.asset, "purchase_date")
 		if getdate(self.date) < getdate(asset_purchase_date):
 			frappe.throw(_("Asset Value Adjustment cannot be posted before Asset's purchase date <b>{0}</b>.")
-				.format(formatdate(asset_purchase_date)), title="Incorrect Date")
+				.format(formatdate(asset_purchase_date)), title=_("Incorrect Date"))
+
+		last_depreciation_date = get_last_depreciation_date(self.asset, self.finance_book)
+		if last_depreciation_date and getdate(self.date) < getdate(last_depreciation_date):
+			frappe.throw(_("Asset Value Adjustment cannot be posted before the last depreciation entry dated {0}")
+				.format(formatdate(last_depreciation_date)), title=_("Incorrect Date"))
+
+	def validate_new_asset_value(self):
+		if flt(self.new_asset_value) < 0:
+			frappe.throw(_("New Asset Value cannot be negative"))
+
+		asset = frappe.get_doc("Asset", self.asset)
+		# the adjustment is booked as depreciation, so the value can't go above the asset's cost
+		if flt(self.new_asset_value) > flt(asset.gross_purchase_amount):
+			frappe.throw(_("New Asset Value cannot be more than the Gross Purchase Amount {0}").format(
+				frappe.format(asset.gross_purchase_amount, "Currency"),
+			))
+
+		if not asset.calculate_depreciation:
+			return
+
+		if not self.finance_book and len(asset.finance_books) > 1:
+			frappe.throw(_("Asset {0} has more than one Finance Book, select the one to adjust").format(
+				get_link_to_form("Asset", asset.name),
+			))
+
+		book = get_finance_book_row(asset, self.finance_book)
+		if flt(self.new_asset_value) < flt(book.expected_value_after_useful_life):
+			frappe.throw(_("New Asset Value cannot be less than the Expected Value After Useful Life {0}").format(
+				frappe.format(book.expected_value_after_useful_life, "Currency"),
+			))
 
 	def set_difference_amount(self):
-		self.difference_amount = flt(self.current_asset_value - self.new_asset_value)
+		self.difference_amount = flt(self.current_asset_value) - flt(self.new_asset_value)
 
 	def set_current_asset_value(self):
-		if not self.current_asset_value and self.asset:
+		if self.asset:
 			self.current_asset_value = get_current_asset_value(self.asset, self.finance_book)
 
 	def make_depreciation_entry(self):
@@ -52,6 +113,7 @@ class AssetValueAdjustment(Document):
 		je.naming_series = depreciation_series
 		je.posting_date = self.date
 		je.company = self.company
+		je.finance_book = self.finance_book
 		je.remark = "Depreciation Entry against {0} worth {1}".format(self.asset, self.difference_amount)
 		je.is_system_generated = 1
 
@@ -72,42 +134,67 @@ class AssetValueAdjustment(Document):
 
 		self.db_set("journal_entry", je.name)
 
-	def reschedule_depreciations(self, asset_value):
+	def update_asset(self, value_change):
 		asset = frappe.get_doc("Asset", self.asset)
+		if not asset.calculate_depreciation:
+			asset.db_set("value_after_depreciation", flt(asset.value_after_depreciation) + value_change)
+			return
 
-		for d in asset.finance_books:
-			d.value_after_depreciation = asset_value
+		book = get_finance_book_row(asset, self.finance_book)
+		book.value_after_depreciation = flt(flt(book.value_after_depreciation) + value_change,
+			book.precision("value_after_depreciation"))
+		book.db_update()
 
-			if d.depreciation_method in ("Straight Line", "Manual"):
-				end_date = max([s.schedule_date for s in asset.schedules if cint(s.finance_book_id) == d.idx])
-				total_days = date_diff(end_date, self.date)
-				rate_per_day = flt(d.value_after_depreciation) / flt(total_days)
-				from_date = self.date
-			else:
-				no_of_depreciations = len([s.name for s in asset.schedules
-					if (cint(s.finance_book_id) == d.idx and not s.journal_entry)])
+		reschedule_unbooked_depreciation(asset, book)
+		asset.set_status()
 
-			value_after_depreciation = d.value_after_depreciation
-			for data in asset.schedules:
-				if cint(data.finance_book_id) == d.idx and not data.journal_entry:
-					if d.depreciation_method in ("Straight Line", "Manual"):
-						days = date_diff(data.schedule_date, from_date)
-						depreciation_amount = days * rate_per_day
-						from_date = data.schedule_date
-					else:
-						depreciation_amount = asset.get_depreciation_amount(value_after_depreciation,
-							no_of_depreciations, d)
 
-					if depreciation_amount:
-						value_after_depreciation -= flt(depreciation_amount)
-						data.depreciation_amount = depreciation_amount
+def get_finance_book_row(asset, finance_book=None):
+	if not finance_book:
+		return asset.finance_books[0]
 
-			d.db_update()
+	for d in asset.finance_books:
+		if d.finance_book == finance_book:
+			return d
 
-		asset.set_accumulated_depreciation(ignore_booked_entry=True)
-		for asset_data in asset.schedules:
-			if not asset_data.journal_entry:
-				asset_data.db_update()
+	frappe.throw(_("Asset {0} has no Finance Book {1}").format(get_link_to_form("Asset", asset.name), finance_book))
+
+
+def reschedule_unbooked_depreciation(asset, book):
+	# what is left to depreciate is spread over the unbooked rows in proportion to their amounts,
+	# so the schedule keeps its shape and a cancelled adjustment gives the old amounts back
+	unbooked = [
+		d for d in asset.get("schedules")
+		if (cint(d.finance_book_id) or 1) == book.idx and not d.journal_entry and not d.skip_depreciation_entry
+	]
+	depreciable = flt(book.value_after_depreciation) - flt(book.expected_value_after_useful_life)
+	if not unbooked:
+		if flt(depreciable, book.precision("value_after_depreciation")):
+			frappe.throw(_("Asset {0} has no unbooked depreciation left to take the change in value").format(
+				get_link_to_form("Asset", asset.name),
+			))
+		return
+
+	# rows left at zero, e.g. by an adjustment down to the value after useful life, share it equally
+	weights = [flt(d.depreciation_amount) for d in unbooked]
+	if sum(weights) <= 0:
+		weights = [1] * len(unbooked)
+
+	precision = unbooked[0].precision("depreciation_amount")
+	for d, weight in zip(unbooked, weights, strict=True):
+		d.depreciation_amount = flt(depreciable * weight / sum(weights), precision)
+
+	# the last row takes the rounding difference
+	unbooked[-1].depreciation_amount = flt(
+		depreciable - sum(d.depreciation_amount for d in unbooked[:-1]), precision,
+	)
+
+	value_after_depreciation = flt(book.value_after_depreciation)
+	for d in unbooked:
+		value_after_depreciation -= d.depreciation_amount
+		d.accumulated_depreciation_amount = flt(flt(asset.gross_purchase_amount) - value_after_depreciation,
+			d.precision("accumulated_depreciation_amount"))
+		d.db_update()
 
 
 @frappe.whitelist()
@@ -118,8 +205,8 @@ def get_current_asset_value_for_form(asset: str, finance_book: str | None = None
 
 
 def get_current_asset_value(asset: str, finance_book: str | None = None):
-	cond = {"parent": asset, "parenttype": "Asset"}
-	if finance_book:
-		cond.update({"finance_book": finance_book})
+	asset = frappe.get_doc("Asset", asset)
+	if not asset.calculate_depreciation:
+		return flt(asset.value_after_depreciation)
 
-	return frappe.db.get_value("Asset Finance Book", cond, "value_after_depreciation")
+	return flt(get_finance_book_row(asset, finance_book).value_after_depreciation)

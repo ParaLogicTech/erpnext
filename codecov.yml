@@ -1,9 +1,5 @@
 # Coverage is collected on version-15's runs only, not on PRs (see server-tests.yml), and reported, not enforced
-# Each of the 5 test builds uploads a part of the coverage: wait for all of them before reporting
-codecov:
-  notify:
-    after_n_builds: 5
-
+# The coverage job uploads all 5 test builds' files at once, and only when every build has one
 coverage:
   status:
     project:

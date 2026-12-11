@@ -9,7 +9,7 @@
  "filters": [],
  "idx": 16,
  "is_standard": "Yes",
- "modified": "2025-09-11 15:53:33.071071",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Ageing",
@@ -39,6 +39,9 @@
   },
   {
    "role": "Manufacturing User"
+  },
+  {
+   "role": "Manufacturing User (Read Only)"
   }
  ],
  "timeout": 0

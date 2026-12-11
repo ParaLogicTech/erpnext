@@ -176,6 +176,9 @@ class TestQueries(FrappeTestCase):
 		self.assertIn(workstation.name, names(search(queries.workstation_query, "_Test Queries", {"operation": "_Test Operation 1"}, doctype="Workstation")))
 		self.assertNotIn(workstation.name, names(search(queries.workstation_query, "_Test Queries", {"operation": "_Test Operation 2"}, doctype="Workstation")))
 
+		workstation.db_set("disabled", 1)
+		self.assertNotIn(workstation.name, names(search(queries.workstation_query, "_Test Queries", {"operation": "_Test Operation 1"}, doctype="Workstation")))
+
 	def test_get_project_name(self):
 		project = create_project(customer=CUSTOMER)
 		other = create_project(customer=CLAIM_CUSTOMER)

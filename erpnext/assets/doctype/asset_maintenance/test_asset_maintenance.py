@@ -4,7 +4,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_last_day, getdate, nowdate
+from frappe.utils import add_days, add_months, get_last_day, getdate, nowdate
 
 from erpnext.assets.doctype.asset_maintenance.asset_maintenance import calculate_next_due_date
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
@@ -62,6 +62,59 @@ class TestAssetMaintenance(FrappeTestCase):
 		asset_maintenance.reload()
 		next_due_date = calculate_next_due_date("Monthly", nowdate())
 		self.assertEqual(getdate(asset_maintenance.asset_maintenance_tasks[0].next_due_date), getdate(next_due_date))
+
+	def test_next_due_date(self):
+		self.assertEqual(calculate_next_due_date("Monthly", "2026-01-10"), getdate("2026-02-10"))
+		self.assertEqual(calculate_next_due_date("Quarterly", "2026-01-10", "2026-12-31"), getdate("2026-04-10"))
+		self.assertEqual(calculate_next_due_date("Monthly", "2026-01-10", "2026-02-10"), getdate("2026-02-10"))
+		self.assertEqual(calculate_next_due_date("Monthly", "2026-01-10", "2026-02-09"), "")
+
+		# the later of the start and the last completion, whether given as strings or dates
+		self.assertEqual(calculate_next_due_date("Weekly", "2026-01-10", None, getdate("2026-03-02")), getdate("2026-03-09"))
+		self.assertEqual(calculate_next_due_date("Weekly", getdate("2026-03-10"), None, "2026-03-02"), getdate("2026-03-17"))
+		self.assertEqual(calculate_next_due_date("Daily"), getdate(add_days(nowdate(), 1)))
+
+	def test_task_with_end_date(self):
+		start_date = add_days(nowdate(), -10)
+		asset_maintenance = make_asset_maintenance([
+			get_task("Change Oil", "Monthly", start_date, end_date=add_months(start_date, 6)),
+			get_task("Check Gears", "Yearly", start_date, end_date=add_months(start_date, 6)),
+		])
+
+		tasks = asset_maintenance.asset_maintenance_tasks
+		self.assertEqual(getdate(tasks[0].next_due_date), getdate(add_months(start_date, 1)))
+		self.assertFalse(tasks[1].next_due_date)
+		self.assertEqual(get_open_logs(asset_maintenance), [(tasks[0].name, getdate(add_months(start_date, 1)))])
+
+
+def make_asset_maintenance(tasks):
+	pr = make_purchase_receipt(item_code="Photocopier", qty=1, rate=100000.0, location="Test Location")
+	return frappe.get_doc({
+		"doctype": "Asset Maintenance",
+		"asset_name": frappe.db.get_value("Asset", {"purchase_receipt": pr.name}),
+		"maintenance_team": "Team Awesome",
+		"company": "_Test Company",
+		"asset_maintenance_tasks": tasks,
+	}).insert()
+
+
+def get_task(maintenance_task, periodicity, start_date, end_date=None):
+	return {
+		"maintenance_task": maintenance_task,
+		"start_date": start_date,
+		"end_date": end_date,
+		"periodicity": periodicity,
+		"maintenance_type": "Preventive Maintenance",
+		"maintenance_status": "Planned",
+		"assign_to": "marcus@abc.com",
+	}
+
+
+def get_open_logs(asset_maintenance):
+	return [tuple(d) for d in frappe.get_all("Asset Maintenance Log", {
+		"asset_maintenance": asset_maintenance.name,
+		"maintenance_status": ("in", ["Planned", "Overdue"]),
+	}, ["task", "due_date"], order_by="due_date", as_list=True)]
 
 
 def create_asset_data():

@@ -4,6 +4,14 @@
 frappe.ui.form.on("Asset Value Adjustment", {
 	setup: function(frm) {
 		frm.add_fetch("company", "cost_center", "cost_center");
+		frm.set_query("asset", function() {
+			return {
+				filters: {
+					docstatus: 1,
+					status: ["not in", ["Sold", "Scrapped"]],
+				},
+			};
+		});
 		frm.set_query("cost_center", function() {
 			return {
 				filters: {

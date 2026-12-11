@@ -1123,7 +1123,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-07 18:37:01.827893",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",
@@ -1178,6 +1178,11 @@
    "read": 1,
    "report": 1,
    "role": "Manufacturing User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "read": 1,

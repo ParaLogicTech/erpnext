@@ -105,7 +105,7 @@
  ],
  "grid_page_length": 500,
  "links": [],
- "modified": "2026-12-06 13:38:41.453279",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Type",
@@ -162,6 +162,12 @@
    "read": 1,
    "report": 1,
    "role": "Manufacturing User"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User (Read Only)"
   }
  ],
  "quick_entry": 1,

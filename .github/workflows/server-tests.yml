@@ -303,15 +303,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      # Bench runs commands from sites/, so that's where coverage.xml is written. Codecov merges the builds' uploads.
-      # Not failing the job on upload errors: a Codecov outage shouldn't turn the tests red.
+      # Bench runs commands from sites/, so that's where coverage.xml is written. It's written when tests fail too.
+      # The coverage job sends the builds' files to Codecov together
       - name: Upload Coverage
-        if: ${{ env.WITH_COVERAGE == 'true' }}
-        uses: codecov/codecov-action@v5
+        if: ${{ always() && env.WITH_COVERAGE == 'true' }}
+        uses: actions/upload-artifact@v4
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: /home/runner/frappe-bench/sites/coverage.xml
-          fail_ci_if_error: false
+          name: coverage-${{ matrix.build }}
+          path: /home/runner/frappe-bench/sites/coverage.xml
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Show bench output
         if: ${{ always() }}
@@ -367,3 +368,47 @@ jobs:
         with:
           path: test-timings.json
           key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Codecov shows a commit's coverage as the merge of whatever was uploaded for it, so a run that lost a build
+  # (failed setup, timeout, cancelled by a newer push) would show low coverage. Only complete sets are sent:
+  # otherwise Codecov keeps showing the last complete commit. Failed tests still count, as their builds ran in full.
+  # Not failing the job on upload errors: a Codecov outage shouldn't turn the run red.
+  coverage:
+    name: Upload Coverage
+    needs: test
+    if: ${{ !cancelled() && github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      # Codecov matches the report's file paths to the repository's files
+      - name: Clone
+        uses: actions/checkout@v4
+
+      # One folder per build, as every build's file is named coverage.xml
+      - name: Download Build Coverage
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: build-coverage
+
+      - name: Check All Builds
+        id: check
+        run: |
+          shopt -s nullglob
+          files=(build-coverage/*/coverage.xml)
+          echo "Coverage from ${#files[@]} of 5 builds"
+          if [ "${#files[@]}" -eq 5 ]; then
+            echo "files=$(IFS=,; echo "${files[*]}")" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Coverage not uploaded: only ${#files[@]} of 5 builds have coverage"
+          fi
+
+      - name: Upload Coverage
+        if: ${{ steps.check.outputs.files != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ${{ steps.check.outputs.files }}
+          disable_search: true
+          fail_ci_if_error: false

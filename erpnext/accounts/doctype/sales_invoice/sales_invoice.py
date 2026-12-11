@@ -22,8 +22,14 @@ from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, se
 from erpnext.accounts.party import get_due_date, get_goodwill_account_details
 from erpnext.accounts.utils import get_account_currency, get_balance_on_voucher
 from erpnext.assets.doctype.asset.depreciation import (
+	book_depreciation_due_on_return,
+	depreciate_asset_on_disposal,
 	get_disposal_account_and_cost_center,
 	get_gl_entries_on_asset_disposal,
+	get_gl_entries_on_asset_regain,
+	get_last_depreciation_date,
+	reverse_depreciation_due_on_return,
+	reverse_depreciation_on_disposal,
 )
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
@@ -202,8 +208,11 @@ class SalesInvoice(SellingController):
 			self.update_stock_ledger()
 			self.update_packing_slips()
 
+		self.depreciate_sold_assets()
+
 		# this sequence because outstanding may get -ve
 		self.make_gl_entries()
+		self.regain_returned_assets()
 		if not self.is_return:
 			self.reconcile_advance_payments()
 		self.set_outstanding_amount(update=True)
@@ -233,6 +242,7 @@ class SalesInvoice(SellingController):
 		self.validate_zero_amount_invoice()
 
 	def before_cancel(self):
+		self.validate_returned_assets_on_cancel()
 		self.update_time_sheet(None)
 
 	def on_cancel(self):
@@ -252,7 +262,9 @@ class SalesInvoice(SellingController):
 			self.update_stock_ledger()
 			self.update_packing_slips()
 
+		self.reverse_regain_of_returned_assets()
 		self.make_gl_entries_on_cancel()
+		self.reverse_depreciation_of_sold_assets()
 		self.set_outstanding_amount(update=True)
 
 		if not self.is_return and self.loyalty_program:
@@ -517,7 +529,7 @@ class SalesInvoice(SellingController):
 		deliverable_by_dn_rows = [d.name for d in self.items if not d.delivery_note_item]
 
 		for d in self.items:
-			if self.update_stock and self.docstatus == 1:
+			if (self.update_stock or d.get("asset")) and self.docstatus == 1:
 				out.delivered_qty_map[d.name] = flt(d.qty)
 
 		if already_delivered_rows and not self.update_stock:
@@ -644,14 +656,129 @@ class SalesInvoice(SellingController):
 
 	def validate_fixed_asset(self):
 		for d in self.get("items"):
-			if d.is_fixed_asset and d.meta.get_field("asset") and d.asset:
-				asset = frappe.get_doc("Asset", d.asset)
-				if self.doctype == "Sales Invoice" and self.docstatus == 1:
-					if self.update_stock:
-						frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
+			if not d.is_fixed_asset or not d.meta.get_field("asset"):
+				continue
 
-					elif asset.status in ("Scrapped", "Cancelled", "Sold"):
-						frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(d.idx, d.asset, asset.status))
+			if not d.asset:
+				frappe.throw(
+					_("Row #{0}: You must select an Asset for Item {1}").format(d.idx, frappe.bold(d.item_code)),
+					title=_("Missing Asset"),
+				)
+
+			# a row sells one asset
+			if abs(flt(d.qty)) != 1:
+				frappe.throw(_("Row #{0}: Qty must be 1 to sell Asset {1}").format(d.idx, d.asset))
+
+			if self.doctype != "Sales Invoice" or self.docstatus != 1:
+				continue
+
+			if self.update_stock:
+				frappe.throw(_("'Update Stock' cannot be checked for fixed asset sale"))
+
+			asset = frappe.get_doc("Asset", d.asset)
+			if self.is_return:
+				self.validate_asset_return(d, asset)
+			else:
+				self.validate_asset_sale(d, asset)
+
+	def validate_asset_sale(self, row, asset):
+		if asset.docstatus != 1:
+			frappe.throw(_("Row #{0}: Asset {1} must be submitted").format(row.idx, row.asset))
+
+		if asset.status in ("Scrapped", "Cancelled", "Sold"):
+			frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(
+				row.idx, row.asset, asset.status,
+			))
+
+		last_depreciation_date = get_last_depreciation_date(row.asset)
+		if last_depreciation_date and getdate(self.posting_date) < getdate(last_depreciation_date):
+			frappe.throw(_("Row #{0}: Asset {1} cannot be sold before its last depreciation entry dated {2}").format(
+				row.idx, row.asset, frappe.format(last_depreciation_date, "Date"),
+			))
+
+	def validate_asset_return(self, row, asset):
+		if not self.return_against:
+			frappe.throw(_("Row #{0}: Return Against is required to return Asset {1}").format(row.idx, row.asset))
+
+		if asset.status != "Sold":
+			frappe.throw(_("Row #{0}: Asset {1} cannot be returned, it is {2}").format(row.idx, row.asset, asset.status))
+
+		if not frappe.db.exists("Sales Invoice Item", {"parent": self.return_against, "asset": row.asset}):
+			frappe.throw(_("Row #{0}: Asset {1} was not sold by Sales Invoice {2}").format(
+				row.idx, row.asset, self.return_against,
+			))
+
+	def depreciate_sold_assets(self):
+		if self.is_return:
+			return
+
+		for d in self.get("items"):
+			if d.is_fixed_asset and d.get("asset"):
+				depreciate_asset_on_disposal(frappe.get_doc("Asset", d.asset), self.posting_date)
+
+	def reverse_depreciation_of_sold_assets(self):
+		if self.is_return:
+			return
+
+		for d in self.get("items"):
+			if d.is_fixed_asset and d.get("asset"):
+				reverse_depreciation_on_disposal(d.asset, self.posting_date)
+
+	def regain_returned_assets(self):
+		if not self.is_return:
+			return
+
+		for d in self.get("items"):
+			if d.is_fixed_asset and d.get("asset"):
+				asset = frappe.get_doc("Asset", d.asset)
+				asset.db_set("disposal_date", None)
+				book_depreciation_due_on_return(asset, self.posting_date)
+
+	def validate_returned_assets_on_cancel(self):
+		if not self.is_return:
+			return
+
+		for d in self.get("items"):
+			if not d.is_fixed_asset or not d.get("asset"):
+				continue
+
+			asset = frappe.get_doc("Asset", d.asset)
+			if asset.status in ("Sold", "Scrapped"):
+				frappe.throw(_("Row #{0}: Asset {1} is {2} since this return, cancel that first").format(
+					d.idx, d.asset, asset.status,
+				))
+
+			last_depreciation_date = get_last_depreciation_date(d.asset)
+			if last_depreciation_date and getdate(last_depreciation_date) > getdate(self.posting_date):
+				frappe.throw(_("Row #{0}: Asset {1} has depreciation booked after this return, up to {2}. "
+					"Cancel those depreciation entries first.").format(
+					d.idx, d.asset, frappe.format(last_depreciation_date, "Date"),
+				))
+
+			value_adjustment = frappe.db.get_value("Asset Value Adjustment", {
+				"asset": d.asset,
+				"docstatus": 1,
+				"date": (">=", self.posting_date),
+			})
+			if value_adjustment:
+				frappe.throw(_("Row #{0}: Asset {1} has Asset Value Adjustment {2} after this return, cancel it first").format(
+					d.idx, d.asset, value_adjustment,
+				))
+
+	def reverse_regain_of_returned_assets(self):
+		if not self.is_return:
+			return
+
+		sale_date = frappe.db.get_value("Sales Invoice", self.return_against, "posting_date")
+		for d in self.get("items"):
+			if not d.is_fixed_asset or not d.get("asset"):
+				continue
+
+			asset = frappe.get_doc("Asset", d.asset)
+			reverse_depreciation_due_on_return(asset, sale_date, self.posting_date)
+			asset.reload()
+			asset.db_set("disposal_date", sale_date)
+			asset.set_status()
 
 	def validate_pos_payments(self):
 		if not self.is_pos:
@@ -1326,15 +1453,20 @@ class SalesInvoice(SellingController):
 					frappe.throw(_("Select finance book for the item {0} at row {1}")
 						.format(item.item_code, item.idx))
 
-				fixed_asset_gl_entries = get_gl_entries_on_asset_disposal(asset,
-					item.base_net_amount, item.finance_book)
+				if self.is_return:
+					fixed_asset_gl_entries = get_gl_entries_on_asset_regain(asset,
+						abs(flt(item.base_net_amount)), item.finance_book)
+				else:
+					fixed_asset_gl_entries = get_gl_entries_on_asset_disposal(asset,
+						item.base_net_amount, item.finance_book)
 
 				for gle in fixed_asset_gl_entries:
 					gle["against"] = billing_party_name or billing_party
 					gl_entries.append(self.get_gl_dict(gle, item=item))
 
-				asset.db_set("disposal_date", self.posting_date)
-				asset.set_status("Sold" if self.docstatus == 1 else None)
+				if not self.is_return:
+					asset.db_set("disposal_date", self.posting_date if self.docstatus == 1 else None)
+					asset.set_status("Sold" if self.docstatus == 1 else None)
 			else:
 				income_account = item.income_account
 				discount_account = item.get("discount_account")

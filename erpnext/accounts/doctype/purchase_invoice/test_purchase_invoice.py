@@ -15,6 +15,7 @@ from erpnext.accounts.doctype.payment_terms_template.payment_terms_template impo
 from erpnext.exceptions import InvalidCurrency
 from erpnext.projects.doctype.project.test_project import make_project
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
+	allow_fractional_qty_in_uom,
 	get_taxes,
 	make_purchase_receipt,
 	set_perpetual_inventory,
@@ -875,6 +876,86 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		for gle in gl_entries:
 			self.assertEqual(expected_values[gle.account]["project"], gle.project)
+
+	def test_assets_with_and_without_cwip(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import get_gl_balances
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+
+		set_depreciation_settings_in_company()
+		create_asset_data()
+		if not frappe.db.exists("Asset Category", "_Test Asset Category Without CWIP"):
+			category = frappe.copy_doc(frappe.get_doc("Asset Category", "Computers"))
+			category.asset_category_name = "_Test Asset Category Without CWIP"
+			category.enable_cwip_accounting = 0
+			category.insert()
+		make_item("_Test Asset Item Without CWIP", {
+			"is_stock_item": 0,
+			"is_fixed_asset": 1,
+			"asset_category": "_Test Asset Category Without CWIP",
+		})
+
+		# the asset without CWIP is booked once, to its fixed asset account
+		# without Update Stock, the CWIP asset must come from a Purchase Receipt
+		for update_stock in (0, 1):
+			if update_stock:
+				pi = make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=1000, update_stock=1, do_not_save=True)
+				pi.items[0].asset_location = "Test Location"
+			else:
+				pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=1000, location="Test Location")
+				pi = make_invoice_from_receipt(pr.name)
+
+			row = pi.items[0].as_dict()
+			row.update({
+				"name": None,
+				"idx": None,
+				"item_code": "_Test Asset Item Without CWIP",
+				"rate": 300,
+				"purchase_receipt": None,
+				"purchase_receipt_item": None,
+			})
+			pi.append("items", row)
+			pi.submit()
+			self.assertEqual(get_gl_balances(pi.name)["_Test Fixed Asset - _TC"], 300)
+
+	def test_cwip_asset_item_needs_receipt_or_update_stock(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+
+		create_asset_data()
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 1)
+
+		pi = make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=5000, do_not_save=1)
+		self.assertRaisesRegex(frappe.ValidationError, "Capital Work in Progress", pi.insert)
+
+		pi.update_stock = 1
+		pi.insert()
+
+		# a return is allowed so that invoices booked before the check can be reversed
+		make_purchase_invoice(item_code="Macbook Pro", qty=-1, rate=5000, is_return=1, do_not_submit=1)
+
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 0)
+		make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=5000, do_not_submit=1)
+
+	def test_asset_qty_must_be_whole_when_stock_is_updated(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+
+		create_asset_data()
+		allow_fractional_qty_in_uom(self, "Nos")
+
+		pi = make_purchase_invoice(item_code="Macbook Pro", qty=1.5, rate=5000, update_stock=1, do_not_save=True)
+		pi.items[0].asset_location = "Test Location"
+		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", pi.insert)
+
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=5000, location="Test Location")
+		pi = make_invoice_from_receipt(pr.name)
+		pi.items[0].qty = 0.25
+		pi.insert()
 
 
 def unlink_payment_on_cancel_of_invoice(enable=1):

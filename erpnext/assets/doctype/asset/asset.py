@@ -154,8 +154,9 @@ class Asset(AccountsController):
 		if voucher_doctype and voucher_name:
 			duplicate_item_code_rows = self.get_invoice_duplicate_item_code_rows()
 			if len(duplicate_item_code_rows) > 1:
-				frappe.throw(f"Multiple rows with the same item code {self.item_code} exist in voucher {get_link_to_form(voucher_doctype, voucher_name)}. \
-				 Please set the item details")
+				frappe.throw(_("Multiple rows with the same item code {0} exist in voucher {1}. Please set the item details").format(
+					self.item_code, get_link_to_form(voucher_doctype, voucher_name),
+				))
 
 	def get_voucher_type_voucher_name(self):
 		voucher_name = None
@@ -203,8 +204,8 @@ class Asset(AccountsController):
 					frappe.throw("The selected {document_name} doesn't contains selected Asset Item.".format(document_name=document_name))
 			self.company = purchase_document.company
 			self.purchase_date = purchase_document.posting_date
-			self.gross_purchase_amount = each_item.base_net_rate + each_item.item_tax_amount
-			self.purchase_receipt_amount = each_item.base_net_rate + each_item.item_tax_amount
+			self.gross_purchase_amount = get_purchase_amount_per_asset(each_item)
+			self.purchase_receipt_amount = self.gross_purchase_amount
 			self.location = each_item.asset_location
 			self.branch = purchase_document.branch
 			if not self.cost_center:
@@ -224,8 +225,7 @@ class Asset(AccountsController):
 			FROM `tabAsset Movement` asm, `tabAsset Movement Item` asm_item
 			WHERE asm_item.parent=asm.name and asm_item.asset=%s and asm.docstatus=1""", self.name, as_dict=1)
 		if len(movements) > 1:
-			frappe.throw(_("Asset has multiple Asset Movement Entries which has to be \
-				cancelled manually to cancel this asset."))
+			frappe.throw(_("Asset has multiple Asset Movement Entries which has to be cancelled manually to cancel this asset."))
 		if movements:
 			movement = frappe.get_doc("Asset Movement", movements[0].get("name"))
 			movement.flags.ignore_validate = True
@@ -283,14 +283,24 @@ class Asset(AccountsController):
 			if has_pro_rata:
 				number_of_pending_depreciations += 1
 
+			# Written Down Value takes each year's amount from the value at the start of the year and spreads it evenly
+			# over the year's periods; a partial first period comes before the first year
+			spread_yearly_amount = d.depreciation_method == "Written Down Value"
+			periods_per_year = max(12 // (cint(d.frequency_of_depreciation) or 12), 1)
+			period_amount = 0
+
 			skip_row = False
 			for n in range(number_of_pending_depreciations):
 				# If depreciation is already completed (for double declining balance)
 				if skip_row:
 					continue
 
-				depreciation_amount = self.get_depreciation_amount(value_after_depreciation,
-					d.total_number_of_depreciations, d)
+				period_of_year = n + cint(self.number_of_depreciations_booked) - (1 if has_pro_rata else 0)
+				if not spread_yearly_amount or n == 0 or period_of_year % periods_per_year == 0:
+					period_amount = self.get_depreciation_amount(value_after_depreciation,
+						d.total_number_of_depreciations, d)
+
+				depreciation_amount = period_amount
 
 				if not has_pro_rata or n < cint(number_of_pending_depreciations) - 1:
 					schedule_date = add_months(d.depreciation_start_date,
@@ -316,6 +326,8 @@ class Asset(AccountsController):
 
 					depreciation_amount, days, months = get_pro_rata_amt(d,
 						depreciation_amount, schedule_date, to_date)
+					# month_diff counts the month of the previous schedule date too
+					months = max(months - 1, 1)
 
 					monthly_schedule_date = add_months(schedule_date, 1)
 
@@ -494,6 +506,10 @@ class Asset(AccountsController):
 
 			depreciation_amount = (flt(row.value_after_depreciation) -
 				flt(row.expected_value_after_useful_life)) / depreciation_left
+		elif row.depreciation_method == "Written Down Value":
+			# the rate is yearly
+			depreciation_amount = flt(depreciable_value * (flt(row.rate_of_depreciation) / 100)
+				* cint(row.frequency_of_depreciation) / 12, precision)
 		else:
 			depreciation_amount = flt(depreciable_value * (flt(row.rate_of_depreciation) / 100), precision)
 
@@ -548,6 +564,8 @@ class Asset(AccountsController):
 
 			if self.journal_entry_for_scrap:
 				status = "Scrapped"
+			elif self.is_sold():
+				status = "Sold"
 			elif self.finance_books:
 				idx = self.get_default_finance_book_idx() or 0
 
@@ -561,6 +579,16 @@ class Asset(AccountsController):
 		elif self.docstatus == 2:
 			status = "Cancelled"
 		return status
+
+	def is_sold(self):
+		if not self.disposal_date:
+			return False
+
+		return bool(frappe.get_all("Sales Invoice", filters=[
+			["Sales Invoice Item", "asset", "=", self.name],
+			["docstatus", "=", 1],
+			["is_return", "=", 0],
+		], limit=1))
 
 	def get_default_finance_book_idx(self):
 		if not self.get("default_finance_book") and self.company:
@@ -592,9 +620,10 @@ class Asset(AccountsController):
 		if cwip_enabled and (expense_booked or not cwip_booked):
 			# if expense has already booked from invoice or cwip is booked from receipt
 			return False
-		elif not cwip_enabled and (not expense_booked or cwip_booked):
-			# if cwip is disabled but expense hasn't been booked yet
-			return True
+		elif not cwip_enabled:
+			# without cwip the purchase invoice books the fixed asset account itself, unless cwip was enabled when
+			# the asset was received
+			return bool(cwip_booked)
 		elif cwip_enabled:
 			# default condition
 			return True
@@ -671,14 +700,17 @@ class Asset(AccountsController):
 
 
 def update_maintenance_status():
-	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1})
+	# disposed assets keep their status
+	assets = frappe.get_all("Asset", filters={"docstatus": 1, "maintenance_required": 1, "disposal_date": ("is", "not set")})
 
 	for asset in assets:
 		asset = frappe.get_doc("Asset", asset.name)
-		if frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
-			asset.set_status("In Maintenance")
-		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending"}):
+		if frappe.db.exists("Asset Repair", {"asset_name": asset.name, "repair_status": "Pending", "docstatus": ("!=", 2)}):
 			asset.set_status("Out of Order")
+		elif frappe.db.exists("Asset Maintenance Task", {"parent": asset.name, "next_due_date": today()}):
+			asset.set_status("In Maintenance")
+		else:
+			asset.set_status()
 
 
 def make_post_gl_entry():
@@ -846,6 +878,36 @@ def make_asset_movement(assets: str | list, purpose: str | None = None):
 
 	if asset_movement.get("assets"):
 		return asset_movement.as_dict()
+
+
+def get_purchase_amount_per_asset(row):
+	# one asset per unit: the valuation rate already holds the unit's share of discounts, valuation taxes and landed
+	# costs, and is per stock UOM
+	return flt(flt(row.valuation_rate) * flt(row.conversion_factor or 1), row.precision("base_net_rate"))
+
+
+def update_purchase_amount_of_assets(purchase_doc, row):
+	# landed costs and invoices change the row's valuation rate after its draft assets were made
+	purchase_amount = get_purchase_amount_per_asset(row)
+	for asset in get_assets_of_purchase_row(purchase_doc.doctype, purchase_doc.name, row.name, row.item_code, docstatus=0):
+		frappe.db.set_value("Asset", asset, {
+			"gross_purchase_amount": purchase_amount,
+			"purchase_receipt_amount": purchase_amount,
+		})
+
+
+def get_assets_of_purchase_row(purchase_doctype, purchase_document, row_name, item_code, docstatus):
+	purchase_field = "purchase_receipt" if purchase_doctype == "Purchase Receipt" else "purchase_invoice"
+	assets = frappe.get_all("Asset", filters={
+		purchase_field: purchase_document,
+		"item_code": item_code,
+		"docstatus": docstatus,
+	}, fields=["name", "item_detail"])
+
+	# an asset not linked to a row yet takes the first row of its item when saved
+	first_row = frappe.db.get_value(f"{purchase_doctype} Item", {"parent": purchase_document, "item_code": item_code},
+		"name", order_by="idx")
+	return [d.name for d in assets if d.item_detail == row_name or (not d.item_detail and row_name == first_row)]
 
 
 def is_cwip_accounting_enabled(asset_category):

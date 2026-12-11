@@ -70,6 +70,7 @@ class PurchaseInvoice(BuyingController):
 			self.validate_supplier_invoice()
 
 		self.validate_update_stock_mandatory()
+		self.validate_cwip_asset_items()
 
 		# validate cash purchase
 		self.validate_total_advance_amount()
@@ -457,7 +458,9 @@ class PurchaseInvoice(BuyingController):
 			elif doc.doctype == "Purchase Invoice":
 				doc.set_debit_note_amount()
 
+			previous_valuation_rates = {d.name: d.valuation_rate for d in doc.get("items")}
 			doc.update_valuation_rate("items")
+			doc.update_purchase_amount_of_assets(previous_valuation_rates)
 			for item in doc.get("items"):
 				item.db_update()
 
@@ -797,6 +800,23 @@ class PurchaseInvoice(BuyingController):
 				if d.item_code and not d.purchase_receipt and frappe.get_cached_value("Item", d.item_code, "is_stock_item"):
 					frappe.throw(_("'Update Stock' must be enabled for stock items if Purchase Invoice is not made from Purchase Receipt."))
 
+	def validate_cwip_asset_items(self):
+		# An Asset in a CWIP category can only be created from a Purchase Receipt or an invoice that updates stock.
+		# Without either, the invoice would book the asset to Asset Received But Not Billed and nothing would clear it.
+		# Returns are allowed so that such invoices made before this check can still be reversed.
+		if cint(self.update_stock) or cint(self.is_return):
+			return
+
+		for d in self.items:
+			if not d.is_fixed_asset or not d.item_code or d.purchase_receipt_item:
+				continue
+
+			asset_category = frappe.get_cached_value("Item", d.item_code, "asset_category")
+			if is_cwip_accounting_enabled(asset_category):
+				frappe.throw(_("Row #{0}: Asset Category {1} of Item {2} uses Capital Work in Progress accounting. Please enable 'Update Stock' or make this invoice from a Purchase Receipt.").format(
+					d.idx, frappe.bold(asset_category), frappe.bold(d.item_code),
+				))
+
 	def make_gl_entries(self, gl_entries=None, repost_future_gle=True, from_repost=False):
 		if not gl_entries:
 			gl_entries = self.get_gl_entries()
@@ -952,33 +972,7 @@ class PurchaseInvoice(BuyingController):
 
 					# If asset is bought through this document and not linked to PR
 					if self.update_stock and item.landed_cost_voucher_amount:
-						expenses_included_in_asset_valuation = self.get_company_default("expenses_included_in_asset_valuation")
-						# Amount added through landed-cost-voucher
-						gl_entries.append(self.get_gl_dict({
-							"account": expenses_included_in_asset_valuation,
-							"against": expense_account,
-							"cost_center": item.cost_center or self.cost_center,
-							"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-							"credit": flt(item.landed_cost_voucher_amount),
-							"project": item.project or self.project,
-						}, item=item))
-
-						gl_entries.append(self.get_gl_dict({
-							"account": expense_account,
-							"against": expenses_included_in_asset_valuation,
-							"cost_center": item.cost_center or self.cost_center,
-							"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-							"debit": flt(item.landed_cost_voucher_amount),
-							"project": item.project or self.project,
-						}, item=item))
-
-						# update gross amount of asset bought through this document
-						assets = frappe.db.get_all("Asset",
-							filters={"purchase_invoice": self.name, "item_code": item.item_code},
-						)
-						for asset in assets:
-							frappe.db.set_value("Asset", asset.name, "gross_purchase_amount", flt(item.valuation_rate))
-							frappe.db.set_value("Asset", asset.name, "purchase_receipt_amount", flt(item.valuation_rate))
+						self.add_asset_landed_cost_gl_entries(item, expense_account, gl_entries)
 
 			if (
 				self.auto_accounting_for_stock
@@ -1006,7 +1000,9 @@ class PurchaseInvoice(BuyingController):
 		eiiav_account = self.get_company_default("expenses_included_in_asset_valuation")
 
 		for item in self.get("items"):
-			if item.is_fixed_asset:
+			# assets without CWIP accounting are booked with the other items, to the fixed asset account
+			asset_category = frappe.get_cached_value("Item", item.item_code, "asset_category") if item.is_fixed_asset else None
+			if asset_category and is_cwip_accounting_enabled(asset_category):
 				asset_amount = flt(item.net_amount) + flt(item.item_tax_amount / self.conversion_rate)
 				base_asset_amount = flt(item.base_net_amount + item.item_tax_amount)
 
@@ -1040,7 +1036,8 @@ class PurchaseInvoice(BuyingController):
 									item.item_tax_amount / self.conversion_rate),
 						}, item=item))
 				else:
-					cwip_account = get_asset_account("capital_work_in_progress_account", company=self.company)
+					cwip_account = get_asset_account("capital_work_in_progress_account", asset_category=asset_category,
+						company=self.company)
 
 					cwip_account_currency = get_account_currency(cwip_account)
 					gl_entries.append(self.get_gl_dict({
@@ -1070,33 +1067,8 @@ class PurchaseInvoice(BuyingController):
 
 					# When update stock is checked
 					# Assets are bought through this document then it will be linked to this document
-					if self.update_stock:
-						if flt(item.landed_cost_voucher_amount):
-							gl_entries.append(self.get_gl_dict({
-								"account": eiiav_account,
-								"against": cwip_account,
-								"cost_center": item.cost_center or self.cost_center,
-								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-								"credit": flt(item.landed_cost_voucher_amount),
-								"project": item.project or self.project,
-							}, item=item))
-
-							gl_entries.append(self.get_gl_dict({
-								"account": cwip_account,
-								"against": eiiav_account,
-								"cost_center": item.cost_center or self.cost_center,
-								"remarks": self.get("remarks") or _("Accounting Entry for Stock"),
-								"debit": flt(item.landed_cost_voucher_amount),
-								"project": item.project or self.project,
-							}, item=item))
-
-						# update gross amount of assets bought through this document
-						assets = frappe.db.get_all("Asset",
-							filters={"purchase_invoice": self.name, "item_code": item.item_code},
-						)
-						for asset in assets:
-							frappe.db.set_value("Asset", asset.name, "gross_purchase_amount", flt(item.valuation_rate))
-							frappe.db.set_value("Asset", asset.name, "purchase_receipt_amount", flt(item.valuation_rate))
+					if flt(item.landed_cost_voucher_amount):
+						self.add_asset_landed_cost_gl_entries(item, cwip_account, gl_entries)
 
 		return gl_entries
 

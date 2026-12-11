@@ -10,7 +10,9 @@ test_records = frappe.get_test_records("Location")
 
 
 class TestLocation(FrappeTestCase):
-	def runTest(self):
+	def test_ancestor_collects_descendant_features(self):
+		from erpnext.assets.doctype.location.location import compute_area
+
 		locations = ["Basil Farm", "Division 1", "Field 1", "Block 1"]
 		area = 0
 		formatted_locations = []
@@ -18,11 +20,12 @@ class TestLocation(FrappeTestCase):
 		for location in locations:
 			doc = frappe.get_doc("Location", location)
 			doc.save()
-			area += doc.area
-			temp = json.loads(doc.location)
-			temp["features"][0]["properties"]["child_feature"] = True
-			temp["features"][0]["properties"]["feature_of"] = location
-			formatted_locations.extend(temp["features"])
+			# a saved location also holds its descendants' features, only its own count here
+			own_features = [d for d in json.loads(doc.location)["features"] if not d["properties"].get("child_feature")]
+			area += compute_area(own_features)
+			for feature in own_features:
+				feature["properties"].update({"child_feature": True, "feature_of": location})
+			formatted_locations.extend(own_features)
 
 		test_location = frappe.get_doc("Location", "Test Location Area")
 		test_location.save()
@@ -32,7 +35,7 @@ class TestLocation(FrappeTestCase):
 		ordered_formatted_locations = sorted(formatted_locations, key=lambda x: x["properties"]["feature_of"])
 
 		self.assertEqual(ordered_formatted_locations, ordered_test_location_features)
-		self.assertEqual(area, test_location.get("area"))
+		self.assertAlmostEqual(area, test_location.get("area"))
 
 
 class TestLocationTree(FrappeTestCase):

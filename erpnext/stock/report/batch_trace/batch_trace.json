@@ -9,7 +9,7 @@
  "filters": [],
  "idx": 0,
  "is_standard": "Yes",
- "modified": "2024-02-28 08:11:31.794536",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch Trace",
@@ -30,6 +30,9 @@
   },
   {
    "role": "Manufacturing User"
+  },
+  {
+   "role": "Manufacturing User (Read Only)"
   }
  ]
 }

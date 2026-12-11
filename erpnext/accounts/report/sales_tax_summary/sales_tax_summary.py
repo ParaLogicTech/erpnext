@@ -168,7 +168,7 @@ class SalesInvoiceWiseTaxes:
 				select
 					parent as invoice, description, rate, sum(base_tax_amount_after_discount_amount) as amount
 				from `tabSales Taxes and Charges`
-				where parent in ({0}) and abs(base_tax_amount_after_discount_amount) > 0
+				where parenttype = 'Sales Invoice' and parent in ({0}) and abs(base_tax_amount_after_discount_amount) > 0
 				group by parent, description, rate
 			""".format(", ".join(["%s"] * len(invoice_names))), invoice_names, as_dict=1)
 		else:
@@ -192,7 +192,7 @@ class SalesInvoiceWiseTaxes:
 		# Customer aggregates
 		self.customer_aggregate = frappe._dict()
 		if self.filters.detail_by == "Customer":
-			party_fields = ["party", "tax_id", "tax_cnic"]
+			party_fields = ["party", "party_name", "tax_id", "tax_cnic"]
 			aggregate_fields = ["base_taxable_total", "base_net_total", "base_grand_total",
 				"base_total_taxes_and_charges", "base_total_after_taxes", "base_total_discount_after_taxes"]
 			for (description, rate) in self.tax_columns:
