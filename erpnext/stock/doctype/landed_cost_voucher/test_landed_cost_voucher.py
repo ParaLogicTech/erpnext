@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import json
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
@@ -301,6 +302,115 @@ class TestLandedCostVoucher(FrappeTestCase):
 			"Expenses Included In Valuation - _TC": -400,
 		})
 		self.assertEqual(frappe.get_all("Asset", {"purchase_invoice": pi.name}, pluck="gross_purchase_amount"), [1200, 1200])
+
+	def make_receipt(self, **args):
+		return make_purchase_receipt(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1",
+			supplier_warehouse="Work in Progress - TCP1", **args)
+
+	def test_receipt_document_checks(self):
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
+
+		pr = self.make_receipt()
+		draft = self.make_receipt(do_not_submit=True)
+		other_company = make_purchase_receipt()
+		returned = make_purchase_return(pr.name)
+		returned.items[0].qty = returned.items[0].received_qty = -1
+		returned.submit()
+		billing_only = make_invoice_from_receipt(pr.name)
+		billing_only.submit()
+
+		for doctype, name, message in (
+			("Purchase Receipt", pr.name, "Duplicate Receipt Document"),
+			("Purchase Receipt", draft.name, "must be submitted"),
+			("Purchase Receipt", returned.name, "must not be a return"),
+			("Purchase Invoice", billing_only.name, "does not update stock"),
+			("Purchase Receipt", other_company.name, "does not belong to Company"),
+		):
+			lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+				charges=50, do_not_save=True)
+			lcv.append("purchase_receipts", {"receipt_document_type": doctype, "receipt_document": name})
+			self.assertRaisesRegex(frappe.ValidationError, message, lcv.insert)
+
+		# items come from the receipts in the table, through Get Items
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+			charges=50, do_not_save=True)
+		lcv.items[0].purchase_receipt = draft.name
+		self.assertRaisesRegex(frappe.ValidationError, "does not exist in above", lcv.insert)
+		lcv.items[0].purchase_receipt_item = None
+		self.assertRaisesRegex(frappe.ValidationError, "Get Items from Purchase Receipts", lcv.insert)
+
+	@change_settings("Buying Settings", {"allow_multiple_items": 1})
+	def test_get_items_by_item_group_and_brand(self):
+		pr = self.make_receipt(get_multiple_items=True)
+		frappe.db.set_value("Item", "_Test Item", "brand", "_Test Brand")
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+			charges=50, do_not_save=True)
+
+		def get_items(**filters):
+			lcv.update({"item_group": None, "brand": None, **filters})
+			lcv.get_items_from_purchase_receipts()
+			return sorted(d.item_code for d in lcv.items)
+
+		self.assertEqual(get_items(), sorted(d.item_code for d in pr.items))
+		# a group includes its descendants
+		self.assertEqual(get_items(item_group="All Item Groups"), sorted(d.item_code for d in pr.items))
+		self.assertEqual(get_items(item_group="_Test Item Group Desktops"), ["_Test Item Home Desktop 100"])
+		self.assertEqual(get_items(brand="_Test Brand"), ["_Test Item"])
+
+	def test_receipts_of_a_letter_of_credit(self):
+		letter_of_credit = frappe.get_doc({
+			"doctype": "Letter of Credit",
+			"letter_of_credit_number": "_Test LCV Letter of Credit",
+		}).insert().name
+		pr = self.make_receipt(do_not_save=True)
+		pr.letter_of_credit = letter_of_credit
+		pr.submit()
+		self.make_receipt(do_not_save=True).update({"letter_of_credit": letter_of_credit}).insert()  # draft
+		self.make_receipt()  # another letter of credit's
+
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+			charges=50, do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "select Letter of Credit first",
+			lcv.get_purchase_receipts_from_letter_of_credit)
+
+		lcv.update({"party_type": "Letter of Credit", "party": letter_of_credit, "is_payable": 0})
+		lcv.get_purchase_receipts_from_letter_of_credit()
+		self.assertEqual([(d.receipt_document, d.supplier, d.grand_total) for d in lcv.purchase_receipts],
+			[(pr.name, pr.supplier, pr.grand_total)])
+
+		lcv.get_items_from_purchase_receipts()
+		lcv.submit()
+		self.assertEqual(frappe.db.get_value("Purchase Receipt Item", pr.items[0].name, "landed_cost_voucher_amount"), 50)
+
+	def test_payable_checks(self):
+		pr = self.make_receipt()
+
+		def check(message, **values):
+			lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+				charges=50, do_not_save=True)
+			lcv.update(values)
+			self.assertRaisesRegex(frappe.ValidationError, message, lcv.insert)
+
+		check("Party Type must be either", party_type="Customer", party="_Test Customer")
+		check("Party is mandatory", party=None)
+		check("must be a Payable account", credit_to="Debtors - TCP1")
+		check("must be a Balance Sheet account", credit_to="Expenses Included In Valuation - TCP1")
+		check("does not belong to Company", credit_to="_Test Payable - _TC")
+
+	def test_manual_distribution(self):
+		pr = self.make_receipt()
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name,
+			charges=50, do_not_save=True)
+		lcv.taxes[0].distribution_criteria = "Manual"
+		lcv.items[0].manual_distribution = json.dumps({lcv.taxes[0].account_head: 30})
+		lcv.insert()
+		self.assertRaisesRegex(frappe.ValidationError, "does not match the total in the manual distribution",
+			lcv.submit)
+
+		lcv.reload()
+		lcv.items[0].manual_distribution = json.dumps({lcv.taxes[0].account_head: 50})
+		lcv.submit()
+		self.assertEqual(frappe.db.get_value("Purchase Receipt Item", pr.items[0].name, "landed_cost_voucher_amount"), 50)
 
 
 def make_asset_receipt(enable_cwip_accounting=1):
