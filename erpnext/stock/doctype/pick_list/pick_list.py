@@ -164,7 +164,7 @@ def get_available_item_locations(item_code, from_warehouses, required_qty, compa
 	elif frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		locations = get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company)
 	else:
-		locations = get_available_item_locations_for_other_item(item_code, from_warehouses, required_qty, company)
+		locations = get_available_item_locations_for_other_item(item_code, from_warehouses, company)
 
 	total_qty_available = sum(location.get("qty") for location in locations)
 
@@ -241,7 +241,7 @@ def get_available_item_locations_for_batched_item(item_code, from_warehouses, re
 	return batch_locations
 
 
-def get_available_item_locations_for_other_item(item_code, from_warehouses, required_qty, company):
+def get_available_item_locations_for_other_item(item_code, from_warehouses, company):
 	# gets all items available in different warehouses
 	warehouses = [x.get("name") for x in frappe.get_list("Warehouse", {"company": company}, "name")]
 
@@ -257,7 +257,6 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses, requ
 	item_locations = frappe.get_all("Bin",
 		fields=["warehouse", "actual_qty as qty"],
 		filters=filters,
-		limit=required_qty,
 		order_by="creation")
 
 	return item_locations
