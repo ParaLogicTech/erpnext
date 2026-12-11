@@ -7,7 +7,7 @@
  "doctype": "Report",
  "idx": 3,
  "is_standard": "Yes",
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2020-10-03 14:32:30.616834",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Itemwise Recommended Reorder Level",
@@ -37,9 +37,6 @@
   },
   {
    "role": "Manufacturing User"
-  },
-  {
-   "role": "Manufacturing User (Read Only)"
   }
  ]
 }
