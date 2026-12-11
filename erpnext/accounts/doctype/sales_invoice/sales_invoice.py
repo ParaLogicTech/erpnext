@@ -22,8 +22,11 @@ from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, se
 from erpnext.accounts.party import get_due_date, get_goodwill_account_details
 from erpnext.accounts.utils import get_account_currency, get_balance_on_voucher
 from erpnext.assets.doctype.asset.depreciation import (
+	depreciate_asset_on_disposal,
 	get_disposal_account_and_cost_center,
 	get_gl_entries_on_asset_disposal,
+	get_last_depreciation_date,
+	reverse_depreciation_on_disposal,
 )
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
@@ -202,6 +205,8 @@ class SalesInvoice(SellingController):
 			self.update_stock_ledger()
 			self.update_packing_slips()
 
+		self.depreciate_sold_assets()
+
 		# this sequence because outstanding may get -ve
 		self.make_gl_entries()
 		if not self.is_return:
@@ -253,6 +258,7 @@ class SalesInvoice(SellingController):
 			self.update_packing_slips()
 
 		self.make_gl_entries_on_cancel()
+		self.reverse_depreciation_of_sold_assets()
 		self.set_outstanding_amount(update=True)
 
 		if not self.is_return and self.loyalty_program:
@@ -659,6 +665,28 @@ class SalesInvoice(SellingController):
 
 					elif asset.status in ("Scrapped", "Cancelled", "Sold"):
 						frappe.throw(_("Row #{0}: Asset {1} cannot be submitted, it is already {2}").format(d.idx, d.asset, asset.status))
+
+					last_depreciation_date = get_last_depreciation_date(d.asset)
+					if last_depreciation_date and getdate(self.posting_date) < getdate(last_depreciation_date):
+						frappe.throw(_("Row #{0}: Asset {1} cannot be sold before its last depreciation entry dated {2}").format(
+							d.idx, d.asset, frappe.format(last_depreciation_date, "Date"),
+						))
+
+	def depreciate_sold_assets(self):
+		if self.is_return:
+			return
+
+		for d in self.get("items"):
+			if d.is_fixed_asset and d.get("asset"):
+				depreciate_asset_on_disposal(frappe.get_doc("Asset", d.asset), self.posting_date)
+
+	def reverse_depreciation_of_sold_assets(self):
+		if self.is_return:
+			return
+
+		for d in self.get("items"):
+			if d.is_fixed_asset and d.get("asset"):
+				reverse_depreciation_on_disposal(d.asset)
 
 	def validate_pos_payments(self):
 		if not self.is_pos:

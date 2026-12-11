@@ -10,10 +10,12 @@ from frappe.utils import add_days, add_months, cstr, flt, get_last_day, getdate,
 
 from erpnext.assets.doctype.asset.asset import make_asset_movement, make_journal_entry, make_sales_invoice
 from erpnext.assets.doctype.asset.depreciation import (
+	depreciate_asset_on_disposal,
 	get_depreciation_accounts,
 	make_depreciation_entry,
 	post_depreciation_entries,
 	restore_asset,
+	reverse_depreciation_on_disposal,
 	scrap_asset,
 )
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as make_invoice
@@ -403,7 +405,9 @@ class TestAsset(FrappeTestCase):
 		self.assertRaises(frappe.PermissionError, scrap_asset, asset.name)
 		frappe.set_user("Administrator")
 
-		scrap_asset(asset.name)
+		# scrapped on the date depreciation is booked up to
+		with patch("erpnext.assets.doctype.asset.depreciation.today", return_value=add_months(nowdate(), 10)):
+			scrap_asset(asset.name)
 
 		asset.load_from_db()
 		self.assertEqual(asset.status, "Scrapped")
@@ -452,6 +456,9 @@ class TestAsset(FrappeTestCase):
 
 		si = make_sales_invoice(asset=asset.name, item_code="Macbook Pro", company="_Test Company")
 		si.customer = "_Test Customer"
+		# sold on the date depreciation is booked up to
+		si.set_posting_time = 1
+		si.posting_date = "2020-12-31"
 		si.due_date = nowdate()
 		si.get("items")[0].rate = 25000
 		si.insert()
@@ -983,11 +990,11 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		asset.load_from_db()
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be cancelled, as it is already Scrapped", asset.cancel)
 
-	def sell(self, asset, submit=True, qty=1):
+	def sell(self, asset, submit=True, qty=1, posting_date="2030-03-31"):
 		si = make_sales_invoice(asset=asset.name, item_code="Macbook Pro", company="_Test Company")
 		si.customer = "_Test Customer"
 		si.set_posting_time = 1
-		si.posting_date = si.due_date = "2030-03-31"
+		si.posting_date = si.due_date = posting_date
 		si.items[0].rate = 50000
 		si.items[0].qty = qty
 		si.insert()
@@ -1015,6 +1022,119 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 
 		si.cancel()
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]), ("Partially Depreciated", None))
+
+	def get_schedules(self, asset, finance_book_id=1):
+		asset.load_from_db()
+		self.assertEqual([d.idx for d in asset.schedules], list(range(1, len(asset.schedules) + 1)))
+		return [
+			(cstr(d.schedule_date), d.depreciation_amount, bool(d.journal_entry), d.is_disposal_depreciation)
+			for d in asset.schedules if int(d.finance_book_id) == finance_book_id
+		]
+
+	def get_asset_gl(self, voucher_no):
+		return dict(frappe.db.sql("""select account, sum(debit - credit) from `tabGL Entry`
+			where voucher_no = %s and account in ('_Test Fixed Asset - _TC',
+				'_Test Accumulated Depreciations - _TC', '_Test Gain/Loss on Asset Disposal - _TC')
+			group by account""", voucher_no))
+
+	def test_sale_depreciates_up_to_the_sale_date(self):
+		asset = self.make_depreciating_asset(submit=True)
+		si = self.sell(asset, posting_date="2030-03-15")
+
+		# rows due by the sale are booked, and March is split at the sale date: 15 of its 31 days
+		self.assertEqual(self.get_schedules(asset)[:4], [
+			("2030-01-31", 10000, True, 0),
+			("2030-02-28", 10000, True, 0),
+			("2030-03-15", 4838.71, True, 1),
+			("2030-03-31", 5161.29, False, 0),
+		])
+		self.assertEqual(asset.schedules[2].accumulated_depreciation_amount, 24838.71)
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 95161.29)
+		self.assertEqual(self.get_asset_gl(si.name), {
+			"_Test Accumulated Depreciations - _TC": 24838.71,
+			"_Test Fixed Asset - _TC": -120000,
+			"_Test Gain/Loss on Asset Disposal - _TC": 45161.29,
+		})
+
+		# cancelling the sale undoes the split, not the rows that were due
+		split_entry = asset.schedules[2].journal_entry
+		si.cancel()
+		schedules = self.get_schedules(asset)
+		self.assertEqual(len(schedules), 12)
+		self.assertEqual(schedules[:3], [
+			("2030-01-31", 10000, True, 0),
+			("2030-02-28", 10000, True, 0),
+			("2030-03-31", 10000, False, 0),
+		])
+		self.assertEqual(frappe.db.get_value("Journal Entry", split_entry, "docstatus"), 2)
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 100000)
+		self.assertEqual(asset.status, "Partially Depreciated")
+
+		# a sale can't be dated before depreciation that is booked
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be sold before its last depreciation entry dated",
+			self.sell, asset, posting_date="2030-02-15")
+
+	def test_scrap_depreciates_up_to_the_scrap_date(self):
+		for name in ("_Test Asset Finance Book", "_Test Asset Tax Book"):
+			if not frappe.db.exists("Finance Book", name):
+				frappe.get_doc({"doctype": "Finance Book", "finance_book_name": name}).insert()
+
+		asset = self.make_depreciating_asset(finance_book="_Test Asset Finance Book")
+		asset.append("finance_books", {
+			"finance_book": "_Test Asset Tax Book",
+			"depreciation_method": "Straight Line",
+			"total_number_of_depreciations": 4,
+			"frequency_of_depreciation": 3,
+			"depreciation_start_date": "2030-03-31",
+			"expected_value_after_useful_life": 0,
+		})
+		asset.save()
+		asset.submit()
+
+		# the first period of each book is split from the use date
+		with patch("erpnext.assets.doctype.asset.depreciation.today", return_value="2030-01-15"):
+			scrap_asset(asset.name)
+
+		self.assertEqual(self.get_schedules(asset)[:2], [
+			("2030-01-15", 4666.67, True, 1),
+			("2030-01-31", 5333.33, False, 0),
+		])
+		self.assertEqual(self.get_schedules(asset, finance_book_id=2)[:2], [
+			("2030-01-15", 4719.1, True, 1),
+			("2030-03-31", 25280.9, False, 0),
+		])
+		self.assertEqual(self.get_asset_gl(asset.journal_entry_for_scrap), {
+			"_Test Accumulated Depreciations - _TC": 4666.67,
+			"_Test Fixed Asset - _TC": -120000,
+			"_Test Gain/Loss on Asset Disposal - _TC": 115333.33,
+		})
+
+		restore_asset(asset.name)
+		self.assertEqual(self.get_schedules(asset)[0], ("2030-01-31", 10000, False, 0))
+		self.assertEqual(self.get_schedules(asset, finance_book_id=2)[0], ("2030-03-31", 30000, False, 0))
+		self.assertEqual(len(asset.schedules), 16)
+		self.assertEqual([d.value_after_depreciation for d in asset.finance_books], [120000, 120000])
+		self.assertEqual(asset.status, "Submitted")
+
+		# the merged row is booked as usual
+		make_depreciation_entry(asset.name, "2030-01-31")
+		self.assertEqual(self.get_schedules(asset)[0], ("2030-01-31", 10000, True, 0))
+
+		# a scrap can't be dated before depreciation that is booked
+		with patch("erpnext.assets.doctype.asset.depreciation.today", return_value="2030-01-30"):
+			self.assertRaisesRegex(frappe.ValidationError, "cannot be scrapped before its last depreciation entry dated",
+				scrap_asset, asset.name)
+
+	def test_disposal_depreciation_without_journal_entry_permission(self):
+		asset = self.make_depreciating_asset(submit=True)
+
+		frappe.set_user(get_user_without_roles())
+		self.addCleanup(frappe.set_user, "Administrator")
+		depreciate_asset_on_disposal(asset, "2030-03-15")
+		self.assertEqual(len([d for d in self.get_schedules(asset) if d[2]]), 3)
+
+		reverse_depreciation_on_disposal(asset.name)
+		self.assertEqual(len([d for d in self.get_schedules(asset) if d[2]]), 2)
 
 	def test_no_depreciation_after_disposal(self):
 		draft = self.make_depreciating_asset()

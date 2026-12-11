@@ -6,7 +6,7 @@ import datetime
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt, getdate, today
+from frappe.utils import add_months, cint, date_diff, flt, getdate, today
 
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 
@@ -59,6 +59,13 @@ def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = 
 	if asset.docstatus != 1 or asset.disposal_date or asset.journal_entry_for_scrap:
 		frappe.throw(_("Depreciation cannot be booked for Asset {0}, it is {1}").format(asset.name, asset.status))
 
+	book_depreciation_entries(asset, date)
+
+	return asset
+
+
+def book_depreciation_entries(asset, date):
+	asset_name = asset.name
 	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
 		get_depreciation_accounts(asset)
 
@@ -113,9 +120,16 @@ def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = 
 
 			je.flags.ignore_permissions = True
 			je.flags.ignore_mandatory_dimension = True
-			je.save()
-			if not je.meta.get_workflow():
-				je.submit()
+
+			# a system entry: the user selling or scrapping the asset may not read the accounts it posts to
+			ignore_account_permission = frappe.flags.ignore_account_permission
+			frappe.flags.ignore_account_permission = True
+			try:
+				je.save()
+				if not je.meta.get_workflow():
+					je.submit()
+			finally:
+				frappe.flags.ignore_account_permission = ignore_account_permission
 
 			d.db_set("journal_entry", je.name)
 
@@ -126,7 +140,115 @@ def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = 
 
 	asset.set_status()
 
-	return asset
+
+def get_last_depreciation_date(asset_name):
+	return frappe.db.get_value("Depreciation Schedule", {
+		"parenttype": "Asset",
+		"parent": asset_name,
+		"journal_entry": ("is", "set"),
+	}, "schedule_date", order_by="schedule_date desc")
+
+
+def depreciate_asset_on_disposal(asset, date):
+	# book the depreciation up to the disposal date, including the share of the period it falls in
+	if not asset.calculate_depreciation:
+		return
+
+	for finance_book in asset.get("finance_books"):
+		split_depreciation_at_disposal_date(asset, finance_book, date)
+
+	book_depreciation_entries(asset, date)
+
+
+def split_depreciation_at_disposal_date(asset, finance_book, date):
+	date = getdate(date)
+	schedules = sorted(
+		[d for d in asset.get("schedules") if (cint(d.finance_book_id) or 1) == finance_book.idx],
+		key=lambda d: (getdate(d.schedule_date), d.idx),
+	)
+
+	next_index = next((i for i, d in enumerate(schedules) if getdate(d.schedule_date) > date), None)
+	if next_index is None:
+		return
+
+	next_row = schedules[next_index]
+	if next_row.journal_entry or next_row.skip_depreciation_entry or not flt(next_row.depreciation_amount):
+		return
+
+	if next_index:
+		from_date = getdate(schedules[next_index - 1].schedule_date)
+	else:
+		months = 1 if asset.allow_monthly_depreciation else cint(finance_book.frequency_of_depreciation)
+		from_date = max(getdate(asset.available_for_use_date), getdate(add_months(next_row.schedule_date, -months)))
+
+	days = date_diff(date, from_date)
+	period_days = date_diff(next_row.schedule_date, from_date)
+	if days <= 0 or period_days <= 0:
+		return
+
+	precision = next_row.precision("depreciation_amount")
+	amount = flt(flt(next_row.depreciation_amount) * days / period_days, precision)
+	if not amount:
+		return
+
+	next_row.depreciation_amount = flt(flt(next_row.depreciation_amount) - amount, precision)
+
+	split_row = asset.append("schedules", {
+		"schedule_date": date,
+		"depreciation_amount": amount,
+		"accumulated_depreciation_amount": flt(next_row.accumulated_depreciation_amount) - next_row.depreciation_amount,
+		"depreciation_method": next_row.depreciation_method,
+		"finance_book": next_row.finance_book,
+		"finance_book_id": next_row.finance_book_id,
+		"is_disposal_depreciation": 1,
+	})
+
+	# the new row takes the place of the row it was split from
+	split_row.idx = next_row.idx
+	for d in asset.get("schedules"):
+		if d is not split_row and d.idx >= split_row.idx:
+			d.idx += 1
+			d.db_update()
+
+	asset.schedules.sort(key=lambda d: d.idx)
+	split_row.db_insert()
+
+
+def reverse_depreciation_on_disposal(asset_name):
+	# a cancelled sale or restored scrap merges the split period back into its row
+	asset = frappe.get_doc("Asset", asset_name)
+	split_rows = [d for d in asset.get("schedules") if d.is_disposal_depreciation]
+	if not split_rows:
+		return
+
+	for d in split_rows:
+		if d.journal_entry:
+			je = frappe.get_doc("Journal Entry", d.journal_entry)
+			je.flags.ignore_permissions = True
+			# unlinks the row and adds its amount back to the asset's value
+			je.cancel()
+
+	asset.reload()
+	for split_row in [d for d in asset.get("schedules") if d.is_disposal_depreciation]:
+		next_row = next(
+			d for d in sorted(asset.get("schedules"), key=lambda d: (getdate(d.schedule_date), d.idx))
+			if d.finance_book_id == split_row.finance_book_id and getdate(d.schedule_date) > getdate(split_row.schedule_date)
+		)
+
+		# nothing books depreciation of a disposed asset, so the row it was split from is still unbooked
+		next_row.depreciation_amount = flt(flt(next_row.depreciation_amount) + flt(split_row.depreciation_amount),
+			next_row.precision("depreciation_amount"))
+		next_row.db_update()
+
+		asset.schedules.remove(split_row)
+		frappe.db.delete("Depreciation Schedule", split_row.name)
+
+	for i, d in enumerate(asset.get("schedules"), 1):
+		if d.idx != i:
+			d.idx = i
+			d.db_update()
+
+	asset.set_status()
 
 
 def get_depreciation_accounts(asset):
@@ -168,12 +290,22 @@ def scrap_asset(asset_name: str):
 	elif asset.status in ("Cancelled", "Sold", "Scrapped"):
 		frappe.throw(_("Asset {0} cannot be scrapped, as it is already {1}").format(asset.name, asset.status))
 
+	date = today()
+	last_depreciation_date = get_last_depreciation_date(asset.name)
+	if last_depreciation_date and getdate(date) < getdate(last_depreciation_date):
+		frappe.throw(_("Asset {0} cannot be scrapped before its last depreciation entry dated {1}").format(
+			asset.name, frappe.format(last_depreciation_date, "Date"),
+		))
+
+	depreciate_asset_on_disposal(asset, date)
+	asset.reload()
+
 	depreciation_series = frappe.get_cached_value("Company", asset.company, "series_for_depreciation_entry")
 
 	je = frappe.new_doc("Journal Entry")
 	je.voucher_type = "Journal Entry"
 	je.naming_series = depreciation_series
-	je.posting_date = today()
+	je.posting_date = date
 	je.company = asset.company
 	je.user_remark = "Scrap Entry for asset {0}".format(asset_name)
 	je.is_system_generated = True
@@ -194,7 +326,7 @@ def scrap_asset(asset_name: str):
 	je.flags.ignore_mandatory_dimension = True
 	je.submit()
 
-	frappe.db.set_value("Asset", asset_name, "disposal_date", today())
+	frappe.db.set_value("Asset", asset_name, "disposal_date", date)
 	frappe.db.set_value("Asset", asset_name, "journal_entry_for_scrap", je.name)
 	asset.set_status("Scrapped")
 
@@ -215,6 +347,8 @@ def restore_asset(asset_name: str):
 
 	frappe.get_doc("Journal Entry", je).cancel()
 
+	reverse_depreciation_on_disposal(asset.name)
+	asset.reload()
 	asset.set_status()
 
 
