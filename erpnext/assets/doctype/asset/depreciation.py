@@ -65,16 +65,6 @@ def make_depreciation_entry(asset_name: str, date: str | datetime.date | None = 
 
 
 def book_depreciation_entries(asset, date):
-	asset_name = asset.name
-	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
-		get_depreciation_accounts(asset)
-
-	depreciation_cost_center, depreciation_series = frappe.get_cached_value("Company", asset.company,
-		["depreciation_cost_center", "series_for_depreciation_entry"])
-
-	depreciation_cost_center = asset.cost_center or depreciation_cost_center
-	accounting_dimensions = get_accounting_dimensions()
-
 	for d in asset.get("schedules"):
 		if (
 			not d.journal_entry
@@ -82,63 +72,106 @@ def book_depreciation_entries(asset, date):
 			and d.depreciation_amount
 			and getdate(d.schedule_date) <= getdate(date)
 		):
-			je = frappe.new_doc("Journal Entry")
-			je.voucher_type = "Depreciation Entry"
-			je.is_system_generated = 1
-
-			if depreciation_series:
-				je.naming_series = depreciation_series
-
-			je.posting_date = d.schedule_date
-			je.company = asset.company
-			je.finance_book = d.finance_book
-			je.remark = "Depreciation Entry against {0} worth {1}".format(asset_name, d.depreciation_amount)
-			je.cost_center = depreciation_cost_center
-
-			for dimension_field in accounting_dimensions:
-				if asset.get(dimension_field):
-					je.set(dimension_field, asset.get(dimension_field))
-
-			credit_entry = {
-				"account": accumulated_depreciation_account,
-				"credit_in_account_currency": d.depreciation_amount,
-				"reference_type": "Asset",
-				"reference_name": asset.name,
-				"cost_center": depreciation_cost_center,
-			}
-
-			debit_entry = {
-				"account": depreciation_expense_account,
-				"debit_in_account_currency": d.depreciation_amount,
-				"reference_type": "Asset",
-				"reference_name": asset.name,
-				"cost_center": depreciation_cost_center,
-			}
-
-			je.append("accounts", credit_entry)
-			je.append("accounts", debit_entry)
-
-			je.flags.ignore_permissions = True
-			je.flags.ignore_mandatory_dimension = True
-
-			# a system entry: the user selling or scrapping the asset may not read the accounts it posts to
-			ignore_account_permission = frappe.flags.ignore_account_permission
-			frappe.flags.ignore_account_permission = True
-			try:
-				je.save()
-				if not je.meta.get_workflow():
-					je.submit()
-			finally:
-				frappe.flags.ignore_account_permission = ignore_account_permission
-
-			d.db_set("journal_entry", je.name)
-
-			idx = cint(d.finance_book_id)
-			finance_books = asset.get("finance_books")[idx - 1]
-			finance_books.value_after_depreciation -= d.depreciation_amount
-			finance_books.db_update()
+			book_depreciation_journal_entry(asset, [d], d.schedule_date)
 
 	asset.set_status()
+
+
+def book_depreciation_due_on_return(asset, date):
+	due_rows = {}
+	for d in asset.get("schedules"):
+		if (
+			not d.journal_entry
+			and not d.skip_depreciation_entry
+			and d.depreciation_amount
+			and getdate(d.schedule_date) <= getdate(date)
+		):
+			due_rows.setdefault(cint(d.finance_book_id) or 1, []).append(d)
+
+	for rows in due_rows.values():
+		book_depreciation_journal_entry(asset, rows, date)
+
+	asset.set_status()
+
+
+def reverse_depreciation_due_on_return(asset, sale_date, return_date):
+	# nothing books depreciation of a sold asset, so rows dated after the sale up to the return were booked by it
+	journal_entries = {
+		d.journal_entry for d in asset.get("schedules")
+		if d.journal_entry and getdate(sale_date) < getdate(d.schedule_date) <= getdate(return_date)
+	}
+	for journal_entry in journal_entries:
+		je = frappe.get_doc("Journal Entry", journal_entry)
+		je.flags.ignore_permissions = True
+		je.cancel()
+
+
+def book_depreciation_journal_entry(asset, rows, posting_date):
+	_fixed_asset_account, accumulated_depreciation_account, depreciation_expense_account = \
+		get_depreciation_accounts(asset)
+
+	depreciation_cost_center, depreciation_series = frappe.get_cached_value("Company", asset.company,
+		["depreciation_cost_center", "series_for_depreciation_entry"])
+
+	depreciation_cost_center = asset.cost_center or depreciation_cost_center
+	depreciation_amount = flt(sum(flt(d.depreciation_amount) for d in rows), rows[0].precision("depreciation_amount"))
+
+	je = frappe.new_doc("Journal Entry")
+	je.voucher_type = "Depreciation Entry"
+	je.is_system_generated = 1
+
+	if depreciation_series:
+		je.naming_series = depreciation_series
+
+	je.posting_date = posting_date
+	je.company = asset.company
+	je.finance_book = rows[0].finance_book
+	je.remark = "Depreciation Entry against {0} worth {1}".format(asset.name, depreciation_amount)
+	je.cost_center = depreciation_cost_center
+
+	for dimension_field in get_accounting_dimensions():
+		if asset.get(dimension_field):
+			je.set(dimension_field, asset.get(dimension_field))
+
+	credit_entry = {
+		"account": accumulated_depreciation_account,
+		"credit_in_account_currency": depreciation_amount,
+		"reference_type": "Asset",
+		"reference_name": asset.name,
+		"cost_center": depreciation_cost_center,
+	}
+
+	debit_entry = {
+		"account": depreciation_expense_account,
+		"debit_in_account_currency": depreciation_amount,
+		"reference_type": "Asset",
+		"reference_name": asset.name,
+		"cost_center": depreciation_cost_center,
+	}
+
+	je.append("accounts", credit_entry)
+	je.append("accounts", debit_entry)
+
+	je.flags.ignore_permissions = True
+	je.flags.ignore_mandatory_dimension = True
+
+	# a system entry: the user selling or scrapping the asset may not read the accounts it posts to
+	ignore_account_permission = frappe.flags.ignore_account_permission
+	frappe.flags.ignore_account_permission = True
+	try:
+		je.save()
+		if not je.meta.get_workflow():
+			je.submit()
+	finally:
+		frappe.flags.ignore_account_permission = ignore_account_permission
+
+	for d in rows:
+		d.db_set("journal_entry", je.name)
+
+	idx = cint(rows[0].finance_book_id)
+	finance_books = asset.get("finance_books")[idx - 1]
+	finance_books.value_after_depreciation -= depreciation_amount
+	finance_books.db_update()
 
 
 def get_last_depreciation_date(asset_name, finance_book=None):
@@ -218,10 +251,10 @@ def split_depreciation_at_disposal_date(asset, finance_book, date):
 	split_row.db_insert()
 
 
-def reverse_depreciation_on_disposal(asset_name):
+def reverse_depreciation_on_disposal(asset_name, date):
 	# a cancelled sale or restored scrap merges the split period back into its row
 	asset = frappe.get_doc("Asset", asset_name)
-	split_rows = [d for d in asset.get("schedules") if d.is_disposal_depreciation]
+	split_rows = get_disposal_split_rows(asset, date)
 	if not split_rows:
 		return
 
@@ -233,7 +266,7 @@ def reverse_depreciation_on_disposal(asset_name):
 			je.cancel()
 
 	asset.reload()
-	for split_row in [d for d in asset.get("schedules") if d.is_disposal_depreciation]:
+	for split_row in get_disposal_split_rows(asset, date):
 		next_row = next(
 			d for d in sorted(asset.get("schedules"), key=lambda d: (getdate(d.schedule_date), d.idx))
 			if d.finance_book_id == split_row.finance_book_id and getdate(d.schedule_date) > getdate(split_row.schedule_date)
@@ -253,6 +286,13 @@ def reverse_depreciation_on_disposal(asset_name):
 			d.db_update()
 
 	asset.set_status()
+
+
+def get_disposal_split_rows(asset, date):
+	return [
+		d for d in asset.get("schedules")
+		if d.is_disposal_depreciation and getdate(d.schedule_date) == getdate(date)
+	]
 
 
 def get_depreciation_accounts(asset):
@@ -352,12 +392,13 @@ def restore_asset(asset_name: str):
 	if not je:
 		frappe.throw(_("Asset {0} is not scrapped").format(asset.name))
 
+	disposal_date = asset.disposal_date
 	asset.db_set("disposal_date", None)
 	asset.db_set("journal_entry_for_scrap", None)
 
 	frappe.get_doc("Journal Entry", je).cancel()
 
-	reverse_depreciation_on_disposal(asset.name)
+	reverse_depreciation_on_disposal(asset.name, disposal_date)
 	asset.reload()
 	asset.set_status()
 
@@ -402,6 +443,18 @@ def get_gl_entries_on_asset_disposal(asset: Document, selling_amount: float = 0,
 			debit_or_credit: abs(profit_amount),
 			debit_or_credit + "_in_account_currency": abs(profit_amount),
 		})
+
+	return gl_entries
+
+
+def get_gl_entries_on_asset_regain(asset: Document, refunded_amount: float = 0, finance_book: str | None = None):
+	gl_entries = get_gl_entries_on_asset_disposal(asset, refunded_amount, finance_book)
+	for gle in gl_entries:
+		for debit, credit in (("debit", "credit"), ("debit_in_account_currency", "credit_in_account_currency")):
+			gle[debit], gle[credit] = gle.pop(credit, None), gle.pop(debit, None)
+
+		for key in [k for k, v in gle.items() if v is None]:
+			del gle[key]
 
 	return gl_entries
 
