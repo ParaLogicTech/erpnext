@@ -64,7 +64,7 @@ class TestAssetValueAdjustment(FrappeTestCase):
 		asset_doc.submit()
 
 		current_value = get_current_asset_value(asset_doc.name)
-		adj_doc = make_asset_value_adjustment(asset=asset_doc.name,
+		adj_doc = make_asset_value_adjustment(asset=asset_doc.name, date=purchase_date,
 			current_asset_value=current_value, new_asset_value=50000.0)
 		adj_doc.submit()
 
@@ -125,26 +125,134 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 		self.assertEqual(adjustment.difference_amount, 50000)
 		adjustment.submit()
 
-		# the new value is spread over the days left in the useful life
-		schedule = self.get_unbooked_schedule()
-		self.assertEqual(len(schedule), 10)
-		self.assertEqual(schedule[:2], [5065.36, 4901.96])
-		self.assertEqual(flt(sum(schedule), 2), 50000)
+		# the unbooked rows are scaled to the new value, and the accumulated column carries on from the booked rows
+		self.assertEqual(self.get_unbooked_schedule(), [5000] * 10)
 		self.assertEqual(self.asset.finance_books[0].value_after_depreciation, 50000)
+		self.assertEqual([d.accumulated_depreciation_amount for d in self.asset.schedules][1:4], [20000, 75000, 80000])
+		self.assertEqual(self.asset.schedules[-1].accumulated_depreciation_amount, 120000)
 
 		# a failed cancel is rolled back, as a request would be
 		frappe.db.savepoint("before_cancel_adjustment")
 		self.assertRaisesRegex(frappe.ValidationError, "Cancel the journal entry", adjustment.cancel)
 		frappe.db.rollback(save_point="before_cancel_adjustment")
 
-		# cancelling the entry and then the adjustment spreads the old value again
+		# cancelling the entry and then the adjustment gives the old amounts back
 		frappe.get_doc("Journal Entry", adjustment.journal_entry).cancel()
 		adjustment.load_from_db()
 		self.assertFalse(adjustment.journal_entry)
 		adjustment.cancel()
-		schedule = self.get_unbooked_schedule()
-		self.assertEqual(flt(sum(schedule), 2), 100000)
+		self.assertEqual(self.get_unbooked_schedule(), [10000] * 10)
 		self.assertEqual(self.asset.finance_books[0].value_after_depreciation, 100000)
+		self.assertEqual(self.asset.schedules[2].accumulated_depreciation_amount, 30000)
+
+	def make_asset(self, books=None, **values):
+		asset = frappe.copy_doc(self.asset)
+		asset.update({"docstatus": 0, "finance_books": [], **values})
+		for book in books or [{}]:
+			asset.append("finance_books", {
+				"depreciation_method": "Straight Line",
+				"total_number_of_depreciations": 12,
+				"frequency_of_depreciation": 1,
+				"depreciation_start_date": "2030-01-31",
+				**book,
+			})
+		asset.insert()
+		asset.submit()
+		return asset
+
+	def test_value_after_useful_life_is_kept(self):
+		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
+
+		self.asset = self.make_asset([{"expected_value_after_useful_life": 12000}])
+		make_depreciation_entry(self.asset.name, "2030-02-28")
+
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be less than the Expected Value After Useful Life",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-02-28", new_asset_value=11000)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be more than the Gross Purchase Amount",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-02-28", new_asset_value=120001)
+
+		# the value can go up to the cost
+		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=120000).submit()
+		self.assertEqual(self.get_unbooked_schedule(), [10800] * 10)
+
+		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=60000).submit()
+		self.assertEqual(self.get_unbooked_schedule(), [4800] * 10)
+
+		# a row that won't be booked keeps its amount
+		self.asset.schedules[-1].db_set("skip_depreciation_entry", 1)
+		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=48000).submit()
+		self.assertEqual(self.get_unbooked_schedule(), [4000] * 9 + [4800])
+
+		# down to the value after useful life and back: the rows left at zero share the value equally
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=12000)
+		adjustment.submit()
+		self.assertEqual(self.get_unbooked_schedule(), [0] * 9 + [4800])
+		frappe.get_doc("Journal Entry", adjustment.journal_entry).cancel()
+		adjustment.load_from_db()
+		adjustment.cancel()
+		self.assertEqual(self.get_unbooked_schedule(), [4000] * 9 + [4800])
+
+	def test_no_depreciation_left(self):
+		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
+
+		self.asset = self.make_asset([{"expected_value_after_useful_life": 12000}])
+		make_depreciation_entry(self.asset.name, "2030-12-31")
+		self.assertRaisesRegex(frappe.ValidationError, "no unbooked depreciation left",
+			make_asset_value_adjustment(asset=self.asset.name, date="2030-12-31", new_asset_value=50000).submit)
+
+	def test_depreciation_due_is_booked_first(self):
+		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
+
+		self.asset = self.make_asset()
+		make_depreciation_entry(self.asset.name, "2030-01-31")
+
+		# February and March are booked before the value is adjusted
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-03-31", new_asset_value=50000)
+		adjustment.submit()
+		self.assertEqual((adjustment.current_asset_value, adjustment.difference_amount), (90000, 40000))
+
+		# the last row takes the rounding difference
+		self.assertEqual(self.get_unbooked_schedule(), [5555.56] * 8 + [5555.52])
+
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be posted before the last depreciation entry",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-03-15", new_asset_value=40000)
+
+	def test_only_the_adjusted_finance_book_changes(self):
+		for name in ("_Test Asset Finance Book", "_Test Asset Tax Book"):
+			if not frappe.db.exists("Finance Book", name):
+				frappe.get_doc({"doctype": "Finance Book", "finance_book_name": name}).insert()
+
+		self.asset = self.make_asset([
+			{"finance_book": "_Test Asset Finance Book"},
+			{"finance_book": "_Test Asset Tax Book", "total_number_of_depreciations": 4},
+		])
+		self.assertRaisesRegex(frappe.ValidationError, "select the one to adjust",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-01-01", new_asset_value=60000)
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-01-01",
+			new_asset_value=60000, finance_book="_Test Asset Tax Book")
+		adjustment.submit()
+
+		self.asset.load_from_db()
+		self.assertEqual([d.value_after_depreciation for d in self.asset.finance_books], [120000, 60000])
+		self.assertEqual({d.depreciation_amount for d in self.asset.schedules if d.finance_book_id == "1"}, {10000})
+		self.assertEqual({d.depreciation_amount for d in self.asset.schedules if d.finance_book_id == "2"}, {15000})
+		self.assertEqual(frappe.db.get_value("Journal Entry", adjustment.journal_entry, "finance_book"), "_Test Asset Tax Book")
+
+	def test_asset_without_depreciation(self):
+		asset = frappe.copy_doc(self.asset)
+		asset.update({"docstatus": 0, "calculate_depreciation": 0, "finance_books": [], "schedules": []})
+		asset.insert()
+		asset.submit()
+
+		adjustment = make_asset_value_adjustment(asset=asset.name, date="2030-02-28", new_asset_value=70000)
+		self.assertEqual(adjustment.current_asset_value, 120000)
+		adjustment.submit()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "value_after_depreciation"), 70000)
+
+		frappe.get_doc("Journal Entry", adjustment.journal_entry).cancel()
+		adjustment.load_from_db()
+		adjustment.cancel()
+		self.assertEqual(frappe.db.get_value("Asset", asset.name, "value_after_depreciation"), 120000)
 
 	def test_date_before_purchase(self):
 		self.assertRaisesRegex(
@@ -199,6 +307,7 @@ def make_asset_value_adjustment(**args):
 		"new_asset_value": args.new_asset_value,
 		"current_asset_value": args.current_asset_value,
 		"cost_center": args.cost_center or "Main - _TC",
+		"finance_book": args.finance_book,
 	}).insert()
 
 	return doc
