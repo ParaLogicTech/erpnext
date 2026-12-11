@@ -10,6 +10,7 @@
  "field_order": [
   "workstation_name",
   "description",
+  "commission_date",
   "disabled",
   "column_break_sacb9",
   "allowed_operations",
@@ -127,13 +128,18 @@
    "fieldname": "disabled",
    "fieldtype": "Check",
    "label": "Disabled"
+  },
+  {
+   "fieldname": "commission_date",
+   "fieldtype": "Date",
+   "label": "Commission Date"
   }
  ],
  "grid_page_length": 500,
  "icon": "icon-wrench",
  "idx": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-11 19:45:00.000000",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Workstation",
