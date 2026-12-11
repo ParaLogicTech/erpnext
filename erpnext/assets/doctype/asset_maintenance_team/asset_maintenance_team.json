@@ -59,7 +59,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-11 17:32:37.399015",
  "modified_by": "Administrator",
  "module": "Assets",
  "name": "Asset Maintenance Team",
@@ -77,23 +77,6 @@
    "role": "Manufacturing Manager",
    "share": 1,
    "write": 1
-  },
-  {
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Manufacturing User",
-   "share": 1
-  },
-  {
-   "email": 1,
-   "export": 1,
-   "print": 1,
-   "read": 1,
-   "report": 1,
-   "role": "Manufacturing User (Read Only)"
   }
  ],
  "quick_entry": 1,
