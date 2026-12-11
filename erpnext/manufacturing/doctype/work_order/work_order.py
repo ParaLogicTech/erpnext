@@ -1681,7 +1681,59 @@ def make_stock_entry(
 	job_card: str | None = None,
 	auto_submit: bool = False,
 	args: str | dict | None = None,
-	skip_submit: bool = False,
+):
+	settings = frappe.get_cached_doc("Manufacturing Settings", None)
+	for_submit = (
+		auto_submit
+		or (purpose == "Material Transfer for Manufacture" and settings.auto_submit_material_transfer_entry)
+		or (purpose == "Manufacture" and settings.auto_submit_manufacture_entry)
+	)
+
+	work_order = frappe.get_doc("Work Order", work_order_id, for_update=for_submit)
+	stock_entry = get_stock_entry_for_work_order(
+		work_order,
+		purpose,
+		qty=qty,
+		process_loss_qty=process_loss_qty,
+		use_alternative_item=use_alternative_item,
+		job_card=job_card,
+		args=args,
+	)
+
+	def submit_stock_entry(ste):
+		ste_copy = frappe.get_doc(copy.deepcopy(ste))
+		# ste_copy.save()
+		ste_copy.submit()
+		frappe.msgprint(_("{0} submitted successfully ({1} {2}): {3}").format(
+			purpose,
+			stock_entry.get_formatted("fg_completed_qty"),
+			work_order.stock_uom,
+			frappe.get_desk_link("Stock Entry", ste_copy.name),
+		), indicator="green")
+		return ste_copy
+
+	if for_submit:
+		try:
+			stock_entry = submit_stock_entry(stock_entry)
+		except StockOverProductionError:
+			raise
+		except frappe.ValidationError:
+			if auto_submit:
+				raise
+			else:
+				frappe.db.rollback()
+
+	return stock_entry.as_dict()
+
+
+def get_stock_entry_for_work_order(
+	work_order: Document,
+	purpose: str,
+	qty: float | None = None,
+	process_loss_qty: float = 0,
+	use_alternative_item: bool = False,
+	job_card: str | None = None,
+	args: str | dict | None = None,
 ):
 	if args and isinstance(args, str):
 		args = json.loads(args)
@@ -1689,14 +1741,6 @@ def make_stock_entry(
 	if not args:
 		args = {}
 
-	settings = frappe.get_cached_doc("Manufacturing Settings", None)
-	for_submit = not skip_submit and (
-		auto_submit
-		or (purpose == "Material Transfer for Manufacture" and settings.auto_submit_material_transfer_entry)
-		or (purpose == "Manufacture" and settings.auto_submit_manufacture_entry)
-	)
-
-	work_order = frappe.get_doc("Work Order", work_order_id, for_update=for_submit)
 	if not work_order.skip_transfer and not frappe.db.get_value("Warehouse", work_order.wip_warehouse, "is_group", cache=1):
 		wip_warehouse = work_order.wip_warehouse
 	else:
@@ -1711,7 +1755,7 @@ def make_stock_entry(
 	stock_entry.pro_doc = work_order
 
 	stock_entry.purpose = purpose
-	stock_entry.work_order = work_order_id
+	stock_entry.work_order = work_order.name
 	stock_entry.company = work_order.company
 	stock_entry.from_bom = 1
 	stock_entry.bom_no = work_order.bom_no
@@ -1751,30 +1795,7 @@ def make_stock_entry(
 	stock_entry.set_stock_entry_type()
 	stock_entry.get_items(auto_select_batches=work_order.auto_select_batches_in_stock_entry)
 
-	def submit_stock_entry(ste):
-		ste_copy = frappe.get_doc(copy.deepcopy(ste))
-		# ste_copy.save()
-		ste_copy.submit()
-		frappe.msgprint(_("{0} submitted successfully ({1} {2}): {3}").format(
-			purpose,
-			stock_entry.get_formatted("fg_completed_qty"),
-			work_order.stock_uom,
-			frappe.get_desk_link("Stock Entry", ste_copy.name),
-		), indicator="green")
-		return ste_copy
-
-	if for_submit:
-		try:
-			stock_entry = submit_stock_entry(stock_entry)
-		except StockOverProductionError:
-			raise
-		except frappe.ValidationError:
-			if auto_submit:
-				raise
-			else:
-				frappe.db.rollback()
-
-	return stock_entry.as_dict()
+	return stock_entry
 
 
 @frappe.whitelist()

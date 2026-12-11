@@ -11,7 +11,7 @@ from frappe.model.document import Document
 from frappe.model.mapper import map_child_doc
 from frappe.utils import cint, floor, flt, today
 
-from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_stock_entry_from_work_order
+from erpnext.manufacturing.doctype.work_order.work_order import get_stock_entry_for_work_order
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.sales_order import postprocess_delivery_note
 from erpnext.stock.doctype.material_request.material_request import (
@@ -352,8 +352,8 @@ def create_stock_entry(pick_list: str):
 
 	# the source's own mapper, so the Stock Entry gets what one made from the source would
 	if pick_list.get("work_order"):
-		stock_entry = frappe.get_doc(make_stock_entry_from_work_order(pick_list.work_order,
-			"Material Transfer for Manufacture", pick_list.for_qty, skip_submit=True))
+		work_order = frappe.get_doc("Work Order", pick_list.work_order)
+		stock_entry = get_stock_entry_for_work_order(work_order, "Material Transfer for Manufacture", pick_list.for_qty)
 		set_picked_locations(stock_entry, pick_list, "item_code", "s_warehouse", "from_warehouse")
 	elif pick_list.get("material_request"):
 		stock_entry = make_stock_entry_from_material_request(pick_list.material_request)
