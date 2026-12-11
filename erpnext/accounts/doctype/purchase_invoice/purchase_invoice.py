@@ -70,6 +70,7 @@ class PurchaseInvoice(BuyingController):
 			self.validate_supplier_invoice()
 
 		self.validate_update_stock_mandatory()
+		self.validate_cwip_asset_items()
 
 		# validate cash purchase
 		self.validate_total_advance_amount()
@@ -798,6 +799,23 @@ class PurchaseInvoice(BuyingController):
 			for d in self.items:
 				if d.item_code and not d.purchase_receipt and frappe.get_cached_value("Item", d.item_code, "is_stock_item"):
 					frappe.throw(_("'Update Stock' must be enabled for stock items if Purchase Invoice is not made from Purchase Receipt."))
+
+	def validate_cwip_asset_items(self):
+		# An Asset in a CWIP category can only be created from a Purchase Receipt or an invoice that updates stock.
+		# Without either, the invoice would book the asset to Asset Received But Not Billed and nothing would clear it.
+		# Returns are allowed so that such invoices made before this check can still be reversed.
+		if cint(self.update_stock) or cint(self.is_return):
+			return
+
+		for d in self.items:
+			if not d.is_fixed_asset or not d.item_code or d.purchase_receipt_item:
+				continue
+
+			asset_category = frappe.get_cached_value("Item", d.item_code, "asset_category")
+			if is_cwip_accounting_enabled(asset_category):
+				frappe.throw(_("Row #{0}: Asset Category {1} of Item {2} uses Capital Work in Progress accounting. Please enable 'Update Stock' or make this invoice from a Purchase Receipt.").format(
+					d.idx, frappe.bold(asset_category), frappe.bold(d.item_code),
+				))
 
 	def make_gl_entries(self, gl_entries=None, repost_future_gle=True, from_repost=False):
 		if not gl_entries:

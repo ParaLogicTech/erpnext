@@ -880,6 +880,9 @@ class TestPurchaseInvoice(FrappeTestCase):
 		from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
 		from erpnext.stock.doctype.item.test_item import make_item
 		from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import get_gl_balances
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
 
 		set_depreciation_settings_in_company()
 		create_asset_data()
@@ -895,14 +898,45 @@ class TestPurchaseInvoice(FrappeTestCase):
 		})
 
 		# the asset without CWIP is booked once, to its fixed asset account
+		# without Update Stock, the CWIP asset must come from a Purchase Receipt
 		for update_stock in (0, 1):
-			pi = make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=1000, update_stock=update_stock, do_not_save=True)
-			pi.items[0].asset_location = "Test Location"
+			if update_stock:
+				pi = make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=1000, update_stock=1, do_not_save=True)
+				pi.items[0].asset_location = "Test Location"
+			else:
+				pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=1000, location="Test Location")
+				pi = make_invoice_from_receipt(pr.name)
+
 			row = pi.items[0].as_dict()
-			row.update({"name": None, "idx": None, "item_code": "_Test Asset Item Without CWIP", "rate": 300})
+			row.update({
+				"name": None,
+				"idx": None,
+				"item_code": "_Test Asset Item Without CWIP",
+				"rate": 300,
+				"purchase_receipt": None,
+				"purchase_receipt_item": None,
+			})
 			pi.append("items", row)
 			pi.submit()
 			self.assertEqual(get_gl_balances(pi.name)["_Test Fixed Asset - _TC"], 300)
+
+	def test_cwip_asset_item_needs_receipt_or_update_stock(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+
+		create_asset_data()
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 1)
+
+		pi = make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=5000, do_not_save=1)
+		self.assertRaisesRegex(frappe.ValidationError, "Capital Work in Progress", pi.insert)
+
+		pi.update_stock = 1
+		pi.insert()
+
+		# a return is allowed so that invoices booked before the check can be reversed
+		make_purchase_invoice(item_code="Macbook Pro", qty=-1, rate=5000, is_return=1, do_not_submit=1)
+
+		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 0)
+		make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=5000, do_not_submit=1)
 
 
 def unlink_payment_on_cancel_of_invoice(enable=1):
