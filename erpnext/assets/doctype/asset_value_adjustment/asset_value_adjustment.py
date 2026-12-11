@@ -82,6 +82,11 @@ class AssetValueAdjustment(Document):
 		if not asset.calculate_depreciation:
 			return
 
+		if not self.finance_book and len(asset.finance_books) > 1:
+			frappe.throw(_("Asset {0} has more than one Finance Book, select the one to adjust").format(
+				get_link_to_form("Asset", asset.name),
+			))
+
 		book = get_finance_book_row(asset, self.finance_book)
 		if flt(self.new_asset_value) < flt(book.expected_value_after_useful_life):
 			frappe.throw(_("New Asset Value cannot be less than the Expected Value After Useful Life {0}").format(
@@ -162,14 +167,22 @@ def reschedule_unbooked_depreciation(asset, book):
 		d for d in asset.get("schedules")
 		if (cint(d.finance_book_id) or 1) == book.idx and not d.journal_entry and not d.skip_depreciation_entry
 	]
-	planned = sum(flt(d.depreciation_amount) for d in unbooked)
-	if not unbooked or planned <= 0:
+	depreciable = flt(book.value_after_depreciation) - flt(book.expected_value_after_useful_life)
+	if not unbooked:
+		if flt(depreciable, book.precision("value_after_depreciation")):
+			frappe.throw(_("Asset {0} has no unbooked depreciation left to take the change in value").format(
+				get_link_to_form("Asset", asset.name),
+			))
 		return
 
-	depreciable = flt(book.value_after_depreciation) - flt(book.expected_value_after_useful_life)
+	# rows left at zero, e.g. by an adjustment down to the value after useful life, share it equally
+	weights = [flt(d.depreciation_amount) for d in unbooked]
+	if sum(weights) <= 0:
+		weights = [1] * len(unbooked)
+
 	precision = unbooked[0].precision("depreciation_amount")
-	for d in unbooked:
-		d.depreciation_amount = flt(flt(d.depreciation_amount) * depreciable / planned, precision)
+	for d, weight in zip(unbooked, weights, strict=True):
+		d.depreciation_amount = flt(depreciable * weight / sum(weights), precision)
 
 	# the last row takes the rounding difference
 	unbooked[-1].depreciation_amount = flt(

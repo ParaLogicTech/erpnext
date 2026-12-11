@@ -183,6 +183,23 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 		make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=48000).submit()
 		self.assertEqual(self.get_unbooked_schedule(), [4000] * 9 + [4800])
 
+		# down to the value after useful life and back: the rows left at zero share the value equally
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-02-28", new_asset_value=12000)
+		adjustment.submit()
+		self.assertEqual(self.get_unbooked_schedule(), [0] * 9 + [4800])
+		frappe.get_doc("Journal Entry", adjustment.journal_entry).cancel()
+		adjustment.load_from_db()
+		adjustment.cancel()
+		self.assertEqual(self.get_unbooked_schedule(), [4000] * 9 + [4800])
+
+	def test_no_depreciation_left(self):
+		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
+
+		self.asset = self.make_asset([{"expected_value_after_useful_life": 12000}])
+		make_depreciation_entry(self.asset.name, "2030-12-31")
+		self.assertRaisesRegex(frappe.ValidationError, "no unbooked depreciation left",
+			make_asset_value_adjustment(asset=self.asset.name, date="2030-12-31", new_asset_value=50000).submit)
+
 	def test_depreciation_due_is_booked_first(self):
 		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
 
@@ -209,6 +226,8 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 			{"finance_book": "_Test Asset Finance Book"},
 			{"finance_book": "_Test Asset Tax Book", "total_number_of_depreciations": 4},
 		])
+		self.assertRaisesRegex(frappe.ValidationError, "select the one to adjust",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-01-01", new_asset_value=60000)
 		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-01-01",
 			new_asset_value=60000, finance_book="_Test Asset Tax Book")
 		adjustment.submit()
