@@ -1876,6 +1876,9 @@ def _make_job_card(work_order, row, qty, process_loss_qty=0.0):
 		"wip_warehouse": work_order.wip_warehouse,
 	})
 
+	if doc.meta.has_field("cost_center") and work_order.get("cost_center"):
+		doc.cost_center = work_order.get("cost_center")
+
 	frappe.utils.call_hook_method("update_job_card_on_create", doc)
 	doc.run_method("set_missing_values")
 
