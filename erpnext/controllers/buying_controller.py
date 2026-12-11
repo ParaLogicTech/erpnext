@@ -260,7 +260,6 @@ class BuyingController(TransactionController):
 		if self.doctype == "Purchase Invoice" and not self.get("update_stock"):
 			return
 
-		# each unit becomes an asset
 		for d in self.get("items"):
 			if d.is_fixed_asset and flt(d.qty, d.precision("qty")) % 1:
 				frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(

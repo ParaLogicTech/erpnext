@@ -660,8 +660,10 @@ class SalesInvoice(SellingController):
 				continue
 
 			if not d.asset:
-				frappe.throw(_("Row #{0}: You must select an Asset for Item {1}").format(d.idx, frappe.bold(d.item_code)),
-					title=_("Missing Asset"))
+				frappe.throw(
+					_("Row #{0}: You must select an Asset for Item {1}").format(d.idx, frappe.bold(d.item_code)),
+					title=_("Missing Asset"),
+				)
 
 			# a row sells one asset
 			if abs(flt(d.qty)) != 1:

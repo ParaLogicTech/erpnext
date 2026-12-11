@@ -952,7 +952,6 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.items[0].asset_location = "Test Location"
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", pi.insert)
 
-		# an invoice that only bills may bill part of an asset, e.g. in instalments
 		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=5000, location="Test Location")
 		pi = make_invoice_from_receipt(pr.name)
 		pi.items[0].qty = 0.25
