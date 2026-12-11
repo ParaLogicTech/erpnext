@@ -2,6 +2,7 @@
 # See license.txt
 
 
+from itertools import groupby
 from unittest.mock import patch
 
 import frappe
@@ -826,6 +827,50 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		self.assertEqual(schedule_dates[0], "2030-03-31")
 		self.assertEqual(schedule_dates[-3:], ["2032-01-31", "2032-02-29", "2032-03-15"])
 		self.assertEqual(asset.schedules[-1].accumulated_depreciation_amount, 120000)
+
+	def test_non_yearly_written_down_value(self):
+		# the rate is yearly: each year's amount is spread evenly over its quarters
+		asset = self.make_depreciating_asset(
+			depreciation_method="Written Down Value",
+			total_number_of_depreciations=12,
+			frequency_of_depreciation=3,
+			depreciation_start_date="2030-03-31",
+			expected_value_after_useful_life=12000,
+		)
+		self.assertEqual(asset.finance_books[0].rate_of_depreciation, 53.6)
+		self.assertEqual(
+			[d.depreciation_amount for d in asset.schedules],
+			[16080] * 4 + [7461.12] * 4 + [3461.96] * 3 + [3449.64],
+		)
+
+		# monthly with a partial first month: 16 of January's 31 days, then the year from what is left
+		asset.available_for_use_date = asset.purchase_date = "2030-01-15"
+		asset.finance_books[0].update({
+			"total_number_of_depreciations": 12,
+			"frequency_of_depreciation": 1,
+			"depreciation_start_date": "2030-01-31",
+			"rate_of_depreciation": 0,
+		})
+		asset.save()
+		self.assertEqual(asset.finance_books[0].rate_of_depreciation, 90)
+		self.assertEqual(
+			[(str(d.schedule_date), d.depreciation_amount) for d in asset.schedules],
+			[("2030-01-31", 4645.16)] + [(str(getdate(add_months("2030-01-31", n))), 8651.61) for n in range(1, 12)]
+			+ [("2031-01-15", 8187.13)],
+		)
+
+		# an existing asset with two quarters booked finishes its first year in two more
+		asset.available_for_use_date = asset.purchase_date = "2030-01-01"
+		asset.opening_accumulated_depreciation = 32160
+		asset.number_of_depreciations_booked = 2
+		asset.finance_books[0].update({
+			"frequency_of_depreciation": 3,
+			"depreciation_start_date": "2030-09-30",
+			"rate_of_depreciation": 0,
+		})
+		asset.save()
+		amounts = [d.depreciation_amount for d in asset.schedules]
+		self.assertEqual([len(list(group)) for _, group in groupby(amounts)], [2, 4, 3, 1])
 
 	def test_manual_schedule_is_kept(self):
 		asset = self.make_depreciating_asset(depreciation_method="Manual", expected_value_after_useful_life=20000)

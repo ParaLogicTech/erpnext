@@ -283,14 +283,24 @@ class Asset(AccountsController):
 			if has_pro_rata:
 				number_of_pending_depreciations += 1
 
+			# Written Down Value takes each year's amount from the value at the start of the year and spreads it evenly
+			# over the year's periods; a partial first period comes before the first year
+			spread_yearly_amount = d.depreciation_method == "Written Down Value"
+			periods_per_year = max(12 // (cint(d.frequency_of_depreciation) or 12), 1)
+			period_amount = 0
+
 			skip_row = False
 			for n in range(number_of_pending_depreciations):
 				# If depreciation is already completed (for double declining balance)
 				if skip_row:
 					continue
 
-				depreciation_amount = self.get_depreciation_amount(value_after_depreciation,
-					d.total_number_of_depreciations, d)
+				period_of_year = n + cint(self.number_of_depreciations_booked) - (1 if has_pro_rata else 0)
+				if not spread_yearly_amount or n == 0 or period_of_year % periods_per_year == 0:
+					period_amount = self.get_depreciation_amount(value_after_depreciation,
+						d.total_number_of_depreciations, d)
+
+				depreciation_amount = period_amount
 
 				if not has_pro_rata or n < cint(number_of_pending_depreciations) - 1:
 					schedule_date = add_months(d.depreciation_start_date,
@@ -496,6 +506,10 @@ class Asset(AccountsController):
 
 			depreciation_amount = (flt(row.value_after_depreciation) -
 				flt(row.expected_value_after_useful_life)) / depreciation_left
+		elif row.depreciation_method == "Written Down Value":
+			# the rate is yearly
+			depreciation_amount = flt(depreciable_value * (flt(row.rate_of_depreciation) / 100)
+				* cint(row.frequency_of_depreciation) / 12, precision)
 		else:
 			depreciation_amount = flt(depreciable_value * (flt(row.rate_of_depreciation) / 100), precision)
 
