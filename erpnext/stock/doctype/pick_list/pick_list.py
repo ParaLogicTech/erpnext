@@ -103,6 +103,7 @@ def validate_item_locations(pick_list):
 def get_items_with_location_and_quantity(item_doc, item_location_map):
 	available_locations = item_location_map.get(item_doc.item_code)
 	locations = []
+	skipped_locations = []
 
 	remaining_stock_qty = item_doc.stock_qty
 	while remaining_stock_qty > 0 and available_locations:
@@ -115,8 +116,15 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 		uom_must_be_whole_number = frappe.db.get_value("UOM", item_doc.uom, "must_be_whole_number")
 		if uom_must_be_whole_number:
 			qty = floor(qty)
-			stock_qty = qty * item_doc.conversion_factor
+			stock_qty = qty * (item_doc.conversion_factor or 1)
 			if not stock_qty:
+				if item_location.qty < remaining_stock_qty:
+					# less than a whole unit in this warehouse: try the next one, and keep this one for other rows
+					skipped_locations.append(item_location)
+					continue
+
+				# less than a whole unit left to pick
+				available_locations = [item_location] + available_locations
 				break
 
 		serial_nos = None
@@ -145,7 +153,7 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 			available_locations = [item_location] + available_locations
 
 	# update available locations for the item
-	item_location_map[item_doc.item_code] = available_locations
+	item_location_map[item_doc.item_code] = skipped_locations + available_locations
 	return locations
 
 
