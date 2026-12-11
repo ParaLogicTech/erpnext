@@ -187,4 +187,4 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 	}
 };
 
-extend_cscript(cur_frm.cscript, new erpnext.stock.ReorderProposalController({frm: cur_frm}));
+cur_frm.script_manager.make(erpnext.stock.ReorderProposalController);
