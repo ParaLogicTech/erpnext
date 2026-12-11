@@ -239,11 +239,12 @@ class TestPickList(FrappeTestCase):
 		}).submit()
 
 		pick_list = create_pick_list_from_sales_order(so.name)
-		pick_list.append("locations", {"item_code": PICK_ITEM, "qty": 1, "stock_qty": 1, "conversion_factor": 1, "uom": "_Test UOM"})
+		pick_uom = frappe.get_cached_value("Item", PICK_ITEM, "stock_uom")
+		pick_list.append("locations", {"item_code": PICK_ITEM, "qty": 1, "stock_qty": 1, "conversion_factor": 1, "uom": pick_uom})
 		pick_list.insert()
 		self.assertEqual([(d.item_code, d.uom, d.qty, d.picked_qty, d.warehouse, d.sales_order_item) for d in pick_list.locations], [
 			(BOX_ITEM, "Box", 2, 20, "_Test Warehouse - _TC", so.items[0].name),
-			(PICK_ITEM, "_Test UOM", 1, 1, "_Test Warehouse - _TC", None),
+			(PICK_ITEM, pick_uom, 1, 1, "_Test Warehouse - _TC", None),
 		])
 		pick_list.submit()
 		self.assertFalse(target_document_exists(pick_list.name, "Delivery"))
@@ -252,7 +253,7 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual((dn.pick_list, dn.customer), (pick_list.name, "_Test Customer"))
 		self.assertEqual([(d.item_code, d.uom, d.qty, d.warehouse, d.sales_order, d.sales_order_item) for d in dn.items], [
 			(BOX_ITEM, "Box", 2, "_Test Warehouse - _TC", so.name, so.items[0].name),
-			(PICK_ITEM, "_Test UOM", 1, "_Test Warehouse - _TC", None, None),
+			(PICK_ITEM, pick_uom, 1, "_Test Warehouse - _TC", None, None),
 		])
 		dn.insert()
 		self.assertTrue(target_document_exists(pick_list.name, "Delivery"))
@@ -286,7 +287,7 @@ class TestPickList(FrappeTestCase):
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer").insert()
 		self.assertEqual(create_delivery_note(pick_list.name).company, "_Test Company")
 
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer")
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer").insert()
 		self.assertEqual(create_stock_entry(pick_list.as_json())["company"], "_Test Company")
 
 	def test_pick_from_parent_warehouse(self):
@@ -349,6 +350,8 @@ class TestPickList(FrappeTestCase):
 			pick_list = make_pick_list([{"item_code": "_Test Serialized Item", "qty": 1}]).insert()
 		self.assertRaisesRegex(frappe.ValidationError, "does not have any available serial numbers", pick_list.submit)
 
+		# the failed submit left a newer timestamp on the document
+		pick_list.reload()
 		pick_list.locations[0].serial_no = "_TPL-SR-001\n_TPL-SR-002"
 		self.assertRaisesRegex(frappe.ValidationError, "count of serial numbers does not match", pick_list.submit)
 
@@ -379,7 +382,7 @@ class TestPickList(FrappeTestCase):
 		self.assertTrue(create_stock_entry(pick_list.as_json()))
 
 	def test_stock_entry_without_reference(self):
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 2}], purpose="Material Transfer for Manufacture")
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 2}], purpose="Material Transfer for Manufacture").insert()
 		se = create_stock_entry(pick_list.as_json())
 		self.assertEqual(se["purpose"], "Material Transfer for Manufacture")
 		self.assertEqual([(d.item_code, d.qty, d.s_warehouse, d.t_warehouse) for d in se["items"]], [
