@@ -462,7 +462,8 @@ def set_picked_locations(target, pick_list, link_field, warehouse_field, header_
 			new_row.update({"name": None, "idx": None})
 			new_row = target.append("items", new_row)
 			new_row.set(warehouse_field, location.warehouse)
-			new_row.qty = flt(stock_qty / (flt(row.conversion_factor) or 1), row.precision("qty"))
+			# unrounded: the stock qty worked out from it must match the picked qty, or the source counts it as more
+			new_row.qty = stock_qty / (flt(row.conversion_factor) or 1)
 			new_row.batch_no = location.batch_no
 			new_row.serial_no = "\n".join((location.serial_no or "").split("\n")[:cint(stock_qty)]) \
 				if location.serial_no else None
