@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, date_diff, flt, formatdate, getdate
+from frappe.utils import cint, date_diff, flt, formatdate, get_link_to_form, getdate
 
 from erpnext.assets.doctype.asset.depreciation import get_depreciation_accounts
 from erpnext.permissions import check_form_permission
@@ -12,6 +12,7 @@ from erpnext.permissions import check_form_permission
 
 class AssetValueAdjustment(Document):
 	def validate(self):
+		self.validate_asset()
 		self.validate_date()
 		self.set_current_asset_value()
 		self.set_difference_amount()
@@ -20,11 +21,27 @@ class AssetValueAdjustment(Document):
 		self.make_depreciation_entry()
 		self.reschedule_depreciations(self.new_asset_value)
 
+	def before_cancel(self):
+		self.validate_asset_not_disposed()
+
 	def on_cancel(self):
 		if self.journal_entry:
 			frappe.throw(_("Cancel the journal entry {0} first").format(self.journal_entry))
 
 		self.reschedule_depreciations(self.current_asset_value)
+
+	def validate_asset(self):
+		if frappe.db.get_value("Asset", self.asset, "docstatus") != 1:
+			frappe.throw(_("Asset {0} must be submitted").format(get_link_to_form("Asset", self.asset)))
+
+		self.validate_asset_not_disposed()
+
+	def validate_asset_not_disposed(self):
+		status, disposal_date = frappe.db.get_value("Asset", self.asset, ["status", "disposal_date"])
+		if disposal_date or status in ("Sold", "Scrapped"):
+			frappe.throw(_("Asset {0} is disposed, its value cannot be adjusted").format(
+				get_link_to_form("Asset", self.asset),
+			))
 
 	def validate_date(self):
 		asset_purchase_date = frappe.db.get_value("Asset", self.asset, "purchase_date")

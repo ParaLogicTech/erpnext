@@ -87,15 +87,18 @@ frappe.ui.form.on("Asset", {
 					erpnext.asset.transfer_asset(frm);
 				}, __("Manage"));
 
-				frm.add_custom_button(__("Scrap Asset"), function() {
-					erpnext.asset.scrap_asset(frm);
-				}, __("Manage"));
+				// scrapping posts a journal entry
+				if (frappe.model.can_create("Journal Entry")) {
+					frm.add_custom_button(__("Scrap Asset"), function() {
+						erpnext.asset.scrap_asset(frm);
+					}, __("Manage"));
+				}
 
 				frm.add_custom_button(__("Sell Asset"), function() {
 					frm.trigger("make_sales_invoice");
 				}, __("Manage"));
 
-			} else if (frm.doc.status == "Scrapped") {
+			} else if (frm.doc.status == "Scrapped" && frappe.model.can_cancel("Journal Entry")) {
 				frm.add_custom_button(__("Restore Asset"), function() {
 					erpnext.asset.restore_asset(frm);
 				}, __("Manage"));
@@ -118,7 +121,7 @@ frappe.ui.form.on("Asset", {
 					frm.trigger("create_asset_maintenance");
 				}, __("Manage"));
 			}
-			if (frm.doc.status != "Fully Depreciated") {
+			if (!["Fully Depreciated", "Sold", "Scrapped"].includes(frm.doc.status)) {
 				frm.add_custom_button(__("Asset Value Adjustment"), function() {
 					frm.trigger("create_asset_adjustment");
 				}, __("Manage"));
