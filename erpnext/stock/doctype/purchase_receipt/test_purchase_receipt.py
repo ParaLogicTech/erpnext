@@ -410,6 +410,9 @@ class TestPurchaseReceipt(FrappeTestCase):
 		self.assertEqual(location, "Test Location")
 
 	def test_asset_qty_must_be_whole(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+
+		create_asset_data()
 		# so that the unit's own whole number check doesn't catch it first
 		allow_fractional_qty_in_uom(self, "Nos")
 
