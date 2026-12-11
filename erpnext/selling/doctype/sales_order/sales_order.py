@@ -1274,7 +1274,7 @@ def make_delivery_note_from_packing_slips(
 
 def get_item_mapper_for_delivery(allow_duplicate=False):
 	def update_item(source, target, source_parent, target_parent):
-		target.qty = get_pending_delivery_qty(source)
+		target.qty = get_unpacked_qty_to_deliver(source)
 
 	def item_condition(source, source_parent, target_parent):
 		if not allow_duplicate:
@@ -1284,7 +1284,7 @@ def get_item_mapper_for_delivery(allow_duplicate=False):
 		if source.skip_delivery_note:
 			return False
 
-		return get_pending_delivery_qty(source) > 0
+		return get_unpacked_qty_to_deliver(source) > 0
 
 	return {
 		"doctype": "Delivery Note Item",
@@ -1302,7 +1302,8 @@ def get_item_mapper_for_delivery(allow_duplicate=False):
 	}
 
 
-def get_pending_delivery_qty(so_item):
+def get_unpacked_qty_to_deliver(so_item):
+	"""Qty neither delivered nor packed: packed qty is delivered through its Packing Slip"""
 	undelivered_qty = flt(so_item.qty) - flt(so_item.delivered_qty)
 	unpacked_qty = flt(so_item.qty) - flt(so_item.packed_qty)
 	return min(undelivered_qty, unpacked_qty)
@@ -1939,7 +1940,7 @@ def make_inter_company_purchase_order(source_name: str, target_doc: str | Docume
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
 	def update_item_quantity(source, target, source_parent, target_parent):
-		target.qty = get_pending_delivery_qty(source)
+		target.qty = get_unpacked_qty_to_deliver(source)
 
 	doc = get_mapped_doc("Sales Order", source_name, {
 		"Sales Order": {
@@ -1955,7 +1956,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 				"name": "sales_order_item",
 			},
 			"postprocess": update_item_quantity,
-			"condition": lambda doc, source, target: not doc.skip_delivery_note and get_pending_delivery_qty(doc) > 0,
+			"condition": lambda doc, source, target: not doc.skip_delivery_note and get_unpacked_qty_to_deliver(doc) > 0,
 		},
 	}, target_doc)
 
