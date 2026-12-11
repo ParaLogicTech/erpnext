@@ -15,6 +15,7 @@ from erpnext.accounts.doctype.payment_terms_template.payment_terms_template impo
 from erpnext.exceptions import InvalidCurrency
 from erpnext.projects.doctype.project.test_project import make_project
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
+	allow_fractional_qty_in_uom,
 	get_taxes,
 	make_purchase_receipt,
 	set_perpetual_inventory,
@@ -937,6 +938,25 @@ class TestPurchaseInvoice(FrappeTestCase):
 
 		frappe.db.set_value("Asset Category", "Computers", "enable_cwip_accounting", 0)
 		make_purchase_invoice(item_code="Macbook Pro", qty=1, rate=5000, do_not_submit=1)
+
+	def test_asset_qty_must_be_whole_when_stock_is_updated(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+
+		create_asset_data()
+		allow_fractional_qty_in_uom(self, "Nos")
+
+		pi = make_purchase_invoice(item_code="Macbook Pro", qty=1.5, rate=5000, update_stock=1, do_not_save=True)
+		pi.items[0].asset_location = "Test Location"
+		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", pi.insert)
+
+		# an invoice that only bills may bill part of an asset, e.g. in instalments
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=1, rate=5000, location="Test Location")
+		pi = make_invoice_from_receipt(pr.name)
+		pi.items[0].qty = 0.25
+		pi.insert()
 
 
 def unlink_payment_on_cancel_of_invoice(enable=1):

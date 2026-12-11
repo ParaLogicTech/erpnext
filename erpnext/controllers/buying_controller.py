@@ -64,6 +64,7 @@ class BuyingController(TransactionController):
 		self.validate_stock_or_nonstock_items()
 		self.validate_warehouse()
 		self.validate_asset_return()
+		self.validate_asset_qty()
 
 		if self.doctype == "Purchase Invoice":
 			self.validate_purchase_receipt_if_update_stock()
@@ -250,6 +251,21 @@ class BuyingController(TransactionController):
 		if self.is_return and len(not_cancelled_asset):
 			frappe.throw(_("{} has submitted assets linked to it. You need to cancel the assets to create purchase return.".format(self.return_against)),
 				title=_("Not Allowed"))
+
+	def validate_asset_qty(self):
+		if self.doctype not in ("Purchase Receipt", "Purchase Invoice"):
+			return
+
+		# an invoice that only bills may bill part of an asset, e.g. in instalments
+		if self.doctype == "Purchase Invoice" and not self.get("update_stock"):
+			return
+
+		# each unit becomes an asset
+		for d in self.get("items"):
+			if d.is_fixed_asset and flt(d.qty, d.precision("qty")) % 1:
+				frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(
+					d.idx, frappe.bold(d.item_code),
+				))
 
 	def validate_transaction_type(self):
 		super().validate_transaction_type()

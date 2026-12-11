@@ -409,6 +409,13 @@ class TestPurchaseReceipt(FrappeTestCase):
 		location = frappe.db.get_value("Asset", assets[0].name, "location")
 		self.assertEqual(location, "Test Location")
 
+	def test_asset_qty_must_be_whole(self):
+		# so that the unit's own whole number check doesn't catch it first
+		allow_fractional_qty_in_uom(self, "Nos")
+
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=2.5, rate=1000, location="Test Location", do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", pr.insert)
+
 	def test_purchase_return_with_submitted_asset(self):
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
 
@@ -738,3 +745,9 @@ def make_purchase_receipt(**args):
 
 test_dependencies = ["BOM", "Item Price", "Location"]
 test_records = frappe.get_test_records("Purchase Receipt")
+
+
+def allow_fractional_qty_in_uom(test_case, uom):
+	must_be_whole_number = frappe.db.get_value("UOM", uom, "must_be_whole_number")
+	frappe.db.set_value("UOM", uom, "must_be_whole_number", 0)
+	test_case.addCleanup(frappe.db.set_value, "UOM", uom, "must_be_whole_number", must_be_whole_number)
