@@ -200,6 +200,7 @@
    "oldfieldname": "incoming_rate",
    "oldfieldtype": "Currency",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "print_hide": 1
   },
   {
@@ -207,6 +208,7 @@
    "fieldtype": "Currency",
    "label": "Basic Amount",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "print_hide": 1,
    "read_only": 1
   },
@@ -215,6 +217,7 @@
    "fieldtype": "Currency",
    "label": "Additional Cost",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "print_hide": 1,
    "read_only": 1
   },
@@ -227,6 +230,7 @@
    "oldfieldname": "amount",
    "oldfieldtype": "Currency",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -234,6 +238,7 @@
    "fieldtype": "Currency",
    "label": "Valuation Rate",
    "options": "Company:company:default_currency",
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -479,7 +484,8 @@
    "depends_on": "eval:parent.purpose===\"Repack\" && doc.t_warehouse",
    "fieldname": "set_basic_rate_manually",
    "fieldtype": "Check",
-   "label": "Set Basic Rate Manually"
+   "label": "Set Basic Rate Manually",
+   "permlevel": 10
   },
   {
    "depends_on": "alt_uom",
@@ -657,7 +663,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-09-12 17:55:12.087696",
+ "modified": "2026-12-10 12:37:19.894117",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Detail",

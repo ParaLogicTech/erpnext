@@ -478,6 +478,13 @@ class SellingController(TransactionController):
 		from erpnext.stock.doctype.bundled_item.bundled_item import is_product_bundle
 
 		def throw_message(row, min_rate):
+			# The minimum rate comes from the valuation rate, so only users who may see valuation get the amount
+			if not has_valuation_read_permission():
+				frappe.throw(_("Row #{0}: Net Selling Rate for Item {1} is below its minimum selling rate").format(
+					row.idx,
+					frappe.bold(row.item_code),
+				))
+
 			frappe.throw(_("Row #{0}: Net Selling Rate for Item {1} cannot be less than {2}").format(
 				row.idx,
 				frappe.bold(row.item_code),

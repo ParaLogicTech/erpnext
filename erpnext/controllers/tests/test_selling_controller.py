@@ -16,6 +16,7 @@ from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.tests.utils import make_restricted_user
 
 STOCK_ITEM = "_Test Selling Controller Stock Item"
 SERVICE_ITEM = "_Test Selling Controller Service Item"
@@ -83,6 +84,21 @@ class TestSellingController(FrappeTestCase):
 
 		# Non-stock items and returns aren't validated
 		make_test_sales_order([(SERVICE_ITEM, 1, 1, None)])
+
+	@change_settings("Selling Settings", {"validate_selling_price": 1})
+	def test_selling_price_error_hides_minimum_rate_without_valuation_permission(self):
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Stock Manager"}):
+			# The minimum rate is the valuation rate of 60
+			make_restricted_user(self, ["Sales User", "Stock Manager"])
+			self.assertRaisesRegex(frappe.ValidationError, "cannot be less than", make_test_sales_order, [(STOCK_ITEM, 1, 50, None)])
+
+			make_restricted_user(self, ["Sales User"])
+			with self.assertRaises(frappe.ValidationError) as error:
+				make_test_sales_order([(STOCK_ITEM, 1, 50, None)])
+			self.assertIn("below its minimum selling rate", str(error.exception))
+			self.assertNotIn("60", str(error.exception))
+
+			frappe.set_user("Administrator")
 
 	@change_settings("Selling Settings", {"restrict_price_list_rate": 1})
 	def test_restricted_price_list_rate(self):

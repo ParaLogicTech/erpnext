@@ -268,7 +268,7 @@
    "fieldname": "valuation_rate",
    "fieldtype": "Currency",
    "label": "Default Valuation Rate",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only_depends_on": "eval: doc.is_customer_provided_item"
   },
   {
@@ -578,7 +578,7 @@
    "no_copy": 1,
    "oldfieldname": "last_purchase_rate",
    "oldfieldtype": "Currency",
-   "permlevel": 1,
+   "permlevel": 10,
    "read_only": 1
   },
   {
@@ -1139,7 +1139,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-06 13:09:48.680352",
+ "modified": "2026-12-10 12:37:19.894117",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",

@@ -6,7 +6,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
@@ -15,12 +15,14 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_per
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import (
 	EmptyStockReconciliationItemsError,
+	get_item_details_for_form,
 	get_items,
+	get_stock_balance_for,
 )
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.stock_ledger import get_previous_sle, update_entries_after
 from erpnext.stock.utils import get_incoming_rate, get_stock_value_on
-from erpnext.tests.utils import rollback_to_savepoint
+from erpnext.tests.utils import get_user_with_roles, make_restricted_user, rollback_to_savepoint
 
 
 class TestStockReconciliation(FrappeTestCase):
@@ -124,6 +126,55 @@ class TestStockReconciliation(FrappeTestCase):
 
 		self.assertEqual(["_Test Stock Reco Item", "_Test Warehouse Ledger 1 - _TC", 100],
 			[items[0]["item_code"], items[0]["warehouse"], items[0]["qty"]])
+
+	def test_lookups_hide_valuation_without_valuation_permission(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+		filters = {
+			"item_code": "_Test Item",
+			"warehouse": "_Test Warehouse - _TC",
+			"posting_date": nowdate(),
+			"posting_time": nowtime(),
+			"company": "_Test Company",
+		}
+		valuation_fields = ["current_valuation_rate", "current_amount", "valuation_rate", "amount", "amount_difference"]
+
+		for out in (get_items(filters)[0], get_item_details_for_form(filters)):
+			self.assertTrue(set(valuation_fields).issubset(out))
+
+		stock_manager = get_user_with_roles("test_sr_stock_manager@example.com", "Stock Manager")
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
+			frappe.set_user(stock_manager)
+			for out in (get_items(filters)[0], get_item_details_for_form(filters)):
+				self.assertTrue(out.get("current_qty"))
+				self.assertFalse(set(valuation_fields) & set(out))
+			frappe.set_user("Administrator")
+
+	def test_rates_from_users_without_valuation_access(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		warehouse = "_Test Warehouse - _TC"
+		make_stock_entry(item_code="_Test Item", target=warehouse, qty=5, basic_rate=100)
+		make_stock_entry(item_code="_Test Item Home Desktop 100", target=warehouse, qty=5, basic_rate=100)
+		current_rate = get_stock_balance_for("_Test Item Home Desktop 100", warehouse, nowdate(), nowtime())[2]
+
+		# A reconciliation that resets rates, made by the valuation role
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
+			sr = create_stock_reconciliation(item_code="_Test Item", warehouse=warehouse, qty=5, rate=300,
+				do_not_submit=True)
+
+			# A user without the role keeps that rate, but a row they add gets the current rate, not a typed one
+			make_restricted_user(self, ["Stock Manager"])
+			sr.reload()
+			sr.append("items", {"item_code": "_Test Item Home Desktop 100", "warehouse": warehouse, "qty": 5,
+				"valuation_rate": 900})
+			sr.save()
+			self.assertEqual(sr.items[0].valuation_rate, 300)
+			self.assertEqual(sr.items[1].valuation_rate, current_rate)
+			# change_settings restores Stock Settings as the signed-in user
+			frappe.set_user("Administrator")
 
 	def test_stock_reco_for_serialized_item(self):
 		set_perpetual_inventory()

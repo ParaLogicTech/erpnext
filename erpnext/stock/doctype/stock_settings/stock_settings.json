@@ -264,7 +264,7 @@
   {
    "fieldname": "restrict_stock_valuation_to_role",
    "fieldtype": "Link",
-   "label": "Restrict Stock Valuation Amounts to Role",
+   "label": "Restrict Valuation to Role",
    "options": "Role"
   },
   {
@@ -307,7 +307,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-06 02:31:01.952176",
+ "modified": "2026-12-10 12:37:25.176193",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Settings",

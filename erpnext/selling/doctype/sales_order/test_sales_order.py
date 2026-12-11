@@ -34,7 +34,7 @@ from erpnext.selling.doctype.sales_order.sales_order import (
 )
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.tests.utils import get_user_without_roles
+from erpnext.tests.utils import get_user_without_roles, make_restricted_user
 
 
 class TestSalesOrder(FrappeTestCase):
@@ -52,6 +52,22 @@ class TestSalesOrder(FrappeTestCase):
 		# Material Request has no default type, the user picks one
 		self.assertFalse(mr.material_request_type)
 		self.assertEqual(len(mr.get("items")), len(so.get("items")))
+
+	def test_valuation_rate_for_users_without_valuation_access(self):
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+
+		with change_settings("Stock Settings", {"restrict_stock_valuation_to_role": "Accounts Manager"}):
+			make_restricted_user(self, ["Sales User"])
+
+			# Saving still sets it, though the user can't read it
+			so = make_sales_order(do_not_submit=True)
+			self.assertTrue(so.items[0].valuation_rate)
+
+			so = frappe.get_doc("Sales Order", so.name)
+			so.apply_fieldlevel_read_permissions()
+			self.assertFalse(so.items[0].get("valuation_rate"))
+			# change_settings restores Stock Settings as the signed-in user
+			frappe.set_user("Administrator")
 
 	def test_make_delivery_note(self):
 		so = make_sales_order(do_not_submit=True)

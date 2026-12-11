@@ -17,7 +17,13 @@ from erpnext.accounts.party import render_address
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
-from erpnext.permissions import check_form_permission
+from erpnext.permissions import (
+	can_set_valuation,
+	check_form_permission,
+	check_valuation_read_permission,
+	get_rows_to_refill,
+	has_valuation_read_permission,
+)
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batch_no
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
@@ -135,6 +141,7 @@ class StockEntry(TransactionController):
 
 		self.validate_serialized_batch()
 		self.set_actual_qty()
+		self.reset_valuation_the_user_cannot_set()
 		self.calculate_rate_and_amount()
 		self.set_transferred_status()
 		self.set_title()
@@ -638,6 +645,63 @@ class StockEntry(TransactionController):
 		self.set_actual_qty()
 		self.calculate_rate_and_amount()
 
+	def reset_valuation_the_user_cannot_set(self):
+		# Users without valuation access can't see rates or additional costs. frappe keeps the stored values of
+		# existing rows; rates on new rows, or on rows whose item or warehouse changed, are replaced with what the
+		# server would set, so a typed or stale rate never reaches the ledger
+		if can_set_valuation(self):
+			return
+
+		scrap_rates = None
+		for d in get_rows_to_refill(self, "items", ("item_code", "s_warehouse", "t_warehouse", "batch_no")):
+			d.set_basic_rate_manually = 0
+			d.basic_rate = 0
+
+			# Scrap rows get their rate from the BOM (get_items); other incoming rows from the warehouse's valuation
+			if self.is_scrap_item(d) and d.bom_no:
+				if scrap_rates is None:
+					scrap_rates = self.get_bom_scrap_rates()
+				d.basic_rate = scrap_rates.get(d.item_code, 0)
+
+		self.reset_additional_costs_the_user_cannot_set()
+
+	def get_bom_scrap_rates(self):
+		if not self.bom_no:
+			return {}
+
+		return {item_code: flt(item.get("rate")) for item_code, item in self.get_bom_scrap_material(1).items()}
+
+	def reset_additional_costs_the_user_cannot_set(self):
+		doc_before_save = self.get_doc_before_save()
+
+		# Production costs come from the BOM / Work Order, as get_items sets them, when the BOM or quantity changes
+		if (
+			self.purpose in ("Manufacture", "Repack")
+			and self.bom_no
+			and self.production_costs_need_rebuilding(doc_before_save)
+		):
+			self.set_production_additional_costs()
+			return
+
+		# Otherwise costs stay as stored, including amounts the valuation role set by hand
+		stored_costs = doc_before_save.get("additional_costs") if doc_before_save else []
+		costs_changed = (
+			len(self.get("additional_costs")) != len(stored_costs)
+			or get_rows_to_refill(self, "additional_costs", ("expense_account", "description"))
+		)
+		if costs_changed:
+			self.set("additional_costs", [d.as_dict() for d in stored_costs])
+
+	def production_costs_need_rebuilding(self, doc_before_save):
+		# A new entry's costs come from get_items, whose response to the user had no amounts
+		if not doc_before_save:
+			return bool(self.get("additional_costs"))
+
+		return (
+			self.bom_no != doc_before_save.bom_no
+			or flt(self.fg_completed_qty) != flt(doc_before_save.fg_completed_qty)
+		)
+
 	def calculate_rate_and_amount(self, raise_error_if_no_rate=False):
 		self.set_basic_rate(raise_error_if_no_rate=raise_error_if_no_rate)
 		self.distribute_additional_costs()
@@ -1042,7 +1106,16 @@ class StockEntry(TransactionController):
 				work_order.notify_update()
 
 	@frappe.whitelist()
-	def get_item_details(self, args: str | dict | None = None, for_update: bool | None = False):
+	def get_item_details_for_form(self, args: str | dict | None = None):
+		check_form_permission(self.doctype)
+		return self.get_item_details(args, check_valuation_permission=True)
+
+	def get_item_details(
+		self,
+		args: str | dict | None = None,
+		for_update: bool | None = False,
+		check_valuation_permission: bool = False,
+	):
 		if isinstance(args, str):
 			args = json.loads(args)
 
@@ -1066,7 +1139,6 @@ class StockEntry(TransactionController):
 			"conversion_factor": 1,
 			"batch_no": "",
 			"actual_qty": 0,
-			"basic_rate": 0,
 			"serial_no": "",
 			"has_serial_no": item.has_serial_no,
 			"is_vehicle": item.is_vehicle,
@@ -1097,8 +1169,11 @@ class StockEntry(TransactionController):
 		args["posting_date"] = self.posting_date
 		args["posting_time"] = self.posting_time
 
-		stock_and_rate = get_warehouse_details(args) if args.get("warehouse") else {}
-		out.update(stock_and_rate)
+		if not check_valuation_permission or has_valuation_read_permission():
+			out.basic_rate = 0
+
+		if args.get("warehouse"):
+			out.update(get_warehouse_details(args, check_valuation_permission=check_valuation_permission))
 
 		# Contents UOM
 		out.alt_uom = item.alt_uom
@@ -2031,10 +2106,10 @@ def get_expired_batch_items():
 def get_warehouse_details_for_form(warehouse_args: str | dict):
 	check_form_permission("Stock Entry")
 
-	return get_warehouse_details(warehouse_args=warehouse_args)
+	return get_warehouse_details(warehouse_args=warehouse_args, check_valuation_permission=True)
 
 
-def get_warehouse_details(warehouse_args: str | dict):
+def get_warehouse_details(warehouse_args: str | dict, check_valuation_permission: bool = False):
 	args = frappe.parse_json(warehouse_args)
 
 	ret = {}
@@ -2045,14 +2120,19 @@ def get_warehouse_details(warehouse_args: str | dict):
 		})
 		ret = {
 			"actual_qty": get_previous_sle(args).get("qty_after_transaction") or 0,
-			"basic_rate": get_incoming_rate(args) if not args.get("customer_provided") else 0,
 		}
+
+		if not check_valuation_permission or has_valuation_read_permission():
+			ret["basic_rate"] = get_incoming_rate(args) if not args.get("customer_provided") else 0
+
 	return ret
 
 
 @frappe.whitelist()
 def get_item_incoming_rate(rate_args: str | dict):
 	check_form_permission("Stock Entry")
+	check_valuation_read_permission()
+
 	return get_incoming_rate(rate_args)
 
 
