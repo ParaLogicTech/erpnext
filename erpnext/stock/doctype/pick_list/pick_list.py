@@ -293,11 +293,6 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 
 	item_table_mapper_without_so = {
 		"doctype": "Delivery Note Item",
-		"field_map": {
-			"rate": "rate",
-			"name": "name",
-			"parent": "",
-		},
 	}
 
 	for location in pick_list.locations:
