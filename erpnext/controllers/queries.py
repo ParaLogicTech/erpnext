@@ -484,7 +484,7 @@ def workstation_query(doctype: str, txt: str, searchfield: str, start: int, page
 	return frappe.db.sql("""
 		select {fields}
 		from `tabWorkstation`
-		where ({scond}) {fcond} {mcond} {exists_cond}
+		where `tabWorkstation`.disabled = 0 and ({scond}) {fcond} {mcond} {exists_cond}
 		order by
 			if(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),
 			idx desc,
