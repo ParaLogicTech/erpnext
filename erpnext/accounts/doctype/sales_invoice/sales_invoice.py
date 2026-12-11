@@ -529,7 +529,7 @@ class SalesInvoice(SellingController):
 		deliverable_by_dn_rows = [d.name for d in self.items if not d.delivery_note_item]
 
 		for d in self.items:
-			if self.update_stock and self.docstatus == 1:
+			if (self.update_stock or d.get("asset")) and self.docstatus == 1:
 				out.delivered_qty_map[d.name] = flt(d.qty)
 
 		if already_delivered_rows and not self.update_stock:

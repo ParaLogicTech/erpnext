@@ -414,6 +414,19 @@ class SalesOrder(SellingController):
 						out.total_returned_qty_map.setdefault(d.sales_order_item, 0)
 						out.total_returned_qty_map[d.sales_order_item] -= d.qty
 
+				# an asset can't be sold with Update Stock, so its sale delivers it, unless a Delivery Note already did
+				sold_assets = frappe.db.sql("""
+					select i.sales_order_item, sum(i.qty)
+					from `tabSales Invoice Item` i
+					inner join `tabSales Invoice` p on p.name = i.parent
+					where p.docstatus = 1 and p.update_stock = 0 and (p.is_return = 0 or p.reopen_order = 1)
+						and ifnull(i.asset, '') != '' and i.sales_order_item in %s
+					group by i.sales_order_item
+				""", [delivery_by_stock_row_names])
+
+				for sales_order_item, sold_qty in sold_assets:
+					out.delivered_qty_map[sales_order_item] = max(flt(out.delivered_qty_map.get(sales_order_item)), sold_qty)
+
 			if delivery_by_supplier_row_names:
 				# Delivered By Purchase Order
 				delivered_by_po = frappe.db.sql("""

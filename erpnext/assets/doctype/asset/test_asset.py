@@ -1028,6 +1028,43 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		si.cancel()
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, ["status", "disposal_date"]), ("Partially Depreciated", None))
 
+	def test_sale_delivers_the_order_row(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_invoice_from_order
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as make_invoice_from_delivery
+
+		def sell_from(source, make_invoice):
+			si = make_invoice(source.name)
+			si.set_posting_time = 1
+			si.posting_date = si.due_date = "2030-03-31"
+			si.items[0].asset = asset.name
+			si.submit()
+			return si
+
+		def get_delivery():
+			so.load_from_db()
+			return so.items[0].delivered_qty, so.delivery_status
+
+		asset = self.make_depreciating_asset(submit=True)
+		so = make_sales_order(item_code="Macbook Pro", qty=1, rate=50000, transaction_date="2030-03-01")
+		self.assertEqual(get_delivery(), (0, "To Deliver"))
+
+		si = sell_from(so, make_invoice_from_order)
+		self.assertEqual(get_delivery(), (1, "Delivered"))
+		self.assertEqual(frappe.db.get_value("Sales Invoice Item", si.items[0].name, "delivered_qty"), 1)
+
+		si.cancel()
+		self.assertEqual(get_delivery(), (0, "To Deliver"))
+
+		# delivered first, then sold from the Delivery Note: counted once
+		dn = make_delivery_note(so.name)
+		dn.set_posting_time = 1
+		dn.posting_date = "2030-03-31"
+		dn.submit()
+		sell_from(dn, make_invoice_from_delivery)
+		self.assertEqual(get_delivery(), (1, "Delivered"))
+
 	def get_schedules(self, asset, finance_book_id=1):
 		asset.load_from_db()
 		self.assertEqual([d.idx for d in asset.schedules], list(range(1, len(asset.schedules) + 1)))
