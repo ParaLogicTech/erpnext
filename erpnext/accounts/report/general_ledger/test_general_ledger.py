@@ -362,7 +362,14 @@ def make_payment(invoice, posting_date):
 
 
 def run_report(**filters):
-	return execute(frappe._dict({"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, **filters}))
+	# Period Closing Voucher ticked, as the report's filter is by default
+	return execute(frappe._dict({
+		"company": "_Test Company",
+		"from_date": FROM_DATE,
+		"to_date": TO_DATE,
+		"period_closing_entry": 1,
+		**filters,
+	}))
 
 
 def get_rows(data):

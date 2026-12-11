@@ -201,6 +201,12 @@ erpnext.financial_statements = {
 			params["has_project"] = has_project;
 		}
 
+		// passed on ticked or not, as the report and the General Ledger it opens tick it by default
+		let period_closing_entry = frappe.query_report.get_filter_value("period_closing_entry", false);
+		if (period_closing_entry !== null && period_closing_entry !== undefined) {
+			params["period_closing_entry"] = cint(period_closing_entry);
+		}
+
 		for (let dimension of erpnext.dimension_filters) {
 			let dimension_field = dimension["fieldname"];
 			let dimension_value = frappe.query_report.get_filter_value(dimension_field);
