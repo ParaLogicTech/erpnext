@@ -141,12 +141,16 @@ def book_depreciation_entries(asset, date):
 	asset.set_status()
 
 
-def get_last_depreciation_date(asset_name):
-	return frappe.db.get_value("Depreciation Schedule", {
+def get_last_depreciation_date(asset_name, finance_book=None):
+	filters = {
 		"parenttype": "Asset",
 		"parent": asset_name,
 		"journal_entry": ("is", "set"),
-	}, "schedule_date", order_by="schedule_date desc")
+	}
+	if finance_book:
+		filters["finance_book"] = finance_book
+
+	return frappe.db.get_value("Depreciation Schedule", filters, "schedule_date", order_by="schedule_date desc")
 
 
 def depreciate_asset_on_disposal(asset, date):
