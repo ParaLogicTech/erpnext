@@ -59,7 +59,7 @@
   }
  ],
  "links": [],
- "modified": "2024-03-19 18:03:59.273812",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Assets",
  "name": "Asset Maintenance Team",
@@ -86,6 +86,14 @@
    "report": 1,
    "role": "Manufacturing User",
    "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User (Read Only)"
   }
  ],
  "quick_entry": 1,

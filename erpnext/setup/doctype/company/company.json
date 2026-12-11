@@ -1111,7 +1111,7 @@
  "image_field": "company_logo",
  "is_tree": 1,
  "links": [],
- "modified": "2026-10-31 20:19:41.146858",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Company",
@@ -1171,6 +1171,10 @@
   {
    "read": 1,
    "role": "Manufacturing User"
+  },
+  {
+   "read": 1,
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "read": 1,

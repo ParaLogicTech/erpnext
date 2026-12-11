@@ -75,7 +75,7 @@
  "icon": "fa fa-code-fork",
  "idx": 1,
  "links": [],
- "modified": "2026-09-12 17:59:27.029425",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Branch",
@@ -161,6 +161,13 @@
    "report": 1,
    "role": "Manufacturing User",
    "share": 1
+  },
+  {
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "email": 1,

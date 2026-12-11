@@ -7,7 +7,7 @@
  "doctype": "Report",
  "idx": 3,
  "is_standard": "Yes",
- "modified": "2020-11-19 11:55:31.794046",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Projected Qty",
@@ -40,6 +40,9 @@
   },
   {
    "role": "Manufacturing User"
+  },
+  {
+   "role": "Manufacturing User (Read Only)"
   }
  ]
 }

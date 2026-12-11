@@ -85,7 +85,7 @@
  "icon": "fa fa-tags",
  "idx": 1,
  "links": [],
- "modified": "2024-01-25 02:03:24.955971",
+ "modified": "2026-12-11 15:27:11.767281",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Price List",
@@ -125,6 +125,10 @@
   {
    "read": 1,
    "role": "Manufacturing User"
+  },
+  {
+   "read": 1,
+   "role": "Manufacturing User (Read Only)"
   },
   {
    "read": 1,
