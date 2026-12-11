@@ -266,6 +266,19 @@ class TestPickList(FrappeTestCase):
 		dn = create_delivery_note(pick_list.name)
 		self.assertEqual([d.item_code for d in dn.items], [PICK_ITEM])
 
+	def test_delivery_note_keeps_the_order_customer(self):
+		so = frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"company": "_Test Company",
+			"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today()}],
+		}).submit()
+
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list.customer = None
+		pick_list.insert()
+		self.assertEqual(create_delivery_note(pick_list.name).customer, "_Test Customer")
+
 	def test_documents_take_the_pick_list_company(self):
 		frappe.defaults.set_user_default("company", "_Test Company 1")
 		self.addCleanup(frappe.defaults.clear_user_default, "company")
@@ -283,8 +296,39 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual([(d.warehouse, d.qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 3)])
 
 	def test_whole_number_uom_is_rounded_down(self):
-		pick_list = make_pick_list([{"item_code": BOX_ITEM, "uom": "Box", "conversion_factor": 10, "qty": 2.5, "stock_qty": 25}])
-		self.assertEqual([(d.qty, d.stock_qty) for d in pick_list.locations], [(2, 20)])
+		# the 5 left over is less than a Box, so the warehouse stays available for the next row
+		pick_list = make_pick_list([
+			{"item_code": BOX_ITEM, "uom": "Box", "conversion_factor": 10, "qty": 2.5, "stock_qty": 25},
+			{"item_code": BOX_ITEM, "qty": 5},
+		])
+		self.assertEqual([(d.qty, d.stock_qty, d.warehouse) for d in pick_list.locations], [
+			(2, 20, "_Test Warehouse - _TC"),
+			(5, 5, "_Test Warehouse - _TC"),
+		])
+
+	def test_whole_number_uom_skips_warehouses_with_less_than_one_unit(self):
+		make_stock_entry(item_code=BOX_ITEM, target="_Test Warehouse Group-C1 - _TC", qty=5, basic_rate=10)
+		make_stock_entry(item_code=BOX_ITEM, target="_Test Warehouse Group-C2 - _TC", qty=20, basic_rate=10)
+
+		pick_list = make_pick_list([
+			{"item_code": BOX_ITEM, "uom": "Box", "conversion_factor": 10, "qty": 2, "stock_qty": 20},
+			{"item_code": BOX_ITEM, "qty": 3},
+		], parent_warehouse="_Test Warehouse Group - _TC")
+		self.assertEqual([(d.uom, d.qty, d.warehouse) for d in pick_list.locations], [
+			("Box", 2, "_Test Warehouse Group-C2 - _TC"),
+			("_Test UOM", 3, "_Test Warehouse Group-C1 - _TC"),
+		])
+
+	def test_picks_less_than_one_unit_per_warehouse(self):
+		item_code = make_item("_Test Pick List Kg Item", {"is_stock_item": 1, "stock_uom": "Kg"}).name
+		for warehouse in ("_Test Warehouse Group-C1 - _TC", "_Test Warehouse Group-C2 - _TC"):
+			make_stock_entry(item_code=item_code, target=warehouse, qty=0.5, basic_rate=100)
+
+		pick_list = make_pick_list([{"item_code": item_code, "qty": 1}], parent_warehouse="_Test Warehouse Group - _TC")
+		self.assertEqual([(d.warehouse, d.qty) for d in pick_list.locations], [
+			("_Test Warehouse Group-C1 - _TC", 0.5),
+			("_Test Warehouse Group-C2 - _TC", 0.5),
+		])
 
 	def test_same_item_rows_are_merged(self):
 		pick_list = make_pick_list([
