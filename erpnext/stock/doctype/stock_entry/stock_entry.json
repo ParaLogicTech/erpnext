@@ -617,7 +617,8 @@
    "in_global_search": 1,
    "label": "Pick List",
    "options": "Pick List",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "column_break_14",
@@ -815,7 +816,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-11 23:14:51.096340",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry",
