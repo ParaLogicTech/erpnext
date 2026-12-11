@@ -466,7 +466,7 @@ def update_stock_entry_items_with_no_reference(pick_list, stock_entry):
 def update_common_item_properties(item, location):
 	item.item_code = location.item_code
 	item.s_warehouse = location.warehouse
-	item.qty = location.picked_qty * location.conversion_factor
+	item.qty = location.picked_qty / (flt(location.conversion_factor) or 1)
 	item.stock_qty = location.picked_qty
 	item.uom = location.uom
 	item.conversion_factor = location.conversion_factor
