@@ -8,8 +8,13 @@ from frappe.utils import add_months, cint, cstr, flt, format_date, getdate
 
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.reorder.planning import BIN_FIELDS, MONTHS
-from erpnext.stock.reorder.status import STATUS_ORDER, get_area_stock, set_status
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import BIN_FIELDS, MONTHS
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import (
+	STATUS_ORDER,
+	get_area_stock,
+	get_class_colors,
+	set_status,
+)
 from erpnext.stock.report.utils import get_group_by
 
 GROUP_FIELDS = {
@@ -72,7 +77,7 @@ def get_data(filters):
 
 	show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 	stock = get_area_stock(plans)
-	class_colors = dict(frappe.get_all("Item Movement Class", fields=["name", "indicator_color"], as_list=1))
+	class_colors = get_class_colors()
 
 	data = []
 	for plan in plans:

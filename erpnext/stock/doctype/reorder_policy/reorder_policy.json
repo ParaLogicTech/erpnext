@@ -48,10 +48,11 @@
    "description": "Used when neither the item nor its default supplier has a lead time",
    "fieldname": "default_lead_time_days",
    "fieldtype": "Int",
-   "label": "Default Lead Time (Days)"
+   "label": "Default Lead Time (Days)",
+   "non_negative": 1
   },
   {
-   "default": "0.3,0.2,0.2,0.2,0.1",
+   "default": "0.3, 0.2, 0.2, 0.2, 0.1",
    "description": "Weights for the most recent months first, after dropping the highest and lowest month",
    "fieldname": "forecast_weights",
    "fieldtype": "Data",
@@ -67,7 +68,8 @@
    "description": "Items first stocked within this many months are classed as New",
    "fieldname": "new_item_months",
    "fieldtype": "Int",
-   "label": "New Item Months"
+   "label": "New Item Months",
+   "non_negative": 1
   },
   {
    "fieldname": "column_break_new",
@@ -78,7 +80,8 @@
    "description": "A new item with this many months of demand is planned from its demand so far",
    "fieldname": "new_item_min_demand_months",
    "fieldtype": "Int",
-   "label": "Min Months of Demand for New Items"
+   "label": "Min Months of Demand for New Items",
+   "non_negative": 1
   },
   {
    "fieldname": "section_break_classes",
@@ -120,7 +123,7 @@
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-07 17:15:06.310932",
+ "modified": "2026-12-10 22:16:42.249441",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Policy",
@@ -152,28 +155,22 @@
    "write": 1
   },
   {
-   "create": 1,
-   "delete": 1,
    "email": 1,
    "export": 1,
    "print": 1,
    "read": 1,
    "report": 1,
    "role": "Stock User",
-   "share": 1,
-   "write": 1
+   "share": 1
   },
   {
-   "create": 1,
-   "delete": 1,
    "email": 1,
    "export": 1,
    "print": 1,
    "read": 1,
    "report": 1,
    "role": "Purchase User",
-   "share": 1,
-   "write": 1
+   "share": 1
   }
  ],
  "row_format": "Dynamic",

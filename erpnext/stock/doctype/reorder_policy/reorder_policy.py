@@ -70,18 +70,6 @@ class ReorderPolicy(Document):
 
 		self.forecast_weights = ", ".join(str(w) for w in weights)
 
-	@frappe.whitelist()
-	def recalculate(self):
-		self.check_permission("write")
-
-		from erpnext.stock.reorder.planning import enqueue_policy_calculation
-		areas = frappe.get_all("Reorder Area", filters={"reorder_policy": self.name, "disabled": 0}, pluck="name",
-			order_by="name")
-		if not areas:
-			frappe.throw(_("No enabled Reorder Area uses this policy"))
-
-		enqueue_policy_calculation(self.name, areas)
-
 	def get_forecast_weights(self):
 		return parse_forecast_weights(self.forecast_weights)
 
@@ -98,6 +86,18 @@ class ReorderPolicy(Document):
 			if flt(unit_cost) >= flt(d.unit_cost_from):
 				extra_cover_months = flt(d.extra_cover_months)
 		return extra_cover_months
+
+
+@frappe.whitelist()
+def recalculate(policy: str):
+	frappe.has_permission("Reorder Policy", "write", policy, throw=True)
+	areas = frappe.get_all("Reorder Area", filters={"reorder_policy": policy, "disabled": 0}, pluck="name",
+		order_by="name")
+	if not areas:
+		frappe.throw(_("No enabled Reorder Area uses this policy"))
+
+	from erpnext.stock.doctype.item_reorder_plan.reorder_planning import enqueue_policy_calculation
+	enqueue_policy_calculation(policy, areas)
 
 
 def parse_forecast_weights(value):

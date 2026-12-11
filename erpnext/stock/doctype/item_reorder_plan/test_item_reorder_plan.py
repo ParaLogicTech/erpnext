@@ -4,8 +4,12 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.stock.doctype.item_reorder_plan.item_reorder_plan import get_live_values_for_form
-from erpnext.stock.reorder.test_planning import AREA, FAST_ITEM, clear_reorder_caches, make_reorder_setup
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+	AREA,
+	FAST_ITEM,
+	clear_reorder_caches,
+	make_reorder_setup,
+)
 from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
 
 
@@ -28,11 +32,11 @@ class TestItemReorderPlan(FrappeTestCase):
 		# Loading the plan computes nothing for its virtual fields (their options would be run as code)
 		frappe.get_doc("Item Reorder Plan", name).as_dict()
 
-		status = get_live_values_for_form(name)
-		self.assertEqual(status["status"], "Low Stock")
-		self.assertEqual((status["actual_qty"], status["projected_qty"], status["suggested_qty"]), (3, 3, 5))
-		self.assertEqual((status["excess_qty"], status["stock_cover_months"], status["stock_value"]), (0, 1.5, 30))
-
-		frappe.set_user("Guest")
-		self.addCleanup(frappe.set_user, "Administrator")
-		self.assertRaises(frappe.PermissionError, get_live_values_for_form, name)
+		# Opening the form fills them in, and sends the class colours
+		plan = frappe.get_doc("Item Reorder Plan", name)
+		plan.run_method("onload")
+		self.assertEqual(plan.status, "Low Stock")
+		self.assertEqual((plan.actual_qty, plan.projected_qty, plan.suggested_qty), (3, 3, 5))
+		self.assertEqual((plan.excess_qty, plan.stock_cover_months, plan.stock_value), (0, 1.5, 30))
+		self.assertEqual(plan.as_dict().status, "Low Stock")
+		self.assertIn("Fast", plan.get_onload().class_colors)

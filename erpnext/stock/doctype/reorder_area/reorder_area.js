@@ -6,9 +6,8 @@ frappe.ui.form.on("Reorder Area", {
 		frm.set_query("planning_warehouse", () => {
 			return {filters: {company: frm.doc.company}};
 		});
-		frm.set_query("receiving_warehouse", () => {
-			return {filters: {company: frm.doc.company, is_group: 0}};
-		});
+		// As on the Material Requests it receives: the area's branch or none. Groups may span branches.
+		frm.set_query("receiving_warehouse", () => erpnext.queries.warehouse(frm.doc));
 		frm.set_query("warehouse", "excluded_warehouses", () => {
 			return {filters: {company: frm.doc.company}};
 		});
@@ -44,7 +43,10 @@ frappe.ui.form.on("Reorder Area", {
 			let area = frappe.utils.escape_html(frm.doc.name).bold();
 			frappe.confirm(
 				__("Recalculate the reorder plans of {0} from the last 12 closed months?", [area]),
-				() => frm.call("recalculate"),
+				() => frappe.call({
+					method: "erpnext.stock.doctype.reorder_area.reorder_area.recalculate",
+					args: {area: frm.doc.name},
+				}),
 			);
 		});
 	},

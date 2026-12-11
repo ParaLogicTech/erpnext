@@ -108,7 +108,8 @@
    "fieldname": "qty",
    "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "Order Qty"
+   "label": "Order Qty",
+   "non_negative": 1
   },
   {
    "description": "The order qty Get Items set: a different qty means the buyer changed it",
@@ -264,7 +265,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-09 13:35:02.420263",
+ "modified": "2026-12-10 22:16:40.533161",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Proposal Item",

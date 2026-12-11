@@ -12,8 +12,7 @@ import erpnext
 from erpnext.accounts.party import render_address
 from erpnext.permissions import check_form_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.get_item_details import get_conversion_factor
-from erpnext.stock.reorder.planning import (
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	BIN_FIELDS,
 	get_area_warehouses,
 	get_default_supplier,
@@ -21,7 +20,8 @@ from erpnext.stock.reorder.planning import (
 	get_lapsed_dismissals,
 	get_lead_time,
 )
-from erpnext.stock.reorder.status import get_area_stock, set_status
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, get_class_colors, set_status
+from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.utilities.transaction_base import TransactionBase
 
 # Request types made into submitted Material Requests. A transfer stays draft for the user to pick the source warehouse.
@@ -36,6 +36,8 @@ class ReorderProposal(TransactionBase):
 		if self.docstatus == 0:
 			self.set_missing_values()
 			self.calculate_totals()
+
+		self.set_onload("class_colors", get_class_colors())
 
 	def before_print(self, print_settings=None):
 		# As on transactions, for print formats that show the company's address
@@ -63,6 +65,171 @@ class ReorderProposal(TransactionBase):
 	def on_cancel(self):
 		self.delete_draft_material_requests()
 		self.update_dismissed_plans()
+
+	def validate_reorder_area(self):
+		if not self.reorder_area:
+			frappe.throw(_("Please select a Reorder Area"))
+
+		if frappe.get_cached_value("Reorder Area", self.reorder_area, "disabled"):
+			frappe.throw(_("Reorder Area {0} is disabled").format(frappe.bold(self.reorder_area)))
+
+	def set_missing_values(self):
+		"""The area's details, and each row's plan, levels, live stock and rate. Quantities, types and UOMs the user
+		chose are kept."""
+		area = frappe.get_cached_value("Reorder Area", self.reorder_area,
+			["company", "branch", "receiving_warehouse"], as_dict=1)
+		self.update(area)
+
+		rows = [d for d in self.items if d.item_code]
+		details = get_proposal_items_details(self, rows)
+		for d in rows:
+			d.update(details[d.item_code])
+
+	def validate_items(self):
+		items = {d.name: d for d in frappe.get_all("Item",
+			filters={"name": ["in", list({d.item_code for d in self.items if d.item_code})]},
+			fields=["name", "disabled", "default_material_request_type"])}
+
+		seen = set()
+		for d in self.items:
+			if d.item_code in seen:
+				frappe.throw(_("Row #{0}: Item {1} is listed more than once").format(d.idx, frappe.bold(d.item_code)))
+			seen.add(d.item_code)
+
+			item = items.get(d.item_code) or {}
+			if item.get("default_material_request_type") == "Customer Provided":
+				frappe.throw(_("Row #{0}: Item {1} is provided by the customer and isn't ordered").format(
+					d.idx, frappe.bold(d.item_code),
+				))
+			if item.get("disabled"):
+				frappe.throw(_("Row #{0}: Item {1} is disabled and isn't ordered").format(d.idx, frappe.bold(d.item_code)))
+
+			if cint(d.dismiss) and not d.item_reorder_plan:
+				frappe.throw(_("Row #{0}: Item {1} has no reorder plan in this area to dismiss").format(
+					d.idx, frappe.bold(d.item_code),
+				))
+
+	def calculate_totals(self):
+		for d in self.items:
+			d.suggested_qty = flt(d.suggested_qty, d.precision("suggested_qty"))
+			d.qty = flt(d.qty, d.precision("qty"))
+			d.stock_qty = flt(flt(d.qty) * flt(d.conversion_factor), d.precision("stock_qty"))
+			d.amount = flt(flt(d.qty) * flt(d.rate), d.precision("amount"))
+
+		self.total_value = flt(sum(d.amount for d in self.items if not cint(d.dismiss)), self.precision("total_value"))
+
+	def validate_one_draft_per_area(self):
+		"""The area's draft is refreshed by Get Items rather than started again, so nothing is proposed twice"""
+		if self.docstatus != 0:
+			return
+
+		other_draft = frappe.db.get_value("Reorder Proposal",
+			{"reorder_area": self.reorder_area, "docstatus": 0, "name": ["!=", self.name or ""]})
+		if other_draft:
+			frappe.throw(_("{0} is already the draft proposal for {1}: use it, or submit or delete it first").format(
+				get_link_to_form(self.doctype, other_draft), frappe.bold(self.reorder_area),
+			))
+
+	def set_title(self):
+		"""The area and any Items Filter, e.g. "Main Store: Fast", so proposals for one area can be told apart"""
+		filters = [d for d in (self.movement_class, self.item_group, self.brand) if d]
+		self.title = f"{self.reorder_area}: {', '.join(filters)}" if filters else self.reorder_area
+
+	def warn_items_already_covered(self):
+		"""Ordered by another proposal or Material Request since the rows were filled: their suggested qty is now 0"""
+		covered = [
+			d.item_code for d in self.items
+			if not cint(d.dismiss) and flt(d.qty) > 0 and d.item_reorder_plan and flt(d.suggested_qty) <= 0
+		]
+		if covered:
+			frappe.msgprint(_("These items no longer need ordering, but are ordered anyway:") + get_items_list(covered),
+				title=_("Items Already Covered"), indicator="orange")
+
+	def make_material_requests(self):
+		"""One Material Request per request type, for the rows to order"""
+		rows_by_type = {}
+		for d in self.items:
+			if cint(d.dismiss) or flt(d.qty) <= 0:
+				continue
+			rows_by_type.setdefault(d.material_request_type, []).append(d)
+
+		material_requests = [self.make_material_request(request_type, rows) for request_type, rows in rows_by_type.items()]
+		if material_requests:
+			frappe.msgprint(_("Material Requests created: {0}").format(
+				", ".join(get_link_to_form("Material Request", mr.name) for mr in material_requests),
+			), alert=True)
+
+	def make_material_request(self, request_type, rows):
+		mr = frappe.new_doc("Material Request")
+		mr.update({
+			"company": self.company,
+			"branch": self.branch,
+			"transaction_date": nowdate(),
+			"material_request_type": request_type,
+			"set_warehouse": self.receiving_warehouse,
+			"reorder_proposal": self.name,
+			"remarks": self.remarks,
+		})
+
+		for d in rows:
+			mr.append("items", {
+				"item_code": d.item_code,
+				"qty": d.qty,
+				"uom": d.uom,
+				"conversion_factor": d.conversion_factor,
+				"warehouse": self.receiving_warehouse,
+				"schedule_date": add_days(nowdate(), cint(d.lead_time_days)),
+				"reorder_proposal_item": d.name,
+			})
+
+		mr.schedule_date = max(getdate(d.schedule_date) for d in mr.items)
+		try:
+			# Submitted in the same save as the insert: validating a long request twice takes long
+			if request_type in SUBMITTED_REQUEST_TYPES:
+				mr.submit()
+			else:
+				mr.insert()
+		except frappe.ValidationError as e:
+			# Its own message alone reads as if the proposal were missing something
+			message = frappe.local.message_log.pop()["message"] if frappe.local.message_log else str(e)
+			frappe.throw(_("Couldn't create the {0} Material Request: {1}").format(_(request_type), message),
+				exc=type(e))
+
+		return mr
+
+	def update_dismissed_plans(self):
+		"""Dismissed rows: their plans are dismissed on submit and restored on cancel. Ordered rows: a dismissal left on
+		their plan no longer applies, so it's cleared on submit, kept on the row and put back on cancel."""
+		submitted = self.docstatus == 1
+		plans = {d.name: d for d in frappe.get_all("Item Reorder Plan",
+			filters={"name": ["in", [d.item_reorder_plan for d in self.items if d.item_reorder_plan]]},
+			fields=["name", "dismissed_until_movement", "dismissed_on"])}
+
+		for d in self.items:
+			plan = plans.get(d.item_reorder_plan)
+			if not plan:
+				continue
+
+			if cint(d.dismiss):
+				frappe.db.set_value("Item Reorder Plan", plan.name, {
+					"dismissed_until_movement": cint(submitted),
+					"dismissed_on": now_datetime() if submitted else None,
+				})
+			elif submitted and flt(d.qty) > 0 and cint(plan.dismissed_until_movement):
+				d.db_set("cleared_dismissed_on", plan.dismissed_on)
+				frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 0, "dismissed_on": None})
+			elif not submitted and d.cleared_dismissed_on and not cint(plan.dismissed_until_movement):
+				# Unless dismissed again since. A dismissal with demand after it lapses as before.
+				frappe.db.set_value("Item Reorder Plan", plan.name,
+					{"dismissed_until_movement": 1, "dismissed_on": d.cleared_dismissed_on})
+
+	def delete_draft_material_requests(self):
+		"""Draft requests this proposal made (transfers waiting for a source) go with it; submitted ones must be
+		cancelled first, as frappe's link check requires"""
+		drafts = frappe.get_all("Material Request", filters={"reorder_proposal": self.name, "docstatus": 0}, pluck="name")
+		for name in drafts:
+			# Undoing what submitting this proposal did: the user's right to cancel it covers it
+			frappe.delete_doc("Material Request", name, ignore_permissions=True)
 
 	@frappe.whitelist()
 	def get_items(self):
@@ -168,173 +335,6 @@ class ReorderProposal(TransactionBase):
 		area = frappe.get_cached_doc("Reorder Area", self.reorder_area)
 		lapsed = get_lapsed_dismissals(plans, get_area_warehouses(area))
 		return [d for d in plans if cint(d.dismissed_until_movement) and d.item_code not in lapsed]
-
-	def validate_reorder_area(self):
-		if not self.reorder_area:
-			frappe.throw(_("Please select a Reorder Area"))
-
-		if frappe.get_cached_value("Reorder Area", self.reorder_area, "disabled"):
-			frappe.throw(_("Reorder Area {0} is disabled").format(frappe.bold(self.reorder_area)))
-
-	def set_missing_values(self):
-		"""The area's details, and each row's plan, levels, live stock and rate. Quantities, types and UOMs the user
-		chose are kept."""
-		area = frappe.get_cached_value("Reorder Area", self.reorder_area,
-			["company", "branch", "receiving_warehouse"], as_dict=1)
-		self.update(area)
-
-		rows = [d for d in self.items if d.item_code]
-		details = get_proposal_items_details(self, rows)
-		for d in rows:
-			d.update(details[d.item_code])
-
-	def validate_items(self):
-		items = {d.name: d for d in frappe.get_all("Item",
-			filters={"name": ["in", list({d.item_code for d in self.items if d.item_code})]},
-			fields=["name", "disabled", "default_material_request_type"])}
-
-		seen = set()
-		for d in self.items:
-			if d.item_code in seen:
-				frappe.throw(_("Row #{0}: Item {1} is listed more than once").format(d.idx, frappe.bold(d.item_code)))
-			seen.add(d.item_code)
-
-			item = items.get(d.item_code) or {}
-			if item.get("default_material_request_type") == "Customer Provided":
-				frappe.throw(_("Row #{0}: Item {1} is provided by the customer and isn't ordered").format(
-					d.idx, frappe.bold(d.item_code),
-				))
-			if item.get("disabled"):
-				frappe.throw(_("Row #{0}: Item {1} is disabled and isn't ordered").format(d.idx, frappe.bold(d.item_code)))
-
-			if flt(d.qty) < 0:
-				frappe.throw(_("Row #{0}: Order Qty can't be negative").format(d.idx))
-			if cint(d.dismiss) and not d.item_reorder_plan:
-				frappe.throw(_("Row #{0}: Item {1} has no reorder plan in this area to dismiss").format(
-					d.idx, frappe.bold(d.item_code),
-				))
-
-	def calculate_totals(self):
-		for d in self.items:
-			d.suggested_qty = flt(d.suggested_qty, d.precision("suggested_qty"))
-			d.qty = flt(d.qty, d.precision("qty"))
-			d.stock_qty = flt(flt(d.qty) * flt(d.conversion_factor), d.precision("stock_qty"))
-			d.amount = flt(flt(d.qty) * flt(d.rate), d.precision("amount"))
-
-		self.total_value = flt(sum(d.amount for d in self.items if not cint(d.dismiss)), self.precision("total_value"))
-
-	def validate_one_draft_per_area(self):
-		"""The area's draft is refreshed by Get Items rather than started again, so nothing is proposed twice"""
-		if self.docstatus != 0:
-			return
-
-		other_draft = frappe.db.get_value("Reorder Proposal",
-			{"reorder_area": self.reorder_area, "docstatus": 0, "name": ["!=", self.name or ""]})
-		if other_draft:
-			frappe.throw(_("{0} is already the draft proposal for {1}: use it, or submit or delete it first").format(
-				get_link_to_form(self.doctype, other_draft), frappe.bold(self.reorder_area),
-			))
-
-	def warn_items_already_covered(self):
-		"""Ordered by another proposal or Material Request since the rows were filled: their suggested qty is now 0"""
-		covered = [
-			d.item_code for d in self.items
-			if not cint(d.dismiss) and flt(d.qty) > 0 and d.item_reorder_plan and flt(d.suggested_qty) <= 0
-		]
-		if covered:
-			frappe.msgprint(_("These items no longer need ordering, but are ordered anyway:") + get_items_list(covered),
-				title=_("Items Already Covered"), indicator="orange")
-
-	def set_title(self):
-		"""The area and any Items Filter, e.g. "Main Store: Fast", so proposals for one area can be told apart"""
-		filters = [d for d in (self.movement_class, self.item_group, self.brand) if d]
-		self.title = f"{self.reorder_area}: {', '.join(filters)}" if filters else self.reorder_area
-
-	def make_material_requests(self):
-		"""One Material Request per request type, for the rows to order"""
-		rows_by_type = {}
-		for d in self.items:
-			if cint(d.dismiss) or flt(d.qty) <= 0:
-				continue
-			rows_by_type.setdefault(d.material_request_type, []).append(d)
-
-		material_requests = [self.make_material_request(request_type, rows) for request_type, rows in rows_by_type.items()]
-		if material_requests:
-			frappe.msgprint(_("Material Requests created: {0}").format(
-				", ".join(get_link_to_form("Material Request", mr.name) for mr in material_requests),
-			), alert=True)
-
-	def make_material_request(self, request_type, rows):
-		mr = frappe.new_doc("Material Request")
-		mr.update({
-			"company": self.company,
-			"branch": self.branch,
-			"transaction_date": nowdate(),
-			"material_request_type": request_type,
-			"set_warehouse": self.receiving_warehouse,
-			"reorder_proposal": self.name,
-			"remarks": self.remarks,
-		})
-
-		for d in rows:
-			mr.append("items", {
-				"item_code": d.item_code,
-				"qty": d.qty,
-				"uom": d.uom,
-				"conversion_factor": d.conversion_factor,
-				"warehouse": self.receiving_warehouse,
-				"schedule_date": add_days(nowdate(), cint(d.lead_time_days)),
-				"reorder_proposal_item": d.name,
-			})
-
-		mr.schedule_date = max(getdate(d.schedule_date) for d in mr.items)
-		try:
-			# Submitted in the same save as the insert: validating a long request twice takes long
-			if request_type in SUBMITTED_REQUEST_TYPES:
-				mr.submit()
-			else:
-				mr.insert()
-		except frappe.ValidationError as e:
-			# Its own message alone reads as if the proposal were missing something
-			message = frappe.local.message_log.pop()["message"] if frappe.local.message_log else str(e)
-			frappe.throw(_("Couldn't create the {0} Material Request: {1}").format(_(request_type), message),
-				exc=type(e))
-
-		return mr
-
-	def delete_draft_material_requests(self):
-		"""Draft requests this proposal made (transfers waiting for a source) go with it; submitted ones must be
-		cancelled first, as frappe's link check requires"""
-		drafts = frappe.get_all("Material Request", filters={"reorder_proposal": self.name, "docstatus": 0}, pluck="name")
-		for name in drafts:
-			# Undoing what submitting this proposal did: the user's right to cancel it covers it
-			frappe.delete_doc("Material Request", name, ignore_permissions=True)
-
-	def update_dismissed_plans(self):
-		"""Dismissed rows: their plans are dismissed on submit and restored on cancel. Ordered rows: a dismissal left on
-		their plan no longer applies, so it's cleared on submit, kept on the row and put back on cancel."""
-		submitted = self.docstatus == 1
-		plans = {d.name: d for d in frappe.get_all("Item Reorder Plan",
-			filters={"name": ["in", [d.item_reorder_plan for d in self.items if d.item_reorder_plan]]},
-			fields=["name", "dismissed_until_movement", "dismissed_on"])}
-
-		for d in self.items:
-			plan = plans.get(d.item_reorder_plan)
-			if not plan:
-				continue
-
-			if cint(d.dismiss):
-				frappe.db.set_value("Item Reorder Plan", plan.name, {
-					"dismissed_until_movement": cint(submitted),
-					"dismissed_on": now_datetime() if submitted else None,
-				})
-			elif submitted and flt(d.qty) > 0 and cint(plan.dismissed_until_movement):
-				d.db_set("cleared_dismissed_on", plan.dismissed_on)
-				frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 0, "dismissed_on": None})
-			elif not submitted and d.cleared_dismissed_on and not cint(plan.dismissed_until_movement):
-				# Unless dismissed again since. A dismissal with demand after it lapses as before.
-				frappe.db.set_value("Item Reorder Plan", plan.name,
-					{"dismissed_until_movement": 1, "dismissed_on": d.cleared_dismissed_on})
 
 
 @frappe.whitelist()

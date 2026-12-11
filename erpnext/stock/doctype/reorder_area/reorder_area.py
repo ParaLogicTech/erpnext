@@ -8,6 +8,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils.nestedset import get_descendants_of
 
+from erpnext.stock.utils import validate_warehouse_branch
+
 
 class ReorderArea(Document):
 	def validate(self):
@@ -32,6 +34,10 @@ class ReorderArea(Document):
 		if frappe.get_cached_value("Warehouse", self.receiving_warehouse, "is_group"):
 			frappe.throw(_("Receiving Warehouse {0} is a group warehouse")
 				.format(frappe.bold(self.receiving_warehouse)))
+
+		# As on the Material Requests it receives: groups (planning, excluded) may span branches
+		if self.branch:
+			validate_warehouse_branch(self.receiving_warehouse, self.branch)
 
 		inside = set(get_descendants_of("Warehouse", self.planning_warehouse)) if planning.is_group else set()
 		inside.add(self.planning_warehouse)
@@ -66,17 +72,18 @@ class ReorderArea(Document):
 			if f[1] != "name" and not meta.has_field(f[1]):
 				frappe.throw(_("Item Filters: Item has no field {0}").format(frappe.bold(f[1])))
 
-	@frappe.whitelist()
-	def recalculate(self):
-		self.check_permission("write")
-		if self.disabled:
-			frappe.throw(_("Reorder Area {0} is disabled").format(frappe.bold(self.name)))
-
-		from erpnext.stock.reorder.planning import enqueue_area_calculation
-		enqueue_area_calculation(self.name)
-
 	def get_item_filters(self):
 		value = self.item_filters
 		if isinstance(value, str):
 			value = json.loads(value or "[]")
 		return value or []
+
+
+@frappe.whitelist()
+def recalculate(area: str):
+	frappe.has_permission("Reorder Area", "write", area, throw=True)
+	if frappe.db.get_value("Reorder Area", area, "disabled"):
+		frappe.throw(_("Reorder Area {0} is disabled").format(frappe.bold(area)))
+
+	from erpnext.stock.doctype.item_reorder_plan.reorder_planning import enqueue_area_calculation
+	enqueue_area_calculation(area)

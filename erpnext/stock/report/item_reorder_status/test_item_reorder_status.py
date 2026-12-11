@@ -6,10 +6,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.stock.reorder.planning import calculate_area
-from erpnext.stock.reorder.status import set_status
-from erpnext.stock.reorder.test_planning import (
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_area
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import set_status
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
 	AREA,
 	AS_OF_DATE,
 	COMPANY,
@@ -21,6 +20,7 @@ from erpnext.stock.reorder.test_planning import (
 	make_demand,
 	make_reorder_setup,
 )
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.report.item_reorder_status.item_reorder_status import execute, get_chart
 
 

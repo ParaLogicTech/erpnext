@@ -169,7 +169,12 @@ class TestItem(FrappeTestCase):
 			self.assertEqual(value, details.get(key))
 
 	def test_item_changes_update_reorder_plans(self):
-		from erpnext.stock.reorder.test_planning import AREA, FAST_ITEM, POLICY, make_reorder_setup
+		from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+			AREA,
+			FAST_ITEM,
+			POLICY,
+			make_reorder_setup,
+		)
 
 		make_reorder_setup()
 		frappe.db.savepoint("before_test_item_reorder_plan")
@@ -189,7 +194,7 @@ class TestItem(FrappeTestCase):
 			("_Test Reorder Item Fast Renamed", item.item_group, "_Test Brand"))
 
 	def test_item_deletion_and_merging_with_reorder_plans(self):
-		from erpnext.stock.reorder.test_planning import AREA, POLICY, make_reorder_setup
+		from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import AREA, POLICY, make_reorder_setup
 
 		make_reorder_setup()
 		frappe.db.savepoint("before_test_item_reorder_plan_cleanup")

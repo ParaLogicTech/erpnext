@@ -28,7 +28,8 @@
    "fieldname": "min_picks",
    "fieldtype": "Int",
    "in_list_view": 1,
-   "label": "Min Picks (12 Months)"
+   "label": "Min Picks (12 Months)",
+   "non_negative": 1
   },
   {
    "columns": 2,
@@ -36,7 +37,8 @@
    "fieldname": "safety_factor",
    "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "Safety Factor"
+   "label": "Safety Factor",
+   "non_negative": 1
   },
   {
    "columns": 2,
@@ -60,7 +62,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-06 22:33:54.498912",
+ "modified": "2026-12-10 22:16:41.477711",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Policy Class",

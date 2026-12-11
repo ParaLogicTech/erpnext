@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import create_batch, flt
 
-from erpnext.stock.reorder.planning import FIXED_NEW, get_area_warehouses, get_stock
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import FIXED_NEW, get_area_warehouses, get_stock
 
 STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
 
@@ -24,6 +24,10 @@ def get_area_stock(plans):
 				stock[area_name, item_code] = d
 
 	return stock
+
+
+def get_class_colors():
+	return dict(frappe.get_all("Item Movement Class", fields=["name", "indicator_color"], as_list=1))
 
 
 def set_status(row):

@@ -6,7 +6,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.stock.reorder.test_planning import AREA, POLICY, make_reorder_setup
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import AREA, POLICY, make_reorder_setup
+from erpnext.stock.doctype.reorder_policy.reorder_policy import recalculate
+from erpnext.tests.utils import make_restricted_user
 
 
 class TestReorderPolicy(FrappeTestCase):
@@ -56,15 +58,14 @@ class TestReorderPolicy(FrappeTestCase):
 			self.assertRaises(frappe.ValidationError, policy.validate)
 
 	def test_recalculate(self):
-		with patch("erpnext.stock.reorder.planning.enqueue_policy_calculation") as enqueue:
-			self.policy.recalculate()
+		with patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.enqueue_policy_calculation") as enqueue:
+			recalculate(POLICY)
 		enqueue.assert_called_once_with(POLICY, [AREA])
-
-		frappe.set_user("Guest")
-		self.addCleanup(frappe.set_user, "Administrator")
-		self.assertRaises(frappe.PermissionError, self.policy.recalculate)
-		frappe.set_user("Administrator")
 
 		frappe.db.set_value("Reorder Area", AREA, "disabled", 1)
 		self.addCleanup(frappe.db.set_value, "Reorder Area", AREA, "disabled", 0)
-		self.assertRaisesRegex(frappe.ValidationError, "No enabled Reorder Area", self.policy.recalculate)
+		self.assertRaisesRegex(frappe.ValidationError, "No enabled Reorder Area", recalculate, POLICY)
+
+		# Policies are set up by managers: users only read them
+		make_restricted_user(self, ["Purchase User"])
+		self.assertRaises(frappe.PermissionError, recalculate, POLICY)

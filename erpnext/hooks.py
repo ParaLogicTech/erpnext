@@ -272,7 +272,7 @@ scheduler_events = {
 		"erpnext.accounts.deferred_revenue.convert_deferred_revenue_to_income",
 		"erpnext.accounts.deferred_revenue.convert_deferred_expense_to_expense",
 		"erpnext.hr.utils.allocate_earned_leaves",
-		"erpnext.stock.reorder.planning.recalculate_all_areas",
+		"erpnext.stock.doctype.item_reorder_plan.reorder_planning.recalculate_all_areas",
 	],
 }
 

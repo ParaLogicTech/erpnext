@@ -7,7 +7,7 @@ from frappe.desk.query_report import flatten_grouped_report_data, group_report_d
 from frappe.utils import cint, flt
 
 from erpnext.permissions import has_valuation_read_permission
-from erpnext.stock.reorder.status import STATUS_ORDER
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import STATUS_ORDER
 from erpnext.stock.report.item_reorder_status.item_reorder_status import get_data as get_reorder_status_data
 from erpnext.stock.report.utils import get_group_by
 

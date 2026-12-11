@@ -12,7 +12,7 @@ from frappe.utils.nestedset import get_ancestors_of
 from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_receipt_lines
 from erpnext.permissions import check_report_permission
 from erpnext.setup.doctype.item_default_rule.item_default_rule import get_filter_fields
-from erpnext.stock.reorder.planning import get_default_supplier, get_items_for_planning
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import get_default_supplier, get_items_for_planning
 from erpnext.stock.report.utils import get_group_by, remove_small_groups
 
 GROUP_FIELDS = {"Group by Item": "item_code", "Group by Brand": "brand", "Group by Item Group": "item_group"}

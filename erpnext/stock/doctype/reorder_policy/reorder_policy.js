@@ -21,7 +21,10 @@ frappe.ui.form.on("Reorder Policy", {
 			frappe.confirm(
 				__("Recalculate the reorder plans of every enabled area using {0} from the last 12 closed months?",
 					[policy]),
-				() => frm.call("recalculate"),
+				() => frappe.call({
+					method: "erpnext.stock.doctype.reorder_policy.reorder_policy.recalculate",
+					args: {policy: frm.doc.name},
+				}),
 			);
 		});
 	},

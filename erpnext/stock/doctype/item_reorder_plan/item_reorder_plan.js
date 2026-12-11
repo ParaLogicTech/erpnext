@@ -1,53 +1,6 @@
 // Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 // For license information, please see license.txt
 
-frappe.provide("erpnext.stock.item_reorder_plan");
-
-// Field colours as in Item Reorder Status, by the plan's values. No greys for zeros: the form shows one plan, not rows
-// to scan
-erpnext.stock.item_reorder_plan.get_field_style = function(fieldname, doc) {
-	let theme_color = erpnext.stock.reorder.theme_color;
-	let red_if_not_positive = (value) => (flt(value) <= 0 ? {color: "var(--red-600)"} : {});
-
-	switch (fieldname) {
-		case "status": {
-			let color = erpnext.stock.reorder.status_colors[doc.status];
-			return color ? {color: theme_color(color)} : {};
-		}
-		case "movement_class": {
-			let color = (erpnext.stock.item_reorder_plan.class_colors || {})[doc.movement_class];
-			return color ? {color: theme_color(color)} : {};
-		}
-		case "lead_time_source":
-			// A fallback: neither the item nor its supplier has a lead time
-			return doc.lead_time_source == "Policy" ? {color: "var(--yellow-700)"} : {};
-		case "returned_picks_12m":
-			// Customer returns, already taken off the picks
-			return flt(doc.returned_picks_12m) > 0 ? {color: "var(--red-600)"} : {};
-		case "picks_12m":
-		case "qty_12m":
-		case "valuation_rate":
-			return red_if_not_positive(doc[fieldname]);
-		case "actual_qty": {
-			// An empty shelf matters only for items that should be stocked
-			let is_shortage = flt(doc.actual_qty) < 0 || (flt(doc.actual_qty) == 0 && flt(doc.reorder_level) > 0);
-			return is_shortage ? {color: "var(--red-600)"} : {};
-		}
-		case "projected_qty":
-			return flt(doc.projected_qty) < 0 ? {color: "var(--red-600)"} : {};
-		case "suggested_qty":
-			return flt(doc.suggested_qty) ? {"font-weight": "bold"} : {};
-		case "excess_qty":
-		case "excess_value":
-			return flt(doc[fieldname]) > 0 ? {color: "var(--orange-600)"} : {};
-		case "stock_value":
-			// Stock without value means a missing rate
-			return flt(doc.stock_value) < 0 || (flt(doc.stock_value) == 0 && flt(doc.actual_qty) > 0)
-				? {color: "var(--red-600)"} : {};
-	}
-	return {};
-};
-
 frappe.ui.form.on("Item Reorder Plan", {
 	setup(frm) {
 		frm.events.setup_currency_fields(frm);
@@ -61,8 +14,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 		frm.events.setup_buttons(frm);
 		frm.events.setup_dashboard(frm);
 		frm.events.render_monthly_demand(frm);
-		frm.events.set_class_colors(frm);
-		frm.events.set_live_values(frm);
+		frm.events.set_status_indicator(frm);
 	},
 
 	setup_currency_fields(frm) {
@@ -81,7 +33,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 			let df = frappe.meta.get_docfield(frm.doctype, fieldname);
 			df.formatter = (value, df, options, doc) => {
 				options = Object.assign({}, options);
-				options.css = erpnext.stock.item_reorder_plan.get_field_style(df.fieldname, doc || {});
+				options.css = frm.events.get_field_style(frm, df.fieldname, doc || {});
 				// Statuses and lead time sources are fixed keys: show them translated
 				if (["status", "lead_time_source"].includes(df.fieldname) && value) {
 					value = __(value);
@@ -89,6 +41,51 @@ frappe.ui.form.on("Item Reorder Plan", {
 				return frappe.format(value, df, options, doc, true);
 			};
 		}
+	},
+
+	// Field colours as in Item Reorder Status, by the plan's values. No greys for zeros: the form shows one plan, not rows
+	// to scan
+	get_field_style(frm, fieldname, doc) {
+		let theme_color = erpnext.stock.reorder.theme_color;
+		let red_if_not_positive = (value) => (flt(value) <= 0 ? {color: "var(--red-600)"} : {});
+
+		switch (fieldname) {
+			case "status": {
+				let color = erpnext.stock.reorder.status_colors[doc.status];
+				return color ? {color: theme_color(color)} : {};
+			}
+			case "movement_class": {
+				let color = (frm.doc.__onload?.class_colors || {})[doc.movement_class];
+				return color ? {color: theme_color(color)} : {};
+			}
+			case "lead_time_source":
+				// A fallback: neither the item nor its supplier has a lead time
+				return doc.lead_time_source == "Policy" ? {color: "var(--yellow-700)"} : {};
+			case "returned_picks_12m":
+				// Customer returns, already taken off the picks
+				return flt(doc.returned_picks_12m) > 0 ? {color: "var(--red-600)"} : {};
+			case "picks_12m":
+			case "qty_12m":
+			case "valuation_rate":
+				return red_if_not_positive(doc[fieldname]);
+			case "actual_qty": {
+				// An empty shelf matters only for items that should be stocked
+				let is_shortage = flt(doc.actual_qty) < 0 || (flt(doc.actual_qty) == 0 && flt(doc.reorder_level) > 0);
+				return is_shortage ? {color: "var(--red-600)"} : {};
+			}
+			case "projected_qty":
+				return flt(doc.projected_qty) < 0 ? {color: "var(--red-600)"} : {};
+			case "suggested_qty":
+				return flt(doc.suggested_qty) ? {"font-weight": "bold"} : {};
+			case "excess_qty":
+			case "excess_value":
+				return flt(doc[fieldname]) > 0 ? {color: "var(--orange-600)"} : {};
+			case "stock_value":
+				// Stock without value means a missing rate
+				return flt(doc.stock_value) < 0 || (flt(doc.stock_value) == 0 && flt(doc.actual_qty) > 0)
+					? {color: "var(--red-600)"} : {};
+		}
+		return {};
 	},
 
 	setup_buttons(frm) {
@@ -128,37 +125,12 @@ frappe.ui.form.on("Item Reorder Plan", {
 		});
 	},
 
-	set_class_colors(frm) {
-		// Loaded once: there are only a few classes
-		if (erpnext.stock.item_reorder_plan.class_colors) {
-			return;
+	set_status_indicator(frm) {
+		// Live stock and status come with the form (onload): read only when it's open
+		if (frm.doc.status) {
+			let color = erpnext.stock.reorder.status_colors[frm.doc.status] || "gray";
+			frm.page.set_indicator(__(frm.doc.status), color);
 		}
-
-		frappe.db.get_list("Item Movement Class", {fields: ["name", "indicator_color"], limit: 0}).then((classes) => {
-			erpnext.stock.item_reorder_plan.class_colors = {};
-			for (let d of classes) {
-				erpnext.stock.item_reorder_plan.class_colors[d.name] = d.indicator_color;
-			}
-			frm.refresh_field("movement_class");
-		});
-	},
-
-	set_live_values(frm) {
-		// Live values for the virtual fields: read only when the form is open
-		frappe.call({
-			method: "erpnext.stock.doctype.item_reorder_plan.item_reorder_plan.get_live_values_for_form",
-			args: {name: frm.doc.name},
-		}).then((r) => {
-			for (let [fieldname, value] of Object.entries(r.message || {})) {
-				frm.doc[fieldname] = value;
-				frm.refresh_field(fieldname);
-			}
-
-			if (frm.doc.status) {
-				let color = erpnext.stock.reorder.status_colors[frm.doc.status] || "gray";
-				frm.page.set_indicator(__(frm.doc.status), color);
-			}
-		});
 	},
 
 	render_monthly_demand(frm) {

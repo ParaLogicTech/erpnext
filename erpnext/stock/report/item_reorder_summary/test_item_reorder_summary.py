@@ -4,7 +4,12 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.stock.reorder.test_planning import AREA, COMPANY, clear_reorder_caches, make_reorder_setup
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+	AREA,
+	COMPANY,
+	clear_reorder_caches,
+	make_reorder_setup,
+)
 from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
 from erpnext.stock.report.item_reorder_summary.item_reorder_summary import execute
 

@@ -9,8 +9,7 @@ from frappe.tests.utils import FrappeTestCase
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
-from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.stock.reorder.planning import (
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	calculate_area,
 	calculate_item_plan,
 	calculate_policy_in_background,
@@ -20,6 +19,7 @@ from erpnext.stock.reorder.planning import (
 	get_purchase_pack,
 	set_levels,
 )
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.utils import get_bin
 
 COMPANY = "_Test Company"
@@ -232,8 +232,8 @@ class TestReorderPlanning(FrappeTestCase):
 
 		# The failed area is rolled back and logged; the next one is still calculated
 		with (
-			patch("erpnext.stock.reorder.planning.calculate_area", side_effect=fake_calculate_area),
-			patch("erpnext.stock.reorder.planning.publish_progress") as publish,
+			patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.calculate_area", side_effect=fake_calculate_area),
+			patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.publish_progress") as publish,
 		):
 			calculate_policy_in_background(POLICY, [AREA, other_area.name])
 

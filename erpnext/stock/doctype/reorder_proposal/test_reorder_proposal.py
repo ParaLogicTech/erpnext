@@ -8,10 +8,8 @@ from frappe.utils import add_days, nowdate
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
-from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form, get_order_qty
-from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.stock.reorder.planning import calculate_area
-from erpnext.stock.reorder.test_planning import (
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_area
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
 	AREA,
 	FAST_ITEM,
 	SLOW_ITEM,
@@ -19,6 +17,8 @@ from erpnext.stock.reorder.test_planning import (
 	clear_reorder_caches,
 	make_reorder_setup,
 )
+from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form, get_order_qty
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
 from erpnext.stock.utils import get_bin
 
