@@ -284,6 +284,9 @@ def get_depreciation_accounts(asset):
 def scrap_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
 	asset.check_permission("write")
+	if not frappe.has_permission("Journal Entry", "create"):
+		frappe.throw(_("Scrapping an Asset posts a Journal Entry, which you are not permitted to create"),
+			frappe.PermissionError)
 
 	if asset.docstatus != 1:
 		frappe.throw(_("Asset {0} must be submitted").format(asset.name))
@@ -337,6 +340,9 @@ def scrap_asset(asset_name: str):
 def restore_asset(asset_name: str):
 	asset = frappe.get_doc("Asset", asset_name)
 	asset.check_permission("write")
+	if not frappe.has_permission("Journal Entry", "cancel"):
+		frappe.throw(_("Restoring an Asset cancels its scrap Journal Entry, which you are not permitted to cancel"),
+			frappe.PermissionError)
 
 	je = asset.journal_entry_for_scrap
 	if not je:

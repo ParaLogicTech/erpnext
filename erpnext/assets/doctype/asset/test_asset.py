@@ -1125,6 +1125,22 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 			self.assertRaisesRegex(frappe.ValidationError, "cannot be scrapped before its last depreciation entry dated",
 				scrap_asset, asset.name)
 
+	def test_scrap_needs_journal_entry_permission(self):
+		from erpnext.tests.utils import get_user_with_roles
+
+		asset = self.make_depreciating_asset(submit=True)
+		# can edit assets, but not journal entries
+		user = get_user_with_roles("test_asset_quality_manager@example.com", "Quality Manager")
+
+		frappe.set_user(user)
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertRaisesRegex(frappe.PermissionError, "which you are not permitted to create", scrap_asset, asset.name)
+
+		frappe.set_user("Administrator")
+		scrap_asset(asset.name)
+		frappe.set_user(user)
+		self.assertRaisesRegex(frappe.PermissionError, "which you are not permitted to cancel", restore_asset, asset.name)
+
 	def test_disposal_depreciation_without_journal_entry_permission(self):
 		asset = self.make_depreciating_asset(submit=True)
 
