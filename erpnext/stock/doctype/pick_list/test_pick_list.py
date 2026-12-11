@@ -249,10 +249,14 @@ class TestPickList(FrappeTestCase):
 		pick_uom = frappe.get_cached_value("Item", PICK_ITEM, "stock_uom")
 		pick_list.append("locations", {"item_code": PICK_ITEM, "qty": 1, "stock_qty": 1, "conversion_factor": 1, "uom": pick_uom})
 		pick_list.insert()
-		self.assertEqual([(d.item_code, d.uom, d.qty, d.picked_qty, d.warehouse, d.sales_order_item) for d in pick_list.locations], [
-			(BOX_ITEM, "Box", 2, 20, "_Test Warehouse - _TC", so.items[0].name),
-			(PICK_ITEM, pick_uom, 1, 1, "_Test Warehouse - _TC", None),
+		self.assertEqual([
+			(d.item_code, d.uom, d.qty, d.picked_qty, d.stock_picked_qty, d.warehouse, d.sales_order_item)
+			for d in pick_list.locations
+		], [
+			(BOX_ITEM, "Box", 2, 2, 20, "_Test Warehouse - _TC", so.items[0].name),
+			(PICK_ITEM, pick_uom, 1, 1, 1, "_Test Warehouse - _TC", None),
 		])
+		self.assertEqual(pick_list.title, frappe.db.get_value("Customer", "_Test Customer", "customer_name"))
 		pick_list.submit()
 		self.assertFalse(target_document_exists(pick_list.name, "Delivery"))
 
@@ -311,13 +315,17 @@ class TestPickList(FrappeTestCase):
 		dn.insert()
 
 	def test_pick_manually_checks_stock(self):
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}])
+		pick_list = make_pick_list([{"item_code": BOX_ITEM, "uom": "Box", "conversion_factor": 10, "qty": 2}])
 		pick_list.pick_manually = 1
 		pick_list.locations[0].picked_qty = 10**6
 		self.assertRaisesRegex(frappe.ValidationError, "is more than the", pick_list.insert)
 
 		pick_list.locations[0].update({"picked_qty": 1, "warehouse": None})
 		self.assertRaisesRegex(frappe.ValidationError, "Warehouse is required", pick_list.insert)
+
+		pick_list.locations[0].warehouse = "_Test Warehouse - _TC"
+		pick_list.insert()
+		self.assertEqual((pick_list.locations[0].picked_qty, pick_list.locations[0].stock_picked_qty), (1, 10))
 
 	def test_delivery_note_keeps_the_order_customer(self):
 		so = frappe.get_doc({
@@ -332,15 +340,20 @@ class TestPickList(FrappeTestCase):
 		pick_list.insert()
 		self.assertEqual(create_delivery_note(pick_list.name).customer, "_Test Customer")
 
-	def test_documents_take_the_pick_list_company(self):
+	def test_documents_take_the_pick_list_company_and_branch(self):
 		frappe.defaults.set_user_default("company", "_Test Company 1")
 		self.addCleanup(frappe.defaults.clear_user_default, "company")
 
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer").insert()
-		self.assertEqual(create_delivery_note(pick_list.name).company, "_Test Company")
+		if not frappe.db.exists("Branch", "_Test Branch"):
+			frappe.get_doc({"doctype": "Branch", "branch": "_Test Branch"}).insert()
 
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer").insert()
-		self.assertEqual(create_stock_entry(pick_list.as_json())["company"], "_Test Company")
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer", branch="_Test Branch").insert()
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual((dn.company, dn.branch), ("_Test Company", "_Test Branch"))
+
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer", branch="_Test Branch").insert()
+		se = create_stock_entry(pick_list.as_json())
+		self.assertEqual((se["company"], se["branch"]), ("_Test Company", "_Test Branch"))
 
 	def test_pick_from_parent_warehouse(self):
 		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse Group-C1 - _TC", qty=3, basic_rate=100)
@@ -413,10 +426,12 @@ class TestPickList(FrappeTestCase):
 
 		pick_list = create_pick_list_from_material_request(mr.name)
 		self.assertEqual(pick_list.purpose, "Material Transfer")
-		self.assertEqual([(d.qty, d.stock_qty, d.picked_qty, d.material_request) for d in pick_list.locations], [
-			(2, 20, 20, mr.name),
+		self.assertEqual([(d.qty, d.stock_qty, d.picked_qty, d.stock_picked_qty, d.material_request) for d in pick_list.locations], [
+			(2, 20, 2, 20, mr.name),
 		])
 		pick_list.submit()
+		# the request has no target warehouse set
+		self.assertEqual(pick_list.title, "Material Transfer")
 		self.assertFalse(target_document_exists(pick_list.name, "Material Transfer"))
 
 		se = frappe.get_doc(create_stock_entry(pick_list.as_json()))

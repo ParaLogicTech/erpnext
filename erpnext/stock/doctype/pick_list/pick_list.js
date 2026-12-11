@@ -192,9 +192,14 @@ frappe.ui.form.on("Pick List Item", {
 		let row = frappe.get_doc(cdt, cdn);
 		frappe.model.set_value(cdt, cdn, "stock_qty", row.qty * row.conversion_factor);
 	},
+	picked_qty: (frm, cdt, cdn) => {
+		let row = frappe.get_doc(cdt, cdn);
+		frappe.model.set_value(cdt, cdn, "stock_picked_qty", row.picked_qty * row.conversion_factor);
+	},
 	conversion_factor: (frm, cdt, cdn) => {
 		let row = frappe.get_doc(cdt, cdn);
 		frappe.model.set_value(cdt, cdn, "stock_qty", row.qty * row.conversion_factor);
+		frappe.model.set_value(cdt, cdn, "stock_picked_qty", row.picked_qty * row.conversion_factor);
 	},
 });
 

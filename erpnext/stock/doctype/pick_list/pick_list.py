@@ -24,13 +24,17 @@ from erpnext.stock.get_item_details import get_conversion_factor
 
 class PickList(Document):
 	def validate(self):
+		self.set_stock_qty()
 		if self.pick_manually:
 			self.validate_picked_stock()
 
+		self.set_title()
+
+	def set_title(self):
+		self.title = get_pick_list_title(self)
+
 	def before_save(self):
-		if self.pick_manually:
-			self.set_stock_qty()
-		else:
+		if not self.pick_manually:
 			self.set_item_locations()
 
 	def set_stock_qty(self):
@@ -39,12 +43,13 @@ class PickList(Document):
 				frappe.throw(_("Row {0}: UOM Conversion Factor is mandatory").format(item.idx))
 
 			item.stock_qty = flt(flt(item.qty) * flt(item.conversion_factor), 6)
+			item.stock_picked_qty = flt(flt(item.picked_qty) * flt(item.conversion_factor), 6)
 
 	def validate_picked_stock(self):
 		from erpnext.stock.doctype.batch.batch import get_batch_qty
 
 		for row in self.get("locations"):
-			if not row.picked_qty:
+			if not row.stock_picked_qty:
 				continue
 
 			if not row.warehouse:
@@ -56,9 +61,9 @@ class PickList(Document):
 				available_qty = flt(frappe.db.get_value("Bin",
 					{"item_code": row.item_code, "warehouse": row.warehouse}, "actual_qty"))
 
-			if row.picked_qty > available_qty:
+			if row.stock_picked_qty > available_qty:
 				frappe.throw(_("Row {0}: Picked qty {1} of {2} is more than the {3} available in {4}").format(
-					row.idx, row.picked_qty, frappe.bold(row.item_code), available_qty, frappe.bold(row.warehouse)))
+					row.idx, row.stock_picked_qty, frappe.bold(row.item_code), available_qty, frappe.bold(row.warehouse)))
 
 	def before_submit(self):
 		for item in self.locations:
@@ -67,7 +72,7 @@ class PickList(Document):
 			if not item.serial_no:
 				frappe.throw(_("Row #{0}: {1} does not have any available serial numbers in {2}".format(
 					frappe.bold(item.idx), frappe.bold(item.item_code), frappe.bold(item.warehouse))))
-			if len(item.serial_no.split("\n")) == item.picked_qty:
+			if len(item.serial_no.split("\n")) == item.stock_picked_qty:
 				continue
 			frappe.throw(_("For item {0} at row {1}, count of serial numbers does not match with the picked quantity")
 				.format(frappe.bold(item.item_code), frappe.bold(item.idx)))
@@ -97,7 +102,8 @@ class PickList(Document):
 
 			for row in locations:
 				row.update({
-					"picked_qty": row.stock_qty,
+					"picked_qty": row.qty,
+					"stock_picked_qty": row.stock_qty,
 				})
 
 				location = item_doc.as_dict()
@@ -133,6 +139,23 @@ class PickList(Document):
 			self.item_count_map[item_code] += flt(item.stock_qty)
 
 		return item_map.values()
+
+
+def get_pick_list_title(pick_list):
+	if pick_list.purpose == "Delivery" and pick_list.customer:
+		return pick_list.customer_name or pick_list.customer
+
+	if pick_list.material_request:
+		target_warehouse = frappe.db.get_value("Material Request", pick_list.material_request, "set_warehouse")
+		if target_warehouse:
+			return _("{0} to {1}").format(_(pick_list.purpose), target_warehouse)
+
+	if pick_list.work_order:
+		item_name = frappe.db.get_value("Work Order", pick_list.work_order, "item_name")
+		if item_name:
+			return _("{0} for {1}").format(_(pick_list.purpose), item_name)
+
+	return _(pick_list.purpose)
 
 
 def validate_item_locations(pick_list):
@@ -319,6 +342,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	else:
 		delivery_note = frappe.new_doc("Delivery Note")
 		delivery_note.company = pick_list.company
+		delivery_note.branch = pick_list.branch
 		delivery_note.customer = pick_list.customer
 
 	for location in pick_list.locations:
@@ -327,7 +351,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 
 		dn_item = map_child_doc(location, delivery_note, {"doctype": "Delivery Note Item"})
 		dn_item.warehouse = location.warehouse
-		dn_item.qty = location.picked_qty / (flt(location.conversion_factor) or 1)
+		dn_item.qty = location.picked_qty
 		dn_item.batch_no = location.batch_no
 		dn_item.serial_no = location.serial_no
 
@@ -363,6 +387,7 @@ def create_stock_entry(pick_list: str):
 		stock_entry = frappe.new_doc("Stock Entry")
 		stock_entry.purpose = pick_list.get("purpose")
 		stock_entry.company = pick_list.get("company")
+		stock_entry.branch = pick_list.get("branch")
 		stock_entry.set_stock_entry_type()
 		update_stock_entry_items_with_no_reference(pick_list, stock_entry)
 
@@ -439,7 +464,7 @@ def set_picked_locations(target, pick_list, link_field, warehouse_field, header_
 	Mapped rows that weren't picked are dropped"""
 	locations_by_link = {}
 	for location in pick_list.locations:
-		if location.get(link_field) and location.picked_qty:
+		if location.get(link_field) and location.stock_picked_qty:
 			locations_by_link.setdefault(location.get(link_field), []).append(location)
 
 	pending_stock_qty = {}
@@ -452,7 +477,7 @@ def set_picked_locations(target, pick_list, link_field, warehouse_field, header_
 	for row in mapped_rows:
 		link = row.get(link_field)
 		for location in locations_by_link.pop(link, []):
-			stock_qty = min(flt(location.picked_qty), pending_stock_qty[link])
+			stock_qty = min(flt(location.stock_picked_qty), pending_stock_qty[link])
 			if stock_qty <= 0:
 				break
 
@@ -488,8 +513,8 @@ def update_stock_entry_items_with_no_reference(pick_list, stock_entry):
 def update_common_item_properties(item, location):
 	item.item_code = location.item_code
 	item.s_warehouse = location.warehouse
-	item.qty = location.picked_qty / (flt(location.conversion_factor) or 1)
-	item.stock_qty = location.picked_qty
+	item.qty = location.picked_qty
+	item.stock_qty = location.stock_picked_qty
 	item.uom = location.uom
 	item.conversion_factor = location.conversion_factor
 	item.stock_uom = location.stock_uom

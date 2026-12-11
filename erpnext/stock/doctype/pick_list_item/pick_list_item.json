@@ -14,12 +14,13 @@
   "warehouse",
   "quantity_section",
   "qty",
-  "stock_qty",
   "picked_qty",
-  "column_break_11",
   "uom",
-  "conversion_factor",
+  "column_break_11",
+  "stock_qty",
+  "stock_picked_qty",
   "stock_uom",
+  "conversion_factor",
   "serial_no_and_batch_section",
   "serial_no",
   "column_break_20",
@@ -32,6 +33,7 @@
  ],
  "fields": [
   {
+   "columns": 1,
    "default": "1",
    "fieldname": "qty",
    "fieldtype": "Float",
@@ -39,12 +41,14 @@
    "label": "Qty"
   },
   {
+   "columns": 1,
    "fieldname": "picked_qty",
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Picked Qty"
   },
   {
+   "columns": 2,
    "fieldname": "warehouse",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -99,8 +103,10 @@
    "fieldtype": "Column Break"
   },
   {
+   "columns": 1,
    "fieldname": "uom",
    "fieldtype": "Link",
+   "in_list_view": 1,
    "label": "UOM",
    "options": "UOM"
   },
@@ -114,16 +120,17 @@
   {
    "fieldname": "stock_qty",
    "fieldtype": "Float",
-   "in_list_view": 1,
    "label": "Stock Qty",
    "precision": "6",
    "read_only": 1
   },
   {
+   "columns": 5,
    "fieldname": "item_code",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Item",
+   "in_standard_filter": 1,
+   "label": "Item Code",
    "options": "Item",
    "reqd": 1
   },
@@ -141,14 +148,19 @@
    "fieldname": "sales_order",
    "fieldtype": "Link",
    "in_global_search": 1,
+   "in_standard_filter": 1,
    "label": "Sales Order",
+   "no_copy": 1,
    "options": "Sales Order",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "sales_order_item",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Sales Order Item",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -164,13 +176,16 @@
    "fieldname": "material_request",
    "fieldtype": "Link",
    "label": "Material Request",
+   "no_copy": 1,
    "options": "Material Request",
    "read_only": 1
   },
   {
    "fieldname": "material_request_item",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Material Request Item",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -179,12 +194,18 @@
    "fieldtype": "Data",
    "label": "Item Group",
    "read_only": 1
+  },
+  {
+   "fieldname": "stock_picked_qty",
+   "fieldtype": "Float",
+   "label": "Picked Qty (in Stock UOM)",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-09-12 17:38:57.069875",
+ "modified": "2026-12-11 23:38:18.061452",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List Item",
