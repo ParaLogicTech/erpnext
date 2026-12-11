@@ -35,7 +35,7 @@ class TestAssetMaintenanceLog(FrappeTestCase):
 		self.assertEqual(get_open_logs(asset_maintenance), [(task.name, getdate(end_date))])
 
 		# the next occurrence would be after the end date
-		complete_log(asset_maintenance, task, add_days(nowdate(), 1))
+		complete_log(asset_maintenance, task, end_date)
 		task.reload()
 		self.assertFalse(task.next_due_date)
 		self.assertEqual(get_open_logs(asset_maintenance), [])
