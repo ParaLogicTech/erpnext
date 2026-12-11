@@ -864,6 +864,12 @@ def make_procurement_request(
 
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
+	def item_condition(source, source_parent, target_parent):
+		if source.name in [d.material_request_item for d in target_parent.get("locations") or [] if d.material_request_item]:
+			return False
+
+		return get_pending_stock_qty(source) > 0
+
 	def update_item(source, target, source_parent, target_parent):
 		target.qty = get_pending_stock_qty(source) / (flt(source.conversion_factor) or 1)
 
@@ -884,7 +890,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 				"parent": "material_request",
 			},
 			"postprocess": update_item,
-			"condition": lambda doc, source, target: get_pending_stock_qty(doc) > 0,
+			"condition": item_condition,
 		},
 	}, target_doc)
 

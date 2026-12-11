@@ -1939,6 +1939,12 @@ def make_inter_company_purchase_order(source_name: str, target_doc: str | Docume
 
 @frappe.whitelist()
 def create_pick_list(source_name: str, target_doc: str | Document | None = None):
+	def item_condition(source, source_parent, target_parent):
+		if source.name in [d.sales_order_item for d in target_parent.get("locations") or [] if d.sales_order_item]:
+			return False
+
+		return not source.skip_delivery_note and get_unpacked_qty_to_deliver(source) > 0
+
 	def update_item_quantity(source, target, source_parent, target_parent):
 		target.qty = get_unpacked_qty_to_deliver(source)
 
@@ -1956,7 +1962,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 				"name": "sales_order_item",
 			},
 			"postprocess": update_item_quantity,
-			"condition": lambda doc, source, target: not doc.skip_delivery_note and get_unpacked_qty_to_deliver(doc) > 0,
+			"condition": item_condition,
 		},
 	}, target_doc)
 

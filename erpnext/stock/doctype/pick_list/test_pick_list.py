@@ -244,6 +244,8 @@ class TestPickList(FrappeTestCase):
 		}).submit()
 
 		pick_list = create_pick_list_from_sales_order(so.name)
+		# getting the same order again doesn't add its rows twice
+		pick_list = create_pick_list_from_sales_order(so.name, pick_list)
 		pick_uom = frappe.get_cached_value("Item", PICK_ITEM, "stock_uom")
 		pick_list.append("locations", {"item_code": PICK_ITEM, "qty": 1, "stock_qty": 1, "conversion_factor": 1, "uom": pick_uom})
 		pick_list.insert()
@@ -444,6 +446,7 @@ class TestPickList(FrappeTestCase):
 		se.submit()
 
 		pick_list = create_pick_list_from_material_request(mr.name)
+		pick_list = create_pick_list_from_material_request(mr.name, pick_list)
 		self.assertEqual([(d.qty, d.material_request_item) for d in pick_list.locations], [(3, mr.items[0].name)])
 
 	def test_stock_entry_from_work_order(self):
