@@ -280,6 +280,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	if not delivery_note:
 		delivery_note = frappe.new_doc("Delivery Note")
 		delivery_note.company = pick_list.company
+		delivery_note.customer = pick_list.customer
 
 	item_table_mapper = {
 		"doctype": "Delivery Note Item",
@@ -326,7 +327,6 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	set_delivery_note_missing_values(delivery_note)
 
 	delivery_note.pick_list = pick_list.name
-	delivery_note.customer = pick_list.customer if pick_list.customer else None
 
 	return delivery_note
 
