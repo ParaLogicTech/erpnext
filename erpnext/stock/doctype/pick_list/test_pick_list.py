@@ -61,10 +61,10 @@ class TestPickList(FrappeTestCase):
 		make_stock_entry(item_code=BOX_ITEM, target="_Test Warehouse - _TC", qty=100, basic_rate=10)
 
 	def test_create_stock_entry_permission(self):
-		pick_list = frappe.as_json({"doctype": "Pick List", "company": "_Test Company", "purpose": "Material Transfer"})
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer").insert()
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
-		self.assertRaises(frappe.PermissionError, create_stock_entry, pick_list)
+		self.assertRaises(frappe.PermissionError, create_stock_entry, pick_list.name)
 
 	def test_pick_list_picks_warehouse_for_each_item(self):
 		item_code = make_pick_list_item(5)
@@ -327,6 +327,43 @@ class TestPickList(FrappeTestCase):
 		pick_list.insert()
 		self.assertEqual((pick_list.locations[0].picked_qty, pick_list.locations[0].stock_picked_qty), (1, 10))
 
+		# rows picking from the same warehouse are checked together
+		available_qty = flt(frappe.db.get_value("Bin", {"item_code": BOX_ITEM, "warehouse": "_Test Warehouse - _TC"}, "actual_qty"))
+		row = {
+			"item_code": BOX_ITEM,
+			"uom": "_Test UOM",
+			"conversion_factor": 1,
+			"qty": available_qty,
+			"picked_qty": available_qty,
+			"warehouse": "_Test Warehouse - _TC",
+		}
+		pick_list = frappe.get_doc({
+			"doctype": "Pick List",
+			"company": "_Test Company",
+			"purpose": "Delivery",
+			"pick_manually": 1,
+			"locations": [row, row],
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "is more than the", pick_list.insert)
+
+	def test_get_items_keeps_manual_picks(self):
+		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse 1 - _TC", qty=1, basic_rate=100)
+		orders = [frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"company": "_Test Company",
+			"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today()}],
+		}).submit() for i in range(2)]
+
+		pick_list = create_pick_list_from_sales_order(orders[0].name)
+		pick_list.pick_manually = 1
+		pick_list.locations[0].warehouse = "_Test Warehouse 1 - _TC"
+		pick_list = create_pick_list_from_sales_order(orders[1].name, pick_list)
+		self.assertEqual([(d.sales_order, d.warehouse, flt(d.picked_qty)) for d in pick_list.locations], [
+			(orders[0].name, "_Test Warehouse 1 - _TC", 1),
+			(orders[1].name, orders[1].items[0].warehouse, 0),
+		])
+
 	def test_delivery_note_keeps_the_order_customer(self):
 		so = frappe.get_doc({
 			"doctype": "Sales Order",
@@ -352,7 +389,7 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual((dn.company, dn.branch), ("_Test Company", "_Test Branch"))
 
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer", branch="_Test Branch").insert()
-		se = create_stock_entry(pick_list.as_json())
+		se = create_stock_entry(pick_list.name)
 		self.assertEqual((se["company"], se["branch"]), ("_Test Company", "_Test Branch"))
 
 	def test_pick_from_parent_warehouse(self):
@@ -373,6 +410,9 @@ class TestPickList(FrappeTestCase):
 		pick_list = make_pick_list([{"item_code": item_code, "qty": 5}], parent_warehouse="_Test Warehouse Group - _TC")
 		pick_list.insert()
 		self.assertEqual([(d.warehouse, d.qty, d.picked_qty) for d in pick_list.locations], [(None, 5, 0)])
+		self.assertRaisesRegex(frappe.ValidationError, "Pick at least one item", pick_list.submit)
+		# the failed submit left a newer timestamp on the document
+		pick_list.reload()
 
 		# picked once stock arrives
 		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=5, basic_rate=100)
@@ -384,12 +424,13 @@ class TestPickList(FrappeTestCase):
 	def test_mandatory_parent_warehouse_waits_to_pick(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
+		item_code = make_item("_Test Pick List Parent Warehouse Item", {"is_stock_item": 1}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=2, basic_rate=100)
+		submitted_pick_list = make_pick_list([{"item_code": item_code, "qty": 2}]).submit()
+
 		make_property_setter("Pick List", "parent_warehouse", "reqd", 1, "Check")
 		self.addCleanup(frappe.clear_cache, doctype="Pick List")
 		self.addCleanup(frappe.delete_doc, "Property Setter", "Pick List-parent_warehouse-reqd")
-
-		item_code = make_item("_Test Pick List Parent Warehouse Item", {"is_stock_item": 1}).name
-		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=2, basic_rate=100)
 
 		pick_list = make_pick_list([{"item_code": item_code, "qty": 2}])
 		self.assertEqual([(d.qty, flt(d.picked_qty), d.warehouse) for d in pick_list.locations], [(2, 0, None)])
@@ -398,6 +439,13 @@ class TestPickList(FrappeTestCase):
 		pick_list.parent_warehouse = "_Test Warehouse Group - _TC"
 		pick_list.set_item_locations()
 		self.assertEqual([(d.warehouse, d.picked_qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 2)])
+
+		# submitted before the Parent Warehouse was mandatory, it still picks from all warehouses
+		make_stock_entry(item_code=item_code, source="_Test Warehouse Group-C1 - _TC", target="_Test Warehouse 1 - _TC",
+			qty=2, basic_rate=100)
+		submitted_pick_list.set_item_locations(save=True)
+		submitted_pick_list.reload()
+		self.assertEqual([(d.warehouse, d.picked_qty) for d in submitted_pick_list.locations], [("_Test Warehouse 1 - _TC", 2)])
 
 	def test_whole_number_uom_is_rounded_down(self):
 		# the 5 left over is less than a Box, so the warehouse stays available for the next row
@@ -434,6 +482,48 @@ class TestPickList(FrappeTestCase):
 			("_Test Warehouse Group-C1 - _TC", 0.5),
 			("_Test Warehouse Group-C2 - _TC", 0.5),
 		])
+
+	def test_float_leftovers_are_not_picked(self):
+		item_code = make_item("_Test Pick List Fraction Item", {"is_stock_item": 1, "stock_uom": "Kg"}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=0.3, basic_rate=100)
+		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C2 - _TC", qty=1, basic_rate=100)
+
+		# 0.1 + 0.2 adds up to 0.30000000000000004
+		pick_list = make_pick_list([
+			{"item_code": item_code, "qty": 0.1},
+			{"item_code": item_code, "qty": 0.2},
+		], parent_warehouse="_Test Warehouse Group - _TC")
+		self.assertEqual([(d.warehouse, d.stock_qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 0.3)])
+
+	def test_whole_number_uom_with_fractional_conversion_factor(self):
+		if not frappe.db.exists("UOM", "_Test Pick List Pack"):
+			frappe.get_doc({"doctype": "UOM", "uom_name": "_Test Pick List Pack", "must_be_whole_number": 1}).insert()
+		item_code = make_item("_Test Pick List Pack Item", {
+			"is_stock_item": 1,
+			"stock_uom": "Kg",
+			"uom_conversion_graph": [dict(from_qty=1, from_uom="_Test Pick List Pack", to_uom="Kg", to_qty=0.1)],
+		}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=0.7, basic_rate=100)
+
+		# 0.7 / 0.1 is 6.999999999999999 in floats
+		pick_list = make_pick_list([{"item_code": item_code, "uom": "_Test Pick List Pack", "conversion_factor": 0.1, "qty": 7}])
+		self.assertEqual([(d.qty, d.picked_qty, d.warehouse) for d in pick_list.locations], [(7, 7, "_Test Warehouse - _TC")])
+
+	def test_serialized_item_with_more_stock_than_needed(self):
+		item_code = make_item("_Test Pick List Serialized Item", {"is_stock_item": 1, "has_serial_no": 1}).name
+		serial_nos = ["_TPL-SN-001", "_TPL-SN-002", "_TPL-SN-003"]
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=3, basic_rate=100,
+			serial_no="\n".join(serial_nos))
+
+		with change_settings("Stock Settings", automatically_set_serial_nos_based_on_fifo=1):
+			pick_list = make_pick_list([
+				{"item_code": item_code, "qty": 1},
+				{"item_code": item_code, "qty": 1, "material_request_item": "_Test MR Item"},
+			])
+
+		picked_serial_nos = [d.serial_no for d in pick_list.locations]
+		self.assertEqual(len(set(picked_serial_nos)), 2)
+		self.assertTrue(set(picked_serial_nos) <= set(serial_nos))
 
 	def test_same_item_rows_are_merged(self):
 		pick_list = make_pick_list([
@@ -473,7 +563,7 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual(pick_list.title, "Material Transfer")
 		self.assertFalse(target_document_exists(pick_list.name, "Material Transfer"))
 
-		se = frappe.get_doc(create_stock_entry(pick_list.as_json()))
+		se = frappe.get_doc(create_stock_entry(pick_list.name))
 		self.assertEqual((se.pick_list, se.purpose), (pick_list.name, "Material Transfer"))
 		self.assertEqual([
 			(d.item_code, d.uom, d.qty, d.s_warehouse, d.t_warehouse, d.material_request, d.material_request_item)
@@ -485,12 +575,12 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual(se.items[0].stock_qty, 20)
 
 		self.assertTrue(target_document_exists(pick_list.name, "Material Transfer"))
-		self.assertIsNone(create_stock_entry(pick_list.as_json()))
+		self.assertIsNone(create_stock_entry(pick_list.name))
 
 		se.submit()
 		se.cancel()
 		self.assertFalse(target_document_exists(pick_list.name, "Material Transfer"))
-		self.assertTrue(create_stock_entry(pick_list.as_json()))
+		self.assertTrue(create_stock_entry(pick_list.name))
 
 	def test_pick_list_from_material_request_takes_pending_qty(self):
 		mr = make_material_request(material_request_type="Material Transfer", item_code=PICK_ITEM, qty=5,
@@ -514,7 +604,7 @@ class TestPickList(FrappeTestCase):
 		pick_list.submit()
 
 		with change_settings("Manufacturing Settings", auto_submit_material_transfer_entry=1):
-			se = frappe.get_doc(create_stock_entry(pick_list.as_json()))
+			se = frappe.get_doc(create_stock_entry(pick_list.name))
 
 		self.assertEqual((se.docstatus, se.purpose, se.work_order, se.fg_completed_qty, se.pick_list),
 			(0, "Material Transfer for Manufacture", work_order.name, 2, pick_list.name))
@@ -526,14 +616,15 @@ class TestPickList(FrappeTestCase):
 
 	def test_stock_entry_without_reference(self):
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 2}], purpose="Material Transfer for Manufacture").insert()
-		se = create_stock_entry(pick_list.as_json())
+		se = create_stock_entry(pick_list.name)
 		self.assertEqual(se["purpose"], "Material Transfer for Manufacture")
 		self.assertEqual([(d.item_code, d.qty, d.s_warehouse, d.t_warehouse) for d in se["items"]], [
 			(PICK_ITEM, 2, "_Test Warehouse - _TC", None),
 		])
 
 		pick_list.locations = []
-		self.assertRaises(frappe.ValidationError, create_stock_entry, pick_list.as_json())
+		pick_list.save()
+		self.assertRaises(frappe.ValidationError, create_stock_entry, pick_list.name)
 
 	def test_uom_must_be_convertible(self):
 		if not frappe.db.exists("UOM", "_Test Pick List UOM"):

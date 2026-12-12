@@ -76,7 +76,9 @@ frappe.ui.form.on("Pick List", {
 
 				if (target_document_exists) return;
 
-				frm.add_custom_button(__("Update Current Stock"), () => frm.trigger("update_pick_list_stock"));
+				if (!frm.doc.pick_manually) {
+					frm.add_custom_button(__("Update Current Stock"), () => frm.trigger("update_pick_list_stock"));
+				}
 
 				if (frm.doc.purpose === "Delivery") {
 					frm.add_custom_button(__("Delivery Note"), () => frm.trigger("create_delivery_note"), __("Create"));
@@ -139,7 +141,7 @@ frappe.ui.form.on("Pick List", {
 	},
 	create_stock_entry: (frm) => {
 		frappe.xcall("erpnext.stock.doctype.pick_list.pick_list.create_stock_entry", {
-			"pick_list": frm.doc,
+			"pick_list": frm.doc.name,
 		}).then(stock_entry => {
 			frappe.model.sync(stock_entry);
 			frappe.set_route("Form", "Stock Entry", stock_entry.name);

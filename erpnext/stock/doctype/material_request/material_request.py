@@ -895,7 +895,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 		},
 	}, target_doc)
 
-	doc.set_item_locations()
+	doc.run_method("postprocess_after_mapping")
 
 	return doc
 

@@ -1702,7 +1702,6 @@ def make_stock_entry(
 
 	def submit_stock_entry(ste):
 		ste_copy = frappe.get_doc(copy.deepcopy(ste))
-		# ste_copy.save()
 		ste_copy.submit()
 		frappe.msgprint(_("{0} submitted successfully ({1} {2}): {3}").format(
 			purpose,
@@ -1953,7 +1952,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 
 	doc.for_qty = for_qty
 
-	doc.set_item_locations()
+	doc.run_method("postprocess_after_mapping")
 
 	return doc
 

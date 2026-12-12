@@ -202,13 +202,14 @@
    "fieldname": "stock_picked_qty",
    "fieldtype": "Float",
    "label": "Picked Qty (in Stock UOM)",
+   "precision": "6",
    "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-12-12 12:15:59.317579",
+ "modified": "2026-12-12 12:52:16.172803",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List Item",

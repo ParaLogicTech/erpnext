@@ -1968,6 +1968,6 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 
 	doc.purpose = "Delivery"
 
-	doc.set_item_locations()
+	doc.run_method("postprocess_after_mapping")
 
 	return doc
