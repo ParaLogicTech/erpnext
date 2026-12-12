@@ -36,8 +36,12 @@ def execute():
 		frappe.delete_doc("Report", name, ignore_missing=True, force=True)
 
 	for name in DOCTYPES:
-		frappe.delete_doc("DocType", name, ignore_missing=True, force=True)
+		frappe.delete_doc("DocType", name, ignore_missing=True, force=True, delete_permanently=True)
 
-	# Deleting a DocType leaves its role permissions and a Single's values behind
+	# Deleting a DocType leaves its role permissions, customisations, a Single's values and its table behind
 	frappe.db.delete("Custom DocPerm", {"parent": ("in", DOCTYPES)})
+	frappe.db.delete("Custom Field", {"dt": ("in", DOCTYPES)})
+	frappe.db.delete("Property Setter", {"doc_type": ("in", DOCTYPES)})
 	frappe.db.delete("Singles", {"doctype": ("in", DOCTYPES)})
+	for name in DOCTYPES:
+		frappe.db.sql_ddl(f"DROP TABLE IF EXISTS `tab{name}`")
