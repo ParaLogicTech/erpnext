@@ -12,7 +12,7 @@ from frappe.utils import flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
-from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant, set_item_variant_settings
+from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.doctype.stock_entry.stock_entry import (
@@ -261,64 +261,6 @@ class TestStockEntry(FrappeTestCase):
 			"batch_valuation_rate": 170, "valuation_rate": 141.666667,
 			"batch_qty_after_transaction": 2, "qty_after_transaction": 6,
 		})
-
-	def test_auto_material_request(self):
-		make_item_variant()
-		self._test_auto_material_request("_Test Item")
-		self._test_auto_material_request("_Test Item", material_request_type="Transfer")
-
-	def test_auto_material_request_for_variant(self):
-		fields = [{"field_name": "reorder_levels"}]
-		set_item_variant_settings(fields)
-		make_item_variant()
-		template = frappe.get_doc("Item", "_Test Variant Item")
-
-		if not template.reorder_levels:
-			template.append("reorder_levels", {
-				"material_request_type": "Purchase",
-				"warehouse": "_Test Warehouse - _TC",
-				"warehouse_reorder_level": 20,
-				"warehouse_reorder_qty": 20,
-			})
-
-		template.save()
-		self._test_auto_material_request("_Test Variant Item-S")
-
-	def test_auto_material_request_for_warehouse_group(self):
-		self._test_auto_material_request("_Test Item Warehouse Group Wise Reorder", warehouse="_Test Warehouse Group-C1 - _TC")
-
-	def _test_auto_material_request(self, item_code, material_request_type="Purchase", warehouse="_Test Warehouse - _TC"):
-		variant = frappe.get_doc("Item", item_code)
-
-		projected_qty, actual_qty = frappe.db.get_value("Bin", {"item_code": item_code,
-			"warehouse": warehouse}, ["projected_qty", "actual_qty"]) or [0, 0]
-
-		# stock entry reqd for auto-reorder
-		create_stock_reconciliation(item_code=item_code, warehouse=warehouse,
-			qty=actual_qty + abs(projected_qty) + 10, rate=100)
-
-		projected_qty = frappe.db.get_value("Bin", {"item_code": item_code,
-			"warehouse": warehouse}, "projected_qty") or 0
-
-		frappe.db.set_single_value("Stock Settings", "auto_indent", 1)
-
-		# update re-level qty so that it is more than projected_qty
-		if projected_qty >= variant.reorder_levels[0].warehouse_reorder_level:
-			variant.reorder_levels[0].warehouse_reorder_level += projected_qty
-			variant.reorder_levels[0].material_request_type = material_request_type
-			variant.save()
-
-		from erpnext.stock.reorder_item import reorder_item
-		mr_list = reorder_item()
-
-		frappe.db.set_single_value("Stock Settings", "auto_indent", 0)
-
-		items = []
-		for mr in mr_list:
-			for d in mr.items:
-				items.append(d.item_code)
-
-		self.assertTrue(item_code in items)
 
 	def test_material_receipt_gl_entry(self):
 		company = frappe.db.get_value("Warehouse", "Stores - TCP1", "company")

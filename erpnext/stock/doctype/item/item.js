@@ -50,6 +50,13 @@ frappe.ui.form.on("Item", {
 				frappe.set_route("query-report", "Stock Projected Qty");
 			}, __("View"));
 
+			frm.add_custom_button(__("Reorder Status"), function() {
+				frappe.route_options = {
+					"item_code": frm.doc.name,
+				};
+				frappe.set_route("query-report", "Item Reorder Status");
+			}, __("View"));
+
 			frm.add_custom_button(__("Sales Details"), function() {
 				frappe.route_options = {
 					"item_code": frm.doc.name,
@@ -263,14 +270,6 @@ frappe.ui.form.on("Item", {
 	},
 });
 
-frappe.ui.form.on("Item Reorder", {
-	reorder_levels_add: function(frm, cdt, cdn) {
-		var row = frappe.get_doc(cdt, cdn);
-		var type = frm.doc.default_material_request_type;
-		row.material_request_type = (type == "Material Transfer") ? "Transfer" : type;
-	},
-});
-
 frappe.ui.form.on("Item Customer Detail", {
 	customer_items_add: function(frm, cdt, cdn) {
 		frappe.model.set_value(cdt, cdn, "customer_group", "");
@@ -316,28 +315,6 @@ $.extend(erpnext.item, {
 
 		frm.fields_dict.supplier_items.grid.get_field("supplier").get_query = function(doc, cdt, cdn) {
 			return {query: "erpnext.controllers.queries.supplier_query"};
-		};
-
-		frm.fields_dict.reorder_levels.grid.get_field("warehouse_group").get_query = function(doc, cdt, cdn) {
-			return {
-				filters: {"is_group": 1},
-			};
-		};
-
-		frm.fields_dict.reorder_levels.grid.get_field("warehouse").get_query = function(doc, cdt, cdn) {
-			var d = locals[cdt][cdn];
-
-			var filters = {
-				"is_group": 0,
-			};
-
-			if (d.parent_warehouse) {
-				filters.extend({"parent_warehouse": d.warehouse_group});
-			}
-
-			return {
-				filters: filters,
-			};
 		};
 
 		frm.set_query("applicable_item_code", "applicable_items", function(doc, cdt, cdn) {

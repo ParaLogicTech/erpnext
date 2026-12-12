@@ -9,6 +9,7 @@ from erpnext.hr.report.employees_receivable.employees_receivable import execute 
 from erpnext.overrides.opportunity.opportunity_hooks import create_quotation
 from erpnext.permissions import (
 	check_page_permission,
+	check_report_permission,
 	check_website_user_fields,
 	get_report_match_conditions,
 	has_valuation_read_permission,
@@ -25,6 +26,13 @@ class TestPermissions(FrappeTestCase):
 
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, check_page_permission, "sales-funnel")
+
+	def test_report_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		check_report_permission("Supplier Lead Time")
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, check_report_permission, "Supplier Lead Time")
 
 	def test_methods_are_for_desk_users(self):
 		# hooks.py sets desk_only_whitelist: website users can't call erpnext's whitelisted methods

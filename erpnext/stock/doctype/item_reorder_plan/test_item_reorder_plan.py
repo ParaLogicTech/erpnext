@@ -1,0 +1,42 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
+# See license.txt
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+	AREA,
+	FAST_ITEM,
+	clear_reorder_caches,
+	make_reorder_setup,
+)
+from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
+
+
+class TestItemReorderPlan(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_reorder_setup()
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_item_reorder_plan")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_plan")
+		clear_reorder_caches()
+
+	def test_stock_status(self):
+		# Fast: 3 in stock, reorder level 4, max level 8, forecast 2 a month
+		make_report_data()
+		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
+
+		# Loading the plan computes nothing for its virtual fields (their options would be run as code)
+		frappe.get_doc("Item Reorder Plan", name).as_dict()
+
+		# Opening the form fills them in, and sends the class colours
+		plan = frappe.get_doc("Item Reorder Plan", name)
+		plan.run_method("onload")
+		self.assertEqual(plan.status, "Low Stock")
+		self.assertEqual((plan.actual_qty, plan.projected_qty, plan.suggested_qty), (3, 3, 5))
+		self.assertEqual((plan.excess_qty, plan.stock_cover_months, plan.stock_value), (0, 1.5, 30))
+		self.assertEqual(plan.as_dict().status, "Low Stock")
+		self.assertIn("Fast", plan.get_onload().class_colors)

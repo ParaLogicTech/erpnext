@@ -1,0 +1,157 @@
+# Copyright (c) 2026, ParaLogic and Contributors
+# See license.txt
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_area
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import set_status
+from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+	AREA,
+	AS_OF_DATE,
+	COMPANY,
+	FAST_ITEM,
+	NEW_ITEM,
+	SLOW_ITEM,
+	WAREHOUSE,
+	clear_reorder_caches,
+	make_demand,
+	make_reorder_setup,
+)
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.report.item_reorder_status.item_reorder_status import execute, get_chart
+
+
+class TestItemReorderStatus(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		make_reorder_setup()
+
+	def setUp(self):
+		frappe.db.savepoint("before_test_item_reorder_status")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_status")
+		clear_reorder_caches()
+
+	def test_status(self):
+		levels = {"reorder_level": 4, "max_level": 8, "valuation_rate": 10, "forecast": 2, "movement_class": "Fast"}
+		no_levels = dict(levels, reorder_level=0, max_level=0)
+
+		for row, status, suggested_qty, excess_qty in (
+			# No rate is shown on the rate, not the status
+			(dict(levels, valuation_rate=0, actual_qty=0, projected_qty=0), "Out of Stock", 8, 0),
+			# Projected after customers' reservations, with no levels: order only what they need
+			(dict(no_levels, actual_qty=0, projected_qty=-2), "Backorder", 2, 0),
+			(dict(levels, actual_qty=0, projected_qty=3), "Out of Stock", 5, 0),
+			# At the reorder level is low
+			(dict(levels, actual_qty=4, projected_qty=4), "Low Stock", 4, 0),
+			# Nothing more to order, but the shelf is low until open orders and requests arrive
+			(dict(levels, actual_qty=0, reserved_qty=2, projected_qty=9), "On Order", 0, 0),
+			(dict(levels, actual_qty=4, projected_qty=6), "On Order", 0, 0),
+			(dict(no_levels, actual_qty=0, reserved_qty=2, projected_qty=1), "On Order", 0, 0),
+			# Without levels: requested or ordered with nothing on hand
+			(dict(no_levels, actual_qty=0, projected_qty=1), "On Order", 0, 0),
+			(dict(levels, actual_qty=5, projected_qty=5), "OK", 0, 0),
+			(dict(levels, actual_qty=10, projected_qty=10), "Excess", 0, 2),
+			(dict(no_levels, actual_qty=0, projected_qty=0), "No Levels", 0, 0),
+			(dict(no_levels, actual_qty=3, projected_qty=3), "Excess", 0, 3),
+			# Stock reserved for customers isn't excess: ordered for a customer, waiting for delivery
+			(dict(no_levels, actual_qty=1, reserved_qty=1, projected_qty=0), "No Levels", 0, 0),
+			(dict(levels, actual_qty=10, reserved_qty=5, projected_qty=5), "OK", 0, 0),
+			# New items have no levels yet: their stock isn't excess
+			(dict(no_levels, movement_class="New", actual_qty=3, projected_qty=3), "No Levels", 0, 0),
+			# A shortfall that rounds to 0 isn't an order, and nothing is coming
+			(dict(levels, reorder_level=1, max_level=1, actual_qty=0.999731, projected_qty=0.999731), "OK", 0, 0),
+		):
+			row = frappe._dict(row)
+			set_status(row)
+			self.assertEqual((row.status, row.suggested_qty, row.excess_qty), (status, suggested_qty, excess_qty), row)
+
+		row = frappe._dict(levels, actual_qty=3, projected_qty=3)
+		set_status(row)
+		self.assertEqual(row.stock_cover_months, 1.5)
+
+	def test_report(self):
+		make_report_data()
+
+		rows = {d.item_code: d for d in run_report()[1]}
+		self.assertEqual({d: rows[d].status for d in rows}, {FAST_ITEM: "Low Stock", SLOW_ITEM: "Excess", NEW_ITEM: "No Levels"})
+		self.assertEqual((rows[FAST_ITEM].actual_qty, rows[FAST_ITEM].suggested_qty), (3, 5))
+		self.assertEqual((rows[SLOW_ITEM].excess_qty, rows[SLOW_ITEM].excess_value), (7, 14000))
+
+		self.assertEqual([d.item_code for d in run_report(items_filter="To Order")[1]], [FAST_ITEM])
+		self.assertEqual([d.item_code for d in run_report(items_filter="With Excess")[1]], [SLOW_ITEM])
+		self.assertEqual([d.item_code for d in run_report(status="No Levels")[1]], [NEW_ITEM])
+		self.assertEqual([d.item_code for d in run_report(movement_class="Slow")[1]], [SLOW_ITEM])
+
+		# Item group and brand as stored on the plans: a parent group includes its children
+		self.assertEqual(len(run_report(item_group="All Item Groups")[1]), 3)
+		self.assertEqual(run_report(brand="_Test Brand")[1], [])
+
+	def test_grouped(self):
+		make_report_data()
+
+		columns, data = run_report(group_by_1="Group by Status", group_by_2="Group by Class")
+		fieldnames = [c["fieldname"] for c in columns]
+		self.assertEqual(fieldnames[0], "reference")
+		self.assertNotIn("item_code", fieldnames)
+
+		# Statuses in their own order, as text; classes link to their class
+		self.assertEqual([d.totals.reference for d in data], ["'Low Stock'", "'Excess'", "'No Levels'"])
+		excess = data[1]
+		self.assertEqual(excess.totals.stock_value, 14000)
+		self.assertEqual((excess.rows[0].totals.reference_type, excess.rows[0].totals.reference), ("Item Movement Class", "Slow"))
+		self.assertEqual(excess.rows[0].rows[0].reference, SLOW_ITEM)
+
+		# Cover from values: 14000 over 0.3 x 2000 a month
+		self.assertEqual(excess.totals.stock_cover_months, 23.3)
+
+	def test_chart(self):
+		make_report_data()
+
+		# All in Nos: qty, oldest month first, with month names
+		chart = execute({"company": COMPANY, "reorder_area": AREA})[3]
+		self.assertEqual((chart["title"], chart["fieldtype"]), ("Monthly Demand (Nos)", "Float"))
+		demand, forecast = chart["data"]["datasets"]
+		self.assertEqual(demand["values"], [2, 2, 2, 2, 2, 3, 2, 2, 3, 2, 2, 6])
+		self.assertEqual(forecast["values"], [2.3] * 12)
+		calculated_on = frappe.db.get_value("Item Reorder Plan", {"reorder_area": AREA}, "calculated_on")
+		self.assertEqual(chart["data"]["labels"][-1], frappe.utils.format_date(frappe.utils.add_months(calculated_on, -1), "MMM yy"))
+
+		# Different units don't add up: no chart
+		rows = [
+			frappe._dict(stock_uom="Nos", forecast=2, m01=4, calculated_on="2026-07-01"),
+			frappe._dict(stock_uom="Kg", forecast=1, m01=2, calculated_on="2026-07-01"),
+		]
+		self.assertIsNone(get_chart(rows))
+
+		# Calculated in different months: the months don't line up
+		rows[1].stock_uom = "Nos"
+		rows[1].calculated_on = "2026-08-01"
+		chart = get_chart(rows)
+		self.assertEqual((chart["data"]["labels"][-1], chart["data"]["datasets"][0]["values"][-1]), ("M-1", 6))
+
+	def test_valuation_hidden(self):
+		make_report_data()
+
+		with patch("erpnext.stock.report.item_reorder_status.item_reorder_status.has_valuation_read_permission",
+			return_value=False):
+			columns, data = run_report()
+
+		value_fields = {"valuation_rate", "stock_value", "excess_value"}
+		self.assertFalse(value_fields & {c["fieldname"] for c in columns})
+		for row in data:
+			self.assertFalse(value_fields & set(row), row)
+
+
+def make_report_data():
+	"""Plans for the test area, then stock taken out after the demand period: Fast drops to 3"""
+	make_demand()
+	calculate_area(AREA, as_of_date=AS_OF_DATE)
+	make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=63)
+
+
+def run_report(**filters):
+	return execute({"company": COMPANY, "reorder_area": AREA, **filters})[:2]

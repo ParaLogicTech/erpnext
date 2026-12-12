@@ -60,6 +60,7 @@
   "col_break3",
   "production_plan",
   "material_request_plan_item",
+  "reorder_proposal_item",
   "lead_time_date",
   "column_break_7ktv",
   "service_template",
@@ -509,6 +510,15 @@
    "fieldtype": "Link",
    "label": "Weight UOM",
    "options": "UOM"
+  },
+  {
+   "fieldname": "reorder_proposal_item",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Reorder Proposal Item",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "allow_on_submit": 1,

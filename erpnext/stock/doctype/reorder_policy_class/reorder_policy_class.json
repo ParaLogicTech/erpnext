@@ -1,0 +1,76 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-06 13:38:40.535254",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "movement_class",
+  "min_picks",
+  "safety_factor",
+  "propose_orders",
+  "keep_min_reorder_level"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "movement_class",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Movement Class",
+   "options": "Item Movement Class",
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "description": "An item gets the highest class whose minimum it reaches",
+   "fieldname": "min_picks",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Min Picks (12 Months)",
+   "non_negative": 1
+  },
+  {
+   "columns": 2,
+   "description": "Safety stock as a fraction of the monthly forecast",
+   "fieldname": "safety_factor",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Safety Factor",
+   "non_negative": 1
+  },
+  {
+   "columns": 2,
+   "default": "1",
+   "fieldname": "propose_orders",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Propose Orders"
+  },
+  {
+   "columns": 2,
+   "default": "0",
+   "description": "Keep at least 1 in stock, even when demand over the lead time is below half a unit",
+   "fieldname": "keep_min_reorder_level",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Keep Min Reorder Level"
+  }
+ ],
+ "grid_page_length": 500,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 22:16:41.477711",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Reorder Policy Class",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

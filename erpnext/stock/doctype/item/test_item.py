@@ -21,7 +21,6 @@ from erpnext.controllers.item_variant import (
 	get_variant_for_form,
 )
 from erpnext.stock.doctype.item.item import (
-	DuplicateReorderRows,
 	InvalidBarcode,
 	StockExistsForTemplate,
 	change_uom,
@@ -168,6 +167,64 @@ class TestItem(FrappeTestCase):
 
 		for key, value in to_check.items():
 			self.assertEqual(value, details.get(key))
+
+	def test_item_changes_update_reorder_plans(self):
+		from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
+			AREA,
+			FAST_ITEM,
+			POLICY,
+			make_reorder_setup,
+		)
+
+		make_reorder_setup()
+		frappe.db.savepoint("before_test_item_reorder_plan")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_plan")
+		frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": FAST_ITEM, "reorder_area": AREA,
+			"reorder_policy": POLICY}).insert()
+
+		# Name, group and brand follow the item between monthly calculations, as on Item Prices
+		item = frappe.get_doc("Item", FAST_ITEM)
+		item.item_name = "_Test Reorder Item Fast Renamed"
+		item.brand = "_Test Brand"
+		item.save()
+
+		plan = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA},
+			["item_name", "item_group", "brand"], as_dict=1)
+		self.assertEqual((plan.item_name, plan.item_group, plan.brand),
+			("_Test Reorder Item Fast Renamed", item.item_group, "_Test Brand"))
+
+	def test_item_deletion_and_merging_with_reorder_plans(self):
+		from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import AREA, POLICY, make_reorder_setup
+
+		make_reorder_setup()
+		frappe.db.savepoint("before_test_item_reorder_plan_cleanup")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_item_reorder_plan_cleanup")
+
+		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2"):
+			create_item(item_code)
+		# Without the default rule create_item adds, which would itself block deleting the item
+		frappe.get_doc({"doctype": "Item", "item_code": "_Test Reorder Delete", "item_group": "_Test Item Group",
+			"stock_uom": "Nos"}).insert()
+		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2", "_Test Reorder Delete"):
+			frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": item_code, "reorder_area": AREA,
+				"reorder_policy": POLICY}).insert()
+
+		other_area = frappe.copy_doc(frappe.get_doc("Reorder Area", AREA))
+		other_area.area_name = "_Test Reorder Merge Area"
+		other_area.insert()
+		other_plan = frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": "_Test Reorder Merge 1",
+			"reorder_area": other_area.name, "reorder_policy": POLICY}).insert()
+
+		# Both items have a plan in the area: the merged item keeps its own, to be recalculated
+		rename_doc("Item", "_Test Reorder Merge 1", "_Test Reorder Merge 2", merge=True)
+		self.assertEqual(frappe.get_all("Item Reorder Plan", filters={"reorder_area": AREA,
+			"item_code": ["in", ["_Test Reorder Merge 1", "_Test Reorder Merge 2"]]}, pluck="item_code"),
+			["_Test Reorder Merge 2"])
+		# Only the old item has a plan in the other area: it carries over
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", other_plan.name, "item_code"), "_Test Reorder Merge 2")
+
+		frappe.delete_doc("Item", "_Test Reorder Delete")
+		self.assertFalse(frappe.db.exists("Item Reorder Plan", {"item_code": "_Test Reorder Delete"}))
 
 	def test_item_tax_template(self):
 		expected_item_tax_template = [
@@ -885,17 +942,7 @@ class TestItemValidationsAndUOM(FrappeTestCase):
 		next(d for d in item.uoms if d.uom == item.stock_uom).conversion_factor = 2
 		self.assertRaises(frappe.ValidationError, item.validate_conversion_factor)
 
-	def test_reorder_and_weights(self):
-		reorder_row = {"warehouse": "_Test Warehouse - _TC", "warehouse_reorder_level": 5, "warehouse_reorder_qty": 10, "material_request_type": "Purchase"}
-		self.assertRaises(DuplicateReorderRows, new_item(reorder_levels=[reorder_row, reorder_row]).insert)
-		self.assertRaises(frappe.ValidationError, new_item(reorder_levels=[{**reorder_row, "warehouse_reorder_qty": 0}]).insert)
-
-		frappe.db.set_single_value("Stock Settings", "auto_indent", 0)
-		frappe.clear_messages()
-		item = new_item(reorder_levels=[reorder_row]).insert()
-		self.assertEqual(item.reorder_levels[0].warehouse_group, "_Test Warehouse - _TC")
-		self.assertIn("enable auto re-order", str(frappe.get_message_log()))
-
+	def test_weights(self):
 		self.assertRaises(frappe.ValidationError, new_item(net_weight_per_unit=-1, weight_uom="Kg").insert)
 		# New items get a default Weight UOM
 		item = new_item(net_weight_per_unit=1)

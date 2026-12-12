@@ -1,0 +1,181 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:area_name",
+ "creation": "2026-12-06 13:38:40.861489",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "area_name",
+  "planning_warehouse",
+  "receiving_warehouse",
+  "order_cycle_days",
+  "column_break_1",
+  "company",
+  "branch",
+  "reorder_policy",
+  "disabled",
+  "section_break_items",
+  "item_filters",
+  "item_filters_html",
+  "section_break_excluded",
+  "excluded_warehouses"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reorder_policy",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Reorder Policy",
+   "options": "Reorder Policy",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "description": "How often orders are placed for this area",
+   "fieldname": "order_cycle_days",
+   "fieldtype": "Int",
+   "label": "Order Cycle (Days)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "section_break_items",
+   "fieldtype": "Section Break",
+   "label": "Item Filters"
+  },
+  {
+   "fieldname": "item_filters",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Item Filters"
+  },
+  {
+   "fieldname": "item_filters_html",
+   "fieldtype": "HTML",
+   "label": "Item Filters"
+  },
+  {
+   "fieldname": "section_break_excluded",
+   "fieldtype": "Section Break",
+   "label": "Excluded Warehouses"
+  },
+  {
+   "description": "Warehouses inside the planning warehouse to leave out, with the warehouses inside them",
+   "fieldname": "excluded_warehouses",
+   "fieldtype": "Table",
+   "label": "Excluded Warehouses",
+   "options": "Reorder Area Excluded Warehouse"
+  },
+  {
+   "fieldname": "area_name",
+   "fieldtype": "Data",
+   "label": "Area Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fetch_from": "receiving_warehouse.branch",
+   "fetch_if_empty": 1,
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Branch",
+   "options": "Branch"
+  },
+  {
+   "description": "Stock and demand are summed over this warehouse and every warehouse inside it, less the excluded ones",
+   "fieldname": "planning_warehouse",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Planning Warehouse",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "description": "Material Requests are made for this warehouse, where ordered stock is received",
+   "fieldname": "receiving_warehouse",
+   "fieldtype": "Link",
+   "label": "Receiving Warehouse",
+   "options": "Warehouse",
+   "reqd": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-10 22:16:42.585669",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Reorder Area",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock User",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase User",
+   "share": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

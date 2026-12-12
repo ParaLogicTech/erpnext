@@ -76,7 +76,6 @@ class StockBalanceReport:
 			return self.columns, []
 
 		self.get_item_details_map()
-		self.get_item_reorder_map()
 		self.get_purchase_order_map()
 		self.get_ageing_fifo_queue()
 		self.get_stock_balance_map()
@@ -168,21 +167,6 @@ class StockBalanceReport:
 			self.item_map[item.name] = item
 
 		return self.item_map
-
-	def get_item_reorder_map(self):
-		self.item_reorder_map = frappe._dict()
-
-		if self.include_reorder_details() and self.items:
-			item_reorder_details = frappe.db.sql("""
-				select parent as item_code, warehouse, warehouse_reorder_qty, warehouse_reorder_level
-				from `tabItem Reorder`
-				where parent in %s
-			""", [self.items], as_dict=1)
-
-			for d in item_reorder_details:
-				self.item_reorder_map[d.item_code, d.warehouse] = d
-
-		return self.item_reorder_map
 
 	def get_packing_slip_map(self):
 		self.packing_slip_map = {}
@@ -322,12 +306,6 @@ class StockBalanceReport:
 				package_type = self.packing_slip_map.get(stock_balance.packing_slip, {}).get("package_type")\
 					if stock_balance.packing_slip else None
 
-				reorder_details = self.item_reorder_map.get((stock_balance.item_code, stock_balance.warehouse)) or {}\
-					if self.include_reorder_details() else {}
-
-				item_reorder_level = flt(reorder_details.get("warehouse_reorder_level"))
-				item_reorder_qty = flt(reorder_details.get("warehouse_reorder_qty"))
-
 				tariff_number = item_details.get("customs_tariff_number")
 				if not tariff_number and item_details.get("item_group"):
 					tariff_number = get_item_group_customs_tariff_number(item_details.get("item_group"))
@@ -362,8 +340,6 @@ class StockBalanceReport:
 					"reconciled_qty": stock_balance.reconciled_qty * alt_uom_size,
 					"consumed_qty": stock_balance.consumed_qty * alt_uom_size,
 					"transferred_qty": stock_balance.transferred_qty * alt_uom_size,
-					"reorder_level": item_reorder_level * alt_uom_size,
-					"reorder_qty": item_reorder_qty * alt_uom_size,
 					"ordered_qty": stock_balance.ordered_qty * alt_uom_size,
 					"projected_qty": (stock_balance.ordered_qty + stock_balance.bal_qty) * alt_uom_size,
 				}
@@ -424,9 +400,6 @@ class StockBalanceReport:
 			include_batch=self.is_batch_included(),
 			include_package=self.is_package_included(),
 		)
-
-	def include_reorder_details(self):
-		return self.is_warehouse_included() and not self.is_batch_included() and not self.is_package_included()
 
 	def include_purchase_order_details(self):
 		return self.filters.get("show_projected_qty") and not self.is_batch_included() and not self.is_package_included()
@@ -511,10 +484,6 @@ class StockBalanceReport:
 				"width": 100, "convertible": "qty"},
 			{"label": _("Reconciled Value"), "fieldname": "reconciled_val", "fieldtype": "Currency",
 				"width": 110, "is_value": True},
-			{"label": _("Reorder Level"), "fieldname": "reorder_level", "fieldtype": "Float",
-				"width": 90, "convertible": "qty", "is_reorder": True},
-			{"label": _("Reorder Qty"), "fieldname": "reorder_qty", "fieldtype": "Float",
-				"width": 85, "convertible": "qty", "is_reorder": True},
 			{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group",
 				"width": 100},
 			{"label": _("Brand"), "fieldname": "brand", "fieldtype": "Link", "options": "Brand",
@@ -549,9 +518,6 @@ class StockBalanceReport:
 
 		if not self.include_purchase_order_details():
 			self.columns = [c for c in self.columns if not c.get("projected_column")]
-
-		if not self.include_reorder_details():
-			self.columns = [c for c in self.columns if not c.get("is_reorder")]
 
 		if not self.include_stock_ageing_data():
 			self.columns = [c for c in self.columns if not c.get("is_ageing")]

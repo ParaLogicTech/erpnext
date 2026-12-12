@@ -31,10 +31,6 @@ from erpnext.stock.utils import format_item_name
 from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 
-class DuplicateReorderRows(frappe.ValidationError):
-	pass
-
-
 class StockExistsForTemplate(frappe.ValidationError):
 	pass
 
@@ -110,7 +106,6 @@ class Item(Document):
 		self.set_is_product_bundle()
 		self.fill_customer_code()
 		self.validate_barcode()
-		self.validate_warehouse_for_reorder()
 		self.update_bom_item_desc()
 
 		self.validate_has_variants()
@@ -125,7 +120,6 @@ class Item(Document):
 		self.validate_weight()
 		self.validate_duplicate_carton_type()
 		self.validate_customer_provided_part()
-		self.validate_auto_reorder_enabled_in_stock_settings()
 		self.validate_applicable_items()
 		self.validate_cant_change()
 		self.validate_item_override_values()
@@ -133,6 +127,7 @@ class Item(Document):
 	def on_update(self):
 		self.update_variants()
 		self.update_item_price()
+		self.update_item_reorder_plan()
 		self.update_serial_no()
 		self.update_vehicle()
 
@@ -268,18 +263,6 @@ class Item(Document):
 			ch.to_qty = flt(self.alt_uom_size)
 			ch.to_uom = self.alt_uom
 
-	def update_template_tables(self):
-		template = frappe.get_doc("Item", self.variant_of)
-
-		# copy re-order table if empty
-		if not self.get("reorder_levels"):
-			for d in template.get("reorder_levels"):
-				n = {}
-				for k in ("warehouse", "warehouse_reorder_level",
-					"warehouse_reorder_qty", "material_request_type"):
-					n[k] = d.get(k)
-				self.append("reorder_levels", n)
-
 	def validate_conversion_factor(self):
 		check_list = []
 		to_remove = []
@@ -369,21 +352,6 @@ class Item(Document):
 						item_barcode.name = None
 						frappe.delete_doc("Item Barcode", item_barcode.name)
 
-	def validate_warehouse_for_reorder(self):
-		"""Validate Reorder level table for duplicate and conditional mandatory"""
-		warehouse = []
-		for d in self.get("reorder_levels"):
-			if not d.warehouse_group:
-				d.warehouse_group = d.warehouse
-			if d.get("warehouse") and d.get("warehouse") not in warehouse:
-				warehouse += [d.get("warehouse")]
-			else:
-				frappe.throw(_("Row {0}: An Reorder entry already exists for this warehouse {1}")
-									.format(d.idx, d.warehouse), DuplicateReorderRows)
-
-			if d.warehouse_reorder_level and not d.warehouse_reorder_qty:
-				frappe.throw(_("Row #{0}: Please set reorder quantity").format(d.idx))
-
 	def stock_ledger_created(self):
 		if not hasattr(self, "_stock_ledger_created"):
 			self._stock_ledger_created = len(frappe.db.sql("""select name from `tabStock Ledger Entry`
@@ -393,6 +361,12 @@ class Item(Document):
 	def update_item_price(self):
 		frappe.db.sql("""
 			update `tabItem Price` set item_name=%s, item_group=%s, brand=%s
+			where item_code=%s
+		""", (self.item_name, self.item_group, self.brand, self.name))
+
+	def update_item_reorder_plan(self):
+		frappe.db.sql("""
+			update `tabItem Reorder Plan` set item_name=%s, item_group=%s, brand=%s
 			where item_code=%s
 		""", (self.item_name, self.item_group, self.brand, self.name))
 
@@ -413,6 +387,7 @@ class Item(Document):
 	def on_trash(self):
 		frappe.db.sql("""delete from tabBin where item_code=%s""", self.name)
 		frappe.db.sql("delete from `tabItem Price` where item_code=%s", self.name)
+		frappe.db.delete("Item Reorder Plan", {"item_code": self.name})
 		for variant_of in frappe.get_all("Item", filters={"variant_of": self.name}):
 			frappe.delete_doc("Item", variant_of.name)
 
@@ -429,6 +404,12 @@ class Item(Document):
 			if new_properties != [cstr(self.get(fld)) for fld in self.get_cant_change_fields()]:
 				frappe.throw(_("To merge, following properties must be same for both items")
 									+ ": \n" + ", ".join([self.meta.get_label(fld) for fld in self.get_cant_change_fields()]))
+
+			# Plans are unique per item and area: where both items have one, the new item's stays and is recalculated
+			# from both items' demand. Elsewhere the old item's plan carries over.
+			areas = frappe.get_all("Item Reorder Plan", filters={"item_code": new_name}, pluck="reorder_area")
+			if areas:
+				frappe.db.delete("Item Reorder Plan", {"item_code": old_name, "reorder_area": ["in", areas]})
 
 	def after_rename(self, old_name, new_name, merge):
 		if merge:
@@ -767,12 +748,6 @@ class Item(Document):
 
 		self._linked_doctype_exists[doctype] = frappe.db.get_value(doctype, filters=filters)
 		return self._linked_doctype_exists[doctype]
-
-	def validate_auto_reorder_enabled_in_stock_settings(self):
-		if self.reorder_levels:
-			enabled = frappe.db.get_single_value("Stock Settings", "auto_indent")
-			if not enabled:
-				frappe.msgprint(msg=_("You have to enable auto re-order in Stock Settings to maintain re-order levels."), title=_("Enable Auto Re-Order"), indicator="orange")
 
 	def validate_applicable_items(self):
 		visited = set()

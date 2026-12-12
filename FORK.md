@@ -68,6 +68,13 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Cost dependency chain** (stock ledger dependencies): the cost of manufactured, repacked and packed goods is
   worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
 - Customer-provided materials and consumed-materials tracking on Stock Entry.
+- **Stock reordering by area**, replacing ERPNext's per-warehouse reorder levels and daily automatic Material
+  Requests. A **Reorder Area** plans over a warehouse group (with excluded warehouses and item filters) and receives
+  into one warehouse. A **Reorder Policy** sets movement classes by picks, safety stock, extra cover by unit cost and
+  default lead times. Monthly **Item Reorder Plans** hold each item's forecast and reorder and max levels (in purchase
+  packs smaller than a stock unit); the Item Reorder Status and Summary reports compare them with live stock, and a
+  **Reorder Proposal** turns what's needed into Material Requests per request type. Supplier lead times and default
+  suppliers come from the Supplier Lead Time and Item Default Supplier reports.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
@@ -138,7 +145,7 @@ The main DocTypes this fork adds (child tables left out):
   Rule, Account Group (the financial statement designer), Account Type and Subtype, Payment Card Type.
 - **Selling**: Sales Commission Category, Insurance Surveyor and Insurance Surveyor Company.
 - **Stock**: Package Type, Bulk Price Update, Price List Settings; packages, packaging materials and unpacking on
-  Packing Slip.
+  Packing Slip; Item Movement Class, Reorder Policy, Reorder Area, Item Reorder Plan and Reorder Proposal.
 - **Setup**: Item Default Rule, Item Source, Order Picker, Transporter.
 - **Projects**: Service Template and its categories, Project Status, Service Warranty, Claim Billing Type.
 
@@ -159,7 +166,8 @@ Upstream added these after the split; they aren't here, or the fork does the sam
   Process Statement of Accounts, Cost Center Allocation, Ledger Merge, deferred accounting and subscription
   processing.
 - **Stock**: Serial and Batch Bundle, Stock Reservation, Inventory Dimension, Putaway Rule, Shipment, Repost Item
-  Valuation.
+  Valuation. Item reorder levels (the Item Reorder table), automatic Material Requests from them and the Itemwise
+  Recommended Reorder Level report were removed: stock reordering by area replaces them.
 - **Manufacturing**: the Subcontracting module (Subcontracting Order and Receipt; this fork subcontracts from the
   Work Order), BOM Creator, Plant Floor, Downtime Entry.
 - **Assets**: Asset Capitalization and Asset Depreciation Schedule.

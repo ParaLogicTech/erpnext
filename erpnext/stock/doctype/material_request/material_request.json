@@ -16,6 +16,7 @@
   "customer_name",
   "column_break_8",
   "remarks",
+  "reorder_proposal",
   "column_break_2",
   "company",
   "branch",
@@ -530,6 +531,15 @@
    "label": "Total Net Weight",
    "print_hide": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "reorder_proposal",
+   "fieldtype": "Link",
+   "label": "Reorder Proposal",
+   "no_copy": 1,
+   "options": "Reorder Proposal",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "requested_items",
