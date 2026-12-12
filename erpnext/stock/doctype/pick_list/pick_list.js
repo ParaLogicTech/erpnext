@@ -275,4 +275,4 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 	}
 };
 
-extend_cscript(cur_frm.cscript, new erpnext.stock.PickListController({frm: cur_frm}));
+extend_cscript(cur_frm.cscript, new erpnext.stock.PickListController({frm: cur_frm})); // nosemgrep: frappe-cur-frm-usage

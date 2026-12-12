@@ -176,7 +176,6 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(project.billing_status, "Not Billed")
 		self.assertEqual(project.total_billed_amount, 0)
 
-	@change_settings("Projects Settings", {"validate_ready_to_close": 1})
 	def test_pick_list_for_orders_to_deliver(self):
 		project = create_project()
 		orders = [
@@ -193,6 +192,7 @@ class TestProject(FrappeTestCase):
 		]))
 		pick_list.insert()
 
+	@change_settings("Projects Settings", {"validate_ready_to_close": 1})
 	def test_billing_requires_ready_to_close(self):
 		project = create_project()
 		make_project_sales_order(project, [{"item_code": SERVICE_ITEM, "qty": 1, "rate": 500}])

@@ -387,7 +387,7 @@ class TestPickList(FrappeTestCase):
 				"customer": customer,
 				"company": "_Test Company",
 				"project": project,
-				"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today()}],
+				"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today(), "warehouse": "_Test Warehouse - _TC"}],
 			}).submit()
 
 		project_order = make_order(project=create_project().name)
