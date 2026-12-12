@@ -34,6 +34,7 @@ class Warehouse(NestedSet):
 		self.set_onload("parent_branch", self.get_parent_branch())
 
 	def validate(self):
+		self.flags.previous_branch = self.db_get("branch")
 		self.set_branch_from_parent()
 
 	def on_update(self):
@@ -49,15 +50,14 @@ class Warehouse(NestedSet):
 		return self.parent_warehouse and frappe.db.get_value("Warehouse", self.parent_warehouse, "branch")
 
 	def update_child_branches(self):
-		doc_before_save = self.get_doc_before_save()
-		if not self.is_group or not doc_before_save or cstr(self.branch) == cstr(doc_before_save.branch):
+		if not self.is_group or cstr(self.branch) == cstr(self.flags.previous_branch):
 			return
 
 		lft, rgt = frappe.db.get_value("Warehouse", self.name, ["lft", "rgt"])
 		filters = {"lft": [">", lft], "rgt": ["<", rgt]}
 		if not self.branch:
 			# a cleared branch is cleared only where it was inherited
-			filters["branch"] = doc_before_save.branch
+			filters["branch"] = self.flags.previous_branch
 
 		frappe.db.set_value("Warehouse", filters, "branch", self.branch)
 
