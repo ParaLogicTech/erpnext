@@ -331,7 +331,8 @@ class DeliveryNote(SellingController):
 
 		# update billing_status
 		self.billing_status = self.get_completion_status("per_completed", "Bill",
-			not_applicable=self.skip_sales_invoice or self.status == "Closed" or self.per_returned == 100 or self.is_return,
+			not_applicable=self.skip_sales_invoice or self.status == "Closed" or self.per_returned == 100
+				or (self.is_return and not self.returns_delivery_against_invoice()),
 			not_applicable_based_on="per_billed")
 
 		if update:
@@ -341,6 +342,14 @@ class DeliveryNote(SellingController):
 				"per_completed": self.per_completed,
 				"billing_status": self.billing_status,
 			}, update_modified=update_modified)
+
+	def returns_delivery_against_invoice(self):
+		# goods delivered against a Sales Invoice were billed by it, so their return is billed by a credit note
+		returned_rows = [d.delivery_note_item for d in self.items if d.delivery_note_item]
+		return bool(returned_rows) and frappe.db.exists("Delivery Note Item", {
+			"name": ["in", returned_rows],
+			"sales_invoice_item": ["is", "set"],
+		})
 
 	def set_proforma_status(self, update=False, update_modified=True):
 		proforma_qty_map = self.get_proforma_qty_map()
