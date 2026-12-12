@@ -24,6 +24,7 @@ STOCK_TYPES_NOT_ALLOWED = {
 	"selling": ["In Transit", "In Progress"],
 	"buying": ["In Transit"],
 	"packing": ["In Transit"],
+	"picking": ["In Transit"],
 }
 
 

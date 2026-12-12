@@ -536,6 +536,34 @@ def make_delivery_note(project_name: str):
 
 
 @frappe.whitelist()
+def make_pick_list(project_name: str):
+	from erpnext.selling.doctype.sales_order.sales_order import create_pick_list
+
+	project = frappe.get_doc("Project", project_name)
+	project.check_permission("read")
+
+	target_doc = frappe.new_doc("Pick List")
+	target_doc.purpose = "Delivery"
+	target_doc.company = project.company
+	target_doc.project = project.name
+
+	sales_orders = frappe.get_all("Sales Order", filters={
+		"docstatus": 1,
+		"status": ["not in", ["Closed", "On Hold"]],
+		"delivery_status": "To Deliver",
+		"project": project.name,
+		"company": project.company,
+		"skip_delivery_note": 0,
+	})
+	for d in sales_orders:
+		target_doc = create_pick_list(d.name, target_doc=target_doc, skip_postprocess=True)
+
+	target_doc.run_method("postprocess_after_mapping")
+
+	return target_doc
+
+
+@frappe.whitelist()
 def make_sales_order(
 	project_name: str,
 	bill_to: str | None = None,

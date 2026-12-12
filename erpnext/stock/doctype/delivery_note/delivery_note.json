@@ -1157,7 +1157,8 @@
    "in_global_search": 1,
    "label": "Pick List",
    "options": "Pick List",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "remarks",
@@ -1786,7 +1787,7 @@
  "idx": 146,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-10 06:36:11.159069",
+ "modified": "2026-12-11 23:14:50.771905",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Delivery Note",

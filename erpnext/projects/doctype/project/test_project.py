@@ -14,6 +14,7 @@ from erpnext.projects.doctype.project.project_mappers import (
 	make_delivery_note,
 	make_material_request,
 	make_payment_entry,
+	make_pick_list,
 	make_proforma_invoice,
 	make_quotation,
 	make_sales_invoice,
@@ -174,6 +175,22 @@ class TestProject(FrappeTestCase):
 		project.reload()
 		self.assertEqual(project.billing_status, "Not Billed")
 		self.assertEqual(project.total_billed_amount, 0)
+
+	def test_pick_list_for_orders_to_deliver(self):
+		project = create_project()
+		orders = [
+			make_project_sales_order(project, [{"item_code": STOCK_ITEM, "qty": 2, "rate": 100}]),
+			make_project_sales_order(project, [{"item_code": STOCK_ITEM, "qty": 1, "rate": 100}]),
+		]
+		make_project_sales_order(create_project(), [{"item_code": STOCK_ITEM, "qty": 3, "rate": 100}])
+
+		pick_list = make_pick_list(project.name)
+		self.assertEqual((pick_list.purpose, pick_list.customer, pick_list.project), ("Delivery", CUSTOMER, project.name))
+		self.assertEqual(sorted((d.sales_order, d.qty, d.picked_qty, d.warehouse) for d in pick_list.locations), sorted([
+			(orders[0].name, 2, 2, WAREHOUSE),
+			(orders[1].name, 1, 1, WAREHOUSE),
+		]))
+		pick_list.insert()
 
 	@change_settings("Projects Settings", {"validate_ready_to_close": 1})
 	def test_billing_requires_ready_to_close(self):
