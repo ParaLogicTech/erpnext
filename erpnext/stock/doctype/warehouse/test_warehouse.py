@@ -16,6 +16,9 @@ from erpnext.tests.utils import get_user_with_roles
 
 test_records = frappe.get_test_records("Warehouse")
 
+BRANCH = "_Test Warehouse Branch"
+OTHER_BRANCH = "_Test Warehouse Branch 2"
+
 
 class TestWarehouse(FrappeTestCase):
 	def setUp(self):
@@ -116,6 +119,57 @@ class TestWarehouse(FrappeTestCase):
 
 		self.assertTrue(frappe.db.get_value("Warehouse",
 			filters={"account": "Test Warehouse for Merging 2 - _TC"}))
+
+	def test_branch_comes_from_the_parent(self):
+		make_branches()
+		group = make_branch_warehouse("_Test Branch Group", is_group=1, branch=BRANCH)
+		sub_group = make_branch_warehouse("_Test Branch Sub Group", parent=group, is_group=1)
+		leaf = make_branch_warehouse("_Test Branch Leaf", parent=sub_group, branch=OTHER_BRANCH)
+		own = make_branch_warehouse("_Test Branch Own Leaf", branch=OTHER_BRANCH)
+
+		def get_branches():
+			return [frappe.db.get_value("Warehouse", w, "branch") for w in (sub_group, leaf, own)]
+
+		self.assertEqual(get_branches(), [BRANCH, BRANCH, OTHER_BRANCH])
+
+		group_doc = frappe.get_doc("Warehouse", group)
+		group_doc.branch = OTHER_BRANCH
+		group_doc.save()
+		self.assertEqual(get_branches(), [OTHER_BRANCH, OTHER_BRANCH, OTHER_BRANCH])
+
+		group_doc.branch = None
+		group_doc.save()
+		self.assertEqual(get_branches(), [None, None, OTHER_BRANCH])
+
+	def test_moved_group_takes_the_new_parent_branch(self):
+		make_branches()
+		group = make_branch_warehouse("_Test Branch Target Group", is_group=1, branch=BRANCH)
+		moved = make_branch_warehouse("_Test Branch Moved Group", is_group=1)
+		leaf = make_branch_warehouse("_Test Branch Moved Leaf", parent=moved, branch=OTHER_BRANCH)
+
+		moved_doc = frappe.get_doc("Warehouse", moved)
+		moved_doc.parent_warehouse = group
+		moved_doc.save()
+
+		self.assertEqual(frappe.db.get_value("Warehouse", moved, "branch"), BRANCH)
+		self.assertEqual(frappe.db.get_value("Warehouse", leaf, "branch"), BRANCH)
+
+
+def make_branches():
+	for branch in (BRANCH, OTHER_BRANCH):
+		if not frappe.db.exists("Branch", branch):
+			frappe.get_doc({"doctype": "Branch", "branch": branch}).insert()
+
+
+def make_branch_warehouse(warehouse_name, parent="_Test Warehouse Group - _TC", is_group=0, branch=None):
+	return frappe.get_doc({
+		"doctype": "Warehouse",
+		"warehouse_name": warehouse_name,
+		"company": "_Test Company",
+		"parent_warehouse": parent,
+		"is_group": is_group,
+		"branch": branch,
+	}).insert().name
 
 
 def create_warehouse(warehouse_name, properties=None, company=None):
