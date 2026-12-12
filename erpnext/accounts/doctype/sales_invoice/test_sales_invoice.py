@@ -16,7 +16,6 @@ from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import unli
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_inter_company_transaction
 from erpnext.controllers.taxes_and_totals import get_itemised_tax_breakup_data
 from erpnext.exceptions import InvalidAccountCurrency, InvalidCurrency
-from erpnext.regional.india.utils import get_ewb_data
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
 from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt, set_perpetual_inventory
@@ -1415,32 +1414,7 @@ class TestSalesInvoice(FrappeTestCase):
 			for i, k in enumerate(expected_values["keys"]):
 				self.assertEqual(d.get(k), expected_values[d.item_code][i])
 
-	def test_item_wise_tax_breakup_india(self):
-		frappe.flags.country = "India"
-
-		si = self.create_si_to_test_tax_breakup()
-		itemised_tax, itemised_taxable_amount, _itemised_net_amount, _itemised_qty = get_itemised_tax_breakup_data(si)
-
-		expected_itemised_tax = {
-			"999800": {
-				"Service Tax": {
-					"tax_rate": 10.0,
-					"tax_amount": 1500.0,
-				},
-			},
-		}
-		expected_itemised_taxable_amount = {
-			"999800": 15000.0,
-		}
-
-		self.assertEqual(itemised_tax, expected_itemised_tax)
-		self.assertEqual(itemised_taxable_amount, expected_itemised_taxable_amount)
-
-		frappe.flags.country = None
-
-	def test_item_wise_tax_breakup_outside_india(self):
-		frappe.flags.country = "United States"
-
+	def test_item_wise_tax_breakup(self):
 		si = self.create_si_to_test_tax_breakup()
 
 		itemised_tax, itemised_taxable_amount, _itemised_net_amount, _itemised_qty = get_itemised_tax_breakup_data(si)
@@ -1467,13 +1441,10 @@ class TestSalesInvoice(FrappeTestCase):
 		self.assertEqual(itemised_tax, expected_itemised_tax)
 		self.assertEqual(itemised_taxable_amount, expected_itemised_taxable_amount)
 
-		frappe.flags.country = None
-
 	def create_si_to_test_tax_breakup(self):
 		si = create_sales_invoice(qty=100, rate=50, do_not_save=True)
 		si.append("items", {
 			"item_code": "_Test Item",
-			"gst_hsn_code": "999800",
 			"warehouse": "_Test Warehouse - _TC",
 			"qty": 100,
 			"rate": 50,
@@ -1483,7 +1454,6 @@ class TestSalesInvoice(FrappeTestCase):
 		})
 		si.append("items", {
 			"item_code": "_Test Item 2",
-			"gst_hsn_code": "999800",
 			"warehouse": "_Test Warehouse - _TC",
 			"qty": 100,
 			"rate": 50,
@@ -1540,7 +1510,6 @@ class TestSalesInvoice(FrappeTestCase):
 		for rate in [400, 600, 100]:
 			si.append("items", {
 				"item_code": "_Test Item",
-				"gst_hsn_code": "999800",
 				"warehouse": "_Test Warehouse - _TC",
 				"qty": 1,
 				"rate": rate,
@@ -1847,122 +1816,6 @@ class TestSalesInvoice(FrappeTestCase):
 
 		self.assertEqual(target_doc.company, "_Test Company 1")
 		self.assertEqual(target_doc.supplier, "_Test Internal Supplier")
-
-	def test_eway_bill_json(self):
-		# Addresses are named by naming series, so find them by title and type
-		company_address = frappe.db.get_value("Address",
-			{"address_title": "_Test Address for Eway bill", "address_type": "Billing"})
-		if not company_address:
-			address = frappe.get_doc({
-				"address_line1": "_Test Address Line 1",
-				"address_title": "_Test Address for Eway bill",
-				"address_type": "Billing",
-				"city": "_Test City",
-				"state": "Test State",
-				"country": "India",
-				"doctype": "Address",
-				"is_primary_address": 1,
-				"phone": "+91 0000000000",
-				"gstin": "27AAECE4835E1ZR",
-				"gst_state": "Maharashtra",
-				"gst_state_number": "27",
-				"pincode": "401108",
-			}).insert()
-
-			address.append("links", {
-				"link_doctype": "Company",
-				"link_name": "_Test Company",
-			})
-
-			address.save()
-			company_address = address.name
-
-		customer_address = frappe.db.get_value("Address",
-			{"address_title": "_Test Customer-Address for Eway bill", "address_type": "Shipping"})
-		if not customer_address:
-			address = frappe.get_doc({
-				"address_line1": "_Test Address Line 1",
-				"address_title": "_Test Customer-Address for Eway bill",
-				"address_type": "Shipping",
-				"city": "_Test City",
-				"state": "Test State",
-				"country": "India",
-				"doctype": "Address",
-				"is_primary_address": 1,
-				"phone": "+91 0000000000",
-				"gst_state": "Maharashtra",
-				"gst_state_number": "27",
-				"pincode": "410038",
-			}).insert()
-
-			address.append("links", {
-				"link_doctype": "Customer",
-				"link_name": "_Test Customer",
-			})
-
-			address.save()
-			customer_address = address.name
-
-		gst_settings = frappe.get_doc("GST Settings")
-
-		gst_account = frappe.get_all(
-			"GST Account",
-			fields=["cgst_account", "sgst_account", "igst_account"],
-			filters={"company": "_Test Company"})
-
-		if not gst_account:
-			gst_settings.append("gst_accounts", {
-				"company": "_Test Company",
-				"cgst_account": "CGST - _TC",
-				"sgst_account": "SGST - _TC",
-				"igst_account": "IGST - _TC",
-			})
-
-		gst_settings.save()
-
-		# the invoice's GST category is fetched from the customer on every save
-		old_gst_category = frappe.db.get_value("Customer", "_Test Customer", "gst_category")
-		frappe.db.set_value("Customer", "_Test Customer", "gst_category", "Registered Regular")
-		self.addCleanup(frappe.db.set_value, "Customer", "_Test Customer", "gst_category", old_gst_category)
-
-		si = create_sales_invoice(do_not_save=1, rate="60000")
-
-		si.distance = 2000
-		si.company_address = company_address
-		si.customer_address = customer_address
-		si.shipping_address_name = customer_address
-		si.vehicle_no = "KA12KA1234"
-
-		si.append("taxes", {
-			"charge_type": "On Net Total",
-			"account_head": "CGST - _TC",
-			"cost_center": "Main - _TC",
-			"description": "CGST @ 9.0",
-			"rate": 9,
-		})
-
-		si.append("taxes", {
-			"charge_type": "On Net Total",
-			"account_head": "SGST - _TC",
-			"cost_center": "Main - _TC",
-			"description": "SGST @ 9.0",
-			"rate": 9,
-		})
-
-		si.submit()
-
-		data = get_ewb_data("Sales Invoice", [si.name])
-
-		self.assertEqual(data["version"], "1.0.1118")
-		self.assertEqual(data["billLists"][0]["fromGstin"], "27AAECE4835E1ZR")
-		self.assertEqual(data["billLists"][0]["fromTrdName"], "_Test Company")
-		self.assertEqual(data["billLists"][0]["toTrdName"], "_Test Customer")
-		self.assertEqual(data["billLists"][0]["vehicleType"], "R")
-		self.assertEqual(data["billLists"][0]["totalValue"], 60000)
-		self.assertEqual(data["billLists"][0]["cgstValue"], 5400)
-		self.assertEqual(data["billLists"][0]["sgstValue"], 5400)
-		self.assertEqual(data["billLists"][0]["vehicleNo"], "KA12KA1234")
-		self.assertEqual(data["billLists"][0]["itemList"][0]["taxableAmount"], 60000)
 
 	def test_item_tax_validity(self):
 		from erpnext.stock.get_item_details import get_item_tax_template_details
@@ -2353,7 +2206,6 @@ def create_sales_invoice(**args):
 
 	si.append("items", {
 		"item_code": args.item or args.item_code or "_Test Item",
-		"gst_hsn_code": "999800",
 		"warehouse": args.warehouse or "_Test Warehouse - _TC",
 		"qty": args.qty or 1,
 		"rate": args.rate if args.get("rate") is not None else 100,
@@ -2436,7 +2288,6 @@ def create_sales_invoice_against_cost_center(**args):
 
 	si.append("items", {
 		"item_code": args.item or args.item_code or "_Test Item",
-		"gst_hsn_code": "999800",
 		"warehouse": args.warehouse or "_Test Warehouse - _TC",
 		"qty": args.qty or 1,
 		"rate": args.rate or 100,

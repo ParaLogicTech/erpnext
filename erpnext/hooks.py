@@ -197,24 +197,6 @@ doc_events = {
 		"validate": "erpnext.hr.doctype.employee.employee.validate_employee_role",
 		"on_update": ["erpnext.hr.doctype.employee.employee.update_user_permissions"],
 	},
-	"Sales Invoice": {
-		"on_submit": ["erpnext.regional.create_transaction_log", "erpnext.regional.italy.utils.sales_invoice_on_submit"],
-		"on_cancel": "erpnext.regional.italy.utils.sales_invoice_on_cancel",
-		"on_trash": "erpnext.regional.check_deletion_permission",
-	},
-	"Purchase Invoice": {
-		"validate": "erpnext.regional.india.utils.update_grand_total_for_rcm",
-	},
-	"Payment Entry": {
-		"on_submit": ["erpnext.regional.create_transaction_log"],
-		"on_trash": "erpnext.regional.check_deletion_permission",
-	},
-	"Address": {
-		"validate": ["erpnext.regional.india.utils.validate_gstin_for_india", "erpnext.regional.italy.utils.set_state_code", "erpnext.regional.india.utils.update_gst_category"],
-	},
-	("Sales Invoice", "Sales Order", "Delivery Note", "Purchase Invoice", "Purchase Order", "Purchase Receipt"): {
-		"validate": ["erpnext.regional.india.utils.set_place_of_supply"],
-	},
 	"Contact": {
 		"on_trash": "erpnext.support.doctype.issue.issue.update_issue",
 	},
@@ -281,8 +263,6 @@ get_translated_dict = {
 	("doctype", "Global Defaults"): "frappe.geo.country_info.get_translated_dict",
 }
 
-get_site_info = "erpnext.utilities.get_site_info"
-
 get_customer_feedback_contact_details = [
 	"erpnext.overrides.customer_feedback.customer_feedback_hooks.get_customer_feedback_contact_details_hook",
 ]
@@ -313,24 +293,8 @@ jinja = {
 	],
 }
 
-regional_overrides = {
-	"France": {
-		"erpnext.tests.test_regional.test_method": "erpnext.regional.france.utils.test_method",
-	},
-	"India": {
-		"erpnext.tests.test_regional.test_method": "erpnext.regional.india.utils.test_method",
-		"erpnext.controllers.taxes_and_totals.get_itemised_tax_breakup_header": "erpnext.regional.india.utils.get_itemised_tax_breakup_header",
-		"erpnext.controllers.taxes_and_totals.get_itemised_tax_breakup_data": "erpnext.regional.india.utils.get_itemised_tax_breakup_data",
-		"erpnext.accounts.party.get_regional_address_details": "erpnext.regional.india.utils.get_regional_address_details",
-		"erpnext.hr.utils.calculate_annual_eligible_hra_exemption": "erpnext.regional.india.utils.calculate_annual_eligible_hra_exemption",
-		"erpnext.hr.utils.calculate_hra_exemption_for_period": "erpnext.regional.india.utils.calculate_hra_exemption_for_period",
-		"erpnext.accounts.doctype.purchase_invoice.purchase_invoice.make_regional_gl_entries": "erpnext.regional.india.utils.make_regional_gl_entries",
-	},
-	"Italy": {
-		"erpnext.controllers.taxes_and_totals.update_itemised_tax_data": "erpnext.regional.italy.utils.update_itemised_tax_data",
-		"erpnext.controllers.accounts_controller.validate_regional": "erpnext.regional.italy.utils.sales_invoice_validate",
-	},
-}
+# country: {"dotted.path.of.allow_regional.function": "dotted.path.of.override"}
+regional_overrides = {}
 
 advance_against_voucher_types = ["Sales Order", "Purchase Order", "Proforma Invoice", "Employee Advance"]
 
