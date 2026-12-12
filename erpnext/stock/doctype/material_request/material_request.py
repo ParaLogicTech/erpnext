@@ -877,6 +877,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None)
 		"Material Request": {
 			"doctype": "Pick List",
 			"field_map": {
+				"name": "material_request",
 				"material_request_type": "purpose",
 			},
 			"validation": {

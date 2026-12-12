@@ -361,6 +361,12 @@ class TestPickList(FrappeTestCase):
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 5}], parent_warehouse="_Test Warehouse Group - _TC")
 		self.assertEqual([(d.warehouse, d.qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 3)])
 
+		# nothing in stock: saves with no locations
+		item_code = make_item("_Test Pick List Out Of Stock Item", {"is_stock_item": 1}).name
+		pick_list = make_pick_list([{"item_code": item_code, "qty": 5}], parent_warehouse="_Test Warehouse Group - _TC")
+		pick_list.insert()
+		self.assertEqual(pick_list.locations, [])
+
 	def test_whole_number_uom_is_rounded_down(self):
 		# the 5 left over is less than a Box, so the warehouse stays available for the next row
 		pick_list = make_pick_list([

@@ -88,7 +88,7 @@ class PickList(Document):
 			from_warehouses = frappe.db.get_descendants("Warehouse", self.parent_warehouse)
 
 		# reset
-		self.delete_key("locations")
+		self.set("locations", [])
 		for item_doc in items:
 			item_code = item_doc.item_code
 
