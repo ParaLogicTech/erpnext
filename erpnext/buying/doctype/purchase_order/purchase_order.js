@@ -27,10 +27,6 @@ frappe.ui.form.on("Purchase Order", {
 		if (frm.doc.__islocal) {
 			frm.events.schedule_date(frm);
 		}
-
-		erpnext.queries.setup_queries(frm, "Warehouse", function() {
-			return erpnext.queries.warehouse(frm.doc);
-		});
 	},
 
 	schedule_date: function(frm) {
