@@ -263,8 +263,6 @@ get_translated_dict = {
 	("doctype", "Global Defaults"): "frappe.geo.country_info.get_translated_dict",
 }
 
-get_site_info = "erpnext.utilities.get_site_info"
-
 get_customer_feedback_contact_details = [
 	"erpnext.overrides.customer_feedback.customer_feedback_hooks.get_customer_feedback_contact_details_hook",
 ]
