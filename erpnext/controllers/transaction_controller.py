@@ -1494,7 +1494,12 @@ def set_invoice_as_overdue():
 def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	from frappe.model.workflow import WorkflowPermissionError, get_workflow_name, is_transition_condition_satisfied
 
-	from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list, validate_bundled_item_list
+	from erpnext.stock.doctype.bundled_item.bundled_item import (
+		get_bundle_stock_qty,
+		make_bundled_item_list,
+		scale_entered_bundled_items,
+		validate_bundled_item_list,
+	)
 
 	def check_doc_permissions(doc, perm_type="create"):
 		try:
@@ -1641,7 +1646,10 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 
 		# Change and validate qty
 		if qty_changed:
+			previous_bundle_qty = get_bundle_stock_qty(doc_row)
 			doc_row.qty = flt(user_row.get("qty"), doc_row.precision("qty"))
+			if parent_doctype == "Sales Order" and not doc_row.is_new():
+				scale_entered_bundled_items(parent_doc, doc_row, previous_bundle_qty)
 			if doc_row.qty < 0:
 				frappe.throw(_("Row #{0}: Qty cannot be negative for Item {1}").format(
 					doc_row.idx,

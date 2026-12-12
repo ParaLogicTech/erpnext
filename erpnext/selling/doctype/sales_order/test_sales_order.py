@@ -279,12 +279,11 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(get_reserved_qty("_Test Item Home Desktop 100"),
 			existing_reserved_qty_item2 + 20)
 
-		# bundled qty against a sales order is entered by the user, it doesn't follow the bundle's qty
+		# the components follow the bundle qty
 		dn = make_delivery_note(so.name)
 		dn.items[0].qty = 5
-		for d in dn.bundled_items:
-			d.qty /= 2
 		dn.insert()
+		self.assertEqual([d.qty for d in dn.bundled_items], [25, 10])
 		dn.submit()
 
 		self.assertEqual(get_reserved_qty("_Test Item"), existing_reserved_qty_item1 + 25)
@@ -539,6 +538,21 @@ class TestSalesOrder(FrappeTestCase):
 
 		so.reload()
 		self.assertEqual(so.bundled_items[0].qty, 4)
+
+	def test_update_items_keeps_entered_qty_per_bundle(self):
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import make_bundle_with_qty_on_order
+
+		bundle_item = make_bundle_with_qty_on_order()
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+
+		# 2 per bundle
+		update_child_items("Sales Order", so.name, json.dumps([
+			{"docname": so.items[0].name, "item_code": bundle_item, "qty": 3, "rate": so.items[0].rate},
+		]))
+		so.reload()
+		self.assertEqual(so.bundled_items[0].qty, 6)
 
 	def test_warehouse_user(self):
 		frappe.permissions.add_user_permission("Warehouse", "_Test Warehouse 1 - _TC", "test@example.com")
