@@ -138,9 +138,7 @@ class PickList(Document):
 		items = self.aggregate_item_qty()
 		self.item_location_map = frappe._dict()
 
-		from_warehouses = None
-		if self.parent_warehouse:
-			from_warehouses = frappe.db.get_descendants("Warehouse", self.parent_warehouse)
+		from_warehouses = self.get_warehouses_to_pick_from()
 
 		# reset
 		self.set("locations", [])
@@ -185,6 +183,19 @@ class PickList(Document):
 				# only the locations change: fields made mandatory after the submit can't be filled in
 				self.flags.ignore_mandatory = True
 			self.save()
+
+	def get_warehouses_to_pick_from(self):
+		if not self.parent_warehouse and not self.branch:
+			return None
+
+		filters = {"is_group": 0}
+		if self.parent_warehouse:
+			lft, rgt = frappe.db.get_value("Warehouse", self.parent_warehouse, ["lft", "rgt"])
+			filters.update({"lft": [">", lft], "rgt": ["<", rgt]})
+		if self.branch:
+			filters["branch"] = ["in", [self.branch, ""]]
+
+		return frappe.get_all("Warehouse", filters=filters, pluck="name")
 
 	def aggregate_item_qty(self):
 		locations = self.get("locations")
@@ -294,8 +305,10 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 
 
 def get_available_item_locations(item_code, from_warehouses, required_qty, company):
-	locations = []
-	if frappe.get_cached_value("Item", item_code, "has_serial_no"):
+	# None picks from every warehouse, an empty list from none
+	if from_warehouses == []:
+		locations = []
+	elif frappe.get_cached_value("Item", item_code, "has_serial_no"):
 		locations = get_available_item_locations_for_serialized_item(item_code, from_warehouses, required_qty, company)
 	elif frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		locations = get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company)

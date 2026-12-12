@@ -449,6 +449,31 @@ class TestPickList(FrappeTestCase):
 			("_Test Warehouse Group-C1 - _TC", 5, 5),
 		])
 
+	def test_picks_from_warehouses_of_its_branch(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+		for branch in ("_Test Branch", "_Test Branch 2"):
+			if not frappe.db.exists("Branch", branch):
+				frappe.get_doc({"doctype": "Branch", "branch": branch}).insert()
+
+		item_code = make_item("_Test Pick List Branch Item", {"is_stock_item": 1}).name
+		warehouses = {
+			"_Test Branch": create_warehouse("_Test Pick List Branch Warehouse", {"branch": "_Test Branch"}),
+			"_Test Branch 2": create_warehouse("_Test Pick List Other Branch Warehouse", {"branch": "_Test Branch 2"}),
+			"": create_warehouse("_Test Pick List No Branch Warehouse"),
+		}
+		for warehouse in warehouses.values():
+			make_stock_entry(item_code=item_code, target=warehouse, qty=2, basic_rate=100)
+
+		def get_picked(**args):
+			pick_list = make_pick_list([{"item_code": item_code, "qty": 10}], **args)
+			return sorted((d.warehouse, d.picked_qty) for d in pick_list.locations if d.warehouse)
+
+		self.assertEqual(get_picked(branch="_Test Branch"), sorted([(warehouses["_Test Branch"], 2), (warehouses[""], 2)]))
+		self.assertEqual(get_picked(branch="_Test Branch", parent_warehouse="_Test Warehouse Group - _TC"),
+			sorted([(warehouses["_Test Branch"], 2), (warehouses[""], 2)]))
+		self.assertEqual(get_picked(), sorted((warehouse, 2) for warehouse in warehouses.values()))
+
 	def test_mandatory_parent_warehouse_waits_to_pick(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
