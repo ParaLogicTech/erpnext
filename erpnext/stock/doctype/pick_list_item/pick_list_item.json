@@ -45,7 +45,8 @@
    "fieldname": "picked_qty",
    "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "Picked Qty"
+   "label": "Picked Qty",
+   "read_only_depends_on": "eval:!parent.pick_manually"
   },
   {
    "columns": 2,
@@ -54,7 +55,7 @@
    "in_list_view": 1,
    "label": "Warehouse",
    "options": "Warehouse",
-   "read_only": 1
+   "read_only_depends_on": "eval:!parent.pick_manually"
   },
   {
    "fetch_from": "item_code.item_name",
@@ -74,14 +75,16 @@
    "depends_on": "serial_no",
    "fieldname": "serial_no",
    "fieldtype": "Small Text",
-   "label": "Serial No"
+   "label": "Serial No",
+   "read_only_depends_on": "eval:!parent.pick_manually"
   },
   {
    "depends_on": "batch_no",
    "fieldname": "batch_no",
    "fieldtype": "Link",
    "label": "Batch No",
-   "options": "Batch"
+   "options": "Batch",
+   "read_only_depends_on": "eval:!parent.pick_manually"
   },
   {
    "fieldname": "column_break_2",
@@ -205,7 +208,7 @@
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-12-11 23:38:18.061452",
+ "modified": "2026-12-12 12:15:59.317579",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List Item",

@@ -18,12 +18,14 @@ from erpnext.stock.doctype.material_request.material_request import (
 	make_stock_entry as make_stock_entry_from_material_request,
 )
 from erpnext.stock.get_item_details import get_conversion_factor
+from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 # TODO: Prioritize SO or WO group warehouse
 
 
 class PickList(Document):
 	def validate(self):
+		validate_uom_is_convertible(self, items_table_field="locations")
 		self.set_stock_qty()
 		if self.pick_manually:
 			self.validate_picked_stock()
@@ -67,6 +69,8 @@ class PickList(Document):
 
 	def before_submit(self):
 		for item in self.locations:
+			if not item.stock_picked_qty:
+				continue
 			if not frappe.get_cached_value("Item", item.item_code, "has_serial_no"):
 				continue
 			if not item.serial_no:
@@ -108,6 +112,21 @@ class PickList(Document):
 
 				location = item_doc.as_dict()
 				location.update(row)
+				self.append("locations", location)
+
+			# what couldn't be picked stays as an unpicked row, to be picked when stock arrives
+			unpicked_stock_qty = flt(flt(item_doc.stock_qty) - sum(flt(row.stock_qty) for row in locations), 6)
+			if unpicked_stock_qty > 0:
+				location = item_doc.as_dict()
+				location.update({
+					"qty": unpicked_stock_qty / (flt(item_doc.conversion_factor) or 1),
+					"stock_qty": unpicked_stock_qty,
+					"picked_qty": 0,
+					"stock_picked_qty": 0,
+					"warehouse": None,
+					"batch_no": None,
+					"serial_no": None,
+				})
 				self.append("locations", location)
 
 		if save:
@@ -499,7 +518,7 @@ def set_picked_locations(target, pick_list, link_field, warehouse_field, header_
 
 def update_stock_entry_items_with_no_reference(pick_list, stock_entry):
 	for location in pick_list.locations:
-		if location.material_request_item:
+		if location.material_request_item or not location.stock_picked_qty:
 			continue
 
 		item = frappe._dict()

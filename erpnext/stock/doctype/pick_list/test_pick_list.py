@@ -358,14 +358,28 @@ class TestPickList(FrappeTestCase):
 	def test_pick_from_parent_warehouse(self):
 		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse Group-C1 - _TC", qty=3, basic_rate=100)
 
+		# the 2 not in stock under the parent warehouse stay as an unpicked row
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 5}], parent_warehouse="_Test Warehouse Group - _TC")
-		self.assertEqual([(d.warehouse, d.qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 3)])
+		self.assertEqual([(d.warehouse, d.qty, d.picked_qty) for d in pick_list.locations], [
+			("_Test Warehouse Group-C1 - _TC", 3, 3),
+			(None, 2, 0),
+		])
+		pick_list.customer = "_Test Customer"
+		pick_list.insert()
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual([(d.item_code, d.qty, d.warehouse) for d in dn.items], [(PICK_ITEM, 3, "_Test Warehouse Group-C1 - _TC")])
 
-		# nothing in stock: saves with no locations
 		item_code = make_item("_Test Pick List Out Of Stock Item", {"is_stock_item": 1}).name
 		pick_list = make_pick_list([{"item_code": item_code, "qty": 5}], parent_warehouse="_Test Warehouse Group - _TC")
 		pick_list.insert()
-		self.assertEqual(pick_list.locations, [])
+		self.assertEqual([(d.warehouse, d.qty, d.picked_qty) for d in pick_list.locations], [(None, 5, 0)])
+
+		# picked once stock arrives
+		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=5, basic_rate=100)
+		pick_list.save()
+		self.assertEqual([(d.warehouse, d.qty, d.picked_qty) for d in pick_list.locations], [
+			("_Test Warehouse Group-C1 - _TC", 5, 5),
+		])
 
 	def test_whole_number_uom_is_rounded_down(self):
 		# the 5 left over is less than a Box, so the warehouse stays available for the next row
@@ -373,9 +387,10 @@ class TestPickList(FrappeTestCase):
 			{"item_code": BOX_ITEM, "uom": "Box", "conversion_factor": 10, "qty": 2.5},
 			{"item_code": BOX_ITEM, "qty": 5},
 		])
-		self.assertEqual([(d.qty, d.stock_qty, d.warehouse) for d in pick_list.locations], [
-			(2, 20, "_Test Warehouse - _TC"),
-			(5, 5, "_Test Warehouse - _TC"),
+		self.assertEqual([(d.qty, d.stock_qty, d.picked_qty, d.warehouse) for d in pick_list.locations], [
+			(2, 20, 2, "_Test Warehouse - _TC"),
+			(0.5, 5, 0, None),
+			(5, 5, 5, "_Test Warehouse - _TC"),
 		])
 
 	def test_whole_number_uom_skips_warehouses_with_less_than_one_unit(self):
@@ -501,6 +516,14 @@ class TestPickList(FrappeTestCase):
 
 		pick_list.locations = []
 		self.assertRaises(frappe.ValidationError, create_stock_entry, pick_list.as_json())
+
+	def test_uom_must_be_convertible(self):
+		if not frappe.db.exists("UOM", "_Test Pick List UOM"):
+			frappe.get_doc({"doctype": "UOM", "uom_name": "_Test Pick List UOM"}).insert()
+
+		pick_list = make_pick_list([{"item_code": BOX_ITEM, "qty": 1}])
+		pick_list.locations[0].uom = "_Test Pick List UOM"
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be converted to UOM", pick_list.insert)
 
 	def test_get_item_details(self):
 		self.assertEqual(get_item_details(BOX_ITEM).uom, "_Test UOM")

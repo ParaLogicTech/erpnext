@@ -33,6 +33,10 @@ frappe.ui.form.on("Pick List", {
 		frm.set_query("item_code", "locations", () => {
 			return erpnext.queries.item({"is_stock_item": 1});
 		});
+		frm.set_query("uom", "locations", (frm, cdt, cdn) => {
+			let row = locals[cdt][cdn];
+			return erpnext.queries.item_uom(row.item_code);
+		});
 		frm.set_query("batch_no", "locations", (frm, cdt, cdn) => {
 			const row = locals[cdt][cdn];
 			return {
@@ -57,7 +61,6 @@ frappe.ui.form.on("Pick List", {
 	},
 	refresh: (frm) => {
 		frm.trigger("add_get_items_button");
-		frm.trigger("toggle_warehouse_read_only");
 		if (frm.doc.docstatus === 1) {
 			frappe.xcall("erpnext.stock.doctype.pick_list.pick_list.target_document_exists", {
 				"pick_list_name": frm.doc.name,
@@ -115,12 +118,6 @@ frappe.ui.form.on("Pick List", {
 	purpose: (frm) => {
 		frm.clear_table("locations");
 		frm.trigger("add_get_items_button");
-	},
-	pick_manually: (frm) => {
-		frm.trigger("toggle_warehouse_read_only");
-	},
-	toggle_warehouse_read_only: (frm) => {
-		frm.fields_dict.locations.grid.update_docfield_property("warehouse", "read_only", !frm.doc.pick_manually);
 	},
 	create_delivery_note: (frm) => {
 		frappe.model.open_mapped_doc({
@@ -190,16 +187,16 @@ frappe.ui.form.on("Pick List Item", {
 	},
 	qty: (frm, cdt, cdn) => {
 		let row = frappe.get_doc(cdt, cdn);
-		frappe.model.set_value(cdt, cdn, "stock_qty", row.qty * row.conversion_factor);
+		frappe.model.set_value(cdt, cdn, "stock_qty", flt(row.qty * row.conversion_factor, 6));
 	},
 	picked_qty: (frm, cdt, cdn) => {
 		let row = frappe.get_doc(cdt, cdn);
-		frappe.model.set_value(cdt, cdn, "stock_picked_qty", row.picked_qty * row.conversion_factor);
+		frappe.model.set_value(cdt, cdn, "stock_picked_qty", flt(row.picked_qty * row.conversion_factor, 6));
 	},
 	conversion_factor: (frm, cdt, cdn) => {
 		let row = frappe.get_doc(cdt, cdn);
-		frappe.model.set_value(cdt, cdn, "stock_qty", row.qty * row.conversion_factor);
-		frappe.model.set_value(cdt, cdn, "stock_picked_qty", row.picked_qty * row.conversion_factor);
+		frappe.model.set_value(cdt, cdn, "stock_qty", flt(row.qty * row.conversion_factor, 6));
+		frappe.model.set_value(cdt, cdn, "stock_picked_qty", flt(row.picked_qty * row.conversion_factor, 6));
 	},
 });
 
