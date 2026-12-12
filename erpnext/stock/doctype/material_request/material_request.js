@@ -51,9 +51,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 	}
 
 	setup_queries() {
-		erpnext.queries.setup_queries(this.frm, "Warehouse", () => {
-			return erpnext.queries.warehouse(this.frm.doc);
-		});
+		this.setup_warehouse_query();
 
 		this.frm.set_query("warehouse_address", () => {
 			return {

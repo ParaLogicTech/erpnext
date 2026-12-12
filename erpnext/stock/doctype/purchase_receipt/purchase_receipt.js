@@ -14,11 +14,6 @@ frappe.ui.form.on("Purchase Receipt", {
 			"Auto Repeat": "Subscription",
 		};
 	},
-	onload: function(frm) {
-		erpnext.queries.setup_queries(frm, "Warehouse", function() {
-			return erpnext.queries.warehouse(frm.doc);
-		});
-	},
 
 	refresh: function(frm) {
 		if (frm.doc.company) {
