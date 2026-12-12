@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.model.mapper import map_child_doc
 from frappe.utils import cint, cstr, floor, flt, today
 
+import erpnext
 from erpnext.manufacturing.doctype.work_order.work_order import get_stock_entry_for_work_order
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.sales_order import postprocess_delivery_note
@@ -112,6 +113,9 @@ class PickList(Document):
 				continue
 			frappe.throw(_("For item {0} at row {1}, count of serial numbers does not match with the picked quantity")
 				.format(frappe.bold(item.item_code), frappe.bold(item.idx)))
+
+	def before_print(self, print_settings=None):
+		self.company_address_doc = erpnext.get_company_address_doc(self)
 
 	def postprocess_after_mapping(self):
 		self.validate_sales_orders()
