@@ -381,6 +381,24 @@ class TestPickList(FrappeTestCase):
 			("_Test Warehouse Group-C1 - _TC", 5, 5),
 		])
 
+	def test_mandatory_parent_warehouse_waits_to_pick(self):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		make_property_setter("Pick List", "parent_warehouse", "reqd", 1, "Check")
+		self.addCleanup(frappe.clear_cache, doctype="Pick List")
+		self.addCleanup(frappe.delete_doc, "Property Setter", "Pick List-parent_warehouse-reqd")
+
+		item_code = make_item("_Test Pick List Parent Warehouse Item", {"is_stock_item": 1}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse Group-C1 - _TC", qty=2, basic_rate=100)
+
+		pick_list = make_pick_list([{"item_code": item_code, "qty": 2}])
+		self.assertEqual([(d.qty, flt(d.picked_qty), d.warehouse) for d in pick_list.locations], [(2, 0, None)])
+		self.assertRaises(frappe.MandatoryError, pick_list.insert)
+
+		pick_list.parent_warehouse = "_Test Warehouse Group - _TC"
+		pick_list.set_item_locations()
+		self.assertEqual([(d.warehouse, d.picked_qty) for d in pick_list.locations], [("_Test Warehouse Group-C1 - _TC", 2)])
+
 	def test_whole_number_uom_is_rounded_down(self):
 		# the 5 left over is less than a Box, so the warehouse stays available for the next row
 		pick_list = make_pick_list([

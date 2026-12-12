@@ -36,8 +36,12 @@ class PickList(Document):
 		self.title = get_pick_list_title(self)
 
 	def before_save(self):
-		if not self.pick_manually:
+		# without a mandatory Parent Warehouse, the mandatory check stops the save
+		if not self.pick_manually and not self.is_parent_warehouse_missing():
 			self.set_item_locations()
+
+	def is_parent_warehouse_missing(self):
+		return not self.parent_warehouse and self.meta.get_field("parent_warehouse").reqd
 
 	def set_stock_qty(self):
 		for item in self.get("locations"):
@@ -84,6 +88,15 @@ class PickList(Document):
 	@frappe.whitelist()
 	def set_item_locations(self, save: bool = False):
 		self.set_stock_qty()
+		if self.is_parent_warehouse_missing():
+			# mapped rows can carry the source's warehouse: nothing is picked yet
+			for row in self.get("locations"):
+				if not row.stock_picked_qty:
+					row.update({"warehouse": None, "batch_no": None, "serial_no": None})
+
+			frappe.msgprint(_("Select a Parent Warehouse to pick the item locations"), alert=True, indicator="orange")
+			return
+
 		items = self.aggregate_item_qty()
 		self.item_location_map = frappe._dict()
 

@@ -52,7 +52,13 @@ frappe.ui.form.on("Pick List", {
 		if (!(frm.doc.locations && frm.doc.locations.length)) {
 			frappe.msgprint(__("Add items in the Item Locations table"));
 		} else {
-			frm.call("set_item_locations", {save: save});
+			frm.call({
+				method: "set_item_locations",
+				doc: frm.doc,
+				args: {save: save},
+				freeze: true,
+				freeze_message: __("Getting Item Locations..."),
+			});
 		}
 	},
 	get_item_locations: (frm) => {
@@ -118,6 +124,11 @@ frappe.ui.form.on("Pick List", {
 	purpose: (frm) => {
 		frm.clear_table("locations");
 		frm.trigger("add_get_items_button");
+	},
+	parent_warehouse: (frm) => {
+		if (frm.doc.docstatus === 0 && !frm.doc.pick_manually && (frm.doc.locations || []).length) {
+			frm.events.set_item_locations(frm, false);
+		}
 	},
 	create_delivery_note: (frm) => {
 		frappe.model.open_mapped_doc({
