@@ -474,6 +474,36 @@ class TestPickList(FrappeTestCase):
 			sorted([(warehouses["_Test Branch"], 2), (warehouses[""], 2)]))
 		self.assertEqual(get_picked(), sorted((warehouse, 2) for warehouse in warehouses.values()))
 
+	def test_picks_by_warehouse_stock_type(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.utils import InvalidWarehouseStockType
+
+		item_code = make_item("_Test Pick List Stock Type Item", {"is_stock_item": 1}).name
+		warehouses = {"Available": create_warehouse("_Test Pick List Available Warehouse")}
+		for stock_type in ("In Transit", "In Progress"):
+			warehouse_type = f"_Test {stock_type}"
+			if not frappe.db.exists("Warehouse Type", warehouse_type):
+				frappe.get_doc({"doctype": "Warehouse Type", "name": warehouse_type, "stock_type": stock_type}).insert()
+			warehouses[stock_type] = create_warehouse(f"_Test Pick List {stock_type} Warehouse", {"warehouse_type": warehouse_type})
+		for warehouse in warehouses.values():
+			make_stock_entry(item_code=item_code, target=warehouse, qty=2, basic_rate=100)
+
+		def get_picked(purpose):
+			pick_list = make_pick_list([{"item_code": item_code, "qty": 10}], purpose=purpose)
+			return sorted(d.warehouse for d in pick_list.locations if d.warehouse)
+
+		self.assertEqual(get_picked("Delivery"), [warehouses["Available"]])
+		self.assertEqual(get_picked("Material Transfer"), sorted([warehouses["Available"], warehouses["In Progress"]]))
+
+		pick_list = frappe.get_doc({
+			"doctype": "Pick List",
+			"company": "_Test Company",
+			"purpose": "Material Transfer",
+			"pick_manually": 1,
+			"locations": [{"item_code": item_code, "qty": 1, "picked_qty": 1, "warehouse": warehouses["In Transit"]}],
+		})
+		self.assertRaises(InvalidWarehouseStockType, pick_list.validate_warehouse_stock_types)
+
 	def test_mandatory_parent_warehouse_waits_to_pick(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 

@@ -18,6 +18,7 @@ from erpnext.stock.doctype.material_request.material_request import (
 	make_stock_entry as make_stock_entry_from_material_request,
 )
 from erpnext.stock.get_item_details import get_conversion_factor
+from erpnext.stock.utils import STOCK_TYPES_NOT_ALLOWED, validate_warehouse_stock_type
 from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 # TODO: Prioritize SO or WO group warehouse
@@ -29,6 +30,7 @@ class PickList(Document):
 		self.validate_sales_orders()
 		self.set_stock_qty()
 		if self.pick_manually:
+			self.validate_warehouse_stock_types()
 			self.validate_picked_stock()
 
 		self.set_title()
@@ -72,6 +74,13 @@ class PickList(Document):
 
 			item.stock_qty = flt(flt(item.qty) * flt(item.conversion_factor), 6)
 			item.stock_picked_qty = flt(flt(item.picked_qty) * flt(item.conversion_factor), 6)
+
+	def validate_warehouse_stock_types(self):
+		for warehouse in {d.warehouse for d in self.get("locations") if d.warehouse}:
+			validate_warehouse_stock_type(warehouse, self.get_stock_type_purpose(), self.doctype)
+
+	def get_stock_type_purpose(self):
+		return "selling" if self.purpose == "Delivery" else "picking"
 
 	def validate_picked_stock(self):
 		from erpnext.stock.doctype.batch.batch import get_batch_qty
@@ -185,10 +194,11 @@ class PickList(Document):
 			self.save()
 
 	def get_warehouses_to_pick_from(self):
-		if not self.parent_warehouse and not self.branch:
-			return None
-
-		filters = {"is_group": 0}
+		filters = {
+			"company": self.company,
+			"is_group": 0,
+			"stock_type": ["not in", STOCK_TYPES_NOT_ALLOWED[self.get_stock_type_purpose()]],
+		}
 		if self.parent_warehouse:
 			lft, rgt = frappe.db.get_value("Warehouse", self.parent_warehouse, ["lft", "rgt"])
 			filters.update({"lft": [">", lft], "rgt": ["<", rgt]})
@@ -305,15 +315,14 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 
 
 def get_available_item_locations(item_code, from_warehouses, required_qty, company):
-	# None picks from every warehouse, an empty list from none
-	if from_warehouses == []:
+	if not from_warehouses:
 		locations = []
 	elif frappe.get_cached_value("Item", item_code, "has_serial_no"):
 		locations = get_available_item_locations_for_serialized_item(item_code, from_warehouses, required_qty, company)
 	elif frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		locations = get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company)
 	else:
-		locations = get_available_item_locations_for_other_item(item_code, from_warehouses, company)
+		locations = get_available_item_locations_for_other_item(item_code, from_warehouses)
 
 	total_qty_available = sum(location.get("qty") for location in locations)
 
@@ -327,14 +336,11 @@ def get_available_item_locations(item_code, from_warehouses, required_qty, compa
 
 
 def get_available_item_locations_for_serialized_item(item_code, from_warehouses, required_qty, company):
-	filters = frappe._dict({
+	filters = {
 		"item_code": item_code,
 		"company": company,
-		"warehouse": ["!=", ""],
-	})
-
-	if from_warehouses:
-		filters.warehouse = ["in", from_warehouses]
+		"warehouse": ["in", from_warehouses],
+	}
 
 	serial_nos = frappe.get_all("Serial No",
 		fields=["name", "warehouse"],
@@ -359,7 +365,6 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 
 
 def get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company):
-	warehouse_condition = "and warehouse in %(warehouses)s" if from_warehouses else ""
 	batch_locations = frappe.db.sql("""
 		SELECT
 			sle.`warehouse`,
@@ -373,14 +378,14 @@ def get_available_item_locations_for_batched_item(item_code, from_warehouses, re
 			and sle.`company` = %(company)s
 			and batch.disabled = 0
 			and IFNULL(batch.`expiry_date`, '2200-01-01') > %(today)s
-			{warehouse_condition}
+			and sle.`warehouse` in %(warehouses)s
 		GROUP BY
 			`warehouse`,
 			`batch_no`,
 			`item_code`
 		HAVING `qty` > 0
 		ORDER BY IFNULL(batch.`expiry_date`, '2200-01-01'), batch.`creation`
-	""".format(warehouse_condition=warehouse_condition), {  # nosec
+	""", {
 		"item_code": item_code,
 		"company": company,
 		"today": today(),
@@ -390,18 +395,12 @@ def get_available_item_locations_for_batched_item(item_code, from_warehouses, re
 	return batch_locations
 
 
-def get_available_item_locations_for_other_item(item_code, from_warehouses, company):
-	# gets all items available in different warehouses
-	warehouses = [x.get("name") for x in frappe.get_list("Warehouse", {"company": company}, "name")]
-
-	filters = frappe._dict({
+def get_available_item_locations_for_other_item(item_code, from_warehouses):
+	filters = {
 		"item_code": item_code,
-		"warehouse": ["in", warehouses],
+		"warehouse": ["in", from_warehouses],
 		"actual_qty": [">", 0],
-	})
-
-	if from_warehouses:
-		filters.warehouse = ["in", from_warehouses]
+	}
 
 	item_locations = frappe.get_all("Bin",
 		fields=["warehouse", "actual_qty as qty"],

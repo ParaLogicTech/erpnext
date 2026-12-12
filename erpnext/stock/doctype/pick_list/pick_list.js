@@ -63,6 +63,9 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 		if (fieldname == "parent_warehouse") {
 			let is_group_filter = filters.find((f) => f[1] == "is_group");
 			is_group_filter[3] = 1;
+		} else {
+			let stock_types = this.frm.doc.purpose == "Delivery" ? ["In Transit", "In Progress"] : ["In Transit"];
+			filters.push(["Warehouse", "stock_type", "not in", stock_types]);
 		}
 	}
 
