@@ -328,12 +328,18 @@ class StockController(AccountsController):
 		return incoming_rate
 
 	def validate_warehouse(self):
-		from erpnext.stock.utils import validate_warehouse_branch, validate_warehouse_company
+		from erpnext.stock.utils import (
+			validate_warehouse_branch,
+			validate_warehouse_company,
+			validate_warehouse_stock_type,
+		)
 		warehouses = list(set([d.warehouse for d in self.get("items") if d.get("warehouse")]))
 		for w in warehouses:
 			validate_warehouse_company(w, self.company)
 			if self.get("branch"):
 				validate_warehouse_branch(w, self.branch)
+			if getattr(self, "selling_or_buying", None):
+				validate_warehouse_stock_type(w, self.selling_or_buying, self.doctype)
 
 	def validate_warehouse_mandatory(self):
 		for d in self.get("items"):

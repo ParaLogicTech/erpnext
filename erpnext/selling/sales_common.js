@@ -193,6 +193,10 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 		}
 	}
 
+	get_warehouse_filters(fieldname, filters) {
+		filters.push(["Warehouse", "stock_type", "not in", ["In Transit", "In Progress"]]);
+	}
+
 	refresh() {
 		super.refresh();
 
