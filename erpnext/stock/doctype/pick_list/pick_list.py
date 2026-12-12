@@ -216,7 +216,7 @@ class PickList(Document):
 			if not item.item_code:
 				frappe.throw("Row #{0}: Item Code is Mandatory".format(item.idx))
 			item_code = item.item_code
-			reference = item.sales_order_item or item.material_request_item
+			reference = item.product_bundle_item or item.sales_order_item or item.material_request_item
 			key = (item_code, item.uom, reference)
 
 			item.idx = None
@@ -422,8 +422,11 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	for sales_order in sales_orders:
 		delivery_note = make_delivery_note_from_sales_order(sales_order, delivery_note, skip_postprocess=True)
 
+	component_locations = {}
 	if delivery_note:
-		set_picked_locations(delivery_note, pick_list, "sales_order_item", "warehouse", "set_warehouse")
+		bundle_locations, component_locations = get_picked_bundle_locations(pick_list)
+		locations = [d for d in pick_list.locations if not d.product_bundle_item] + bundle_locations
+		set_picked_locations(delivery_note, locations, "sales_order_item", "warehouse", "set_warehouse")
 	else:
 		delivery_note = frappe.new_doc("Delivery Note")
 		delivery_note.company = pick_list.company
@@ -445,6 +448,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 
 	if sales_orders:
 		postprocess_delivery_note(pick_list, delivery_note, skip_item_mapping=True)
+		set_picked_component_locations(delivery_note, component_locations)
 	else:
 		delivery_note.run_method("postprocess_after_mapping")
 
@@ -464,10 +468,10 @@ def create_stock_entry(pick_list: str):
 	if pick_list.work_order:
 		work_order = frappe.get_doc("Work Order", pick_list.work_order)
 		stock_entry = get_stock_entry_for_work_order(work_order, "Material Transfer for Manufacture", pick_list.for_qty)
-		set_picked_locations(stock_entry, pick_list, "item_code", "s_warehouse", "from_warehouse")
+		set_picked_locations(stock_entry, pick_list.locations, "item_code", "s_warehouse", "from_warehouse")
 	elif pick_list.material_request:
 		stock_entry = make_stock_entry_from_material_request(pick_list.material_request)
-		set_picked_locations(stock_entry, pick_list, "material_request_item", "s_warehouse", "from_warehouse")
+		set_picked_locations(stock_entry, pick_list.locations, "material_request_item", "s_warehouse", "from_warehouse")
 		update_stock_entry_items_with_no_reference(pick_list, stock_entry)
 	else:
 		stock_entry = frappe.new_doc("Stock Entry")
@@ -548,11 +552,11 @@ def stock_entry_exists(pick_list_name):
 	})
 
 
-def set_picked_locations(target, pick_list, link_field, warehouse_field, header_warehouse_field):
+def set_picked_locations(target, locations, link_field, warehouse_field, header_warehouse_field):
 	"""Replaces the mapped rows with one row per picked location, up to the qty the source's mapper left pending.
 	Mapped rows that weren't picked are dropped"""
 	locations_by_link = {}
-	for location in pick_list.locations:
+	for location in locations:
 		if location.get(link_field) and location.stock_picked_qty:
 			locations_by_link.setdefault(location.get(link_field), []).append(location)
 
@@ -584,6 +588,65 @@ def set_picked_locations(target, pick_list, link_field, warehouse_field, header_
 
 	warehouses = {row.get(warehouse_field) for row in target.get("items")}
 	target.set(header_warehouse_field, warehouses.pop() if len(warehouses) == 1 else None)
+
+
+def get_picked_bundle_locations(pick_list):
+	"""A location for each bundle, with the whole bundles its picked components make up, and the location each
+	component is delivered from, by the order's Bundled Item row. A delivery has one row per component, so a component
+	picked from several locations is delivered from the one with the most picked"""
+	from erpnext.stock.doctype.bundled_item.bundled_item import get_bundled_items_of_row
+
+	component_locations = {}
+	bundle_rows = {}
+	for location in pick_list.locations:
+		if not location.product_bundle_item or not location.stock_picked_qty:
+			continue
+
+		bundle_rows[location.sales_order_item] = location.sales_order
+		picked = component_locations.get(location.product_bundle_item)
+		if not picked or flt(location.stock_picked_qty) > flt(picked.stock_picked_qty):
+			component_locations[location.product_bundle_item] = location
+
+	bundle_locations = []
+	for bundle_row, sales_order in bundle_rows.items():
+		bundles = None
+		first_location = None
+		for bundled_item in get_bundled_items_of_row("Sales Order", sales_order, bundle_row):
+			qty_per_bundle = flt(bundled_item.qty) / flt(bundled_item.source_bundle_qty) \
+				if flt(bundled_item.source_bundle_qty) else 0
+			if not bundled_item.is_stock_item or not qty_per_bundle:
+				continue
+
+			location = component_locations.get(bundled_item.name)
+			picked_bundles = floor(flt(flt(location.stock_picked_qty) / qty_per_bundle, 6)) if location else 0
+			bundles = picked_bundles if bundles is None else min(bundles, picked_bundles)
+			first_location = first_location or location
+
+		if bundles:
+			bundle_locations.append(frappe._dict({
+				"sales_order_item": bundle_row,
+				"stock_picked_qty": bundles,
+				"warehouse": first_location.warehouse,
+			}))
+
+	return bundle_locations, component_locations
+
+
+def set_picked_component_locations(delivery_note, component_locations):
+	from erpnext.stock.get_item_details import get_bin_details
+
+	for row in delivery_note.get("bundled_items"):
+		location = component_locations.get(row.previous_detail_docname)
+		if not location:
+			continue
+
+		row.warehouse = location.warehouse
+		row.batch_no = location.batch_no
+		row.serial_no = "\n".join((location.serial_no or "").split("\n")[:cint(row.qty)]) if location.serial_no else None
+
+		bin_details = get_bin_details(row.item_code, row.warehouse)
+		row.actual_qty = flt(bin_details.get("actual_qty"))
+		row.projected_qty = flt(bin_details.get("projected_qty"))
 
 
 def update_stock_entry_items_with_no_reference(pick_list, stock_entry):

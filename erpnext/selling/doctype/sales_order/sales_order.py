@@ -370,7 +370,6 @@ class SalesOrder(SellingController):
 		delivery_by_billing_row_names = []
 		asset_row_names = []
 
-		delivery_by_bundle_rows = []
 		bundled_item_row_names = [d.name for d in self.bundled_items]
 
 		for d in self.items:
@@ -380,8 +379,6 @@ class SalesOrder(SellingController):
 
 				if d.delivered_by_supplier:
 					delivery_by_supplier_row_names.append(d.name)
-				elif is_product_bundle(d.item_code):
-					delivery_by_bundle_rows.append(d)
 				else:
 					delivery_by_stock_row_names.append(d.name)
 					if d.is_fixed_asset:
@@ -476,20 +473,6 @@ class SalesOrder(SellingController):
 					if not d.is_return or d.reopen_order:
 						out.bundled_item_delivered_qty_map.setdefault(d.previous_detail_docname, 0)
 						out.bundled_item_delivered_qty_map[d.previous_detail_docname] += d.qty
-
-			for parent_row in delivery_by_bundle_rows:
-				child_rows = [d for d in self.bundled_items if d.parent_detail_docname == parent_row.name]
-				if not child_rows:
-					continue
-
-				accumulated_delivery_portion = 0
-				for child_row in child_rows:
-					child_delivered_qty = flt(out.bundled_item_delivered_qty_map.get(child_row.name))
-					child_delivery_portion = min(1, child_delivered_qty / child_row.qty) if child_row.qty else 1
-					accumulated_delivery_portion += child_delivery_portion
-
-				parent_delivered_qty = parent_row.qty * accumulated_delivery_portion / len(child_rows)
-				out.delivered_qty_map[parent_row.name] = parent_delivered_qty
 
 		return out
 
@@ -650,10 +633,6 @@ class SalesOrder(SellingController):
 		else:
 			self.validate_completed_qty("delivered_qty", "qty", self.items,
 				allowance_type="qty", from_doctype=from_doctype, row_names=row_names)
-
-	def validate_bundled_item_delivered_qty(self, from_doctype=None, row_names=None):
-		self.validate_completed_qty("delivered_qty", "qty", self.bundled_items,
-			allowance_type="qty", from_doctype=from_doctype, row_names=row_names)
 
 	def validate_packed_qty(self, from_doctype=None, row_names=None):
 		self.validate_completed_qty("packed_qty", "qty", self.items,
@@ -1182,9 +1161,6 @@ def make_delivery_note(
 	if not warehouse and frappe.flags.args:
 		warehouse = frappe.flags.args.warehouse
 
-	def update_bundled_item(source, target, source_parent, target_parent):
-		target.qty = max(0, source.qty - source.delivered_qty)
-
 	def postprocess(source, target):
 		postprocess_delivery_note(
 			source,
@@ -1223,7 +1199,6 @@ def make_delivery_note(
 			"field_map": {
 				"name": "previous_detail_docname",
 			},
-			"postprocess": update_bundled_item,
 		}
 
 	if not skip_postprocess:
@@ -1307,6 +1282,16 @@ def get_unpacked_qty_to_deliver(so_item):
 	undelivered_qty = flt(so_item.qty) - flt(so_item.delivered_qty)
 	unpacked_qty = flt(so_item.qty) - flt(so_item.packed_qty)
 	return min(undelivered_qty, unpacked_qty)
+
+
+def get_bundled_item_qty_to_pick(bundled_item, bundle_row):
+	"""A component's qty for the whole bundles left to deliver"""
+	if not flt(bundle_row.stock_qty):
+		return 0
+
+	qty_per_bundle = flt(bundled_item.qty) / flt(bundle_row.stock_qty)
+	bundles_to_deliver = get_unpacked_qty_to_deliver(bundle_row) * (flt(bundle_row.conversion_factor) or 1)
+	return flt(qty_per_bundle * bundles_to_deliver, 6)
 
 
 def postprocess_delivery_note(source, target, set_warehouse=None, skip_item_mapping=False):
@@ -1943,10 +1928,31 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 		if source.name in [d.sales_order_item for d in target_parent.get("locations") or [] if d.sales_order_item]:
 			return False
 
+		# a bundle's components are picked instead
+		if is_product_bundle(source.item_code):
+			return False
+
 		return not source.skip_delivery_note and get_unpacked_qty_to_deliver(source) > 0
 
 	def update_item_quantity(source, target, source_parent, target_parent):
 		target.qty = get_unpacked_qty_to_deliver(source)
+
+	def bundled_item_condition(source, source_parent, target_parent):
+		if source.name in [d.product_bundle_item for d in target_parent.get("locations") or [] if d.product_bundle_item]:
+			return False
+
+		bundle_row = source_parent.getone("items", {"name": source.parent_detail_docname})
+		if not bundle_row or bundle_row.skip_delivery_note:
+			return False
+
+		return source.item_code and source.is_stock_item and get_bundled_item_qty_to_pick(source, bundle_row) > 0
+
+	def update_bundled_item(source, target, source_parent, target_parent):
+		bundle_row = source_parent.getone("items", {"name": source.parent_detail_docname})
+		target.qty = get_bundled_item_qty_to_pick(source, bundle_row)
+		target.stock_uom = source.uom
+		target.conversion_factor = 1
+		target.item_group = frappe.get_cached_value("Item", source.item_code, "item_group")
 
 	doc = get_mapped_doc("Sales Order", source_name, {
 		"Sales Order": {
@@ -1963,6 +1969,16 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 			},
 			"postprocess": update_item_quantity,
 			"condition": item_condition,
+		},
+		"Bundled Item": {
+			"doctype": "Pick List Item",
+			"field_map": {
+				"parent": "sales_order",
+				"parent_detail_docname": "sales_order_item",
+				"name": "product_bundle_item",
+			},
+			"postprocess": update_bundled_item,
+			"condition": bundled_item_condition,
 		},
 	}, target_doc)
 

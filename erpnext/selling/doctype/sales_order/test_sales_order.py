@@ -279,12 +279,11 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(get_reserved_qty("_Test Item Home Desktop 100"),
 			existing_reserved_qty_item2 + 20)
 
-		# bundled qty against a sales order is entered by the user, it doesn't follow the bundle's qty
+		# the components follow the bundle qty
 		dn = make_delivery_note(so.name)
 		dn.items[0].qty = 5
-		for d in dn.bundled_items:
-			d.qty /= 2
 		dn.insert()
+		self.assertEqual([d.qty for d in dn.bundled_items], [25, 10])
 		dn.submit()
 
 		self.assertEqual(get_reserved_qty("_Test Item"), existing_reserved_qty_item1 + 25)

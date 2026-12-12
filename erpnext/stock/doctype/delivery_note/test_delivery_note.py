@@ -267,12 +267,14 @@ class TestDeliveryNote(FrappeTestCase):
 		actual_qty = get_qty_after_transaction(warehouse="Stores - TCP1")
 		self.assertEqual(actual_qty, 25)
 
-		# return 2 of the 5 bundles: a return's bundled item qty isn't calculated from the bundle, Make Return copies it
+		# return 2 of the 5 bundles: the components follow the bundle qty
 		dn1 = make_sales_return(dn.name)
 		dn1.items[0].qty = -2
-		for d in dn1.bundled_items:
-			d.qty = flt(d.qty * 2 / 5)
 		dn1.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn1.bundled_items], [
+			("_Test Item", -10),
+			("_Test Item Home Desktop 100", -4),
+		])
 		dn1.submit()
 
 		# qty after return
@@ -808,6 +810,45 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		self.assertEqual((dn.items[0].unbilled_stock_account, dn.items[0].billed_qty), (account, 1))
 		dn.update_status("Closed")
 		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
+
+	def test_bundle_components_follow_the_order_qty_per_bundle(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		# a UOM that allows fractions, so the whole bundle check is what stops them
+		bundle_item = "_Test Bundle Qty On Order"
+		make_item(bundle_item, {"is_stock_item": 0, "stock_uom": "_Test UOM 1"})
+		if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
+			frappe.get_doc({
+				"doctype": "Product Bundle",
+				"new_item_code": bundle_item,
+				"items": [{"type": "Item Group", "item_group": "_Test Item Group", "qty": 0}],
+			}).insert()
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
+
+		# the item and its qty are entered on the order: 2 per bundle
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 1
+		dn.insert()
+		self.assertEqual([(d.item_code, d.qty, d.allow_edit_qty) for d in dn.bundled_items], [("_Test Item", 2, 0)])
+		dn.submit()
+
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.bundled_items[0].delivered_qty), (1, 2))
+
+		dn_return = make_sales_return(dn.name)
+		dn_return.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn_return.bundled_items], [("_Test Item", -2)])
+
+		# only whole bundles
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 0.5
+		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)
 
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
