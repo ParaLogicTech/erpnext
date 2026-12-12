@@ -62,8 +62,29 @@ frappe.ui.form.on("Warehouse", {
 				},
 			};
 		};
+
+		set_branch_from_parent(frm, false);
+	},
+
+	parent_warehouse: (frm) => {
+		set_branch_from_parent(frm, true);
 	},
 });
+
+function set_branch_from_parent(frm, set_value) {
+	if (!frm.doc.parent_warehouse) {
+		frm.toggle_enable("branch", true);
+		return;
+	}
+
+	frappe.db.get_value("Warehouse", frm.doc.parent_warehouse, "branch").then((r) => {
+		let parent_branch = r.message && r.message.branch;
+		if (parent_branch && set_value) {
+			frm.set_value("branch", parent_branch);
+		}
+		frm.toggle_enable("branch", !parent_branch);
+	});
+}
 
 function convert_to_group_or_ledger(frm) {
 	frappe.call({

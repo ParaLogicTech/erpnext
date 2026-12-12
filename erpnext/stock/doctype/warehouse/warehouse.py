@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.contacts.address_and_contact import load_address_and_contact
-from frappe.utils import cint, flt
+from frappe.utils import cint, cstr, flt
 from frappe.utils.nestedset import NestedSet
 
 import erpnext
@@ -32,8 +32,30 @@ class Warehouse(NestedSet):
 				self.set_onload("account", account)
 		load_address_and_contact(self)
 
+	def validate(self):
+		self.set_branch_from_parent()
+
 	def on_update(self):
 		self.update_nsm_model()
+		self.update_child_branches()
+
+	def set_branch_from_parent(self):
+		parent_branch = self.parent_warehouse and frappe.db.get_value("Warehouse", self.parent_warehouse, "branch")
+		if parent_branch:
+			self.branch = parent_branch
+
+	def update_child_branches(self):
+		doc_before_save = self.get_doc_before_save()
+		if not self.is_group or not doc_before_save or cstr(self.branch) == cstr(doc_before_save.branch):
+			return
+
+		lft, rgt = frappe.db.get_value("Warehouse", self.name, ["lft", "rgt"])
+		filters = {"lft": [">", lft], "rgt": ["<", rgt]}
+		if not self.branch:
+			# a cleared branch is cleared only where it was inherited
+			filters["branch"] = doc_before_save.branch
+
+		frappe.db.set_value("Warehouse", filters, "branch", self.branch)
 
 	def update_nsm_model(self):
 		frappe.utils.nestedset.update_nsm(self)
