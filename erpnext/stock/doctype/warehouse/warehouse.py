@@ -175,7 +175,7 @@ def get_children(doctype: str, parent: str | None = None, company: str | None = 
 	if is_root:
 		parent = ""
 
-	fields = ["name as value", "is_group as expandable"]
+	fields = ["name as value", "is_group as expandable", "branch"]
 	filters = [
 		["docstatus", "<", "2"],
 		['ifnull(`parent_warehouse`, "")', "=", parent],
