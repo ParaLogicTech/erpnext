@@ -2291,7 +2291,7 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "Invoice the delivered qty from the Delivery Note", rebill.submit)
 
 	def test_make_delivery_note(self):
-		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note, make_sales_return
 
 		frappe.db.set_single_value("Selling Settings", "dn_required", "Required after Sales Invoice")
 		frappe.clear_document_cache("Selling Settings", "Selling Settings")
@@ -2312,6 +2312,11 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		si.reload()
 		self.assertEqual((si.items[0].delivered_qty, si.delivery_status), (1, "To Deliver"))
 		self.assertEqual([d.qty for d in make_delivery_note(si.name).items], [2])
+
+		# returned goods come back on a delivery return, not a delivery note made from the credit note
+		credit_note = make_sales_return(si.name)
+		credit_note.submit()
+		self.assertEqual((credit_note.delivery_note_required, credit_note.delivery_status), (0, "Not Applicable"))
 
 	def test_update_stock_and_zero_amount(self):
 		frappe.db.set_single_value("Accounts Settings", "allow_invoicing_without_updating_stock", 0)
