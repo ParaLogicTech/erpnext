@@ -97,6 +97,10 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 		}
 	}
 
+	get_warehouse_filters(fieldname, filters) {
+		filters.push(["Warehouse", "stock_type", "!=", "In Transit"]);
+	}
+
 	setup_buttons() {
 		this.add_stock_ledger_report_button();
 		this.add_general_ledger_report_button();

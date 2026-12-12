@@ -178,6 +178,10 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 		});
 	}
 
+	get_warehouse_filters(fieldname, filters) {
+		filters.push(["Warehouse", "stock_type", "!=", "In Transit"]);
+	}
+
 	refresh(doc) {
 		frappe.dynamic_link = {doc: this.frm.doc, fieldname: "supplier", doctype: "Supplier"};
 		super.refresh();

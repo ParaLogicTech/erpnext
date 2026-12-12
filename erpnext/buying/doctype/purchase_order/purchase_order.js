@@ -27,10 +27,6 @@ frappe.ui.form.on("Purchase Order", {
 		if (frm.doc.__islocal) {
 			frm.events.schedule_date(frm);
 		}
-
-		erpnext.queries.setup_queries(frm, "Warehouse", function() {
-			return erpnext.queries.warehouse(frm.doc);
-		});
 	},
 
 	schedule_date: function(frm) {
@@ -156,6 +152,8 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 						} else {
 							this.frm.add_custom_button(__("Resume"), () => this.unhold_purchase_order(), __("Status"));
 						}
+						this.frm.add_custom_button(__("Close"), () => this.close_purchase_order(), __("Status"));
+					} else if (flt(doc.per_returned, 6) >= 100) {
 						this.frm.add_custom_button(__("Close"), () => this.close_purchase_order(), __("Status"));
 					}
 				}
