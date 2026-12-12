@@ -146,10 +146,11 @@ Core documents also carry many fork-only fields, for example on Sales Invoice: *
 depreciation and underinsurance, insurance details, item-level tax breakdowns and retail price totals, transaction
 type and branch.
 
-## Kept from older ERPNext
+## Regional code
 
-Some DocTypes that upstream has since removed or replaced are still here, for example C-Form, Bank Statement
-Transaction Entry, and India's GST settings and GSTR-3B report.
+Regional setup and reports are kept for Pakistan, the United Arab Emirates, Saudi Arabia and the United States.
+India's (GST, e-Way Bill, C-Form), Italy's (e-invoicing), France's, Germany's and Turkey's were removed.
+`erpnext.allow_regional` and the `regional_overrides` hook stay for country-specific overrides.
 
 ## Upstream v15 features not in this fork
 

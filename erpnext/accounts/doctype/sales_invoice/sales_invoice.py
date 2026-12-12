@@ -108,7 +108,6 @@ class SalesInvoice(SellingController):
 			self.loyalty_redemption_cost_center = lp.cost_center if not self.loyalty_redemption_cost_center else self.loyalty_redemption_cost_center
 
 		self.set_against_income_account()
-		self.validate_c_form()
 		self.validate_time_sheets_are_submitted()
 		if not self.is_return:
 			self.validate_serial_numbers()
@@ -253,8 +252,6 @@ class SalesInvoice(SellingController):
 
 		if not self.is_return:
 			self.update_serial_no(in_cancel=True)
-
-		self.validate_c_form_on_cancel()
 
 		# Updating stock ledger should always be called after updating prevdoc status,
 		# because updating reserved qty in bin depends upon updated delivered qty in SO
@@ -1240,20 +1237,6 @@ class SalesInvoice(SellingController):
 		if flt(self.change_amount) and not self.account_for_change_amount:
 			frappe.msgprint(_("Please enter Account for Change Amount"), raise_exception=1)
 
-	def validate_c_form(self):
-		""" Blank C-form no if C-form applicable marked as 'No'"""
-		if self.amended_from and self.c_form_applicable == "No" and self.c_form_no:
-			frappe.db.sql("""delete from `tabC-Form Invoice Detail` where invoice_no = %s
-					and parent = %s""", (self.amended_from, self.c_form_no))
-
-			self.db_set("c_form_no", "")
-
-	def validate_c_form_on_cancel(self):
-		""" Display message if C-Form no exists on cancellation of Sales Invoice"""
-		if self.c_form_applicable == "Yes" and self.c_form_no:
-			frappe.msgprint(_("Please remove this Invoice {0} from C-Form {1}")
-				.format(self.name, self.c_form_no), raise_exception=1)
-
 	def validate_dropship_item(self):
 		for item in self.items:
 			if item.sales_order:
@@ -1779,8 +1762,7 @@ class SalesInvoice(SellingController):
 			)
 
 	def on_recurring(self, reference_doc, auto_repeat_doc):
-		for fieldname in ("c_form_applicable", "c_form_no", "write_off_amount"):
-			self.set(fieldname, reference_doc.get(fieldname))
+		self.write_off_amount = reference_doc.get("write_off_amount")
 
 		self.due_date = None
 
