@@ -157,6 +157,8 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 							this.frm.add_custom_button(__("Resume"), () => this.unhold_purchase_order(), __("Status"));
 						}
 						this.frm.add_custom_button(__("Close"), () => this.close_purchase_order(), __("Status"));
+					} else if (flt(doc.per_returned, 6) >= 100) {
+						this.frm.add_custom_button(__("Close"), () => this.close_purchase_order(), __("Status"));
 					}
 				}
 
