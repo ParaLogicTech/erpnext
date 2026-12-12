@@ -31,6 +31,7 @@ class Warehouse(NestedSet):
 			if account:
 				self.set_onload("account", account)
 		load_address_and_contact(self)
+		self.set_onload("parent_branch", self.get_parent_branch())
 
 	def validate(self):
 		self.set_branch_from_parent()
@@ -40,9 +41,12 @@ class Warehouse(NestedSet):
 		self.update_child_branches()
 
 	def set_branch_from_parent(self):
-		parent_branch = self.parent_warehouse and frappe.db.get_value("Warehouse", self.parent_warehouse, "branch")
+		parent_branch = self.get_parent_branch()
 		if parent_branch:
 			self.branch = parent_branch
+
+	def get_parent_branch(self):
+		return self.parent_warehouse and frappe.db.get_value("Warehouse", self.parent_warehouse, "branch")
 
 	def update_child_branches(self):
 		doc_before_save = self.get_doc_before_save()

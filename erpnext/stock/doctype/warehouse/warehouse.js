@@ -63,15 +63,19 @@ frappe.ui.form.on("Warehouse", {
 			};
 		};
 
-		set_branch_from_parent(frm, false);
+		if (frm.is_new()) {
+			set_branch_from_parent(frm);
+		} else {
+			frm.toggle_enable("branch", !(frm.doc.__onload && frm.doc.__onload.parent_branch));
+		}
 	},
 
 	parent_warehouse: (frm) => {
-		set_branch_from_parent(frm, true);
+		set_branch_from_parent(frm);
 	},
 });
 
-function set_branch_from_parent(frm, set_value) {
+function set_branch_from_parent(frm) {
 	if (!frm.doc.parent_warehouse) {
 		frm.toggle_enable("branch", true);
 		return;
@@ -79,7 +83,7 @@ function set_branch_from_parent(frm, set_value) {
 
 	frappe.db.get_value("Warehouse", frm.doc.parent_warehouse, "branch").then((r) => {
 		let parent_branch = r.message && r.message.branch;
-		if (parent_branch && set_value) {
+		if (parent_branch) {
 			frm.set_value("branch", parent_branch);
 		}
 		frm.toggle_enable("branch", !parent_branch);
