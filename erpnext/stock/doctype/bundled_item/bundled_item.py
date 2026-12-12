@@ -290,6 +290,17 @@ def get_bundle_stock_qty(parent_row):
 	return flt(parent_row.qty) * (flt(parent_row.conversion_factor) or 1)
 
 
+def scale_entered_bundled_items(doc, parent_row, previous_bundle_qty):
+	"""Keeps the qty per bundle of components whose qty is entered on the order when the bundle's qty changes"""
+	if not flt(previous_bundle_qty):
+		return
+
+	for child_row in doc.get("bundled_items"):
+		if child_row.parent_detail_docname == parent_row.name and child_row.allow_edit_qty:
+			child_row.qty = flt(flt(child_row.qty) / flt(previous_bundle_qty) * get_bundle_stock_qty(parent_row), 6)
+			child_row.stock_qty = child_row.qty
+
+
 def get_source_bundled_items(doc, parent_row):
 	"""Bundled Items of the row a bundle row comes from, which set its components' qty per bundle: the row it returns,
 	else its Sales Order row. None when there is no such row, and the Product Bundle sets them"""
