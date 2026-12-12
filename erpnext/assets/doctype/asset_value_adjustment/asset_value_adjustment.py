@@ -21,6 +21,7 @@ class AssetValueAdjustment(Document):
 		self.set_current_asset_value()
 		self.validate_new_asset_value()
 		self.set_difference_amount()
+		self.validate_difference_amount()
 
 	def before_submit(self):
 		# the adjustment starts from the value on its date
@@ -30,6 +31,7 @@ class AssetValueAdjustment(Document):
 			self.set_current_asset_value()
 			self.validate_new_asset_value()
 			self.set_difference_amount()
+			self.validate_difference_amount()
 
 	def on_submit(self):
 		self.make_depreciation_entry()
@@ -95,6 +97,12 @@ class AssetValueAdjustment(Document):
 
 	def set_difference_amount(self):
 		self.difference_amount = flt(self.current_asset_value) - flt(self.new_asset_value)
+
+	def validate_difference_amount(self):
+		if not flt(self.difference_amount, self.precision("difference_amount")):
+			frappe.throw(_("New Asset Value must differ from the Current Asset Value {0}").format(
+				frappe.format(self.current_asset_value, "Currency"),
+			))
 
 	def set_current_asset_value(self):
 		if self.asset:

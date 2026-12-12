@@ -254,6 +254,14 @@ class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
 		adjustment.cancel()
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "value_after_depreciation"), 120000)
 
+	def test_new_value_must_differ(self):
+		self.assertRaisesRegex(frappe.ValidationError, "must differ from the Current Asset Value",
+			make_asset_value_adjustment, asset=self.asset.name, date="2030-02-28", new_asset_value=100000)
+
+		# March is booked at submit and brings the current value down to the new one
+		adjustment = make_asset_value_adjustment(asset=self.asset.name, date="2030-03-31", new_asset_value=90000)
+		self.assertRaisesRegex(frappe.ValidationError, "must differ from the Current Asset Value", adjustment.submit)
+
 	def test_date_before_purchase(self):
 		self.assertRaisesRegex(
 			frappe.ValidationError, "cannot be posted before Asset's purchase date",
