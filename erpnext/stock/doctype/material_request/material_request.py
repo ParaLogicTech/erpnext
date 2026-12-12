@@ -318,10 +318,17 @@ class MaterialRequest(BuyingController):
 		item_wh_list = []
 		for d in self.get("items"):
 			is_stock_item = frappe.db.get_value("Item", d.item_code, "is_stock_item", cache=1)
-			if (not mr_item_rows or d.name in mr_item_rows or no_partial_indent)\
-					and [d.item_code, d.warehouse] not in item_wh_list\
-					and is_stock_item and d.warehouse:
-				item_wh_list.append([d.item_code, d.warehouse])
+			if not is_stock_item or (mr_item_rows and d.name not in mr_item_rows and not no_partial_indent):
+				continue
+
+			# a transfer request is also requested out of its source warehouse
+			warehouses = [d.warehouse]
+			if self.material_request_type == "Material Transfer":
+				warehouses.append(self.from_warehouse)
+
+			for warehouse in warehouses:
+				if warehouse and [d.item_code, warehouse] not in item_wh_list:
+					item_wh_list.append([d.item_code, warehouse])
 
 		for item_code, warehouse in item_wh_list:
 			update_bin_qty(item_code, warehouse, {

@@ -1022,12 +1022,7 @@ class TestStockEntry(FrappeTestCase):
 		if not frappe.db.exists("Warehouse", warehouse):
 			create_warehouse("_Test Warehouse FG 1")
 
-		# Send to Warehouse moves stock into the company's transit warehouse
-		transit_warehouse = create_warehouse("_Test Transit Warehouse")
-		previous_transit_warehouse = frappe.db.get_value("Company", "_Test Company", "material_transfer_transit_warehouse")
-		frappe.db.set_value("Company", "_Test Company", "material_transfer_transit_warehouse", transit_warehouse)
-		self.addCleanup(frappe.db.set_value, "Company", "_Test Company", "material_transfer_transit_warehouse",
-			previous_transit_warehouse)
+		transit_warehouse = set_test_transit_warehouse(self)
 
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=50, basic_rate=100)
 		outward_entry = make_stock_entry(item_code="_Test Item",
@@ -1050,6 +1045,100 @@ class TestStockEntry(FrappeTestCase):
 
 		doc = frappe.get_doc("Stock Entry", outward_entry.name)
 		self.assertEqual(doc.per_transferred, 100)
+
+	def test_in_transit_qty(self):
+		"""Stock sent to a warehouse stays in its projected qty until it is received there"""
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+		item_code = make_item("_Test In Transit Item", {
+			"is_stock_item": 1,
+			"stock_uom": "_Test UOM",
+			"uom_conversion_graph": [{"from_qty": 1, "from_uom": "_Test UOM 1", "to_qty": 5, "to_uom": "_Test UOM"}],
+		}).name
+		source, target, other = "_Test Warehouse - _TC", "_Test Warehouse FG 1 - _TC", "_Test Warehouse 1 - _TC"
+		create_warehouse("_Test Warehouse FG 1")
+		transit = set_test_transit_warehouse(self)
+
+		def assert_bin_qty(warehouse, actual_qty, in_transit_qty, projected_qty):
+			bin_qty = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse},
+				["actual_qty", "in_transit_qty", "projected_qty"], as_dict=True) or {}
+			self.assertEqual(
+				[flt(bin_qty.get("actual_qty")), flt(bin_qty.get("in_transit_qty")), flt(bin_qty.get("projected_qty"))],
+				[actual_qty, in_transit_qty, projected_qty],
+				warehouse,
+			)
+
+		make_stock_entry(item_code=item_code, target=source, qty=50, basic_rate=100)
+
+		# sent without a Material Request, 6 x 5 in another UOM
+		send = make_stock_entry(item_code=item_code, purpose="Send to Warehouse", source=source, qty=6,
+			basic_rate=100, do_not_save=True)
+		send.to_warehouse = target
+		send.items[0].uom = "_Test UOM 1"
+		send.items[0].conversion_factor = 5
+		send.insert()
+		send.submit()
+
+		assert_bin_qty(source, 20, 0, 20)
+		assert_bin_qty(transit, 30, -30, 0)
+		assert_bin_qty(target, 0, 30, 30)
+
+		# partly received at the target
+		receive1 = make_stock_in_entry(send.name)
+		receive1.items[0].qty = 2
+		receive1.submit()
+
+		assert_bin_qty(transit, 20, -20, 0)
+		assert_bin_qty(target, 10, 20, 30)
+
+		# received in another warehouse: the target no longer expects it
+		receive2 = make_stock_in_entry(send.name)
+		receive2.items[0].qty = 1
+		receive2.items[0].t_warehouse = other
+		receive2.submit()
+
+		assert_bin_qty(transit, 15, -15, 0)
+		assert_bin_qty(target, 10, 15, 25)
+
+		receive2.cancel()
+		assert_bin_qty(transit, 20, -20, 0)
+		assert_bin_qty(target, 10, 20, 30)
+
+		receive1.cancel()
+		assert_bin_qty(transit, 30, -30, 0)
+		assert_bin_qty(target, 0, 30, 30)
+
+		send.reload()
+		send.cancel()
+		assert_bin_qty(source, 50, 0, 50)
+		assert_bin_qty(transit, 0, 0, 0)
+		assert_bin_qty(target, 0, 0, 0)
+
+	def test_in_transit_qty_repost(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.stock_balance import repost_stock
+
+		item_code = make_item("_Test In Transit Item", {"is_stock_item": 1}).name
+		target = create_warehouse("_Test Warehouse FG 1")
+		transit = set_test_transit_warehouse(self)
+
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=100)
+		send = make_stock_entry(item_code=item_code, purpose="Send to Warehouse", source="_Test Warehouse - _TC",
+			qty=4, basic_rate=100, do_not_save=True)
+		send.to_warehouse = target
+		send.insert()
+		send.submit()
+
+		frappe.db.set_value("Bin", {"item_code": item_code, "warehouse": ["in", [target, transit]]}, {
+			"in_transit_qty": 0, "projected_qty": 0,
+		})
+		for warehouse in (target, transit):
+			repost_stock(item_code, warehouse, only_bin=True)
+
+		self.assertEqual(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": target},
+			["in_transit_qty", "projected_qty"]), (4, 4))
+		self.assertEqual(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": transit},
+			["in_transit_qty", "projected_qty"]), (-4, 0))
 
 	def test_gle_for_opening_stock_entry(self):
 		mr = make_stock_entry(item_code="_Test Item", target="Stores - TCP1", company="_Test Company with perpetual inventory", qty=50, basic_rate=100, expense_account="Stock Adjustment - TCP1", is_opening="Yes", do_not_save=True)
@@ -1110,6 +1199,18 @@ class TestStockEntry(FrappeTestCase):
 				["Miscellaneous Expenses - TCP1", 0.0, 100.0],
 			]),
 		)
+
+
+def set_test_transit_warehouse(test_case):
+	"""Sets the company transit warehouse that Send to Warehouse moves stock into, until the test ends"""
+	from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+	transit_warehouse = create_warehouse("_Test Transit Warehouse")
+	previous_transit_warehouse = frappe.db.get_value("Company", "_Test Company", "material_transfer_transit_warehouse")
+	frappe.db.set_value("Company", "_Test Company", "material_transfer_transit_warehouse", transit_warehouse)
+	test_case.addCleanup(frappe.db.set_value, "Company", "_Test Company", "material_transfer_transit_warehouse",
+		previous_transit_warehouse)
+	return transit_warehouse
 
 
 class TestStockEntryForkCode(FrappeTestCase):

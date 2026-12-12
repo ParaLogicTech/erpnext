@@ -475,6 +475,82 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertEqual(current_requested_qty_item1, existing_requested_qty_item1 + 54.0)
 		self.assertEqual(current_requested_qty_item2, existing_requested_qty_item2 + 3.0)
 
+	@change_settings("Stock Settings", {"use_material_request_git": 1, "no_partial_indent": 0})
+	def test_requested_qty_for_transfer_source(self):
+		"""A transfer request is outgoing at its source and incoming at its target until the stock is sent"""
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
+		from erpnext.stock.doctype.stock_entry.test_stock_entry import set_test_transit_warehouse
+
+		item_code = make_item("_Test Transfer Request Item", {"is_stock_item": 1}).name
+		source, target, other = "_Test Warehouse 1 - _TC", "_Test Warehouse - _TC", "_Test Warehouse 2 - _TC"
+		transit = set_test_transit_warehouse(self)
+		make_test_stock_entry(item_code=item_code, target=source, qty=10, basic_rate=100)
+		make_test_stock_entry(item_code=item_code, target=other, qty=10, basic_rate=100)
+
+		def assert_bin_qty(warehouse, indented_qty, in_transit_qty, projected_qty):
+			bin_qty = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse},
+				["indented_qty", "in_transit_qty", "projected_qty"], as_dict=True) or {}
+			self.assertEqual(
+				[flt(bin_qty.get("indented_qty")), flt(bin_qty.get("in_transit_qty")), flt(bin_qty.get("projected_qty"))],
+				[indented_qty, in_transit_qty, projected_qty],
+				warehouse,
+			)
+
+		mr = make_material_request(item_code=item_code, material_request_type="Material Transfer", warehouse=target,
+			qty=10, do_not_submit=True)
+		mr.from_warehouse = source
+		mr.set_warehouse = target
+		mr.submit()
+
+		assert_bin_qty(source, -10, 0, 0)
+		assert_bin_qty(target, 10, 0, 10)
+
+		# partly sent from the source
+		send1 = make_stock_entry(mr.name)
+		self.assertEqual(send1.purpose, "Send to Warehouse")
+		send1.items[0].qty = 4
+		send1.insert()
+		send1.submit()
+
+		assert_bin_qty(source, -6, 0, 0)
+		assert_bin_qty(transit, 0, -4, 0)
+		assert_bin_qty(target, 6, 4, 10)
+
+		# the rest sent from another warehouse: the source no longer gives it
+		send2 = make_stock_entry(mr.name)
+		send2.items[0].s_warehouse = other
+		send2.insert()
+		send2.submit()
+
+		assert_bin_qty(source, 0, 0, 6)
+		assert_bin_qty(other, 0, 0, 4)
+		assert_bin_qty(transit, 0, -10, 0)
+		assert_bin_qty(target, 0, 10, 10)
+
+		send2.cancel()
+		assert_bin_qty(source, -6, 0, 0)
+		assert_bin_qty(target, 6, 4, 10)
+
+		# a stopped request is no longer expected on either side
+		self.update_mr_status(mr, "Stopped")
+		assert_bin_qty(source, 0, 0, 6)
+		assert_bin_qty(target, 0, 4, 4)
+
+		self.update_mr_status(mr, "Submitted")
+		send1.reload()
+		send1.cancel()
+		mr.load_from_db()
+		mr.cancel()
+		assert_bin_qty(source, 0, 0, 10)
+		assert_bin_qty(transit, 0, 0, 0)
+		assert_bin_qty(target, 0, 0, 0)
+
+		# without a source, only the target counts it
+		make_material_request(item_code=item_code, material_request_type="Material Transfer", warehouse=target, qty=3)
+		assert_bin_qty(source, 0, 0, 10)
+		assert_bin_qty(target, 3, 0, 3)
+
 	def test_completed_qty_for_over_transfer(self):
 		existing_requested_qty_item1 = self._get_requested_qty("_Test Item Home Desktop 100", "_Test Warehouse - _TC")
 		existing_requested_qty_item2 = self._get_requested_qty("_Test Item Home Desktop 200", "_Test Warehouse - _TC")

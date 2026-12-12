@@ -882,8 +882,8 @@ def check_stock_uom_with_bin(item, stock_uom):
 	else:
 		bin_list = frappe.db.sql("select * from tabBin where item_code=%s", item, as_dict=1)
 		for bin in bin_list:
-			if (bin.reserved_qty > 0 or bin.ordered_qty > 0 or bin.indented_qty > 0
-								or bin.planned_qty > 0) and cstr(bin.stock_uom) != cstr(stock_uom):
+			if (bin.reserved_qty > 0 or bin.ordered_qty > 0 or bin.indented_qty
+								or bin.planned_qty > 0 or bin.in_transit_qty) and cstr(bin.stock_uom) != cstr(stock_uom):
 				matched = False
 				break
 

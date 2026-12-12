@@ -464,3 +464,4 @@ execute:frappe.delete_doc_if_exists("Report", "TDS Payable Monthly")
 execute:frappe.delete_doc_if_exists("Report", "TDS Computation Summary")
 erpnext.patches.v15_0.update_pick_lists
 erpnext.patches.v15_0.set_warehouse_branch_from_parent
+erpnext.patches.v15_0.set_bin_in_transit_qty
