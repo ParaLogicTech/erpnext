@@ -31,12 +31,18 @@ class ReorderArea(Document):
 			frappe.throw(_("Warehouse {0} doesn't belong to Company {1}")
 				.format(frappe.bold(self.planning_warehouse), frappe.bold(self.company)))
 
-		if frappe.get_cached_value("Warehouse", self.receiving_warehouse, "is_group"):
+		receiving = frappe.get_cached_value("Warehouse", self.receiving_warehouse, ["is_group", "stock_type"], as_dict=1)
+		if receiving.is_group:
 			frappe.throw(_("Receiving Warehouse {0} is a group warehouse")
 				.format(frappe.bold(self.receiving_warehouse)))
 
-		# As on the Material Requests it receives: groups (planning, excluded) may span branches
+		# Only Available stock is planned, so received stock must land in it
+		if receiving.stock_type != "Available":
+			frappe.throw(_("Receiving Warehouse {0} has Stock Type {1}. Only Available stock is planned")
+				.format(frappe.bold(self.receiving_warehouse), _(receiving.stock_type)))
+
 		if self.branch:
+			validate_warehouse_branch(self.planning_warehouse, self.branch)
 			validate_warehouse_branch(self.receiving_warehouse, self.branch)
 
 		inside = set(get_descendants_of("Warehouse", self.planning_warehouse)) if planning.is_group else set()

@@ -4,10 +4,15 @@
 frappe.ui.form.on("Reorder Area", {
 	setup(frm) {
 		frm.set_query("planning_warehouse", () => {
-			return {filters: {company: frm.doc.company}};
+			let filters = {company: frm.doc.company};
+			if (frm.doc.branch) {
+				filters.branch = ["in", [frm.doc.branch, ""]];
+			}
+			return {filters};
 		});
-		// As on the Material Requests it receives: the area's branch or none. Groups may span branches.
-		frm.set_query("receiving_warehouse", () => erpnext.queries.warehouse(frm.doc));
+		frm.set_query("receiving_warehouse", () => erpnext.queries.warehouse(frm.doc, (filters) => {
+			filters.push(["Warehouse", "stock_type", "=", "Available"]);
+		}));
 		frm.set_query("warehouse", "excluded_warehouses", () => {
 			return {filters: {company: frm.doc.company}};
 		});

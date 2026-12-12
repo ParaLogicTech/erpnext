@@ -398,7 +398,8 @@ def get_months_between(from_date, to_date):
 
 
 def get_area_warehouses(area):
-	"""Leaf warehouses in the planning warehouse, less the excluded ones and the warehouses inside them"""
+	"""Leaf warehouses in the planning warehouse with Available stock, less the excluded ones and the warehouses
+	inside them"""
 	planning = frappe.db.get_value("Warehouse", area.planning_warehouse, ["lft", "rgt"], as_dict=1)
 
 	excluded = []
@@ -410,7 +411,7 @@ def get_area_warehouses(area):
 	warehouses = frappe.db.sql("""
 		select name, lft, rgt
 		from `tabWarehouse`
-		where lft >= %s and rgt <= %s and is_group = 0
+		where lft >= %s and rgt <= %s and is_group = 0 and stock_type = 'Available'
 	""", (planning.lft, planning.rgt), as_dict=1)
 
 	return [
