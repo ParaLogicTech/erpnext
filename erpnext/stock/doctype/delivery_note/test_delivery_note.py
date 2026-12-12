@@ -813,18 +813,8 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 
 	def test_bundle_components_follow_the_order_qty_per_bundle(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
-		from erpnext.stock.doctype.item.test_item import make_item
 
-		# a UOM that allows fractions, so the whole bundle check is what stops them
-		bundle_item = "_Test Bundle Qty On Order"
-		make_item(bundle_item, {"is_stock_item": 0, "stock_uom": "_Test UOM 1"})
-		if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
-			frappe.get_doc({
-				"doctype": "Product Bundle",
-				"new_item_code": bundle_item,
-				"items": [{"type": "Item Group", "item_group": "_Test Item Group", "qty": 0}],
-			}).insert()
-
+		bundle_item = make_bundle_with_qty_on_order()
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
 
 		# the item and its qty are entered on the order: 2 per bundle
@@ -850,6 +840,47 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.items[0].qty = 0.5
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)
 
+	def test_partial_bundle_return(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		# 1 of the 2 bundles comes back and is delivered again
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.reopen_order = 1
+		dn_return.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn_return.bundled_items], [("_Test Item", -2)])
+		dn_return.submit()
+
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.bundled_items[0].delivered_qty), (1, 2))
+		dn2 = make_delivery_note(so.name)
+		self.assertEqual([(d.item_code, d.qty) for d in dn2.items], [(bundle_item, 1)])
+		self.assertEqual([d.qty for d in dn2.bundled_items], [2])
+
+		# the other one comes back without reopening the order
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.reopen_order = 0
+		dn_return.insert()
+		self.assertEqual([d.qty for d in dn_return.bundled_items], [-2])
+		dn_return.submit()
+
+		# both returns count as returned, as for any row
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.items[0].total_returned_qty), (1, 2))
+		dn.reload()
+		self.assertEqual(dn.items[0].returned_qty, 2)
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()
@@ -860,6 +891,23 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 
 		dn.set_company_address_doc_before_print()
 		self.assertTrue(hasattr(dn, "company_address_doc"))
+
+
+def make_bundle_with_qty_on_order():
+	"""A bundle whose item and qty are entered on the order, in a UOM that allows fractions so the whole bundle check
+	is what stops them"""
+	from erpnext.stock.doctype.item.test_item import make_item
+
+	bundle_item = "_Test Bundle Qty On Order"
+	make_item(bundle_item, {"is_stock_item": 0, "stock_uom": "_Test UOM 1"})
+	if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
+		frappe.get_doc({
+			"doctype": "Product Bundle",
+			"new_item_code": bundle_item,
+			"items": [{"type": "Item Group", "item_group": "_Test Item Group", "qty": 0}],
+		}).insert()
+
+	return bundle_item
 
 
 def create_delivery_note(**args):
