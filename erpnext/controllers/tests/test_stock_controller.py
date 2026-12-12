@@ -132,6 +132,28 @@ class TestStockController(FrappeTestCase):
 		dn.items[0].item_code = "_Test Non Stock Item"
 		dn.validate_warehouse_mandatory()
 
+	def test_warehouse_stock_types_for_sales_and_purchases(self):
+		from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.utils import InvalidWarehouseStockType
+
+		warehouses = {}
+		for stock_type in ("In Transit", "In Progress"):
+			warehouse_type = f"_Test {stock_type}"
+			if not frappe.db.exists("Warehouse Type", warehouse_type):
+				frappe.get_doc({"doctype": "Warehouse Type", "name": warehouse_type, "stock_type": stock_type}).insert()
+			warehouses[stock_type] = create_warehouse(f"_Test Stock Controller {stock_type} Warehouse", {"warehouse_type": warehouse_type})
+			make_stock_entry(item_code=ITEM, target=warehouses[stock_type], qty=1, basic_rate=100)
+
+		for warehouse in warehouses.values():
+			dn = create_delivery_note(item_code=ITEM, qty=1, warehouse=warehouse, do_not_save=True)
+			self.assertRaises(InvalidWarehouseStockType, dn.validate_warehouse)
+
+		po = create_purchase_order(item_code=ITEM, qty=1, warehouse=warehouses["In Transit"], do_not_save=True)
+		self.assertRaises(InvalidWarehouseStockType, po.validate_warehouse)
+		po = create_purchase_order(item_code=ITEM, qty=1, warehouse=warehouses["In Progress"], do_not_save=True)
+		po.validate_warehouse()
+
 	def test_serial_no_batch(self):
 		batch = frappe.get_doc({"doctype": "Batch", "batch_id": "_TSC-B1", "item": SERIAL_BATCH_ITEM}).insert()
 		other_batch = frappe.get_doc({"doctype": "Batch", "batch_id": "_TSC-B2", "item": SERIAL_BATCH_ITEM}).insert()

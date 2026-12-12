@@ -40,9 +40,6 @@ frappe.ui.form.on("Sales Order", {
 		if (!frm.doc.transaction_date) {
 			frm.set_value("transaction_date", frappe.datetime.get_today());
 		}
-		erpnext.queries.setup_queries(frm, "Warehouse", function() {
-			return erpnext.queries.warehouse(frm.doc);
-		});
 
 		erpnext.queries.setup_warehouse_qty_query(frm, "warehouse", "items");
 		erpnext.queries.setup_warehouse_qty_query(frm, "warehouse", "bundled_items");

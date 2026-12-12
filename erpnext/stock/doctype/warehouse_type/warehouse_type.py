@@ -7,8 +7,4 @@ from frappe.model.document import Document
 
 class WarehouseType(Document):
 	def on_update(self):
-		frappe.db.sql("""
-			update `tabWarehouse`
-			set stock_type = %s
-			where warehouse_type = %s
-		""", (self.stock_type, self.name))
+		frappe.db.set_value("Warehouse", {"warehouse_type": self.name}, "stock_type", self.stock_type, update_modified=False)

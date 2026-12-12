@@ -566,12 +566,10 @@ def _get_delivery_notes_to_be_billed(doctype="Delivery Note", txt="", searchfiel
 	return frappe.db.sql("""
 		select {fields}
 		from `tabDelivery Note`
-		left join `tabDelivery Note` dr on `tabDelivery Note`.is_return = 1 and dr.name = `tabDelivery Note`.return_against
 		where `tabDelivery Note`.docstatus = 1
 			and `tabDelivery Note`.`{key}` like {txt}
 			and `tabDelivery Note`.`status` not in ('Stopped', 'Closed')
 			and `tabDelivery Note`.billing_status = 'To Bill'
-			and (`tabDelivery Note`.is_return = 0 or dr.billing_status = 'To Bill')
 			{claim_customer_cond} {fcond} {mcond}
 		order by `tabDelivery Note`.posting_date, `tabDelivery Note`.posting_time, `tabDelivery Note`.creation
 		{limit}

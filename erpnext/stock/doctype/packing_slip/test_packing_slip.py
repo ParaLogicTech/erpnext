@@ -56,6 +56,21 @@ class TestPackingSlip(FrappeTestCase):
 		make_stock_entry(item_code=PACKED_ITEM, target=SOURCE_WAREHOUSE, qty=100, basic_rate=100)
 		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=100, basic_rate=10)
 
+	def test_in_transit_warehouse_refused(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.utils import InvalidWarehouseStockType
+
+		if not frappe.db.exists("Warehouse Type", "_Test In Transit"):
+			frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test In Transit", "stock_type": "In Transit"}).insert()
+		transit = create_warehouse("_Test Packing Slip Transit Warehouse", {"warehouse_type": "_Test In Transit"})
+
+		ps = create_packing_slip(do_not_save=True)
+		ps.items[0].source_warehouse = transit
+		self.assertRaises(InvalidWarehouseStockType, ps.validate_warehouse)
+
+		ps = create_packing_slip(target_warehouse=transit, do_not_save=True)
+		self.assertRaises(InvalidWarehouseStockType, ps.validate_warehouse)
+
 	def test_packing_from_stock(self):
 		source_qty = get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE)
 		packed_qty = get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE)

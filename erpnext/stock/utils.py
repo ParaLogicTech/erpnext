@@ -16,6 +16,18 @@ class InvalidWarehouseBranch(frappe.ValidationError):
 	pass
 
 
+class InvalidWarehouseStockType(frappe.ValidationError):
+	pass
+
+
+STOCK_TYPES_NOT_ALLOWED = {
+	"selling": ["In Transit", "In Progress"],
+	"buying": ["In Transit"],
+	"packing": ["In Transit"],
+	"picking": ["In Transit"],
+}
+
+
 def get_stock_value_on(warehouse=None, posting_date=None, item_code=None):
 	if not posting_date:
 		posting_date = nowdate()
@@ -330,6 +342,14 @@ def validate_warehouse_branch(warehouse, branch):
 	if warehouse_branch and warehouse_branch != branch:
 		frappe.throw(_("Warehouse {0} does not belong to Branch {1}").format(warehouse, branch),
 			InvalidWarehouseBranch)
+
+
+def validate_warehouse_stock_type(warehouse, purpose, doctype):
+	stock_type = frappe.get_cached_value("Warehouse", warehouse, "stock_type")
+	if stock_type in STOCK_TYPES_NOT_ALLOWED[purpose]:
+		frappe.throw(_("Warehouse {0} has Stock Type {1}, which can't be used on a {2}").format(
+			warehouse, _(stock_type), _(doctype),
+		), InvalidWarehouseStockType)
 
 
 def is_group_warehouse(warehouse):

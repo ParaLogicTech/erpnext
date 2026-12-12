@@ -429,8 +429,9 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			target_doc.delivery_note_item = source_doc.name
 			target_doc.sales_order = source_doc.sales_order
 			target_doc.sales_order_item = source_doc.sales_order_item
-			target_doc.sales_invoice = source_doc.sales_invoice
-			target_doc.sales_invoice_item = source_doc.sales_invoice_item
+			# left unlinked from the invoice it was delivered against, to be billed by a credit note made from it
+			target_doc.sales_invoice = None
+			target_doc.sales_invoice_item = None
 			target_doc.packing_slip = source_doc.packing_slip
 			target_doc.packing_slip_item = source_doc.packing_slip_item
 

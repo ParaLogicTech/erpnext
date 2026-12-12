@@ -515,8 +515,9 @@ class SalesInvoice(SellingController):
 		out.deliverable_rows = [d for d in self.items if not d.skip_delivery_note and not d.delivered_by_supplier]
 		out.delivered_qty_map = {}
 
+		# returned goods come back on a delivery return first, and its credit note is made from it
 		out.delivery_note_required = 0
-		if out.deliverable_rows and not self.update_stock:
+		if out.deliverable_rows and not self.update_stock and not self.is_return:
 			dn_required = frappe.get_cached_value("Selling Settings", None, "dn_required") == "Required after Sales Invoice"
 			if self.get("transaction_type"):
 				tt_dn_required = frappe.get_cached_value("Transaction Type", self.get("transaction_type"), "dn_required")
@@ -2073,12 +2074,8 @@ def make_delivery_note(source_name: str, target_doc: str | Document | None = Non
 		if source.delivered_by_supplier:
 			return False
 
-		if source.get("is_return"):
-			if get_pending_qty(source) > 0:
-				return False
-		else:
-			if get_pending_qty(source) <= 0:
-				return False
+		if get_pending_qty(source) <= 0:
+			return False
 
 		return True
 

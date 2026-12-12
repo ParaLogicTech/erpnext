@@ -375,7 +375,7 @@ class PackingSlip(TransactionController):
 				frappe.throw(_("Total Gross Weight cannot be negative"))
 
 	def validate_warehouse(self):
-		from erpnext.stock.utils import validate_warehouse_company
+		from erpnext.stock.utils import validate_warehouse_company, validate_warehouse_stock_type
 
 		warehouses = []
 		for field in self.item_table_fields:
@@ -384,6 +384,10 @@ class PackingSlip(TransactionController):
 		warehouses = list(set(warehouses))
 		for w in warehouses:
 			validate_warehouse_company(w, self.company)
+
+		for w in set(warehouses + [self.target_warehouse]):
+			if w:
+				validate_warehouse_stock_type(w, "packing", self.doctype)
 
 	def determine_warehouse_from_sales_order(self):
 		sales_order_row_names = [d.sales_order_item for d in self.get("items") if d.get("sales_order_item")]

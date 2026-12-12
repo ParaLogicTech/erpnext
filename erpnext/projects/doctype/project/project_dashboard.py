@@ -13,7 +13,7 @@ def get_data():
 			},
 			{
 				"label": _("Material"),
-				"items": ["Material Request", "Stock Entry", "Delivery Note"],
+				"items": ["Material Request", "Pick List", "Stock Entry", "Delivery Note"],
 			},
 			{
 				"label": _("Tasks"),

@@ -519,6 +519,46 @@ class TestDeliveryNote(FrappeTestCase):
 		self.assertEqual(dn.per_billed, 100)
 		self.assertEqual(dn.status, "Completed")
 
+	@change_settings("Selling Settings", {"dn_required": "Required after Sales Invoice"})
+	@change_settings("Stock Settings", {"allow_delivery_returns_after_billing": 1})
+	def test_credit_note_against_return_of_dn_against_si(self):
+		# SI -> DN -> DN Return -> Credit Note
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note
+		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+		from erpnext.controllers.queries import _get_delivery_notes_to_be_billed
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
+
+		si = create_sales_invoice(qty=5)
+		dn = make_delivery_note(si.name)
+		dn.submit()
+
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -2
+		dn_return.submit()
+		self.assertEqual([(d.sales_invoice, d.sales_invoice_item) for d in dn_return.items], [(None, None)])
+		self.assertEqual((dn_return.status, dn_return.billing_status), ("Return", "To Bill"))
+		to_bill = _get_delivery_notes_to_be_billed(filters={"customer": si.customer, "is_return": 1})
+		self.assertIn(dn_return.name, [d.name for d in to_bill])
+
+		si.reload()
+		self.assertEqual((si.items[0].delivered_qty, si.delivery_status), (5, "Delivered"))
+
+		# the return of a delivery not made from an invoice has nothing to bill
+		with change_settings("Selling Settings", {"dn_required": "No"}):
+			other_dn = create_delivery_note(qty=1)
+		other_return = make_sales_return(other_dn.name)
+		other_return.submit()
+		self.assertEqual(other_return.billing_status, "Not Applicable")
+
+		credit_note = make_sales_invoice(dn_return.name)
+		self.assertEqual([(d.delivery_note_item, d.qty) for d in credit_note.items], [(dn_return.items[0].name, -2)])
+		credit_note.submit()
+
+		dn_return.reload()
+		self.assertEqual((dn_return.items[0].billed_qty, dn_return.billing_status), (-2, "Billed"))
+		self.assertEqual(credit_note.delivery_status, "Delivered")
+
 	def test_delivery_trip(self):
 		dn = create_delivery_note()
 		dt = make_delivery_trip(dn.name)

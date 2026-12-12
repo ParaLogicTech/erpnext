@@ -59,9 +59,6 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 			this.frm.set_df_property("debit_to", "print_hide", 0);
 		}
 
-		erpnext.queries.setup_queries(this.frm, "Warehouse", function() {
-			return erpnext.queries.warehouse(me.frm.doc);
-		});
 		erpnext.queries.setup_warehouse_qty_query(this.frm);
 
 		if (this.frm.doc.__islocal && this.frm.doc.is_pos) {

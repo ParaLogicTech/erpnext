@@ -148,6 +148,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			"Quotation": "Quotation",
 			"Sales Order": "Sales Order",
 			"Delivery Note": "Delivery Note",
+			"Pick List": "Pick List",
 			"Sales Invoice": "Sales Invoice",
 			"Proforma Invoice": "Proforma Invoice",
 			"Material Request": "Consumables Request",
@@ -214,6 +215,10 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			// Create Buttons
 			if (frappe.model.can_create("Delivery Note")) {
 				me.frm.add_custom_button(__("Delivery Note"), () => me.make_delivery_note(), __("Material"));
+			}
+
+			if (frappe.model.can_create("Pick List")) {
+				me.frm.add_custom_button(__("Pick List"), () => me.make_pick_list(), __("Material"));
 			}
 
 			if (frappe.model.can_create("Material Request")) {
@@ -903,6 +908,23 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			},
 			freeze: 1,
 			callback: function(r) {
+				if (!r.exc) {
+					let doclist = frappe.model.sync(r.message);
+					frappe.set_route("Form", doclist[0].doctype, doclist[0].name);
+				}
+			},
+		});
+	}
+
+	make_pick_list() {
+		this.frm.check_if_unsaved();
+		return frappe.call({
+			method: "erpnext.projects.doctype.project.project_mappers.make_pick_list",
+			args: {
+				"project_name": this.frm.doc.name,
+			},
+			freeze: 1,
+			callback: (r) => {
 				if (!r.exc) {
 					let doclist = frappe.model.sync(r.message);
 					frappe.set_route("Form", doclist[0].doctype, doclist[0].name);
