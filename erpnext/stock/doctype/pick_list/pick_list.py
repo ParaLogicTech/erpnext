@@ -8,7 +8,7 @@ from frappe import _
 from frappe.desk.reportview import get_match_cond
 from frappe.model.document import Document
 from frappe.model.mapper import map_child_doc
-from frappe.utils import cint, floor, flt, today
+from frappe.utils import cint, cstr, floor, flt, today
 
 from erpnext.manufacturing.doctype.work_order.work_order import get_stock_entry_for_work_order
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
@@ -25,11 +25,33 @@ from erpnext.utilities.transaction_base import validate_uom_is_convertible
 class PickList(Document):
 	def validate(self):
 		validate_uom_is_convertible(self, items_table_field="locations")
+		self.validate_sales_orders()
 		self.set_stock_qty()
 		if self.pick_manually:
 			self.validate_picked_stock()
 
 		self.set_title()
+
+	def validate_sales_orders(self):
+		sales_orders = list(dict.fromkeys(d.sales_order for d in self.get("locations") if d.sales_order))
+		if not sales_orders:
+			return
+
+		orders = frappe.get_all("Sales Order", filters={"name": ["in", sales_orders]}, fields=["name", "customer", "project"])
+		for fieldname in ("customer", "project"):
+			label = _(self.meta.get_label(fieldname))
+			orders_by_value = {}
+			for order in orders:
+				orders_by_value.setdefault(cstr(order.get(fieldname)), []).append(order.name)
+
+			if len(orders_by_value) > 1:
+				frappe.throw(_("All Sales Orders on a Pick List must have the same {0}: {1}").format(label, ", ".join(
+					"{0} ({1})".format(frappe.bold(names[0]), value or _("none")) for value, names in orders_by_value.items())))
+
+			value = next(iter(orders_by_value))
+			if value != cstr(self.get(fieldname)):
+				frappe.throw(_("The Sales Orders have {0} {1}, but the Pick List has {2}").format(
+					label, frappe.bold(value or _("none")), frappe.bold(self.get(fieldname) or _("none"))))
 
 	def set_title(self):
 		self.title = get_pick_list_title(self)
@@ -92,6 +114,7 @@ class PickList(Document):
 				.format(frappe.bold(item.item_code), frappe.bold(item.idx)))
 
 	def postprocess_after_mapping(self):
+		self.validate_sales_orders()
 		if not self.pick_manually:
 			self.set_item_locations()
 
@@ -390,6 +413,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 		delivery_note.company = pick_list.company
 		delivery_note.branch = pick_list.branch
 		delivery_note.customer = pick_list.customer
+		delivery_note.project = pick_list.project
 
 	for location in pick_list.locations:
 		if location.sales_order_item or not location.picked_qty:
@@ -434,6 +458,7 @@ def create_stock_entry(pick_list: str):
 		stock_entry.purpose = pick_list.purpose
 		stock_entry.company = pick_list.company
 		stock_entry.branch = pick_list.branch
+		stock_entry.project = pick_list.project
 		stock_entry.set_stock_entry_type()
 		update_stock_entry_items_with_no_reference(pick_list, stock_entry)
 
@@ -458,9 +483,11 @@ def get_pending_work_orders(
 		FROM
 			`tabWork Order`
 		WHERE
-			`status` not in ('Completed', 'Stopped')
-			AND `qty` > `material_transferred_for_manufacturing`
-			AND `docstatus` = 1
+			`docstatus` = 1
+			AND `status` != 'Stopped'
+			AND `skip_transfer` = 0
+			AND ifnull(`transfer_material_against`, '') != 'Job Card'
+			AND `material_transferred_for_manufacturing` < `producible_qty`
 			AND `company` = %(company)s
 			AND `name` like %(txt)s
 			{mcond}

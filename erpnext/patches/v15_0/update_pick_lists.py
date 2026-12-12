@@ -7,6 +7,7 @@ from erpnext.stock.doctype.pick_list.pick_list import get_pick_list_title
 def execute():
 	set_delivery_note_links_from_orders()
 	set_customer_name_and_branch()
+	set_project()
 	set_stock_picked_qty()
 	set_title()
 
@@ -70,6 +71,31 @@ def set_customer_name_and_branch():
 		set p.branch = mr.branch
 		where ifnull(p.branch, '') = '' and ifnull(mr.branch, '') != ''
 	""")
+
+
+def set_project():
+	"""From the source documents, and only where they all have the same one"""
+	frappe.db.sql("""
+		update `tabPick List` p
+		inner join (
+			select i.parent, max(so.project) as project
+			from `tabPick List Item` i
+			inner join `tabSales Order` so on so.name = i.sales_order
+			group by i.parent
+			having count(distinct so.project) = 1 and sum(ifnull(so.project, '') = '') = 0
+		) b on b.parent = p.name
+		set p.project = b.project
+		where ifnull(p.project, '') = ''
+	""")
+
+	for source_doctype, link_field in (("Material Request", "material_request"), ("Work Order", "work_order")):
+		# fieldnames come from this list
+		frappe.db.sql(f"""
+			update `tabPick List` p
+			inner join `tab{source_doctype}` s on s.name = p.`{link_field}`
+			set p.project = s.project
+			where ifnull(p.project, '') = '' and ifnull(s.project, '') != ''
+		""")
 
 
 def set_stock_picked_qty():

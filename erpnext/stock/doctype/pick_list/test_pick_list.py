@@ -24,6 +24,7 @@ from erpnext.stock.doctype.pick_list.pick_list import (
 	create_delivery_note,
 	create_stock_entry,
 	get_item_details,
+	get_pending_work_orders,
 	target_document_exists,
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -372,25 +373,52 @@ class TestPickList(FrappeTestCase):
 			"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today()}],
 		}).submit()
 
-		pick_list = create_pick_list_from_sales_order(so.name)
-		pick_list.customer = None
-		pick_list.insert()
+		# pick lists made before the order check could have no customer
+		pick_list = create_pick_list_from_sales_order(so.name).insert()
+		pick_list.db_set("customer", None)
 		self.assertEqual(create_delivery_note(pick_list.name).customer, "_Test Customer")
 
-	def test_documents_take_the_pick_list_company_and_branch(self):
+	def test_sales_orders_share_the_customer_and_project(self):
+		from erpnext.projects.doctype.project.test_project import create_project
+
+		def make_order(customer="_Test Customer", project=None):
+			return frappe.get_doc({
+				"doctype": "Sales Order",
+				"customer": customer,
+				"company": "_Test Company",
+				"project": project,
+				"items": [{"item_code": PICK_ITEM, "qty": 1, "delivery_date": today()}],
+			}).submit()
+
+		project_order = make_order(project=create_project().name)
+		pick_list = create_pick_list_from_sales_order(project_order.name)
+		self.assertEqual((pick_list.customer, pick_list.project), ("_Test Customer", project_order.project))
+
+		pick_list.project = None
+		self.assertRaisesRegex(frappe.ValidationError, "Sales Orders have Project", pick_list.insert)
+
+		self.assertRaisesRegex(frappe.ValidationError, "must have the same Customer", create_pick_list_from_sales_order,
+			make_order(customer="_Test Customer 1").name, create_pick_list_from_sales_order(project_order.name))
+		self.assertRaisesRegex(frappe.ValidationError, "must have the same Project", create_pick_list_from_sales_order,
+			make_order().name, create_pick_list_from_sales_order(project_order.name))
+
+	def test_documents_take_the_pick_list_company_branch_and_project(self):
+		from erpnext.projects.doctype.project.test_project import create_project
+
 		frappe.defaults.set_user_default("company", "_Test Company 1")
 		self.addCleanup(frappe.defaults.clear_user_default, "company")
 
 		if not frappe.db.exists("Branch", "_Test Branch"):
 			frappe.get_doc({"doctype": "Branch", "branch": "_Test Branch"}).insert()
+		header = {"branch": "_Test Branch", "project": create_project().name}
 
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer", branch="_Test Branch").insert()
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], customer="_Test Customer", **header).insert()
 		dn = create_delivery_note(pick_list.name)
-		self.assertEqual((dn.company, dn.branch), ("_Test Company", "_Test Branch"))
+		self.assertEqual((dn.company, dn.branch, dn.project), ("_Test Company", "_Test Branch", header["project"]))
 
-		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer", branch="_Test Branch").insert()
+		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer", **header).insert()
 		se = create_stock_entry(pick_list.name)
-		self.assertEqual((se["company"], se["branch"]), ("_Test Company", "_Test Branch"))
+		self.assertEqual((se["company"], se["branch"], se["project"]), ("_Test Company", "_Test Branch", header["project"]))
 
 	def test_pick_from_parent_warehouse(self):
 		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse Group-C1 - _TC", qty=3, basic_rate=100)
@@ -613,6 +641,28 @@ class TestPickList(FrappeTestCase):
 			("_Test Item Home Desktop 100", 4, "_Test Warehouse Group-C1 - _TC", "_Test Warehouse 2 - _TC"),
 		])
 		se.insert()
+
+	def test_pending_work_orders_count_the_in_house_qty(self):
+		work_order = make_wo_order_test_record(qty=10)
+
+		def get_pending():
+			return [d[0] for d in get_pending_work_orders("Work Order", work_order.name, "name", 0, 20,
+				{"company": work_order.company}, False)]
+
+		self.assertEqual(get_pending(), [work_order.name])
+
+		# completed within the under-production allowance, with material still to transfer
+		work_order.db_set({"status": "Completed", "material_transferred_for_manufacturing": 9})
+		self.assertEqual(get_pending(), [work_order.name])
+
+		# half is subcontracted and the other half transferred
+		work_order.db_set({"producible_qty": 5, "material_transferred_for_manufacturing": 5})
+		self.assertEqual(get_pending(), [])
+
+		work_order.db_set({"producible_qty": 10})
+		for values in ({"status": "Stopped"}, {"skip_transfer": 1}, {"transfer_material_against": "Job Card"}):
+			work_order.db_set({"status": "In Process", "skip_transfer": 0, "transfer_material_against": "Work Order", **values})
+			self.assertEqual(get_pending(), [], values)
 
 	def test_stock_entry_without_reference(self):
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 2}], purpose="Material Transfer for Manufacture").insert()
