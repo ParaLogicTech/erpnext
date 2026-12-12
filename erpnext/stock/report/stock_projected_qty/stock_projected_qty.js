@@ -97,7 +97,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		if (["projected_qty", "ordered_qty", "planned_qty", "indented_qty"].includes(column.fieldname)) {
+		if (["projected_qty", "ordered_qty", "planned_qty", "indented_qty", "in_transit_qty"].includes(column.fieldname)) {
 			if (flt(value) > 0) {
 				options.css["color"] = "var(--green-700)";
 			} else if (flt(value) < 0 && column.fieldname !== "projected_qty") {

@@ -56,6 +56,7 @@ def repost_stock(item_code, warehouse, allow_zero_rate=False,
 			"indented_qty": get_indented_qty(item_code, warehouse),
 			"ordered_qty": get_ordered_qty(item_code, warehouse),
 			"planned_qty": get_planned_qty(item_code, warehouse),
+			"in_transit_qty": get_in_transit_qty(item_code, warehouse),
 		}
 		if only_bin:
 			qty_dict.update({
@@ -145,20 +146,60 @@ def get_indented_qty(item_code, warehouse):
 	""".format(qty_condition), (item_code, warehouse))
 	inward_qty = flt(inward_qty[0][0]) if inward_qty else 0
 
+	# a transfer request goes out of its source warehouse until it is sent
 	outward_qty = frappe.db.sql("""
 		select sum(mr_item.stock_qty - mr_item.ordered_qty)
 		from `tabMaterial Request Item` mr_item, `tabMaterial Request` mr
-		where mr_item.item_code = %s and mr_item.warehouse = %s
-			and mr.material_request_type = 'Material Issue'
+		where mr_item.item_code = %(item_code)s
+			and (
+				(mr.material_request_type = 'Material Issue' and mr_item.warehouse = %(warehouse)s)
+				or (mr.material_request_type = 'Material Transfer' and mr.from_warehouse = %(warehouse)s)
+			)
 			and mr.status!='Stopped' and mr.docstatus = 1
 			and mr_item.parent=mr.name
 			and ({0})
-	""".format(qty_condition), (item_code, warehouse))
+	""".format(qty_condition), {"item_code": item_code, "warehouse": warehouse})
 	outward_qty = flt(outward_qty[0][0]) if outward_qty else 0
 
 	requested_qty = inward_qty - outward_qty
 
 	return requested_qty
+
+
+def get_in_transit_qty(item_code, warehouse):
+	"""Qty sent with Send to Warehouse and not received yet: incoming at the entry's target warehouse,
+	outgoing at the transit warehouse that holds it"""
+	in_transit_qty = frappe.db.sql("""
+		select sum((sed.qty - sed.transferred_qty) * sed.conversion_factor
+			* (if(se.to_warehouse = %(warehouse)s, 1, 0) - if(sed.t_warehouse = %(warehouse)s, 1, 0)))
+		from `tabStock Entry Detail` sed
+		inner join `tabStock Entry` se on se.name = sed.parent
+		where sed.item_code = %(item_code)s
+			and (se.to_warehouse = %(warehouse)s or sed.t_warehouse = %(warehouse)s)
+			and se.purpose = 'Send to Warehouse' and se.docstatus = 1
+			and ifnull(se.to_warehouse, '') != ''
+			and sed.qty > sed.transferred_qty
+	""", {"item_code": item_code, "warehouse": warehouse})
+
+	return flt(in_transit_qty[0][0]) if in_transit_qty else 0
+
+
+def update_in_transit_qty(stock_entries):
+	"""Recalculates the qty in transit in the Bins of the target and transit warehouses of Send to Warehouse entries"""
+	if not stock_entries:
+		return
+
+	item_warehouses = frappe.db.sql("""
+		select distinct sed.item_code, se.to_warehouse, sed.t_warehouse
+		from `tabStock Entry Detail` sed
+		inner join `tabStock Entry` se on se.name = sed.parent
+		where se.name in %s and ifnull(se.to_warehouse, '') != ''
+	""", [list(stock_entries)])
+
+	for item_code, to_warehouse, transit_warehouse in item_warehouses:
+		for warehouse in {to_warehouse, transit_warehouse}:
+			if warehouse:
+				update_bin_qty(item_code, warehouse, {"in_transit_qty": get_in_transit_qty(item_code, warehouse)})
 
 
 def get_ordered_qty(item_code, warehouse):
