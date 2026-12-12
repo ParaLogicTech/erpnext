@@ -462,7 +462,4 @@ erpnext.patches.v15_0.set_bin_company
 execute:frappe.delete_doc_if_exists("Report", "Item Balance (Simple)")
 execute:frappe.delete_doc_if_exists("Report", "TDS Payable Monthly")
 execute:frappe.delete_doc_if_exists("Report", "TDS Computation Summary")
-erpnext.patches.v15_0.set_delivery_note_links_from_pick_list_orders
-erpnext.patches.v15_0.set_pick_list_customer_name_and_branch
-erpnext.patches.v15_0.set_pick_list_stock_picked_qty
-erpnext.patches.v15_0.set_pick_list_title
+erpnext.patches.v15_0.update_pick_lists
