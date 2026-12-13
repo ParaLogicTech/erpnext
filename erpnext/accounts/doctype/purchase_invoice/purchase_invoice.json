@@ -433,7 +433,8 @@
    "no_copy": 1,
    "options": "Purchase Invoice",
    "print_hide": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "allow_on_submit": 1,
@@ -1886,7 +1887,7 @@
  "idx": 204,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-13 10:29:48.906372",
+ "modified": "2026-12-13 07:29:32.738485",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Purchase Invoice",

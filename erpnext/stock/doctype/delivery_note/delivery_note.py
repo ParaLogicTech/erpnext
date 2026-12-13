@@ -12,6 +12,7 @@ from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, flt
 
 import erpnext
+from erpnext.accounts.general_ledger import process_gl_map
 from erpnext.controllers.selling_controller import SellingController
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
@@ -197,7 +198,6 @@ class DeliveryNote(SellingController):
 		sales_invoices = set()
 		so_row_names_without_packing_slip = set()
 		so_row_names_with_packing_slip = set()
-		so_bundled_item_row_names = set()
 		sales_invoice_row_names = set()
 		delivery_note_row_names = set()
 
@@ -215,10 +215,6 @@ class DeliveryNote(SellingController):
 				sales_invoice_row_names.add(d.sales_invoice_item)
 			if d.delivery_note_item:
 				delivery_note_row_names.add(d.delivery_note_item)
-
-		for d in self.bundled_items:
-			if d.previous_detail_docname:
-				so_bundled_item_row_names.add(d.previous_detail_docname)
 
 		# Update Returned Against Delivery Note
 		if self.is_return and self.return_against:
@@ -250,7 +246,6 @@ class DeliveryNote(SellingController):
 			doc.validate_delivered_qty(from_doctype=self.doctype, row_names=so_row_names_without_packing_slip)
 			doc.validate_delivered_qty(from_doctype=self.doctype, row_names=so_row_names_with_packing_slip,
 				check_packed_qty=True)
-			doc.validate_bundled_item_delivered_qty(from_doctype=self.doctype, row_names=so_bundled_item_row_names)
 			doc.set_billing_status(update=True)
 
 			# Update packed qty for unpacked returns
@@ -659,7 +654,63 @@ class DeliveryNote(SellingController):
 			frappe.throw(_("Installation Note {0} has already been submitted").format(submit_in[0][0]))
 
 	def get_gl_entries(self):
-		return self.get_stock_ledger_gl_entries(use_unbilled_stock_account=True)
+		gl_entries = self.get_stock_ledger_gl_entries(use_unbilled_stock_account=True)
+		if self.is_return:
+			gl_entries += self.get_unbilled_stock_return_difference_gl_entries()
+
+		return gl_entries
+
+	def get_unbilled_stock_return_difference_gl_entries(self):
+		"""A return brings stock back at its own rate, which can differ from the rate it was delivered at (e.g. a bundle's
+		components). The unbilled stock account is cleared at the delivered rate, and the difference goes to the stock
+		adjustment account, as a Purchase Receipt does with its stock value difference"""
+		rows = [d for d in self.get("items") if d.get("unbilled_stock_account") and d.get("delivery_note_item")]
+		if not rows:
+			return []
+
+		delivered_rates = get_delivered_stock_rates([d.delivery_note_item for d in rows])
+
+		# each entry rounded, as the stock entries post it
+		precision = frappe.get_precision("GL Entry", "debit")
+		returned_values = {}
+		for sle in frappe.get_all(
+			"Stock Ledger Entry",
+			filters={"voucher_type": self.doctype, "voucher_no": self.name, "is_cancelled": ["!=", "Yes"]},
+			fields=["voucher_detail_no", "stock_value_difference"],
+		):
+			returned_values[sle.voucher_detail_no] = (flt(returned_values.get(sle.voucher_detail_no))
+				+ flt(sle.stock_value_difference, precision))
+
+		stock_adjustment_account = None
+		gl_entries = []
+		for d in rows:
+			if d.delivery_note_item not in delivered_rates or d.name not in returned_values:
+				continue
+
+			delivered_value = delivered_rates[d.delivery_note_item] * abs(flt(d.stock_qty))
+			difference = flt(returned_values[d.name] - delivered_value, precision)
+			if not difference:
+				continue
+
+			stock_adjustment_account = stock_adjustment_account or self.get_company_default("stock_adjustment_account")
+			gl_entries.append(self.get_gl_dict({
+				"account": d.unbilled_stock_account,
+				"against": stock_adjustment_account,
+				"debit": difference,
+				"cost_center": d.get("cost_center") or self.get("cost_center"),
+				"project": d.get("project") or self.get("project"),
+				"remarks": self.get("remarks") or "Accounting Entry for Stock",
+			}, item=d))
+			gl_entries.append(self.get_gl_dict({
+				"account": stock_adjustment_account,
+				"against": d.unbilled_stock_account,
+				"credit": difference,
+				"cost_center": d.get("cost_center") or self.get("cost_center"),
+				"project": d.get("project") or self.get("project"),
+				"remarks": self.get("remarks") or "Accounting Entry for Stock",
+			}, item=d))
+
+		return process_gl_map(gl_entries)
 
 	def set_unbilled_stock_account(self):
 		if self.is_return:
@@ -707,6 +758,33 @@ class DeliveryNote(SellingController):
 				for d in self.get("items"):
 					if d.sales_order_item and d.sales_order_item in sales_order_items_indirectly_billed:
 						d.unbilled_stock_account = None
+
+
+def get_delivered_stock_rates(delivery_note_items):
+	"""The stock value each Delivery Note row delivered, per unit of its stock qty, so a return or invoice in another UOM
+	clears the same value"""
+	if not delivery_note_items:
+		return {}
+
+	# each entry rounded, as the Delivery Note's stock entries post it
+	precision = frappe.get_precision("GL Entry", "debit")
+	delivered_values = {}
+	for sle in frappe.db.sql("""
+		select voucher_detail_no, stock_value_difference
+		from `tabStock Ledger Entry`
+		where voucher_type = 'Delivery Note' and voucher_detail_no in %s
+	""", [delivery_note_items], as_dict=True):
+		delivered_values[sle.voucher_detail_no] = (flt(delivered_values.get(sle.voucher_detail_no))
+			- flt(sle.stock_value_difference, precision))
+
+	delivered_stock_qtys = dict(frappe.db.sql("""
+		select name, stock_qty
+		from `tabDelivery Note Item`
+		where name in %s
+	""", [delivery_note_items]))
+
+	return {name: value / flt(delivered_stock_qtys[name]) for name, value in delivered_values.items()
+		if flt(delivered_stock_qtys.get(name))}
 
 
 def update_directly_billed_qty_for_dn(delivery_note, delivery_note_item, update_modified=True):

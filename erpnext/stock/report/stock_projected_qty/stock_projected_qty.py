@@ -54,8 +54,12 @@ def execute(filters=None):
 			"warehouse": bin.warehouse,
 			"uom": item.alt_uom or item.stock_uom if filters.qty_field == "Contents Qty" else item.stock_uom,
 			"actual_qty": bin.actual_qty * alt_uom_size,
+			"total_ordered_qty": (flt(bin.ordered_qty) + flt(bin.planned_qty)) * alt_uom_size,
+			"total_reserved_qty": (flt(bin.reserved_qty) + flt(bin.reserved_qty_for_production)
+				+ flt(bin.reserved_qty_for_sub_contract)) * alt_uom_size,
 			"planned_qty": bin.planned_qty * alt_uom_size,
 			"indented_qty": bin.indented_qty * alt_uom_size,
+			"in_transit_qty": bin.in_transit_qty * alt_uom_size,
 			"ordered_qty": bin.ordered_qty * alt_uom_size,
 			"reserved_qty": bin.reserved_qty * alt_uom_size,
 			"reserved_qty_for_production": bin.reserved_qty_for_production * alt_uom_size,
@@ -128,10 +132,14 @@ def get_columns(filters, show_item_name=True):
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 50},
 		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Projected Qty"), "fieldname": "projected_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
+		# totals first, then what they are made of
+		{"label": _("Ordered Qty"), "fieldname": "total_ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
+		{"label": _("Reserved Qty"), "fieldname": "total_reserved_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
+		{"label": _("Requested Qty"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 100, "convertible": "qty"},
+		{"label": _("In Transit"), "fieldname": "in_transit_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Ordered (PO)"), "fieldname": "ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
-		{"label": _("Reserved (SO)"), "fieldname": "reserved_qty", "fieldtype": "Float", "width": 95, "convertible": "qty"},
 		{"label": _("Planned (WO)"), "fieldname": "planned_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
-		{"label": _("Requested (MREQ)"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 120, "convertible": "qty"},
+		{"label": _("Reserved (SO)"), "fieldname": "reserved_qty", "fieldtype": "Float", "width": 95, "convertible": "qty"},
 		{"label": _("Reserved (WO)"), "fieldname": "reserved_qty_for_production", "fieldtype": "Float",
 			"width": 100, "convertible": "qty"},
 		{"label": _("Reserved (Subcontracting)"), "fieldname": "reserved_qty_for_sub_contract", "fieldtype": "Float",
@@ -175,7 +183,7 @@ def get_bin_list(filters, items):
 		select item_code, warehouse,
 			actual_qty, projected_qty,
 			ordered_qty, reserved_qty,
-			planned_qty, indented_qty,
+			planned_qty, indented_qty, in_transit_qty,
 			reserved_qty_for_production,
 			reserved_qty_for_sub_contract
 		from tabBin

@@ -808,7 +808,8 @@
    "label": "Transfer Status",
    "no_copy": 1,
    "options": "Not Applicable\nIn Transit\nTransferred",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "grid_page_length": 500,
@@ -816,7 +817,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-11 23:14:51.096340",
+ "modified": "2026-12-13 02:51:45.426357",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry",

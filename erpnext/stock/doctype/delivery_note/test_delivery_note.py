@@ -28,7 +28,7 @@ from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import
 )
 from erpnext.stock.doctype.warehouse.test_warehouse import get_warehouse
 from erpnext.stock.stock_ledger import get_previous_sle
-from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
+from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
 
 class TestDeliveryNote(FrappeTestCase):
@@ -267,12 +267,14 @@ class TestDeliveryNote(FrappeTestCase):
 		actual_qty = get_qty_after_transaction(warehouse="Stores - TCP1")
 		self.assertEqual(actual_qty, 25)
 
-		# return 2 of the 5 bundles: a return's bundled item qty isn't calculated from the bundle, Make Return copies it
+		# return 2 of the 5 bundles: the components follow the bundle qty
 		dn1 = make_sales_return(dn.name)
 		dn1.items[0].qty = -2
-		for d in dn1.bundled_items:
-			d.qty = flt(d.qty * 2 / 5)
 		dn1.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn1.bundled_items], [
+			("_Test Item", -10),
+			("_Test Item Home Desktop 100", -4),
+		])
 		dn1.submit()
 
 		# qty after return
@@ -676,7 +678,7 @@ class TestDeliveryNote(FrappeTestCase):
 class TestDeliveryNoteForkCode(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_delivery_note_fork_code")
-		self.addCleanup(frappe.db.rollback, save_point="before_test_delivery_note_fork_code")
+		self.addCleanup(rollback_to_savepoint, "before_test_delivery_note_fork_code")
 		self.addCleanup(frappe.clear_document_cache, "Selling Settings", "Selling Settings")
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=20, basic_rate=100)
 
@@ -809,6 +811,267 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.update_status("Closed")
 		self.assertEqual(frappe.db.get_value("Delivery Note", dn.name, "status"), "Closed")
 
+	def test_bundle_components_follow_the_order_qty_per_bundle(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
+
+		# the item and its qty are entered on the order: 2 per bundle
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 1
+		dn.insert()
+		self.assertEqual([(d.item_code, d.qty, d.allow_edit_qty) for d in dn.bundled_items], [("_Test Item", 2, 0)])
+		dn.submit()
+
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.bundled_items[0].delivered_qty), (1, 2))
+
+		dn_return = make_sales_return(dn.name)
+		dn_return.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn_return.bundled_items], [("_Test Item", -2)])
+
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 0.5
+		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)
+
+	def set_unbilled_stock_account(self):
+		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
+		if not account:
+			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
+				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
+		frappe.db.set_value("Company", "_Test Company", {"stock_delivered_but_not_billed": account, "enable_perpetual_inventory": 1})
+		frappe.clear_document_cache("Company", "_Test Company")
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+		return account
+
+	def test_return_clears_unbilled_stock_at_the_delivered_rate(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
+		component = make_item("_Test Unbilled Return Part", {"is_stock_item": 1, "valuation_method": "FIFO"}).name
+		bundle_item = make_item("_Test Unbilled Return Kit", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [component], qty=2)
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=10)
+
+		so = make_sales_order(item_code=bundle_item, qty=2)
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		# stock comes in at another rate: the components come back at the warehouse's rate, not the delivered one
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=10, basic_rate=50)
+		si = make_sales_invoice(dn.name)
+		si.items[0].qty = 1
+		si.insert()
+		si.submit()
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.submit()
+
+		# the unbilled stock account is cleared at the delivered rate, the difference goes to the stock adjustment account
+		self.assertEqual(get_gl_balances(dn_return.name), {
+			"Stock In Hand - _TC": 100,
+			account: -20,
+			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): -80,
+		})
+		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
+
+	def test_plain_item_return_posts_no_stock_adjustment(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
+		item_code = make_item("_Test Unbilled Return Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+			"stock_uom": "_Test UOM",
+			"uom_conversion_graph": [{"from_qty": 10, "from_uom": "_Test UOM", "to_qty": 1, "to_uom": "_Test UOM 1"}],
+		}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=10)
+		dn = create_delivery_note(item_code=item_code, qty=1, do_not_save=True)
+		dn.items[0].update({"uom": "_Test UOM 1", "conversion_factor": 10})
+		dn.insert()
+		dn.submit()
+
+		# the item comes back at the rate it was delivered at, not the warehouse's current rate, and in its stock UOM,
+		# so nothing is left over
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=50)
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].update({"uom": "_Test UOM", "conversion_factor": 1, "qty": -1})
+		dn_return.submit()
+		self.assertEqual(get_gl_balances(dn_return.name), {"Stock In Hand - _TC": 10, account: -10})
+
+	def test_return_follows_a_repost_of_the_delivery(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
+		component = make_item("_Test Unbilled Repost Part", {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+		bundle_item = make_item("_Test Unbilled Repost Kit", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [component], qty=2)
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=10,
+			posting_date=add_days(nowdate(), -3))
+
+		dn = create_delivery_note(item_code=bundle_item, qty=1)
+		dn_return = make_sales_return(dn.name)
+		dn_return.submit()
+		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, dn_return.name)), 0)
+
+		# a backdated receipt revalues the delivery, but not the bundle's return, which came back at the rate of its day
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=40,
+			posting_date=add_days(nowdate(), -1))
+		self.assertEqual(get_gl_balances(dn.name)[account], 50)
+		self.assertEqual(get_gl_balances(dn_return.name), {
+			"Stock In Hand - _TC": 20,
+			account: -50,
+			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): 30,
+		})
+
+	def test_partial_bundle_return(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		# 1 of the 2 bundles comes back and is delivered again
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.reopen_order = 1
+		dn_return.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in dn_return.bundled_items], [("_Test Item", -2)])
+		dn_return.submit()
+
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.bundled_items[0].delivered_qty), (1, 2))
+		dn2 = make_delivery_note(so.name)
+		self.assertEqual([(d.item_code, d.qty) for d in dn2.items], [(bundle_item, 1)])
+		self.assertEqual([d.qty for d in dn2.bundled_items], [2])
+
+		# the other one comes back without reopening the order
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.reopen_order = 0
+		dn_return.insert()
+		self.assertEqual([d.qty for d in dn_return.bundled_items], [-2])
+		dn_return.submit()
+
+		# both returns count as returned, as for any row
+		so.reload()
+		self.assertEqual((so.items[0].delivered_qty, so.items[0].total_returned_qty), (1, 2))
+		dn.reload()
+		self.assertEqual(dn.items[0].returned_qty, 2)
+
+	def test_return_of_two_rows_of_a_bundle(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=2, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+
+		# the 2 bundles in a row each, the second one's components from another warehouse
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 1
+		dn.append("items", dn.items[0].as_dict(no_default_fields=True))
+		dn.insert()
+		dn.bundled_items[1].warehouse = "_Test Warehouse 1 - _TC"
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [
+			(2, "_Test Warehouse - _TC"),
+			(2, "_Test Warehouse 1 - _TC"),
+		])
+		dn.submit()
+
+		# each row's components come back to its own warehouse
+		dn_return = make_sales_return(dn.name)
+		dn_return.insert()
+		self.assertEqual([(d.parent_detail_docname, d.qty, d.warehouse) for d in dn_return.bundled_items], [
+			(dn_return.items[0].name, -2, "_Test Warehouse - _TC"),
+			(dn_return.items[1].name, -2, "_Test Warehouse 1 - _TC"),
+		])
+
+		# Duplicate (which drops no copy fields) keeps each row's components too
+		duplicate = frappe.copy_doc(dn, ignore_no_copy=False)
+		duplicate.docstatus = 0
+		duplicate.insert()
+		self.assertEqual([d.warehouse for d in duplicate.bundled_items], ["_Test Warehouse - _TC", "_Test Warehouse 1 - _TC"])
+
+	def test_amend_keeps_bundle_component_warehouse(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=4, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.bundled_items[0].warehouse = "_Test Warehouse 1 - _TC"
+		dn.save()
+		dn.submit()
+		dn.cancel()
+
+		# like the form's Amend, which keeps no copy fields
+		amended = frappe.copy_doc(dn)
+		amended.update({"amended_from": dn.name, "docstatus": 0})
+		amended.insert()
+		self.assertEqual([(d.qty, d.warehouse) for d in amended.bundled_items], [(4, "_Test Warehouse 1 - _TC")])
+
+	def test_split_component_rows_follow_the_bundle_qty(self):
+		dn = make_split_bundle_delivery()
+
+		# fewer bundles: the first row covers them, the second is dropped
+		dn.items[0].qty = 1
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [(2, "_Test Warehouse 1 - _TC")])
+
+		dn.items[0].qty = 2
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [(4, "_Test Warehouse 1 - _TC")])
+
+	def test_amend_keeps_split_component_rows(self):
+		dn = make_split_bundle_delivery()
+		dn.submit()
+		dn.cancel()
+
+		amended = frappe.copy_doc(dn)
+		amended.update({"amended_from": dn.name, "docstatus": 0})
+		amended.insert()
+		self.assertEqual([(d.qty, d.warehouse) for d in amended.bundled_items], [
+			(3, "_Test Warehouse 1 - _TC"),
+			(1, "_Test Warehouse - _TC"),
+		])
+
+	def test_duplicate_keeps_split_component_rows(self):
+		for fixed_qty in (False, True):
+			duplicate = frappe.copy_doc(make_split_bundle_delivery(fixed_qty=fixed_qty), ignore_no_copy=False)
+			duplicate.insert()
+			# saved again, without the order components that tied the split rows together
+			duplicate.save()
+			self.assertEqual([(d.qty, d.warehouse) for d in duplicate.bundled_items], [
+				(3, "_Test Warehouse 1 - _TC"),
+				(1, "_Test Warehouse - _TC"),
+			])
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()
@@ -819,6 +1082,62 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 
 		dn.set_company_address_doc_before_print()
 		self.assertTrue(hasattr(dn, "company_address_doc"))
+
+
+def get_gl_balances(voucher_no):
+	balances = {}
+	for d in frappe.get_all("GL Entry", filters={"voucher_no": voucher_no}, fields=["account", "debit", "credit"]):
+		balances[d.account] = flt(balances.get(d.account)) + flt(d.debit) - flt(d.credit)
+
+	return {account: flt(balance, 2) for account, balance in balances.items() if flt(balance, 2)}
+
+
+def make_bundle_with_qty_on_order():
+	"""A bundle whose item and qty are entered on the order, in a UOM that allows fractions so the whole bundle check
+	is what stops them"""
+	from erpnext.stock.doctype.item.test_item import make_item
+
+	bundle_item = "_Test Bundle Qty On Order"
+	make_item(bundle_item, {"is_stock_item": 0, "stock_uom": "_Test UOM 1"})
+	if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
+		frappe.get_doc({
+			"doctype": "Product Bundle",
+			"new_item_code": bundle_item,
+			"items": [{"type": "Item Group", "item_group": "_Test Item Group", "qty": 0}],
+		}).insert()
+
+	return bundle_item
+
+
+def make_split_bundle_delivery(fixed_qty=False):
+	"""A draft delivery of 2 bundles of 2 _Test Item each, split into 3 from _Test Warehouse 1 and 1 from _Test Warehouse,
+	as a Pick List splits a component picked from 2 warehouses. The qty per bundle is entered on the order, or with
+	fixed_qty, set by the Product Bundle"""
+	from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+	from erpnext.stock.doctype.item.test_item import make_item
+
+	if fixed_qty:
+		bundle_item = make_item("_Test Bundle Fixed Qty", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, ["_Test Item"], qty=2)
+	else:
+		bundle_item = make_bundle_with_qty_on_order()
+
+	make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=3, basic_rate=100)
+	make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100)
+
+	so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+	if not fixed_qty:
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+	so.submit()
+
+	dn = make_delivery_note(so.name)
+	dn.insert()
+	row = dn.bundled_items[0]
+	row.update({"qty": 3, "warehouse": "_Test Warehouse 1 - _TC"})
+	dn.append("bundled_items", row.as_dict(no_default_fields=True)).update({"qty": 1, "warehouse": "_Test Warehouse - _TC"})
+	dn.save()
+	return dn
 
 
 def create_delivery_note(**args):

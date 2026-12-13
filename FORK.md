@@ -68,6 +68,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Cost dependency chain** (stock ledger dependencies): the cost of manufactured, repacked and packed goods is
   worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
 - Customer-provided materials and consumed-materials tracking on Stock Entry.
+- Projected qty follows transfers between warehouses: a transfer request is outgoing at its source warehouse, and
+  stock sent with Send to Warehouse counts at its target until received (Bin In Transit Qty, negative in the transit
+  warehouse), so totals across warehouses don't count it twice.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
