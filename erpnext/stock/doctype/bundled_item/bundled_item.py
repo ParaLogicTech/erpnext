@@ -60,6 +60,11 @@ def merge_split_bundled_items(bundled_items):
 
 def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None):
 	source_row_names = get_source_row_names(doc, parent_row)
+	other_source_row_names = set()
+	if doc.is_new():
+		for d in doc.get("items"):
+			if d is not parent_row and d.item_code == parent_row.item_code:
+				other_source_row_names |= get_source_row_names(doc, d)
 
 	child_rows = []
 	for d in doc.get("bundled_items"):
@@ -72,7 +77,7 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 			if d.flags.is_updated:
 				continue
 			# mapped from another document: the component of another row of the same bundle
-			if d.parent_detail_docname and d.parent_detail_docname not in source_row_names:
+			if d.parent_detail_docname in other_source_row_names - source_row_names:
 				continue
 		else:
 			if d.parent_detail_docname != parent_row.name:
@@ -81,7 +86,7 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 		# a component of an order can be split into a row for each warehouse it's delivered from
 		is_split = bool(previous_detail_docname and d.previous_detail_docname == previous_detail_docname
 			and d.parent_detail_docname)
-		if child_rows and not is_split:
+		if child_rows and not (is_split and d.parent_detail_docname == child_rows[0].parent_detail_docname):
 			continue
 
 		child_rows.append(d)

@@ -912,6 +912,28 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 			(dn_return.items[1].name, -2, "_Test Warehouse 1 - _TC"),
 		])
 
+	def test_amend_keeps_bundle_component_warehouse(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=4, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.bundled_items[0].warehouse = "_Test Warehouse 1 - _TC"
+		dn.save()
+		dn.submit()
+		dn.cancel()
+
+		# like the form's Amend, which keeps no copy fields
+		amended = frappe.copy_doc(dn)
+		amended.update({"amended_from": dn.name, "docstatus": 0})
+		amended.insert()
+		self.assertEqual([(d.qty, d.warehouse) for d in amended.bundled_items], [(4, "_Test Warehouse 1 - _TC")])
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()

@@ -869,8 +869,8 @@ class TestPickList(FrappeTestCase):
 		pick_list.pick_manually = 1
 		pick_list.set("locations", [])
 		for item_code, picked_qty, warehouse, product_bundle_item in (
-			(BUNDLE_PART, 1, WAREHOUSE, part_row),
 			(BUNDLE_PART, 3, WAREHOUSE_1, part_row),
+			(BUNDLE_PART, 1, WAREHOUSE, part_row),
 			(BUNDLE_FLUID, 3, WAREHOUSE, fluid_row),
 		):
 			pick_list.append("locations", {
@@ -893,8 +893,8 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual([(d.item_code, d.qty) for d in dn.items], [(BUNDLE_ITEM, 2)])
 		dn.insert()
 		self.assertEqual([(d.item_code, d.qty, d.warehouse, d.previous_detail_docname) for d in dn.bundled_items[:3]], [
-			(BUNDLE_PART, 1, WAREHOUSE, part_row),
 			(BUNDLE_PART, 3, WAREHOUSE_1, part_row),
+			(BUNDLE_PART, 1, WAREHOUSE, part_row),
 			(BUNDLE_FLUID, 3, WAREHOUSE, fluid_row),
 		])
 		dn.submit()
@@ -904,19 +904,18 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual([d.delivered_qty for d in so.bundled_items], [4, 3, 2])
 		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [0, 0])
 
-		# returning 1 bundle takes the parts back row by row
+		# returning 1 bundle takes the parts back row by row: the first row covers it, the second is dropped
 		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 
 		dn_return = make_sales_return(dn.name)
 		dn_return.items[0].qty = -1
 		dn_return.insert()
-		self.assertEqual([(d.item_code, d.qty, d.warehouse) for d in dn_return.bundled_items[:3]], [
-			(BUNDLE_PART, -1, WAREHOUSE),
-			(BUNDLE_PART, -1, WAREHOUSE_1),
+		self.assertEqual([(d.item_code, d.qty, d.warehouse) for d in dn_return.bundled_items[:2]], [
+			(BUNDLE_PART, -2, WAREHOUSE_1),
 			(BUNDLE_FLUID, -1.5, WAREHOUSE),
 		])
 		dn_return.submit()
-		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [1, 1])
+		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [0, 2])
 
 	def test_get_item_details(self):
 		self.assertEqual(get_item_details(BOX_ITEM).uom, "_Test UOM")
