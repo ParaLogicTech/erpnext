@@ -185,22 +185,10 @@ def get_in_transit_qty(item_code, warehouse):
 	return flt(in_transit_qty[0][0]) if in_transit_qty else 0
 
 
-def update_in_transit_qty(stock_entries):
-	"""Recalculates the qty in transit in the Bins of the target and transit warehouses of Send to Warehouse entries"""
-	if not stock_entries:
-		return
-
-	item_warehouses = frappe.db.sql("""
-		select distinct sed.item_code, se.to_warehouse, sed.t_warehouse
-		from `tabStock Entry Detail` sed
-		inner join `tabStock Entry` se on se.name = sed.parent
-		where se.name in %s and ifnull(se.to_warehouse, '') != ''
-	""", [list(stock_entries)])
-
-	for item_code, to_warehouse, transit_warehouse in item_warehouses:
-		for warehouse in {to_warehouse, transit_warehouse}:
-			if warehouse:
-				update_bin_qty(item_code, warehouse, {"in_transit_qty": get_in_transit_qty(item_code, warehouse)})
+def update_bin_in_transit_qty(item_warehouses):
+	"""Recalculates the qty in transit in the Bins of the given (item_code, warehouse) pairs"""
+	for item_code, warehouse in item_warehouses:
+		update_bin_qty(item_code, warehouse, {"in_transit_qty": get_in_transit_qty(item_code, warehouse)})
 
 
 def get_ordered_qty(item_code, warehouse):
