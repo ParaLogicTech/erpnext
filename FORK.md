@@ -135,7 +135,7 @@ Inspired by SAP's handling units.
 The main DocTypes this fork adds (child tables left out):
 
 - **Accounts**: Proforma Invoice, Expense Entry, Letter of Credit, Bank Deposit Tool, Transaction Type, Discount
-  Rule, Account Group (the financial statement designer), Account Type and Subtype, Payment Card Type.
+  Rule, Account Group (the financial statement designer), Account Type, Payment Card Type.
 - **Selling**: Sales Commission Category, Insurance Surveyor and Insurance Surveyor Company.
 - **Stock**: Package Type, Bulk Price Update, Price List Settings; packages, packaging materials and unpacking on
   Packing Slip.
