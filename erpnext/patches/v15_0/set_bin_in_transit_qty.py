@@ -9,7 +9,7 @@ def execute():
 		select distinct se.name
 		from `tabStock Entry` se
 		inner join `tabStock Entry Detail` sed on sed.parent = se.name
-		where se.purpose = 'Send to Warehouse' and se.docstatus = 1
+		where se.purpose = 'Send to Warehouse' and se.docstatus = 1 and se.transfer_status = 'In Transit'
 			and ifnull(se.to_warehouse, '') != '' and sed.qty > sed.transferred_qty
 	"""))
 

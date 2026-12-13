@@ -169,6 +169,7 @@ def get_indented_qty(item_code, warehouse):
 def get_in_transit_qty(item_code, warehouse):
 	"""Qty sent with Send to Warehouse and not received yet: incoming at the entry's target warehouse,
 	outgoing at the transit warehouse that holds it"""
+	# transfer_status is indexed, so the query reads only the sends still in transit, not the item's whole history
 	in_transit_qty = frappe.db.sql("""
 		select sum((sed.qty - sed.transferred_qty) * sed.conversion_factor
 			* (if(se.to_warehouse = %(warehouse)s, 1, 0) - if(sed.t_warehouse = %(warehouse)s, 1, 0)))
@@ -176,7 +177,7 @@ def get_in_transit_qty(item_code, warehouse):
 		inner join `tabStock Entry` se on se.name = sed.parent
 		where sed.item_code = %(item_code)s
 			and (se.to_warehouse = %(warehouse)s or sed.t_warehouse = %(warehouse)s)
-			and se.purpose = 'Send to Warehouse' and se.docstatus = 1
+			and se.purpose = 'Send to Warehouse' and se.docstatus = 1 and se.transfer_status = 'In Transit'
 			and ifnull(se.to_warehouse, '') != ''
 			and sed.qty > sed.transferred_qty
 	""", {"item_code": item_code, "warehouse": warehouse})
