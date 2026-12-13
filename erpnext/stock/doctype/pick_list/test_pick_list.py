@@ -844,7 +844,9 @@ class TestPickList(FrappeTestCase):
 			{"item_code": PICK_ITEM, "qty": 1, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()},
 		])
 
+		# the components, picked or not, are where the bundle is on the order
 		pick_list = create_pick_list_from_sales_order(so.name)
+		self.assertEqual([d.item_code for d in pick_list.locations], [BUNDLE_PART, BUNDLE_FLUID, BUNDLE_FLUID, PICK_ITEM])
 		pick_list.insert()
 		pick_list.submit()
 

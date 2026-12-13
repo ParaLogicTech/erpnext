@@ -1284,16 +1284,6 @@ def get_unpacked_qty_to_deliver(so_item):
 	return min(undelivered_qty, unpacked_qty)
 
 
-def get_bundled_item_qty_to_pick(bundled_item, bundle_row):
-	"""A component's qty for the whole bundles left to deliver"""
-	if not flt(bundle_row.stock_qty):
-		return 0
-
-	qty_per_bundle = flt(bundled_item.qty) / flt(bundle_row.stock_qty)
-	bundles_to_deliver = get_unpacked_qty_to_deliver(bundle_row) * (flt(bundle_row.conversion_factor) or 1)
-	return flt(qty_per_bundle * bundles_to_deliver, 6)
-
-
 def postprocess_delivery_note(source, target, set_warehouse=None, skip_item_mapping=False):
 	target.ignore_pricing_rule = 1
 
@@ -1954,6 +1944,20 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 		target.conversion_factor = 1
 		target.item_group = frappe.get_cached_value("Item", source.item_code, "item_group")
 
+	def sort_locations(source, target):
+		# the mapper adds the components after the order's other rows: put them where their bundle is
+		row_order = {d.name: (d.idx, 0) for d in source.items}
+		row_order.update({d.name: (row_order.get(d.parent_detail_docname, (0, 0))[0], d.idx) for d in source.bundled_items})
+
+		positions = [i for i, d in enumerate(target.locations) if d.sales_order == source.name]
+		rows = sorted(
+			[target.locations[i] for i in positions],
+			key=lambda d: row_order.get(d.product_bundle_item or d.sales_order_item, (0, 0)),
+		)
+		for i, row in zip(positions, rows, strict=True):
+			target.locations[i] = row
+			row.idx = i + 1
+
 	doc = get_mapped_doc("Sales Order", source_name, {
 		"Sales Order": {
 			"doctype": "Pick List",
@@ -1980,7 +1984,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 			"postprocess": update_bundled_item,
 			"condition": bundled_item_condition,
 		},
-	}, target_doc)
+	}, target_doc, sort_locations)
 
 	doc.purpose = "Delivery"
 
@@ -1988,3 +1992,13 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 		doc.run_method("postprocess_after_mapping")
 
 	return doc
+
+
+def get_bundled_item_qty_to_pick(bundled_item, bundle_row):
+	"""A component's qty for the whole bundles left to deliver"""
+	if not flt(bundle_row.stock_qty):
+		return 0
+
+	qty_per_bundle = flt(bundled_item.qty) / flt(bundle_row.stock_qty)
+	bundles_to_deliver = get_unpacked_qty_to_deliver(bundle_row) * (flt(bundle_row.conversion_factor) or 1)
+	return flt(qty_per_bundle * bundles_to_deliver, 6)
