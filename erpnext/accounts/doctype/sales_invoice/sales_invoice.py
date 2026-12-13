@@ -1572,7 +1572,7 @@ class SalesInvoice(SellingController):
 		for item in self.get("items"):
 			item.unbilled_stock_value = 0
 			if item.get("unbilled_stock_account") and delivered_rates.get(item.delivery_note_item):
-				item.unbilled_stock_value = flt(delivered_rates[item.delivery_note_item] * flt(item.qty), 9)
+				item.unbilled_stock_value = flt(delivered_rates[item.delivery_note_item] * flt(item.stock_qty), 9)
 
 		if update:
 			for item in self.get("items"):

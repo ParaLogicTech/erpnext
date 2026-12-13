@@ -885,6 +885,30 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		})
 		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
 
+	def test_plain_item_return_posts_no_stock_adjustment(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
+		item_code = make_item("_Test Unbilled Return Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+			"stock_uom": "_Test UOM",
+			"uom_conversion_graph": [{"from_qty": 10, "from_uom": "_Test UOM", "to_qty": 1, "to_uom": "_Test UOM 1"}],
+		}).name
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=10)
+		dn = create_delivery_note(item_code=item_code, qty=1, do_not_save=True)
+		dn.items[0].update({"uom": "_Test UOM 1", "conversion_factor": 10})
+		dn.insert()
+		dn.submit()
+
+		# the item comes back at the rate it was delivered at, not the warehouse's current rate, and in its stock UOM,
+		# so nothing is left over
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=50)
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].update({"uom": "_Test UOM", "conversion_factor": 1, "qty": -1})
+		dn_return.submit()
+		self.assertEqual(get_gl_balances(dn_return.name), {"Stock In Hand - _TC": 10, account: -10})
+
 	def test_return_follows_a_repost_of_the_delivery(self):
 		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
 		from erpnext.stock.doctype.item.test_item import make_item

@@ -670,20 +670,24 @@ class DeliveryNote(SellingController):
 
 		delivered_rates = get_delivered_stock_rates([d.delivery_note_item for d in rows])
 
-		returned_values = {}
-		for sle in frappe.get_all("Stock Ledger Entry",
-				filters={"voucher_type": self.doctype, "voucher_no": self.name, "is_cancelled": ["!=", "Yes"]},
-				fields=["voucher_detail_no", "stock_value_difference"]):
-			returned_values[sle.voucher_detail_no] = flt(returned_values.get(sle.voucher_detail_no)) + flt(sle.stock_value_difference)
-
+		# each entry rounded, as the stock entries post it
 		precision = frappe.get_precision("GL Entry", "debit")
+		returned_values = {}
+		for sle in frappe.get_all(
+			"Stock Ledger Entry",
+			filters={"voucher_type": self.doctype, "voucher_no": self.name, "is_cancelled": ["!=", "Yes"]},
+			fields=["voucher_detail_no", "stock_value_difference"],
+		):
+			returned_values[sle.voucher_detail_no] = (flt(returned_values.get(sle.voucher_detail_no))
+				+ flt(sle.stock_value_difference, precision))
+
 		stock_adjustment_account = None
 		gl_entries = []
 		for d in rows:
 			if d.delivery_note_item not in delivered_rates or d.name not in returned_values:
 				continue
 
-			delivered_value = delivered_rates[d.delivery_note_item] * abs(flt(d.qty))
+			delivered_value = delivered_rates[d.delivery_note_item] * abs(flt(d.stock_qty))
 			difference = flt(returned_values[d.name] - delivered_value, precision)
 			if not difference:
 				continue
@@ -757,26 +761,30 @@ class DeliveryNote(SellingController):
 
 
 def get_delivered_stock_rates(delivery_note_items):
-	"""The stock value each Delivery Note row delivered, per unit of its qty"""
+	"""The stock value each Delivery Note row delivered, per unit of its stock qty, so a return or invoice in another UOM
+	clears the same value"""
 	if not delivery_note_items:
 		return {}
 
+	# each entry rounded, as the Delivery Note's stock entries post it
+	precision = frappe.get_precision("GL Entry", "debit")
 	delivered_values = {}
 	for sle in frappe.db.sql("""
 		select voucher_detail_no, stock_value_difference
 		from `tabStock Ledger Entry`
 		where voucher_type = 'Delivery Note' and voucher_detail_no in %s
 	""", [delivery_note_items], as_dict=True):
-		delivered_values[sle.voucher_detail_no] = flt(delivered_values.get(sle.voucher_detail_no)) - flt(sle.stock_value_difference)
+		delivered_values[sle.voucher_detail_no] = (flt(delivered_values.get(sle.voucher_detail_no))
+			- flt(sle.stock_value_difference, precision))
 
-	delivered_qtys = dict(frappe.db.sql("""
-		select name, qty
+	delivered_stock_qtys = dict(frappe.db.sql("""
+		select name, stock_qty
 		from `tabDelivery Note Item`
 		where name in %s
 	""", [delivery_note_items]))
 
-	return {name: value / flt(delivered_qtys[name]) for name, value in delivered_values.items()
-		if flt(delivered_qtys.get(name))}
+	return {name: value / flt(delivered_stock_qtys[name]) for name, value in delivered_values.items()
+		if flt(delivered_stock_qtys.get(name))}
 
 
 def update_directly_billed_qty_for_dn(delivery_note, delivery_note_item, update_modified=True):
