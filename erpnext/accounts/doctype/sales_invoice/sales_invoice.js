@@ -608,7 +608,6 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 	}
 
 	set_dynamic_labels() {
-		this.hide_fields(this.frm.doc);
 		this.set_write_off_read_only();
 		this.set_project_read_only();
 		super.set_dynamic_labels();
@@ -834,19 +833,7 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		this.frm.refresh_field("base_paid_amount");
 	}
 
-	hide_fields(doc, refresh) {
-		// India related fields
-		var hidden = cint(frappe.boot.sysdefaults.country != "India");
-		this.frm.set_df_property("c_form_applicable", "hidden", hidden);
-		this.frm.set_df_property("c_form_no", "hidden", hidden);
-
-		if (refresh) {
-			this.frm.refresh_fields();
-		}
-	}
-
 	update_stock(doc, dt, dn) {
-		this.hide_fields(doc, true);
 		this.frm.fields_dict.items.grid.toggle_reqd("item_code", doc.update_stock ? true : false);
 		this.show_hide_select_batch_button();
 	}

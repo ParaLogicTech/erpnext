@@ -198,10 +198,6 @@ def get_party_details(
 		set_previous_outstanding_balance(party_details, billing_party_doc, posting_date, account, company, doctype)
 		set_goodwill_invoicing_details(party_details, billing_party_doc, company)
 
-	# supplier tax withholding category
-	if party_type == "Supplier" and party_doc:
-		party_details["supplier_tds"] = party_doc.get("tax_withholding_category")
-
 	frappe.utils.call_hook_method(
 		"get_party_details",
 		party_details=party_details,

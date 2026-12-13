@@ -35,7 +35,6 @@ erpnext.utils.get_party_details = function(frm, args, callback) {
 		args: args,
 		callback: (r) => {
 			if (r.message) {
-				frm.supplier_tds = r.message.supplier_tds;
 				frm.updating_party_details = true;
 				return frappe.run_serially([
 					() => frm.set_value(r.message),

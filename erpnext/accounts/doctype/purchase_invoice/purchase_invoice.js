@@ -393,25 +393,8 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 			},
 			() => {
 				this.apply_pricing_rule();
-				this.frm.doc.apply_tds = this.frm.supplier_tds ? 1 : 0;
-				this.frm.doc.tax_withholding_category = this.frm.supplier_tds;
-				this.frm.set_df_property("apply_tds", "read_only", this.frm.supplier_tds ? 0 : 1);
-				this.frm.set_df_property("apply_tds", "hidden", this.frm.supplier_tds ? 0 : 1);
-				this.frm.set_df_property("tax_withholding_category", "hidden", this.frm.supplier_tds ? 0 : 1);
 			},
 		);
-	}
-
-	apply_tds() {
-		var me = this;
-
-		if (!me.frm.doc.apply_tds) {
-			me.frm.set_value("tax_withholding_category", "");
-			me.frm.set_df_property("tax_withholding_category", "hidden", 1);
-		} else {
-			me.frm.set_value("tax_withholding_category", me.frm.supplier_tds);
-			me.frm.set_df_property("tax_withholding_category", "hidden", 0);
-		}
 	}
 
 	make_inter_company_invoice(frm) {
@@ -529,18 +512,6 @@ frappe.ui.form.on("Purchase Invoice", {
 				},
 			};
 		});
-	},
-
-	onload: function(frm) {
-		if (frm.doc.__onload) {
-			if (frm.doc.supplier) {
-				frm.doc.apply_tds = frm.doc.__onload.supplier_tds ? 1 : 0;
-			}
-			if (!frm.doc.__onload.supplier_tds) {
-				frm.set_df_property("apply_tds", "read_only", 1);
-				frm.set_df_property("apply_tds", "hidden", 1);
-			}
-		}
 	},
 
 	is_subcontracted: function(frm) {

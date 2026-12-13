@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.financial_ratios.financial_ratios import execute as execute_ratios
@@ -250,7 +251,8 @@ class TestSummarizedFinancialStatements(FrappeTestCase):
 		self.assertEqual((opening[capital], closing[capital]), (10000, 11500))
 		# The profit goes to the last line, as no line holds the P&L accounts
 		self.assertEqual((rows["Profit"][capital], rows["Profit"].test_sfs_reserves), (0, 1300))
-		self.assertEqual(closing.test_sfs_reserves - opening.test_sfs_reserves, 1800)
+		# The opening includes other tests' profits on the shared company, so the difference can carry float noise
+		self.assertEqual(flt(closing.test_sfs_reserves - opening.test_sfs_reserves, 2), 1800)
 		# The reserve transfer isn't a contribution
 		self.assertEqual((rows["Contributions"][capital], rows["Contributions"].test_sfs_reserves), (2000, 0))
 		self.assertEqual(rows["Profit"].total_display, 1300)

@@ -259,8 +259,6 @@
   "account_for_change_amount",
   "dimension_col_break",
   "is_opening",
-  "c_form_applicable",
-  "c_form_no",
   "is_discounted",
   "status_tab",
   "status",
@@ -1400,23 +1398,6 @@
    "print_hide": 1
   },
   {
-   "fieldname": "c_form_applicable",
-   "fieldtype": "Select",
-   "label": "C-Form Applicable",
-   "no_copy": 1,
-   "options": "No\nYes",
-   "print_hide": 1
-  },
-  {
-   "fieldname": "c_form_no",
-   "fieldtype": "Link",
-   "label": "C-Form No",
-   "no_copy": 1,
-   "options": "C-Form",
-   "print_hide": 1,
-   "read_only": 1
-  },
-  {
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "in_global_search": 1,
@@ -2418,7 +2399,7 @@
  "idx": 181,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-03 08:36:37.495123",
+ "modified": "2026-12-12 17:24:16.991361",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice",
