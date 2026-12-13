@@ -1118,7 +1118,7 @@ class TestStockEntry(FrappeTestCase):
 		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 		from erpnext.stock.stock_balance import repost_stock
 
-		item_code = make_item("_Test In Transit Item", {"is_stock_item": 1}).name
+		item_code = make_item("_Test In Transit Repost Item", {"is_stock_item": 1}).name
 		target = create_warehouse("_Test Warehouse FG 1")
 		transit = set_test_transit_warehouse(self)
 
