@@ -449,6 +449,7 @@ def create_delivery_note(source_name: str, target_doc: str | Document | None = N
 	if sales_orders:
 		postprocess_delivery_note(pick_list, delivery_note, skip_item_mapping=True)
 		set_picked_component_locations(delivery_note, component_locations)
+		set_header_warehouse(delivery_note, "warehouse", "set_warehouse")
 	else:
 		delivery_note.run_method("postprocess_after_mapping")
 
@@ -586,7 +587,13 @@ def set_picked_locations(target, locations, link_field, warehouse_field, header_
 			new_row.serial_no = "\n".join((location.serial_no or "").split("\n")[:cint(stock_qty)]) \
 				if location.serial_no else None
 
+	set_header_warehouse(target, warehouse_field, header_warehouse_field)
+
+
+def set_header_warehouse(target, warehouse_field, header_warehouse_field):
+	"""Sets the header warehouse when every row, stock components included, is from the same one"""
 	warehouses = {row.get(warehouse_field) for row in target.get("items")}
+	warehouses |= {d.warehouse for d in target.get("bundled_items") or [] if d.is_stock_item}
 	target.set(header_warehouse_field, warehouses.pop() if len(warehouses) == 1 else None)
 
 

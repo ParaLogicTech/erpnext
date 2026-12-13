@@ -817,6 +817,7 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual([(d.item_code, d.qty, d.warehouse, d.sales_order_item) for d in dn.items], [
 			(BUNDLE_ITEM, 2, WAREHOUSE, bundle_row),
 		])
+		self.assertEqual(dn.set_warehouse, WAREHOUSE)
 		dn.insert()
 		self.assertEqual([(d.item_code, d.qty, d.previous_detail_docname) for d in dn.bundled_items], [
 			(BUNDLE_PART, 4, part_row),
@@ -891,6 +892,8 @@ class TestPickList(FrappeTestCase):
 		# each part row is delivered from its own warehouse, so both bundles are delivered
 		dn = create_delivery_note(pick_list.name)
 		self.assertEqual([(d.item_code, d.qty) for d in dn.items], [(BUNDLE_ITEM, 2)])
+		# the bundle row is in the first part's warehouse, but the other part isn't
+		self.assertIsNone(dn.set_warehouse)
 		dn.insert()
 		self.assertEqual([(d.item_code, d.qty, d.warehouse, d.previous_detail_docname) for d in dn.bundled_items[:3]], [
 			(BUNDLE_PART, 3, WAREHOUSE_1, part_row),
