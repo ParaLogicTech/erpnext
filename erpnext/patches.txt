@@ -455,3 +455,4 @@ erpnext.patches.v15_0.set_warehouse_branch_from_parent
 erpnext.patches.v15_0.remove_unused_regional_features
 erpnext.patches.v15_0.drop_cash_flow_mapping_and_bank_statement_tables
 erpnext.patches.v15_0.remove_tax_withholding
+erpnext.patches.v15_0.remove_regional_custom_fields
