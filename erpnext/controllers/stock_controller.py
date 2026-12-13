@@ -609,10 +609,8 @@ def update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers=None, only_i
 
 		update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose)
 
-		sales_invoices = get_sales_invoices_with_unbilled_stock(vouchers)
-		if sales_invoices:
-			update_gl_entries_for_stock_voucher([("Sales Invoice", d) for d in sales_invoices],
-				excluded_vouchers=excluded_vouchers, verbose=verbose)
+		update_gl_entries_for_stock_voucher(get_unbilled_stock_vouchers(vouchers),
+			excluded_vouchers=excluded_vouchers, verbose=verbose)
 
 		frappe.flags.stock_ledger_vouchers_reposted = None
 
@@ -623,23 +621,33 @@ def update_gl_entries_after(posting_date, posting_time, for_warehouses=None, for
 
 	update_gl_entries_for_stock_voucher(future_stock_vouchers)
 
-	sales_invoices = get_sales_invoices_with_unbilled_stock(future_stock_vouchers)
-	if sales_invoices:
-		update_gl_entries_for_stock_voucher([("Sales Invoice", d) for d in sales_invoices])
+	update_gl_entries_for_stock_voucher(get_unbilled_stock_vouchers(future_stock_vouchers))
 
 
-def get_sales_invoices_with_unbilled_stock(stock_vouchers):
+def get_unbilled_stock_vouchers(stock_vouchers):
+	"""Sales Invoices and Delivery Note returns that clear a Delivery Note's unbilled stock at its delivered value, so
+	their entries change when the Delivery Note's stock value does"""
 	delivery_notes = [voucher_no for voucher_type, voucher_no in stock_vouchers if voucher_type == "Delivery Note"]
+	if not delivery_notes:
+		return []
 
-	sales_invoices = []
-	if delivery_notes:
-		sales_invoices = frappe.db.sql_list("""
-			select distinct parent
-			from `tabSales Invoice Item`
-			where delivery_note in %s and ifnull(unbilled_stock_account, '') != '' and docstatus = 1
-		""", [delivery_notes])
+	sales_invoices = frappe.db.sql_list("""
+		select distinct parent
+		from `tabSales Invoice Item`
+		where delivery_note in %s and ifnull(unbilled_stock_account, '') != '' and docstatus = 1
+	""", [delivery_notes])
 
-	return sales_invoices
+	# a return's own stock value need not change with the delivery's, e.g. a bundle's components
+	delivery_returns = frappe.db.sql_list("""
+		select distinct dn.name
+		from `tabDelivery Note` dn
+		inner join `tabDelivery Note Item` i on i.parent = dn.name
+		where dn.return_against in %s and dn.is_return = 1 and dn.docstatus = 1
+			and ifnull(i.unbilled_stock_account, '') != ''
+	""", [delivery_notes])
+
+	return [("Sales Invoice", d) for d in sales_invoices] + [("Delivery Note", d) for d in delivery_returns
+		if ("Delivery Note", d) not in stock_vouchers]
 
 
 def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, verbose=False):
