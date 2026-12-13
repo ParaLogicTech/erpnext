@@ -786,6 +786,22 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 			FG_WAREHOUSE: {"actual_qty": 8, "planned_qty": 2, "projected_qty": 10},
 		})
 
+	def test_writing_off_all_finished_goods_completes_packing(self):
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
+		self.submit_stock_entry(wo, "Manufacture", 10)
+
+		# Nothing is packed: 6 are rejected and 4 are lost
+		for target, qty in (("_Test Rejected Warehouse - _TC", 6), (None, 4)):
+			se = test_stock_entry.make_stock_entry(item_code=PROJECTED_FG_ITEM, source=WIP_WAREHOUSE, target=target,
+				qty=qty, basic_rate=10, do_not_save=True)
+			se.items[0].work_order = wo.name
+			se.insert()
+			se.submit()
+
+		wo.reload()
+		self.assertEqual((wo.packed_qty, wo.rejected_qty, wo.reconciled_qty), (0, 6, 4))
+		self.assertEqual((wo.packing_status, wo.status), ("Packed", "Completed"))
+
 	def test_nothing_planned_or_reserved_once_produced(self):
 		frappe.db.set_single_value("Manufacturing Settings", "under_production_allowance", 20)
 
