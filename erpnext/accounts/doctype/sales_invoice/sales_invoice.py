@@ -1564,43 +1564,15 @@ class SalesInvoice(SellingController):
 			)
 
 	def set_unbilled_stock_value(self, update=False, update_modified=False):
-		delivery_note_items = list(set([d.delivery_note_item for d in self.get("items") if d.delivery_note_item and d.get("unbilled_stock_account")]))
+		from erpnext.stock.doctype.delivery_note.delivery_note import get_delivered_stock_rates
 
-		stock_ledger_entries = []
-		delivered_qtys = {}
-		if delivery_note_items:
-			stock_ledger_entries = frappe.db.sql("""
-				select voucher_detail_no, stock_value_difference, actual_qty
-				from `tabStock Ledger Entry`
-				where voucher_type = 'Delivery Note' and voucher_detail_no in %s
-			""", [delivery_note_items], as_dict=True)
-
-			delivered_qtys = dict(frappe.db.sql("""
-				select name, qty
-				from `tabDelivery Note Item`
-				where name in %s
-			""", [delivery_note_items]))
-
-		sle_map = {}
-		for sle in stock_ledger_entries:
-			sle_map.setdefault(sle.get("voucher_detail_no"), 0)
-			sle_map[sle.get("voucher_detail_no")] += -1 * sle.stock_value_difference
+		delivered_rates = get_delivered_stock_rates(list(set([d.delivery_note_item for d in self.get("items")
+			if d.delivery_note_item and d.get("unbilled_stock_account")])))
 
 		for item in self.get("items"):
 			item.unbilled_stock_value = 0
-			if not item.get("unbilled_stock_account"):
-				continue
-
-			stock_value_difference = sle_map.get(item.delivery_note_item)
-			if not stock_value_difference:
-				continue
-
-			delivered_qty = flt(delivered_qtys.get(item.delivery_note_item))
-			if not delivered_qty:
-				continue
-
-			outgoing_rate = stock_value_difference / delivered_qty
-			item.unbilled_stock_value = flt(outgoing_rate * flt(item.qty), 9)
+			if item.get("unbilled_stock_account") and delivered_rates.get(item.delivery_note_item):
+				item.unbilled_stock_value = flt(delivered_rates[item.delivery_note_item] * flt(item.qty), 9)
 
 		if update:
 			for item in self.get("items"):

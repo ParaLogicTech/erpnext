@@ -28,7 +28,7 @@ from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import
 )
 from erpnext.stock.doctype.warehouse.test_warehouse import get_warehouse
 from erpnext.stock.stock_ledger import get_previous_sle
-from erpnext.tests.utils import assert_raises_and_rollback, set_return_against_row_references
+from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
 
 class TestDeliveryNote(FrappeTestCase):
@@ -678,7 +678,7 @@ class TestDeliveryNote(FrappeTestCase):
 class TestDeliveryNoteForkCode(FrappeTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_delivery_note_fork_code")
-		self.addCleanup(frappe.db.rollback, save_point="before_test_delivery_note_fork_code")
+		self.addCleanup(rollback_to_savepoint, "before_test_delivery_note_fork_code")
 		self.addCleanup(frappe.clear_document_cache, "Selling Settings", "Selling Settings")
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=20, basic_rate=100)
 
@@ -839,6 +839,49 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.items[0].qty = 0.5
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)
 
+	def test_return_clears_unbilled_stock_at_the_delivered_rate(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
+		if not account:
+			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
+				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
+		frappe.db.set_value("Company", "_Test Company", {"stock_delivered_but_not_billed": account, "enable_perpetual_inventory": 1})
+		frappe.clear_document_cache("Company", "_Test Company")
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+
+		component = make_item("_Test Unbilled Return Part", {"is_stock_item": 1, "valuation_method": "FIFO"}).name
+		bundle_item = make_item("_Test Unbilled Return Kit", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [component], qty=2)
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=10)
+
+		so = make_sales_order(item_code=bundle_item, qty=2)
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		# stock comes in at another rate: the components come back at the warehouse's rate, not the delivered one
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=10, basic_rate=50)
+		si = make_sales_invoice(dn.name)
+		si.items[0].qty = 1
+		si.insert()
+		si.submit()
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.submit()
+
+		# the unbilled stock account is cleared at the delivered rate, the difference goes to the expense account
+		self.assertEqual(get_gl_balances(dn_return.name), {
+			"Stock In Hand - _TC": 100,
+			account: -20,
+			dn_return.items[0].expense_account: -80,
+		})
+		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
+
 	def test_partial_bundle_return(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
@@ -986,6 +1029,14 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 
 		dn.set_company_address_doc_before_print()
 		self.assertTrue(hasattr(dn, "company_address_doc"))
+
+
+def get_gl_balances(voucher_no):
+	balances = {}
+	for d in frappe.get_all("GL Entry", filters={"voucher_no": voucher_no}, fields=["account", "debit", "credit"]):
+		balances[d.account] = flt(balances.get(d.account)) + flt(d.debit) - flt(d.credit)
+
+	return {account: flt(balance, 2) for account, balance in balances.items() if flt(balance, 2)}
 
 
 def make_bundle_with_qty_on_order():
