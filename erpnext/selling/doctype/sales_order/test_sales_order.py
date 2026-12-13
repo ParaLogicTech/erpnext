@@ -1067,6 +1067,22 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		dn = make_delivery_note(so.name)
 		self.assertEqual([(d.batch_no or None, d.qty) for d in dn.items], [(None, 10)])
 
+	def test_delivery_note_takes_whole_units_from_the_order_line_batches(self):
+		item_code = "_Test SO Back To Back Box Item"
+		make_item(item_code, {
+			"is_stock_item": 1,
+			"has_batch_no": 1,
+			"create_new_batch": 1,
+			"stock_uom": "_Test UOM 1",
+			"uom_conversion_graph": [{"from_qty": 1, "from_uom": "_Test UOM", "to_uom": "_Test UOM 1", "to_qty": 10}],
+		})
+		so, own_batch = make_back_to_back_batch(item_code, ordered_qty=2, received_qty=2, uom="_Test UOM")
+		# part of a unit of the order's batch goes elsewhere: _Test UOM must be a whole number
+		make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=5, batch_no=own_batch)
+
+		dn = make_delivery_note(so.name)
+		self.assertEqual([(d.batch_no or None, d.qty) for d in dn.items], [(own_batch, 1), (None, 1)])
+
 	def test_close_and_reopen(self):
 		coupon = make_coupon_code("_Test SO Service Item")
 		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
@@ -1481,13 +1497,13 @@ def get_reserved_qty(item_code="_Test Item", warehouse="_Test Warehouse - _TC"):
 test_dependencies = ["Currency Exchange"]
 
 
-def make_back_to_back_batch(item_code, ordered_qty, received_qty, warehouse="_Test Warehouse - _TC"):
+def make_back_to_back_batch(item_code, ordered_qty, received_qty, warehouse="_Test Warehouse - _TC", uom=None):
 	"""A Sales Order of a batched item with part of it bought back-to-back, which gives the order line a batch of its
 	own"""
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
 	make_item(item_code, {"is_stock_item": 1, "has_batch_no": 1, "create_new_batch": 1})
-	so = make_sales_order(item_code=item_code, qty=ordered_qty, warehouse=warehouse)
+	so = make_sales_order(item_code=item_code, qty=ordered_qty, warehouse=warehouse, uom=uom)
 	po = make_purchase_order(so.name)
 	po.supplier = "_Test Supplier"
 	po.items[0].warehouse = warehouse

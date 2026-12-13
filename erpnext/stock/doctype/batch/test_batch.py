@@ -359,6 +359,7 @@ def make_batch_delivery_note(item_code, qty, uom=None, conversion_factor=1, ware
 		"doctype": "Delivery Note",
 		"customer": "_Test Customer",
 		"company": "_Test Company",
+		"currency": "INR",
 		"items": [{
 			"item_code": item_code,
 			"qty": qty,

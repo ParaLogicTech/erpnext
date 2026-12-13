@@ -13,6 +13,7 @@ from frappe.utils import (
 	format_date,
 	getdate,
 	round_based_on_smallest_currency_fraction,
+	round_down,
 )
 
 from erpnext.accounts.doctype.pricing_rule.utils import (
@@ -1857,11 +1858,14 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 
 		conversion_factor = flt(target_item.get("conversion_factor")) or 1
 		precision = target_item.precision("qty")
+		# in a UOM that must be a whole number, a unit doesn't come from two batches
+		whole_number = target_item.get("uom") and frappe.get_cached_value("UOM", target_item.uom, "must_be_whole_number")
 		remaining_qty = flt(target_item.qty)
 		rows = []
 
 		for batch in order_batches:
-			qty = flt(min(batch.qty / conversion_factor, remaining_qty), precision)
+			qty = min(batch.qty / conversion_factor, remaining_qty)
+			qty = round_down(qty, 0) if whole_number else flt(qty, precision)
 			if qty <= 0:
 				continue
 

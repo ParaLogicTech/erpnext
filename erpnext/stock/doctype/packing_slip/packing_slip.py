@@ -864,6 +864,7 @@ class PackingSlip(TransactionController):
 	def auto_select_batches(self):
 		auto_select_and_split_batches(self, "source_warehouse", additional_group_fields=[
 			"sales_order", "sales_order_item",
+			"work_order",
 			"subcontracted_item", "purchase_order_item",
 		])
 		self.run_method("calculate_totals")
