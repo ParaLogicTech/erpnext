@@ -33,7 +33,7 @@ def make_bundled_item_list(doc):
 
 		source_bundled_items = get_source_bundled_items(doc, parent_row)
 		if source_bundled_items is not None:
-			for bundle_row in source_bundled_items:
+			for bundle_row in merge_split_bundled_items(source_bundled_items):
 				update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=bundle_row.order_bundled_item)
 		else:
 			for bundle_row in get_product_bundle_items(parent_row.item_code):
@@ -45,8 +45,21 @@ def make_bundled_item_list(doc):
 	cleanup_packing_list(doc)
 
 
+def merge_split_bundled_items(bundled_items):
+	"""One row for each component of the order, with the qty of the rows it's split into (one for each warehouse)"""
+	merged = {}
+	for row in bundled_items:
+		key = row.order_bundled_item or row.name
+		if key in merged:
+			merged[key].qty = flt(flt(merged[key].qty) + flt(row.qty), 6)
+		else:
+			merged[key] = frappe._dict(row)
+
+	return list(merged.values())
+
+
 def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None):
-	child_row = None
+	child_rows = []
 	for d in doc.get("bundled_items"):
 		if d.parent_item != parent_row.item_code or d.item_code != bundle_row.item_code:
 			continue
@@ -60,13 +73,43 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 			if d.parent_detail_docname != parent_row.name:
 				continue
 
-		child_row = d
-		break
+		# a component of an order can be split into a row for each warehouse it's delivered from
+		is_order_component = previous_detail_docname and d.previous_detail_docname == previous_detail_docname
+		if child_rows and not is_order_component:
+			continue
 
-	if not child_row:
-		child_row = doc.append("bundled_items")
+		child_rows.append(d)
+		if not is_order_component:
+			break
 
-	update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_detail_docname=previous_detail_docname)
+	if not child_rows:
+		child_rows.append(doc.append("bundled_items"))
+
+	split_qty = [flt(d.qty) for d in child_rows]
+	for child_row in child_rows:
+		update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_detail_docname=previous_detail_docname)
+
+	if len(child_rows) > 1:
+		set_split_qty(doc, child_rows, split_qty)
+
+
+def set_split_qty(doc, child_rows, split_qty):
+	"""Fills the component's qty row by row: each row keeps its qty until the total is reached, the last row gets the
+	rest, and rows past the total are removed"""
+	total_qty = flt(child_rows[0].qty)
+	remaining_qty = abs(total_qty)
+	sign = -1 if total_qty < 0 else 1
+
+	for i, child_row in enumerate(child_rows):
+		is_last = i == len(child_rows) - 1
+		qty = remaining_qty if is_last else min(abs(split_qty[i]), remaining_qty)
+		remaining_qty = flt(remaining_qty - qty, 6)
+
+		if not qty and i:
+			doc.remove(child_row)
+			continue
+
+		set_child_row_qty(doc, child_row, sign * qty)
 
 
 def update_child_item_group_row(doc, bundle_row, parent_row):
@@ -130,7 +173,7 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	elif not child_row.allow_edit_qty:
 		child_row.qty = flt(flt(bundle_row.qty) * get_bundle_stock_qty(parent_row), 6)
 
-	child_row.stock_qty = flt(child_row.qty, 6)
+	set_child_row_qty(doc, child_row, child_row.qty)
 
 	if not child_row.warehouse:
 		if parent_row.warehouse:
@@ -148,11 +191,16 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	child_row.actual_qty = flt(bin_details.get("actual_qty"))
 	child_row.projected_qty = flt(bin_details.get("projected_qty"))
 
-	if doc.doctype == "Delivery Note" or ((doc.doctype == "Sales Invoice" and doc.update_stock) and doc.docstatus == 1):
-		child_row.delivered_qty = child_row.qty
-
 	child_row.flags.is_updated = True
 	child_row.flags.parent_row = parent_row
+
+
+def set_child_row_qty(doc, child_row, qty):
+	child_row.qty = flt(qty, 6)
+	child_row.stock_qty = child_row.qty
+
+	if doc.doctype == "Delivery Note" or ((doc.doctype == "Sales Invoice" and doc.update_stock) and doc.docstatus == 1):
+		child_row.delivered_qty = child_row.qty
 
 
 def cleanup_packing_list(doc):

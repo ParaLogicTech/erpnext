@@ -591,9 +591,8 @@ def set_picked_locations(target, locations, link_field, warehouse_field, header_
 
 
 def get_picked_bundle_locations(pick_list):
-	"""A location for each bundle, with the whole bundles its picked components make up, and the location each
-	component is delivered from, by the order's Bundled Item row. A delivery has one row per component, so a component
-	picked from several locations is delivered from the one with the most picked"""
+	"""A location for each bundle, with the whole bundles its picked components make up, and the locations each
+	component is picked from, by the order's Bundled Item row"""
 	from erpnext.stock.doctype.bundled_item.bundled_item import get_bundled_items_of_row
 
 	component_locations = {}
@@ -603,9 +602,7 @@ def get_picked_bundle_locations(pick_list):
 			continue
 
 		bundle_rows[location.sales_order_item] = location.sales_order
-		picked = component_locations.get(location.product_bundle_item)
-		if not picked or flt(location.stock_picked_qty) > flt(picked.stock_picked_qty):
-			component_locations[location.product_bundle_item] = location
+		component_locations.setdefault(location.product_bundle_item, []).append(location)
 
 	bundle_locations = []
 	for bundle_row, sales_order in bundle_rows.items():
@@ -617,10 +614,11 @@ def get_picked_bundle_locations(pick_list):
 			if not bundled_item.is_stock_item or not qty_per_bundle:
 				continue
 
-			location = component_locations.get(bundled_item.name)
-			picked_bundles = floor(flt(flt(location.stock_picked_qty) / qty_per_bundle, 6)) if location else 0
+			locations = component_locations.get(bundled_item.name) or []
+			picked_qty = sum(flt(d.stock_picked_qty) for d in locations)
+			picked_bundles = floor(flt(picked_qty / qty_per_bundle, 6))
 			bundles = picked_bundles if bundles is None else min(bundles, picked_bundles)
-			first_location = first_location or location
+			first_location = first_location or next(iter(locations), None)
 
 		if bundles:
 			bundle_locations.append(frappe._dict({
@@ -633,20 +631,41 @@ def get_picked_bundle_locations(pick_list):
 
 
 def set_picked_component_locations(delivery_note, component_locations):
+	"""Splits each picked component into a row for each location it's picked from, in the order they're picked"""
+	from erpnext.stock.doctype.bundled_item.bundled_item import set_child_row_qty
 	from erpnext.stock.get_item_details import get_bin_details
 
-	for row in delivery_note.get("bundled_items"):
-		location = component_locations.get(row.previous_detail_docname)
-		if not location:
+	bundled_items = []
+	for row in list(delivery_note.get("bundled_items")):
+		locations = component_locations.get(row.previous_detail_docname)
+		if not locations:
+			bundled_items.append(row)
 			continue
 
-		row.warehouse = location.warehouse
-		row.batch_no = location.batch_no
-		row.serial_no = "\n".join((location.serial_no or "").split("\n")[:cint(row.qty)]) if location.serial_no else None
+		pending_qty = flt(row.qty)
+		split_row = row
+		for location in locations:
+			qty = min(flt(location.stock_picked_qty), pending_qty)
+			if qty <= 0:
+				break
 
-		bin_details = get_bin_details(row.item_code, row.warehouse)
-		row.actual_qty = flt(bin_details.get("actual_qty"))
-		row.projected_qty = flt(bin_details.get("projected_qty"))
+			pending_qty = flt(pending_qty - qty, 6)
+			if split_row is None:
+				split_row = delivery_note.append("bundled_items", row.as_dict(no_default_fields=True))
+			split_row.warehouse = location.warehouse
+			split_row.batch_no = location.batch_no
+			split_row.serial_no = "\n".join(location.serial_no.split("\n")[:cint(qty)]) if location.serial_no else None
+			set_child_row_qty(delivery_note, split_row, qty)
+
+			bin_details = get_bin_details(split_row.item_code, split_row.warehouse)
+			split_row.actual_qty = flt(bin_details.get("actual_qty"))
+			split_row.projected_qty = flt(bin_details.get("projected_qty"))
+			bundled_items.append(split_row)
+			split_row = None
+
+	delivery_note.set("bundled_items", bundled_items)
+	for i, row in enumerate(bundled_items):
+		row.idx = i + 1
 
 
 def update_stock_entry_items_with_no_reference(pick_list, stock_entry):
