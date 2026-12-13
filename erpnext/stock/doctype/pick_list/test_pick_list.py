@@ -917,6 +917,69 @@ class TestPickList(FrappeTestCase):
 		dn_return.submit()
 		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [0, 2])
 
+	def test_bundle_component_serial_nos_follow_split_rows(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+		from erpnext.stock.doctype.item.test_item import create_item
+
+		bundle_item, part = "_Test Pick List Serial Bundle", "_Test Pick List Serial Part"
+		create_item(bundle_item, is_stock_item=0)
+		make_item(part, {"is_stock_item": 1, "has_serial_no": 1})
+		if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
+			frappe.get_doc({
+				"doctype": "Product Bundle",
+				"new_item_code": bundle_item,
+				"items": [{"type": "Item", "item_code": part, "qty": 1}],
+			}).insert()
+
+		prefix = frappe.generate_hash(length=6)
+		serial_nos = [f"_TPLB-{prefix}-{i}" for i in range(3)]
+		make_stock_entry(item_code=part, target=WAREHOUSE, qty=1, basic_rate=100, serial_no=serial_nos[0])
+		make_stock_entry(item_code=part, target=WAREHOUSE_1, qty=2, basic_rate=100, serial_no="\n".join(serial_nos[1:]))
+
+		so = frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"company": "_Test Company",
+			"items": [{"item_code": bundle_item, "qty": 3, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()}],
+		}).insert()
+		so.submit()
+
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list.pick_manually = 1
+		pick_list.set("locations", [])
+		for qty, warehouse, serial_no in ((1, WAREHOUSE, serial_nos[0]), (2, WAREHOUSE_1, "\n".join(serial_nos[1:]))):
+			pick_list.append("locations", {
+				"item_code": part,
+				"qty": qty,
+				"picked_qty": qty,
+				"conversion_factor": 1,
+				"warehouse": warehouse,
+				"serial_no": serial_no,
+				"sales_order": so.name,
+				"sales_order_item": so.items[0].name,
+				"product_bundle_item": so.bundled_items[0].name,
+			})
+		pick_list.insert()
+		pick_list.submit()
+
+		# each row delivers the serial nos picked from its warehouse
+		dn = create_delivery_note(pick_list.name)
+		dn.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in dn.bundled_items], [
+			(1, WAREHOUSE, serial_nos[0]),
+			(2, WAREHOUSE_1, "\n".join(serial_nos[1:])),
+		])
+		dn.submit()
+		self.assertEqual([frappe.db.get_value("Serial No", d, "warehouse") for d in serial_nos], [None, None, None])
+
+		# returning 1 bundle brings back the first row's serial no to its warehouse
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in dn_return.bundled_items], [(-1, WAREHOUSE, serial_nos[0])])
+		dn_return.submit()
+		self.assertEqual(frappe.db.get_value("Serial No", serial_nos[0], "warehouse"), WAREHOUSE)
+
 	def test_get_item_details(self):
 		self.assertEqual(get_item_details(BOX_ITEM).uom, "_Test UOM")
 		details = get_item_details(BOX_ITEM, "Box")

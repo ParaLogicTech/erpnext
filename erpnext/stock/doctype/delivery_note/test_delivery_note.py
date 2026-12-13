@@ -912,6 +912,12 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 			(dn_return.items[1].name, -2, "_Test Warehouse 1 - _TC"),
 		])
 
+		# Duplicate (which drops no copy fields) keeps each row's components too
+		duplicate = frappe.copy_doc(dn, ignore_no_copy=False)
+		duplicate.docstatus = 0
+		duplicate.insert()
+		self.assertEqual([d.warehouse for d in duplicate.bundled_items], ["_Test Warehouse - _TC", "_Test Warehouse 1 - _TC"])
+
 	def test_amend_keeps_bundle_component_warehouse(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 
@@ -933,6 +939,42 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		amended.update({"amended_from": dn.name, "docstatus": 0})
 		amended.insert()
 		self.assertEqual([(d.qty, d.warehouse) for d in amended.bundled_items], [(4, "_Test Warehouse 1 - _TC")])
+
+	def test_split_component_rows_follow_the_bundle_qty(self):
+		dn = make_split_bundle_delivery()
+
+		# fewer bundles: the first row covers them, the second is dropped
+		dn.items[0].qty = 1
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [(2, "_Test Warehouse 1 - _TC")])
+
+		dn.items[0].qty = 2
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [(4, "_Test Warehouse 1 - _TC")])
+
+	def test_amend_keeps_split_component_rows(self):
+		dn = make_split_bundle_delivery()
+		dn.submit()
+		dn.cancel()
+
+		amended = frappe.copy_doc(dn)
+		amended.update({"amended_from": dn.name, "docstatus": 0})
+		amended.insert()
+		self.assertEqual([(d.qty, d.warehouse) for d in amended.bundled_items], [
+			(3, "_Test Warehouse 1 - _TC"),
+			(1, "_Test Warehouse - _TC"),
+		])
+
+	# Temporary: Duplicate drops the link to the bundle row, so split rows can't be told apart from the components of
+	# two rows of the same bundle, and only the first one is kept
+	@unittest.expectedFailure
+	def test_duplicate_keeps_split_component_rows(self):
+		duplicate = frappe.copy_doc(make_split_bundle_delivery(), ignore_no_copy=False)
+		duplicate.insert()
+		self.assertEqual([(d.qty, d.warehouse) for d in duplicate.bundled_items], [
+			(3, "_Test Warehouse 1 - _TC"),
+			(1, "_Test Warehouse - _TC"),
+		])
 
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
@@ -961,6 +1003,28 @@ def make_bundle_with_qty_on_order():
 		}).insert()
 
 	return bundle_item
+
+
+def make_split_bundle_delivery():
+	"""A draft delivery of 2 bundles of 2 _Test Item each, split into 3 from _Test Warehouse 1 and 1 from _Test Warehouse,
+	as a Pick List splits a component picked from 2 warehouses"""
+	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+	bundle_item = make_bundle_with_qty_on_order()
+	make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=3, basic_rate=100)
+	make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100)
+
+	so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+	so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+	so.submit()
+
+	dn = make_delivery_note(so.name)
+	dn.insert()
+	row = dn.bundled_items[0]
+	row.update({"qty": 3, "warehouse": "_Test Warehouse 1 - _TC"})
+	dn.append("bundled_items", row.as_dict(no_default_fields=True)).update({"qty": 1, "warehouse": "_Test Warehouse - _TC"})
+	dn.save()
+	return dn
 
 
 def create_delivery_note(**args):
