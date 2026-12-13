@@ -1126,10 +1126,21 @@ class WorkOrder(StatusUpdaterERP):
 		})
 
 	def update_reserved_qty_for_production(self):
+		bins = set()
 		for d in self.required_items:
 			if d.source_warehouse:
-				stock_bin = get_bin(d.item_code, d.source_warehouse)
-				stock_bin.update_reserved_qty_for_production()
+				bins.add((d.item_code, d.source_warehouse))
+			if self.wip_warehouse and not self.skip_transfer and not d.skip_transfer_for_manufacture:
+				bins.add((d.item_code, self.wip_warehouse))
+
+		for item_code, warehouse in bins:
+			get_bin(item_code, warehouse).update_reserved_qty_for_production()
+
+		self.update_reserved_qty_for_packing()
+
+	def update_reserved_qty_for_packing(self):
+		if self.produce_fg_in_wip_warehouse and self.wip_warehouse:
+			get_bin(self.production_item, self.wip_warehouse).update_reserved_qty_for_production()
 
 	def delete_job_card(self):
 		for d in frappe.get_all("Job Card", ["name"], {"work_order": self.name}):

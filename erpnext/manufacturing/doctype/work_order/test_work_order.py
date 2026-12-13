@@ -619,6 +619,216 @@ class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
 		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 5)])
 
 
+PROJECTED_FG_ITEM = "_Test Work Order Projected FG"
+PROJECTED_RM_ITEM = "_Test Work Order Projected RM"
+PROJECTED_SOURCE_WAREHOUSE = "_Test Warehouse 2 - _TC"
+
+
+class TestWorkOrderProjectedQty(FrappeTestCase):
+	"""What a Work Order holds in its WIP warehouse stays reserved, so projected qty only changes where stock goes"""
+
+	@classmethod
+	def setUpClass(cls):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKAGE_TYPE,
+			make_package_type,
+			make_test_packing_items,
+		)
+
+		super().setUpClass()
+		make_item(PROJECTED_FG_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		make_item(PROJECTED_RM_ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
+		cls.bom = frappe.db.get_value("BOM", {"item": PROJECTED_FG_ITEM, "is_active": 1, "is_default": 1}) \
+			or make_bom(item=PROJECTED_FG_ITEM, raw_materials=[PROJECTED_RM_ITEM], rate=10).name
+
+		make_test_packing_items()
+		cls.package_type = make_package_type(PACKAGE_TYPE, 1).name
+
+	def setUp(self):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import PACKING_MATERIAL, SOURCE_WAREHOUSE
+
+		frappe.db.savepoint("before_test_work_order_projected_qty")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_work_order_projected_qty")
+
+		test_stock_entry.make_stock_entry(item_code=PROJECTED_RM_ITEM, target=PROJECTED_SOURCE_WAREHOUSE, qty=100,
+			basic_rate=10)
+		test_stock_entry.make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=100, basic_rate=1)
+
+	def test_materials_transferred_to_wip_stay_reserved(self):
+		wo = self.make_work_order()
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 100, "reserved_qty_for_production": 10, "projected_qty": 90},
+			WIP_WAREHOUSE: {"actual_qty": 0, "reserved_qty_for_production": 0, "projected_qty": 0},
+		})
+
+		self.submit_stock_entry(wo, "Material Transfer for Manufacture", 10)
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 90, "reserved_qty_for_production": 0, "projected_qty": 90},
+			WIP_WAREHOUSE: {"actual_qty": 10, "reserved_qty_for_production": 10, "projected_qty": 0},
+		})
+
+		self.submit_stock_entry(wo, "Manufacture", 4)
+		self.assertBins(PROJECTED_RM_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 6, "reserved_qty_for_production": 6, "projected_qty": 0},
+		})
+		self.assertBins(PROJECTED_FG_ITEM, {
+			FG_WAREHOUSE: {"actual_qty": 4, "planned_qty": 6, "projected_qty": 10},
+		})
+
+		# What a stopped Work Order leaves in the WIP warehouse is available again
+		stop_unstop(wo.name, "Stopped")
+		self.assertBins(PROJECTED_RM_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 6, "reserved_qty_for_production": 0, "projected_qty": 6},
+		})
+
+	def test_finished_goods_produced_in_wip_stay_planned_until_packed(self):
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 0, "reserved_qty_for_production": 0, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 10, "projected_qty": 10},
+		})
+
+		self.submit_stock_entry(wo, "Manufacture", 6)
+		produced_6_state = {
+			WIP_WAREHOUSE: {"actual_qty": 6, "reserved_qty_for_production": 6, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 10, "projected_qty": 10},
+		}
+		self.assertBins(PROJECTED_FG_ITEM, produced_6_state)
+
+		ps = self.submit_packing_slip(wo)
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 0, "reserved_qty_for_production": 0, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 6, "planned_qty": 4, "projected_qty": 10},
+		})
+
+		ps.cancel()
+		self.assertBins(PROJECTED_FG_ITEM, produced_6_state)
+
+		self.submit_stock_entry(wo, "Manufacture", 4)
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "To Pack")
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 10, "reserved_qty_for_production": 10, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 10, "projected_qty": 10},
+		})
+
+		self.submit_packing_slip(wo)
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "Completed")
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 0, "reserved_qty_for_production": 0, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 10, "planned_qty": 0, "projected_qty": 10},
+		})
+
+	def test_materials_transferred_over_required_qty_stay_available(self):
+		allow_overproduction("overproduction_percentage_for_work_order", 20)
+
+		wo = self.make_work_order()
+		self.submit_stock_entry(wo, "Material Transfer for Manufacture", 12)
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 88, "reserved_qty_for_production": 0, "projected_qty": 88},
+			WIP_WAREHOUSE: {"actual_qty": 12, "reserved_qty_for_production": 10, "projected_qty": 2},
+		})
+
+	def test_source_reservation_follows_each_work_orders_transfer_setting(self):
+		# Rows of Work Orders that transfer and that skip transfer, for the same item and source warehouse
+		with_transfer = self.make_work_order()
+		self.submit_stock_entry(with_transfer, "Material Transfer for Manufacture", 4)
+
+		without_transfer = self.make_work_order(skip_transfer=1)
+		self.submit_stock_entry(without_transfer, "Manufacture", 3)
+
+		# 6 still to be transferred and 7 still to be consumed
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 93, "reserved_qty_for_production": 13, "projected_qty": 80},
+			WIP_WAREHOUSE: {"actual_qty": 4, "reserved_qty_for_production": 4, "projected_qty": 0},
+		})
+
+	def test_rejected_and_lost_finished_goods_leave_wip(self):
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
+		self.submit_stock_entry(wo, "Manufacture", 6)
+
+		# Lost finished goods are issued from the WIP warehouse against the Work Order
+		se = test_stock_entry.make_stock_entry(item_code=PROJECTED_FG_ITEM, source=WIP_WAREHOUSE, qty=2,
+			basic_rate=10, do_not_save=True)
+		se.items[0].work_order = wo.name
+		se.insert()
+		se.submit()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "reconciled_qty"), 2)
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 4, "reserved_qty_for_production": 4, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 8, "projected_qty": 8},
+		})
+
+		se.cancel()
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 6, "reserved_qty_for_production": 6, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 10, "projected_qty": 10},
+		})
+
+	def test_writing_off_finished_goods_updates_status(self):
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
+		self.submit_stock_entry(wo, "Manufacture", 8)
+		self.submit_packing_slip(wo)
+		self.submit_stock_entry(wo, "Manufacture", 2)
+
+		# Losing what is left to pack completes the Work Order
+		se = test_stock_entry.make_stock_entry(item_code=PROJECTED_FG_ITEM, source=WIP_WAREHOUSE, qty=2,
+			basic_rate=10, do_not_save=True)
+		se.items[0].work_order = wo.name
+		se.insert()
+		se.submit()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "Completed")
+
+		# Cancelling the loss brings it back to be packed, held in the WIP warehouse and planned in the FG warehouse
+		se.cancel()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "To Pack")
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 2, "reserved_qty_for_production": 2, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 8, "planned_qty": 2, "projected_qty": 10},
+		})
+
+	def test_nothing_planned_or_reserved_once_produced(self):
+		frappe.db.set_single_value("Manufacturing Settings", "under_production_allowance", 20)
+
+		# Produced within the allowance, the Work Order waits to be packed and needs no more materials
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1)
+		self.submit_stock_entry(wo, "Manufacture", 9)
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "To Pack")
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 91, "reserved_qty_for_production": 0, "projected_qty": 91},
+		})
+		self.assertBins(PROJECTED_FG_ITEM, {
+			FG_WAREHOUSE: {"actual_qty": 9, "planned_qty": 0, "projected_qty": 9},
+		})
+
+	def make_work_order(self, **settings):
+		wo = make_wo_order_test_record(production_item=PROJECTED_FG_ITEM, bom_no=self.bom, qty=10, stock_uom="Nos",
+			source_warehouse=PROJECTED_SOURCE_WAREHOUSE, wip_warehouse=WIP_WAREHOUSE, fg_warehouse=FG_WAREHOUSE,
+			do_not_save=True)
+		wo.update(settings)
+		wo.insert()
+		wo.submit()
+		return wo
+
+	def submit_stock_entry(self, wo, purpose, qty):
+		se = frappe.get_doc(make_stock_entry(wo.name, purpose, qty))
+		se.insert()
+		se.submit()
+		return se
+
+	def submit_packing_slip(self, wo):
+		ps = make_packing_slip([wo.name])
+		ps.package_type = self.package_type
+		ps.insert()
+		ps.submit()
+		return ps
+
+	def assertBins(self, item_code, expected):
+		for warehouse, qtys in expected.items():
+			actual = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, list(qtys),
+				as_dict=True) or {}
+			self.assertEqual({k: flt(actual.get(k)) for k in qtys}, qtys, f"{item_code} in {warehouse}")
+
+
 ASSEMBLY_ITEM = "_Test Work Order Assembly"
 SUB_ASSEMBLY_ITEM = "_Test Work Order Sub Assembly"
 
