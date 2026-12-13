@@ -314,8 +314,7 @@
    "label": "Is Return",
    "no_copy": 1,
    "print_hide": 1,
-   "read_only": 1,
-   "search_index": 1
+   "read_only": 1
   },
   {
    "depends_on": "is_return",
@@ -326,7 +325,8 @@
    "no_copy": 1,
    "options": "Purchase Receipt",
    "print_hide": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "allow_on_submit": 1,
@@ -1622,7 +1622,7 @@
  "idx": 261,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 22:34:57.440332",
+ "modified": "2026-12-13 07:29:32.346551",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Purchase Receipt",
