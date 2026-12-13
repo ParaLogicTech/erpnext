@@ -965,9 +965,6 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 			(1, "_Test Warehouse - _TC"),
 		])
 
-	# Temporary: Duplicate drops the link to the bundle row, so split rows can't be told apart from the components of
-	# two rows of the same bundle, and only the first one is kept
-	@unittest.expectedFailure
 	def test_duplicate_keeps_split_component_rows(self):
 		duplicate = frappe.copy_doc(make_split_bundle_delivery(), ignore_no_copy=False)
 		duplicate.insert()

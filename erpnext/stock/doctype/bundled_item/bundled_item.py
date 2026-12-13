@@ -59,6 +59,18 @@ def merge_split_bundled_items(bundled_items):
 
 
 def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None):
+	child_rows = get_child_rows(doc, parent_row, lambda d: d.item_code == bundle_row.item_code and (
+		not previous_detail_docname or d.previous_detail_docname in (None, "", previous_detail_docname)))
+	update_child_rows(doc, bundle_row, parent_row, child_rows, previous_detail_docname=previous_detail_docname)
+
+
+def update_child_item_group_row(doc, bundle_row, parent_row):
+	child_rows = get_child_rows(doc, parent_row, lambda d: d.item_group == bundle_row.item_group)
+	update_child_rows(doc, bundle_row, parent_row, child_rows)
+
+
+def get_child_rows(doc, parent_row, is_component):
+	"""A component's rows for a bundle row: one, or a row for each warehouse it's delivered from"""
 	source_row_names = get_source_row_names(doc, parent_row)
 	other_source_row_names = set()
 	if doc.is_new():
@@ -68,9 +80,7 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 
 	child_rows = []
 	for d in doc.get("bundled_items"):
-		if d.parent_item != parent_row.item_code or d.item_code != bundle_row.item_code:
-			continue
-		if previous_detail_docname and d.previous_detail_docname not in (None, "", previous_detail_docname):
+		if d.parent_item != parent_row.item_code or not is_component(d):
 			continue
 
 		if doc.is_new():
@@ -83,16 +93,20 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 			if d.parent_detail_docname != parent_row.name:
 				continue
 
-		# a component of an order can be split into a row for each warehouse it's delivered from
-		is_split = bool(previous_detail_docname and d.previous_detail_docname == previous_detail_docname
-			and d.parent_detail_docname)
-		if child_rows and not (is_split and d.parent_detail_docname == child_rows[0].parent_detail_docname):
+		# split rows share their bundle row and order component
+		is_split = bool(d.parent_detail_docname and d.previous_detail_docname)
+		if child_rows and not (is_split and (d.parent_detail_docname, d.previous_detail_docname)
+			== (child_rows[0].parent_detail_docname, child_rows[0].previous_detail_docname)):
 			continue
 
 		child_rows.append(d)
 		if not is_split:
 			break
 
+	return child_rows
+
+
+def update_child_rows(doc, bundle_row, parent_row, child_rows, previous_detail_docname=None):
 	if not child_rows:
 		child_rows.append(doc.append("bundled_items"))
 
@@ -100,7 +114,8 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 	for child_row in child_rows:
 		update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_detail_docname=previous_detail_docname)
 
-	if len(child_rows) > 1:
+	# where the qty is entered, each row keeps its own
+	if len(child_rows) > 1 and not child_rows[0].allow_edit_qty:
 		set_split_qty(doc, child_rows, split_qty)
 
 
@@ -121,28 +136,6 @@ def set_split_qty(doc, child_rows, split_qty):
 			continue
 
 		set_child_row_qty(doc, child_row, sign * qty)
-
-
-def update_child_item_group_row(doc, bundle_row, parent_row):
-	child_row = None
-	for d in doc.get("bundled_items"):
-		if d.parent_item != parent_row.item_code or d.item_group != bundle_row.item_group:
-			continue
-
-		if doc.is_new():
-			if d.flags.is_updated:
-				continue
-		else:
-			if d.parent_detail_docname != parent_row.name:
-				continue
-
-		child_row = d
-		break
-
-	if not child_row:
-		child_row = doc.append("bundled_items")
-
-	update_packing_list_item(doc, bundle_row, parent_row, child_row)
 
 
 def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_detail_docname=None):

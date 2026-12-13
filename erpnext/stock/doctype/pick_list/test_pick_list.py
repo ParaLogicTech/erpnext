@@ -972,6 +972,15 @@ class TestPickList(FrappeTestCase):
 		dn.submit()
 		self.assertEqual([frappe.db.get_value("Serial No", d, "warehouse") for d in serial_nos], [None, None, None])
 
+		# Duplicate doesn't copy the delivered serial nos
+		duplicate = frappe.copy_doc(dn, ignore_no_copy=False)
+		duplicate.docstatus = 0
+		duplicate.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in duplicate.bundled_items], [
+			(1, WAREHOUSE, None),
+			(2, WAREHOUSE_1, None),
+		])
+
 		# returning 1 bundle brings back the first row's serial no to its warehouse
 		dn_return = make_sales_return(dn.name)
 		dn_return.items[0].qty = -1

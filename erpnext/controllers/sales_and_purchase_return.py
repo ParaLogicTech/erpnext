@@ -492,6 +492,7 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			"doctype": "Bundled Item",
 			"field_map": {
 				"parent_detail_docname": "parent_detail_docname",
+				"serial_no": "serial_no",
 			},
 		},
 	}
