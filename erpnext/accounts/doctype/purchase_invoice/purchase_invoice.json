@@ -20,8 +20,6 @@
   "reopen_order",
   "return_against",
   "is_paid",
-  "apply_tds",
-  "tax_withholding_category",
   "column_break_7",
   "company",
   "branch",
@@ -312,13 +310,6 @@
    "no_copy": 1,
    "print_hide": 1,
    "search_index": 1
-  },
-  {
-   "default": "0",
-   "fieldname": "apply_tds",
-   "fieldtype": "Check",
-   "label": "Apply Tax Withholding Amount",
-   "print_hide": 1
   },
   {
    "fieldname": "company",
@@ -1340,14 +1331,6 @@
    "print_hide": 1
   },
   {
-   "fieldname": "tax_withholding_category",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Tax Withholding Category",
-   "options": "Tax Withholding Category",
-   "print_hide": 1
-  },
-  {
    "fetch_from": "supplier.tax_cnic",
    "fieldname": "tax_cnic",
    "fieldtype": "Data",
@@ -1903,7 +1886,7 @@
  "idx": 204,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-13 15:59:17.439105",
+ "modified": "2026-12-13 10:29:48.906372",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Purchase Invoice",

@@ -149,7 +149,8 @@ type and branch.
 ## Regional code
 
 Regional setup and reports are kept for Pakistan, the United Arab Emirates, Saudi Arabia and the United States.
-India's (GST, e-Way Bill, C-Form), Italy's (e-invoicing), France's, Germany's and Turkey's were removed.
+India's (GST, e-Way Bill, C-Form, Tax Withholding (TDS) and Lower Deduction Certificate), Italy's (e-invoicing),
+France's, Germany's and Turkey's were removed.
 `erpnext.allow_regional` and the `regional_overrides` hook stay for country-specific overrides.
 
 ## Upstream v15 features not in this fork

@@ -12,7 +12,7 @@ def get_data():
 			},
 			{
 				"label": _("References"),
-				"items": ["Period Closing Voucher", "Request for Quotation", "Tax Withholding Category"],
+				"items": ["Period Closing Voucher", "Request for Quotation"],
 			},
 			{
 				"label": _("Target Details"),
