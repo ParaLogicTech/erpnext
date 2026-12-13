@@ -3,6 +3,8 @@
 
 # For license information, please see license.txt
 
+from collections import Counter
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -36,11 +38,15 @@ def make_bundled_item_list(doc):
 			for bundle_row in merge_split_bundled_items(source_bundled_items):
 				update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=bundle_row.order_bundled_item)
 		else:
-			for bundle_row in get_product_bundle_items(parent_row.item_code):
+			bundle_rows = get_product_bundle_items(parent_row.item_code)
+			# with no order component to tell them apart, a component's rows are split rows only if the bundle lists it once
+			component_count = Counter(get_component_key(d) for d in bundle_rows)
+			for bundle_row in bundle_rows:
+				split_unlinked = component_count[get_component_key(bundle_row)] == 1
 				if bundle_row.type == "Item":
-					update_child_item_row(doc, bundle_row, parent_row)
+					update_child_item_row(doc, bundle_row, parent_row, split_unlinked=split_unlinked)
 				elif bundle_row.type == "Item Group":
-					update_child_item_group_row(doc, bundle_row, parent_row)
+					update_child_item_group_row(doc, bundle_row, parent_row, split_unlinked=split_unlinked)
 
 	cleanup_packing_list(doc)
 
@@ -58,18 +64,24 @@ def merge_split_bundled_items(bundled_items):
 	return list(merged.values())
 
 
-def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None):
+def get_component_key(bundle_row):
+	return bundle_row.type, bundle_row.item_code if bundle_row.type == "Item" else bundle_row.item_group
+
+
+def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None, split_unlinked=False):
 	child_rows = get_child_rows(doc, parent_row, lambda d: d.item_code == bundle_row.item_code and (
-		not previous_detail_docname or d.previous_detail_docname in (None, "", previous_detail_docname)))
+		not previous_detail_docname or d.previous_detail_docname in (None, "", previous_detail_docname)),
+		split_unlinked=split_unlinked)
 	update_child_rows(doc, bundle_row, parent_row, child_rows, previous_detail_docname=previous_detail_docname)
 
 
-def update_child_item_group_row(doc, bundle_row, parent_row):
-	child_rows = get_child_rows(doc, parent_row, lambda d: d.item_group == bundle_row.item_group)
+def update_child_item_group_row(doc, bundle_row, parent_row, split_unlinked=False):
+	child_rows = get_child_rows(doc, parent_row, lambda d: d.item_group == bundle_row.item_group,
+		split_unlinked=split_unlinked)
 	update_child_rows(doc, bundle_row, parent_row, child_rows)
 
 
-def get_child_rows(doc, parent_row, is_component):
+def get_child_rows(doc, parent_row, is_component, split_unlinked=False):
 	"""A component's rows for a bundle row: one, or a row for each warehouse it's delivered from"""
 	source_row_names = get_source_row_names(doc, parent_row)
 	other_source_row_names = set()
@@ -94,9 +106,9 @@ def get_child_rows(doc, parent_row, is_component):
 				continue
 
 		# split rows share their bundle row and order component
-		is_split = bool(d.parent_detail_docname and d.previous_detail_docname)
-		if child_rows and not (is_split and (d.parent_detail_docname, d.previous_detail_docname)
-			== (child_rows[0].parent_detail_docname, child_rows[0].previous_detail_docname)):
+		is_split = bool(d.parent_detail_docname and (d.previous_detail_docname or split_unlinked))
+		if child_rows and not (is_split and (d.parent_detail_docname, d.previous_detail_docname or None)
+			== (child_rows[0].parent_detail_docname, child_rows[0].previous_detail_docname or None)):
 			continue
 
 		child_rows.append(d)

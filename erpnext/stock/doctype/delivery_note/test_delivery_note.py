@@ -966,12 +966,15 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		])
 
 	def test_duplicate_keeps_split_component_rows(self):
-		duplicate = frappe.copy_doc(make_split_bundle_delivery(), ignore_no_copy=False)
-		duplicate.insert()
-		self.assertEqual([(d.qty, d.warehouse) for d in duplicate.bundled_items], [
-			(3, "_Test Warehouse 1 - _TC"),
-			(1, "_Test Warehouse - _TC"),
-		])
+		for fixed_qty in (False, True):
+			duplicate = frappe.copy_doc(make_split_bundle_delivery(fixed_qty=fixed_qty), ignore_no_copy=False)
+			duplicate.insert()
+			# saved again, without the order components that tied the split rows together
+			duplicate.save()
+			self.assertEqual([(d.qty, d.warehouse) for d in duplicate.bundled_items], [
+				(3, "_Test Warehouse 1 - _TC"),
+				(1, "_Test Warehouse - _TC"),
+			])
 
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
@@ -1002,17 +1005,26 @@ def make_bundle_with_qty_on_order():
 	return bundle_item
 
 
-def make_split_bundle_delivery():
+def make_split_bundle_delivery(fixed_qty=False):
 	"""A draft delivery of 2 bundles of 2 _Test Item each, split into 3 from _Test Warehouse 1 and 1 from _Test Warehouse,
-	as a Pick List splits a component picked from 2 warehouses"""
+	as a Pick List splits a component picked from 2 warehouses. The qty per bundle is entered on the order, or with
+	fixed_qty, set by the Product Bundle"""
+	from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
 	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+	from erpnext.stock.doctype.item.test_item import make_item
 
-	bundle_item = make_bundle_with_qty_on_order()
+	if fixed_qty:
+		bundle_item = make_item("_Test Bundle Fixed Qty", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, ["_Test Item"], qty=2)
+	else:
+		bundle_item = make_bundle_with_qty_on_order()
+
 	make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=3, basic_rate=100)
 	make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100)
 
 	so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
-	so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+	if not fixed_qty:
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
 	so.submit()
 
 	dn = make_delivery_note(so.name)
