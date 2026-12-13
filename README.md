@@ -38,8 +38,8 @@ QuickBooks, and reimplement them in our own way, to fit how our clients work.
 
 Everything in this fork is there on purpose and runs in production at ParaLogic's clients. Old and unused features are
 removed rather than carried along, and where one is still needed, a separate app takes its place: CRM lives in
-[ParaLogic CRM](https://github.com/ParaLogicTech/crm), and Pakistan's tax invoicing in
-[FBR Integration](https://github.com/ParaLogicTech/fbr_integration).
+ParaLogic CRM, and Pakistan's tax invoicing in FBR Integration (see
+[Apps built on this fork](#apps-built-on-this-fork)).
 
 ## Highlights
 
