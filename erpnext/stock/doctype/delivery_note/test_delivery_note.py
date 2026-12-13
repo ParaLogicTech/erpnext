@@ -839,11 +839,7 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.items[0].qty = 0.5
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)
 
-	def test_return_clears_unbilled_stock_at_the_delivered_rate(self):
-		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
-		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
-		from erpnext.stock.doctype.item.test_item import make_item
-
+	def set_unbilled_stock_account(self):
 		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
 		if not account:
 			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
@@ -853,7 +849,14 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		frappe.local.enable_perpetual_inventory = {}
 		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
 		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+		return account
 
+	def test_return_clears_unbilled_stock_at_the_delivered_rate(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
 		component = make_item("_Test Unbilled Return Part", {"is_stock_item": 1, "valuation_method": "FIFO"}).name
 		bundle_item = make_item("_Test Unbilled Return Kit", {"is_stock_item": 0}).name
 		make_product_bundle(bundle_item, [component], qty=2)
@@ -881,6 +884,32 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): -80,
 		})
 		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
+
+	def test_return_follows_a_repost_of_the_delivery(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		account = self.set_unbilled_stock_account()
+		component = make_item("_Test Unbilled Repost Part", {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+		bundle_item = make_item("_Test Unbilled Repost Kit", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [component], qty=2)
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=10,
+			posting_date=add_days(nowdate(), -3))
+
+		dn = create_delivery_note(item_code=bundle_item, qty=1)
+		dn_return = make_sales_return(dn.name)
+		dn_return.submit()
+		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, dn_return.name)), 0)
+
+		# a backdated receipt revalues the delivery, but not the bundle's return, which came back at the rate of its day
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=40,
+			posting_date=add_days(nowdate(), -1))
+		self.assertEqual(get_gl_balances(dn.name)[account], 50)
+		self.assertEqual(get_gl_balances(dn_return.name), {
+			"Stock In Hand - _TC": 20,
+			account: -50,
+			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): 30,
+		})
 
 	def test_partial_bundle_return(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note

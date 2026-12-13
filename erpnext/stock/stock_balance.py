@@ -296,7 +296,7 @@ def repost_gle_for_stock_transactions(posting_date=None, posting_time=None, for_
 def repost_stock_mismatch_gle(company=None, from_date=None, to_date=None, auto_commit=False):
 	from erpnext.controllers.stock_controller import (
 		delete_voucher_gl_entries,
-		get_sales_invoices_with_unbilled_stock,
+		get_unbilled_stock_vouchers,
 		update_gl_entries_for_stock_voucher,
 	)
 	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import get_data
@@ -315,11 +315,11 @@ def repost_stock_mismatch_gle(company=None, from_date=None, to_date=None, auto_c
 		if auto_commit:
 			frappe.db.commit()
 
-	sales_invoices = get_sales_invoices_with_unbilled_stock(stock_vouchers)
-	if sales_invoices:
+	unbilled_stock_vouchers = get_unbilled_stock_vouchers(stock_vouchers)
+	if unbilled_stock_vouchers:
 		print()
-		print("REPOSTING linked Sales Invoices with Unbilled Stock Accounts")
-		update_gl_entries_for_stock_voucher([("Sales Invoice", d) for d in sales_invoices], verbose=True)
+		print("REPOSTING linked Sales Invoices and Delivery Note returns with Unbilled Stock Accounts")
+		update_gl_entries_for_stock_voucher(unbilled_stock_vouchers, verbose=True)
 		if auto_commit:
 			frappe.db.commit()
 
