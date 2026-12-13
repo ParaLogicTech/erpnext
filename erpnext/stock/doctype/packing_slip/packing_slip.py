@@ -950,6 +950,8 @@ class PackingSlip(TransactionController):
 			doc.set_packing_status(update=True)
 			doc.validate_overpacking(from_doctype=self.doctype)
 			doc.set_status(update=True)
+			doc.update_planned_qty()
+			doc.update_reserved_qty_for_packing()
 			doc.notify_update()
 
 	def update_stock_ledger(self, allow_negative_stock=False):

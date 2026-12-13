@@ -104,31 +104,65 @@ class Bin(Document):
 
 
 def get_reserved_qty_for_production(item_code, warehouse, work_order=None):
-	work_order_condition = ""
-	if work_order:
-		work_order_condition = " and pro.name = %(work_order)s"
+	args = {"item_code": item_code, "warehouse": warehouse, "work_order": work_order}
+	work_order_condition = " and wo.name = %(work_order)s" if work_order else ""
 
+	return (
+		get_materials_reserved_at_source_warehouse(args, work_order_condition)
+		+ get_materials_reserved_at_wip_warehouse(args, work_order_condition)
+		+ get_finished_goods_reserved_at_wip_warehouse(args, work_order_condition)
+	)
+
+
+def get_materials_reserved_at_source_warehouse(args, work_order_condition):
+	# Materials still to be transferred to the WIP warehouse, or to be consumed when transfer is skipped
 	return flt(frappe.db.sql("""
-		SELECT
-			IF(pro.skip_transfer = 1 or item.skip_transfer_for_manufacture = 1,
-				SUM((item.required_qty - item.consumed_qty) * item.conversion_factor),
-				SUM((item.required_qty - item.transferred_qty) * item.conversion_factor)
-			)
-		FROM `tabWork Order` pro, `tabWork Order Item` item
-		WHERE
-			item.item_code = %(item_code)s
-			and item.parent = pro.name
-			and pro.docstatus = 1
+		select sum(greatest(if(wo.skip_transfer = 1 or item.skip_transfer_for_manufacture = 1,
+			item.required_qty - item.consumed_qty,
+			item.required_qty - item.transferred_qty
+		), 0) * item.conversion_factor)
+		from `tabWork Order` wo
+		inner join `tabWork Order Item` item on item.parent = wo.name
+		where item.item_code = %(item_code)s
 			and item.source_warehouse = %(warehouse)s
-			and pro.status not in ('Stopped', 'Completed')
-			and (
-				((pro.skip_transfer = 0 and item.skip_transfer_for_manufacture = 0) and item.required_qty > item.transferred_qty)
-				or ((pro.skip_transfer = 1 or item.skip_transfer_for_manufacture = 1) and item.required_qty > item.consumed_qty)
-			)
+			and wo.docstatus = 1
+			and wo.status not in ('Stopped', 'Completed')
+			and wo.production_status != 'Produced'
 			{0}
-	""".format(work_order_condition), {
-		"item_code": item_code, "warehouse": warehouse, "work_order": work_order,
-	})[0][0])
+	""".format(work_order_condition), args)[0][0])
+
+
+def get_materials_reserved_at_wip_warehouse(args, work_order_condition):
+	# Materials transferred to the WIP warehouse and not consumed yet. What was transferred over the required qty
+	# is not needed, so it stays available.
+	return flt(frappe.db.sql("""
+		select sum(greatest(least(item.transferred_qty, item.required_qty) - item.consumed_qty, 0)
+			* item.conversion_factor)
+		from `tabWork Order` wo
+		inner join `tabWork Order Item` item on item.parent = wo.name
+		where item.item_code = %(item_code)s
+			and wo.wip_warehouse = %(warehouse)s
+			and wo.skip_transfer = 0
+			and item.skip_transfer_for_manufacture = 0
+			and wo.docstatus = 1
+			and wo.status not in ('Stopped', 'Completed')
+			and wo.production_status != 'Produced'
+			{0}
+	""".format(work_order_condition), args)[0][0])
+
+
+def get_finished_goods_reserved_at_wip_warehouse(args, work_order_condition):
+	# Finished goods produced in the WIP warehouse wait there until they are packed into the FG warehouse
+	return flt(frappe.db.sql("""
+		select sum(greatest(wo.produced_qty - wo.packed_qty - wo.rejected_qty - wo.reconciled_qty, 0))
+		from `tabWork Order` wo
+		where wo.production_item = %(item_code)s
+			and wo.wip_warehouse = %(warehouse)s
+			and wo.produce_fg_in_wip_warehouse = 1
+			and wo.docstatus = 1
+			and wo.status not in ('Stopped', 'Completed')
+			{0}
+	""".format(work_order_condition), args)[0][0])
 
 
 def on_doctype_update():

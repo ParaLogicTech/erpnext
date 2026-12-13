@@ -1070,6 +1070,8 @@ class StockEntry(TransactionController):
 				work_order = frappe.get_doc("Work Order", name)
 				work_order.set_packing_status(update=True)
 				work_order.validate_overpacking(from_doctype=self.doctype)
+				work_order.update_planned_qty()
+				work_order.update_reserved_qty_for_packing()
 				work_order.notify_update()
 
 	@frappe.whitelist()
