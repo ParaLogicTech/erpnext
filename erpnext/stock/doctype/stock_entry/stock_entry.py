@@ -33,6 +33,7 @@ from erpnext.stock.get_item_details import (
 	get_hide_item_code,
 	get_reserved_qty_for_so,
 )
+from erpnext.stock.stock_balance import update_bin_in_transit_qty
 from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
 from erpnext.stock.utils import get_incoming_rate, get_latest_stock_qty
 
@@ -155,6 +156,7 @@ class StockEntry(TransactionController):
 		self.make_gl_entries()
 		self.validate_reserved_serial_no_consumption()
 		self.update_previous_doc_status()
+		self.update_in_transit_qty()
 		self.update_quality_inspection()
 		self.update_sales_order_in_serial_nos()
 
@@ -166,6 +168,7 @@ class StockEntry(TransactionController):
 		self.make_gl_entries_on_cancel()
 		self.update_work_order()
 		self.update_previous_doc_status()
+		self.update_in_transit_qty()
 		self.update_quality_inspection()
 		self.unlink_auto_created_batches()
 
@@ -244,6 +247,33 @@ class StockEntry(TransactionController):
 
 			doc.set_status(update=True, from_doctype=self.doctype, action=self.get("_action"))
 			doc.notify_update()
+
+	def update_in_transit_qty(self):
+		"""Updates the qty in transit in Bins, after transferred qty is updated in the Send to Warehouse entries"""
+		item_warehouses = set()
+
+		if self.purpose == "Send to Warehouse":
+			if not self.to_warehouse:
+				return
+
+			for d in self.items:
+				item_warehouses.update([(d.item_code, self.to_warehouse), (d.item_code, d.t_warehouse)])
+
+		elif self.purpose == "Receive at Warehouse":
+			send_entries = {d.against_stock_entry for d in self.items if d.against_stock_entry}
+			if not send_entries:
+				return
+
+			# the stock may be received elsewhere, so the target to update is the one it was sent to
+			send_targets = dict(frappe.get_all("Stock Entry", filters={"name": ["in", list(send_entries)]},
+				fields=["name", "to_warehouse"], as_list=True))
+
+			for d in self.items:
+				to_warehouse = send_targets.get(d.against_stock_entry)
+				if to_warehouse:
+					item_warehouses.update([(d.item_code, to_warehouse), (d.item_code, d.s_warehouse)])
+
+		update_bin_in_transit_qty(item_warehouses)
 
 	def set_transferred_status(self, update=False, update_modified=True):
 		transferred_qty_map = self.get_transferred_qty_map()
