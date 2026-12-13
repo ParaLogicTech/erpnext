@@ -22,7 +22,7 @@ from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_
 from erpnext.overrides.sales_person.sales_person_hooks import get_sales_person_commission_details
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches_not_disabled
 from erpnext.stock.get_item_details import (
 	get_last_purchase_rate,
 	get_min_margin_validation,
@@ -82,9 +82,18 @@ class SellingController(TransactionController):
 		self.set_gross_profit()
 		self.validate_for_duplicate_items()
 		self.validate_target_warehouse()
+		self.validate_batches_not_disabled()
 
 	def before_submit(self):
 		pass
+
+	def validate_batches_not_disabled(self):
+		if self.doctype != "Delivery Note" and not self.get("update_stock"):
+			return
+		if self.get("is_return"):
+			return
+
+		validate_batches_not_disabled(self, ["items", "bundled_items"])
 
 	def on_submit(self):
 		if self.doctype == "Sales Order":

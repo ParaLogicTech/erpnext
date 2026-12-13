@@ -14,6 +14,7 @@ import erpnext
 from erpnext.manufacturing.doctype.work_order.work_order import get_stock_entry_for_work_order
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.sales_order import postprocess_delivery_note
+from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches
 from erpnext.stock.doctype.material_request.material_request import (
 	make_stock_entry as make_stock_entry_from_material_request,
 )
@@ -261,6 +262,15 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 	locations = []
 	skipped_locations = []
 
+	# a row picks the batches bought or produced for its order line first, and leaves the others' order as it was
+	location_order = None
+	preferred_batches = get_preferred_batches(item_doc)
+	if preferred_batches:
+		location_order = {(d.get("warehouse"), d.get("batch_no")): i for i, d in enumerate(available_locations)}
+		preferred_index = {batch_no: i for i, batch_no in enumerate(preferred_batches)}
+		available_locations = sorted(available_locations,
+			key=lambda d: preferred_index.get(d.get("batch_no"), len(preferred_index)))
+
 	# stock qty is rounded to 6 decimals, so float leftovers don't get picked from the next warehouse
 	remaining_stock_qty = flt(item_doc.stock_qty, 6)
 	while remaining_stock_qty > 0 and available_locations:
@@ -310,8 +320,19 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 			available_locations = [item_location] + available_locations
 
 	# update available locations for the item
-	item_location_map[item_doc.item_code] = skipped_locations + available_locations
+	available_locations = skipped_locations + available_locations
+	if location_order:
+		available_locations.sort(key=lambda d: location_order[d.get("warehouse"), d.get("batch_no")])
+
+	item_location_map[item_doc.item_code] = available_locations
 	return locations
+
+
+def get_preferred_batches(item_doc):
+	if not item_doc.get("sales_order_item") or not frappe.get_cached_value("Item", item_doc.item_code, "has_batch_no"):
+		return []
+
+	return [d.batch_no for d in get_order_line_batches(item_doc.item_code, sales_order_item=item_doc.sales_order_item)]
 
 
 def get_available_item_locations(item_code, from_warehouses, required_qty, company):
@@ -365,34 +386,10 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 
 
 def get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company):
-	batch_locations = frappe.db.sql("""
-		SELECT
-			sle.`warehouse`,
-			sle.`batch_no`,
-			SUM(sle.`actual_qty`) AS `qty`
-		FROM
-			`tabStock Ledger Entry` sle, `tabBatch` batch
-		WHERE
-			sle.batch_no = batch.name
-			and sle.`item_code`=%(item_code)s
-			and sle.`company` = %(company)s
-			and batch.disabled = 0
-			and IFNULL(batch.`expiry_date`, '2200-01-01') > %(today)s
-			and sle.`warehouse` in %(warehouses)s
-		GROUP BY
-			`warehouse`,
-			`batch_no`,
-			`item_code`
-		HAVING `qty` > 0
-		ORDER BY IFNULL(batch.`expiry_date`, '2200-01-01'), batch.`creation`
-	""", {
-		"item_code": item_code,
-		"company": company,
-		"today": today(),
-		"warehouses": from_warehouses,
-	}, as_dict=1)
-
-	return batch_locations
+	return [
+		frappe._dict({"warehouse": d.warehouse, "batch_no": d.batch_no, "qty": d.qty})
+		for d in get_available_batches(item_code, from_warehouses, posting_date=today())
+	]
 
 
 def get_available_item_locations_for_other_item(item_code, from_warehouses):

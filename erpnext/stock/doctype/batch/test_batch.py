@@ -5,9 +5,12 @@
 import frappe
 from frappe.exceptions import ValidationError
 from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.utils import add_days, today
 
-from erpnext.stock.doctype.batch.batch import get_batch_no, get_batch_qty
+from erpnext.stock.doctype.batch.batch import get_available_batches, get_batch_qty
+from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_perpetual_inventory
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 
 
 class TestBatch(FrappeTestCase):
@@ -98,15 +101,13 @@ class TestBatch(FrappeTestCase):
 				),
 			],
 		))
+		first_batch = get_available_batches(item_code, [receipt.items[0].warehouse])[0].batch_no
 		delivery_note.auto_select_batches()  # done by the Auto Select Batches button
 		delivery_note.insert()
 		delivery_note.submit()
 
 		# shipped from FEFO batch
-		self.assertEqual(
-			delivery_note.items[0].batch_no,
-			get_batch_no(item_code, receipt.items[0].warehouse, batch_qty),
-		)
+		self.assertEqual(delivery_note.items[0].batch_no, first_batch)
 
 	def test_auto_select_batches_shares_batch_qty_between_rows(self):
 		"""Rows that aren't merged (paid and free) must not select more than the batch has between them"""
@@ -133,6 +134,63 @@ class TestBatch(FrappeTestCase):
 
 		self.assertEqual(sum(d.qty for d in delivery_note.items if d.batch_no == batch_no), 15)
 
+	def test_auto_select_issues_usable_batches_by_expiry_then_receipt(self):
+		item_code = "_Test Batch Selection Item"
+		self.make_batch_item(item_code)
+		make_batch_with_stock(item_code, "_TBS Expired", expiry_date=add_days(today(), -1), days_ago=5)
+		make_batch_with_stock(item_code, "_TBS Disabled", disabled=1, days_ago=5)
+		make_batch_with_stock(item_code, "_TBS Oldest", days_ago=4)
+		make_batch_with_stock(item_code, "_TBS Expiring", expiry_date=add_days(today(), 30), days_ago=1)
+		make_batch_with_stock(item_code, "_TBS Expires Today", expiry_date=today(), days_ago=1)
+
+		delivery_note = make_batch_delivery_note(item_code, 12)
+		delivery_note.auto_select_batches()
+		self.assertEqual([(d.batch_no, d.qty) for d in delivery_note.items], [
+			("_TBS Expires Today", 5),
+			("_TBS Expiring", 5),
+			("_TBS Oldest", 2),
+		])
+
+	def test_auto_select_gives_whole_units_from_each_batch(self):
+		item_code = "_Test Batch Whole Unit Item"
+		make_item(item_code, {
+			"is_stock_item": 1,
+			"has_batch_no": 1,
+			"stock_uom": "_Test UOM 1",
+			"uom_conversion_graph": [{"from_qty": 1, "from_uom": "_Test UOM", "to_uom": "_Test UOM 1", "to_qty": 10}],
+		})
+		make_batch_with_stock(item_code, "_TBS Whole A", qty=15, days_ago=2)
+		make_batch_with_stock(item_code, "_TBS Whole B", qty=15, days_ago=1)
+
+		# _Test UOM must be a whole number: a unit doesn't come from two batches
+		delivery_note = make_batch_delivery_note(item_code, 3, uom="_Test UOM", conversion_factor=10)
+		delivery_note.auto_select_batches()
+		self.assertEqual([(d.batch_no, d.qty) for d in delivery_note.items],
+			[("_TBS Whole A", 1), ("_TBS Whole B", 1), (None, 1)])
+
+	def test_auto_select_prefers_the_order_line_batches(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_back_to_back_batch
+
+		item_code = "_Test Batch Order Line Item"
+		so, own_batch = make_back_to_back_batch(item_code, ordered_qty=10, received_qty=6)
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=10,
+			posting_date=add_days(today(), -3))
+		older_batch = get_available_batches(item_code, ["_Test Warehouse - _TC"])[0].batch_no
+
+		delivery_note = make_delivery_note(so.name)
+		delivery_note.auto_select_batches()
+		self.assertEqual([(d.batch_no, d.qty) for d in delivery_note.items], [(own_batch, 6), (older_batch, 4)])
+
+	def test_disabled_batch_is_not_delivered(self):
+		item_code = "_Test Batch Disabled Item"
+		self.make_batch_item(item_code)
+		make_batch_with_stock(item_code, "_TBS Disabled Delivery", disabled=1)
+
+		delivery_note = make_batch_delivery_note(item_code, 1)
+		delivery_note.items[0].batch_no = "_TBS Disabled Delivery"
+		self.assertRaisesRegex(ValidationError, "is disabled", delivery_note.insert)
+
 	def test_stock_entry_outgoing(self):
 		"""Test automatic batch selection for outgoing stock entry"""
 
@@ -155,15 +213,13 @@ class TestBatch(FrappeTestCase):
 
 		stock_entry.set_stock_entry_type()
 		stock_entry.insert()
+		first_batch = get_available_batches(item_code, [receipt.items[0].warehouse])[0].batch_no
 		stock_entry.auto_select_batches()  # done by the Auto Select Batches button
 		stock_entry.save()
 		stock_entry.submit()
 
 		# assert same batch is selected
-		self.assertEqual(
-			stock_entry.items[0].batch_no,
-			get_batch_no(item_code, receipt.items[0].warehouse, batch_qty),
-		)
+		self.assertEqual(stock_entry.items[0].batch_no, first_batch)
 
 	def test_batch_split(self):
 		"""Test batch splitting"""
@@ -285,3 +341,30 @@ def make_new_batch(**args):
 		batch = frappe.get_doc("Batch", args.batch_id)
 
 	return batch
+
+
+def make_batch_with_stock(item_code, batch_id, qty=5, expiry_date=None, disabled=0, days_ago=0,
+		warehouse="_Test Warehouse - _TC"):
+	batch = frappe.get_doc({"doctype": "Batch", "item": item_code, "batch_id": batch_id, "expiry_date": expiry_date}).insert()
+	make_stock_entry(item_code=item_code, target=warehouse, qty=qty, basic_rate=10, batch_no=batch.name,
+		posting_date=add_days(today(), -days_ago))
+	if disabled:
+		batch.db_set("disabled", 1)
+
+	return batch.name
+
+
+def make_batch_delivery_note(item_code, qty, uom=None, conversion_factor=1, warehouse="_Test Warehouse - _TC"):
+	return frappe.get_doc({
+		"doctype": "Delivery Note",
+		"customer": "_Test Customer",
+		"company": "_Test Company",
+		"items": [{
+			"item_code": item_code,
+			"qty": qty,
+			"uom": uom or frappe.get_cached_value("Item", item_code, "stock_uom"),
+			"conversion_factor": conversion_factor,
+			"rate": 10,
+			"warehouse": warehouse,
+		}],
+	})

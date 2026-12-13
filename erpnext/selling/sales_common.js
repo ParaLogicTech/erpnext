@@ -554,52 +554,6 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 		}
 	}
 
-	/* Determine appropriate batch number and set it in the form.
-	* @param {string} cdt - Document Doctype
-	* @param {string} cdn - Document name
-	*/
-	set_batch_number(cdt, cdn, show_dialog) {
-		const doc = frappe.get_doc(cdt, cdn);
-		if (doc && frappe.meta.get_docfield(cdt, "stock_qty", cdn)) {
-			if (!doc.delivery_note && (this.frm.doc.update_stock || this.frm.doc.doctype != "Sales Invoice") && !this.frm.doc.is_return) {
-				this._set_batch_number(doc, show_dialog);
-			}
-		}
-	}
-
-	_set_batch_number(row, show_dialog) {
-		let me = this;
-
-		if (row.has_batch_no && frappe.meta.get_docfield(row.doctype, "batch_no", row.name)) {
-			return frappe.call({
-				method: "erpnext.stock.doctype.batch.batch.get_sufficient_batch_or_fifo",
-				args: {
-					"item_code": row.item_code,
-					"warehouse": row.s_warehouse || row.warehouse,
-					"qty": flt(row.qty),
-					"conversion_factor": flt(row.conversion_factor),
-					"sales_order_item": row.sales_order_item,
-				},
-				callback: function(r) {
-					if (r.message) {
-						if (r.message.length === 1 && !show_dialog) {
-							frappe.model.set_value(row.doctype, row.name, "batch_no", r.message[0].batch_no);
-						} else {
-							new erpnext.stock.SerialBatchSelector(me.frm, row, {
-								on_make_dialog: (selector) => {
-									selector.set_batch_nos(r.message);
-								},
-								callback: () => {
-									me.calculate_taxes_and_totals();
-								},
-							});
-						}
-					}
-				},
-			});
-		}
-	}
-
 	create_select_batch_button() {
 		let me = this;
 

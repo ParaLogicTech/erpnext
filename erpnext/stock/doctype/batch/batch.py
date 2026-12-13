@@ -11,6 +11,11 @@ from frappe.model.naming import make_autoname, revert_series_if_last
 from frappe.utils import cint, cstr, flt, get_link_to_form, getdate, round_down
 from frappe.utils.data import add_days
 
+from erpnext.permissions import check_form_permission
+
+# forms whose batch selector dialog lists the batches to issue from
+BATCH_SELECTOR_DOCTYPES = ("Delivery Note", "Sales Invoice", "Stock Entry")
+
 
 class UnableToSelectBatchError(frappe.ValidationError):
 	pass
@@ -186,15 +191,6 @@ def get_batch_qty_on(batch_no, warehouse, posting_date, posting_time):
 
 
 @frappe.whitelist()
-def get_batches_by_oldest(item_code: str, warehouse: str):
-	"""Returns the oldest batch and qty for the given item_code and warehouse"""
-	batches = get_batch_qty(item_code=item_code, warehouse=warehouse)
-	batches_dates = [[batch, frappe.get_value("Batch", batch.batch_no, "expiry_date")] for batch in batches]
-	batches_dates.sort(key=lambda tup: tup[1])
-	return batches_dates
-
-
-@frappe.whitelist()
 def split_batch(batch_no: str, item_code: str, warehouse: str, qty: float | None, new_batch_id: str | None = None):
 	"""Split the batch into a new batch"""
 	batch = frappe.get_doc(dict(doctype="Batch", item=item_code, batch_id=new_batch_id)).insert()
@@ -229,21 +225,6 @@ def split_batch(batch_no: str, item_code: str, warehouse: str, qty: float | None
 	stock_entry.submit()
 
 	return batch.name
-
-
-def set_batch_nos(doc, warehouse_field, throw=False):
-	"""Automatically select `batch_no` for outgoing items in item table"""
-	for d in doc.items:
-		qty = d.get("stock_qty") or d.get("transfer_qty") or d.get("qty") or 0
-		has_batch_no = frappe.db.get_value("Item", d.item_code, "has_batch_no")
-		warehouse = d.get(warehouse_field, None)
-		if has_batch_no and warehouse and qty > 0:
-			if not d.batch_no:
-				d.batch_no = get_batch_no(d.item_code, warehouse, qty, throw)
-			else:
-				batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse)
-				if flt(batch_qty, d.precision("qty")) < flt(qty, d.precision("qty")) and throw:
-					frappe.throw(_("Row #{0}: The batch {1} has only {2} qty. Please select another batch which has {3} qty available or split the row into multiple rows, to deliver/issue from multiple batches").format(d.idx, d.batch_no, batch_qty, qty))
 
 
 def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=None, exclude_item_codes=None):
@@ -312,8 +293,20 @@ def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=
 			continue
 
 		warehouse = d.get(warehouse_field)
-		batches = get_sufficient_batch_or_fifo(d.item_code, warehouse, flt(d.qty), flt(d.conversion_factor),
-			batches_used=batches_used, include_empty_batch=True, precision=d.precision("qty"))
+		batches = get_sufficient_batches(
+			d.item_code,
+			warehouse,
+			flt(d.qty),
+			flt(d.conversion_factor),
+			batches_used=batches_used,
+			include_empty_batch=True,
+			precision=d.precision("qty"),
+			posting_date=doc.get("posting_date"),
+			uom=d.get("uom"),
+			sales_order_item=d.get("sales_order_item"),
+			work_order=d.get("work_order"),
+			voucher_type=doc.doctype,
+		)
 
 		batch_lines = [d]
 		for _i in range(1, len(batches)):
@@ -332,64 +325,74 @@ def auto_select_and_split_batches(doc, warehouse_field, additional_group_fields=
 
 
 @frappe.whitelist()
-def get_batch_no(
-	item_code: str,
-	warehouse: str | None,
-	qty: float = 1,
-	throw: bool = False,
-	sales_order_item: str | None = None,
-	serial_no: str | None = None,
-):
-	"""
-	Get batch number using First Expiring First Out method.
-	:param item_code: `item_code` of Item Document
-	:param warehouse: name of Warehouse to check
-	:param qty: quantity of Items
-	:return: String represent batch number of batch with sufficient quantity else an empty String
-	"""
-
-	batch_no = None
-	batches = get_batches(item_code, warehouse, sales_order_item=sales_order_item)
-
-	for batch in batches:
-		if flt(qty) <= flt(batch.qty):
-			batch_no = batch.name
-			break
-
-	if not batch_no:
-		batch_no = ""
-		return batch_no
-
-	return batch_no
-
-
-@frappe.whitelist()
-def get_sufficient_batch_or_fifo(
+def get_sufficient_batches_for_form(
 	item_code: str,
 	warehouse: str | None,
 	qty: float = 1.0,
 	conversion_factor: float = 1.0,
-	batches_used: str | dict | None = None,
-	include_empty_batch: bool = False,
-	precision: int | None = None,
 	include_unselected_batches: bool = False,
+	posting_date: str | None = None,
+	uom: str | None = None,
+	sales_order_item: str | None = None,
+	work_order: str | None = None,
+	voucher_type: str | None = None,
 ):
-	if not warehouse or not qty:
+	check_form_permission(*BATCH_SELECTOR_DOCTYPES)
+	return get_sufficient_batches(
+		item_code,
+		warehouse,
+		qty=qty,
+		conversion_factor=conversion_factor,
+		include_unselected_batches=include_unselected_batches,
+		posting_date=posting_date,
+		uom=uom,
+		sales_order_item=sales_order_item,
+		work_order=work_order,
+		voucher_type=voucher_type,
+	)
+
+
+def get_sufficient_batches(
+	item_code,
+	warehouse,
+	qty=1.0,
+	conversion_factor=1.0,
+	batches_used=None,
+	include_empty_batch=False,
+	precision=None,
+	include_unselected_batches=False,
+	posting_date=None,
+	uom=None,
+	sales_order_item=None,
+	work_order=None,
+	voucher_type=None,
+):
+	"""Batches to issue qty from, by the order of get_available_batches. In a UOM that must be a whole number, each
+	batch gives whole units only. With include_empty_batch, what no batch covers is returned without a batch"""
+	if not warehouse or (not qty and not cint(include_unselected_batches)):
 		return []
 
 	precision = cint(precision)
 	if not precision:
 		precision = cint(frappe.db.get_default("float_precision")) or 3
+	if uom and frappe.get_cached_value("UOM", uom, "must_be_whole_number"):
+		precision = 0
 
-	batches = get_batches(item_code, warehouse)
+	preferred_batches = None
+	if sales_order_item or work_order:
+		preferred_batches = [d.batch_no for d in get_order_line_batches(item_code, sales_order_item=sales_order_item,
+			work_order=work_order, voucher_type=voucher_type)]
+
+	batches = get_available_batches(item_code, [warehouse], posting_date=posting_date,
+		preferred_batches=preferred_batches)
 
 	if isinstance(batches_used, str):
 		batches_used = json.loads(batches_used or "{}")
 
 	if batches_used:
 		for batch in batches:
-			if batch.name in batches_used:
-				batch.qty -= flt(batches_used.get(batch.name))
+			if batch.batch_no in batches_used:
+				batch.qty -= flt(batches_used.get(batch.batch_no))
 
 		batches = [d for d in batches if d.qty > 0]
 
@@ -411,23 +414,23 @@ def get_sufficient_batch_or_fifo(
 
 		selected_stock_qty = selected_qty * conversion_factor
 		selected_batches.append(frappe._dict({
-			"batch_no": batch.name,
+			"batch_no": batch.batch_no,
 			"available_qty": batch.qty / conversion_factor,
 			"selected_qty": selected_qty,
 		}))
 
 		if isinstance(batches_used, dict):
-			batches_used.setdefault(batch.name, 0)
-			batches_used[batch.name] += selected_stock_qty
+			batches_used.setdefault(batch.batch_no, 0)
+			batches_used[batch.batch_no] += selected_stock_qty
 
 		remaining_stock_qty -= selected_stock_qty
 
-	if remaining_stock_qty > 0:
+	if flt(remaining_stock_qty, 6) > 0:
 		if cint(include_empty_batch):
 			selected_batches.append(frappe._dict({
 				"batch_no": None,
 				"available_qty": 0,
-				"selected_qty": remaining_stock_qty / conversion_factor,
+				"selected_qty": flt(remaining_stock_qty / conversion_factor, 6),
 			}))
 
 		total_selected_qty = stock_qty - remaining_stock_qty
@@ -439,6 +442,166 @@ def get_sufficient_batch_or_fifo(
 		))
 
 	return selected_batches
+
+
+def get_available_batches(item_code, warehouses, posting_date=None, preferred_batches=None):
+	"""Batches of an item that can be issued from the warehouses, with their qty in each: in stock, not packed on a
+	Packing Slip, not disabled and not expired on the posting date. The preferred batches come first, in their order,
+	then the earliest to expire, then the first received"""
+	if not warehouses:
+		return []
+
+	batches = frappe.db.sql("""
+		select sle.batch_no, sle.warehouse, sum(sle.actual_qty) as qty, b.expiry_date,
+			min(timestamp(sle.posting_date, sle.posting_time)) as received_date
+		from `tabStock Ledger Entry` sle
+		inner join `tabBatch` b on b.name = sle.batch_no
+		where sle.item_code = %(item_code)s and sle.warehouse in %(warehouses)s
+			and ifnull(sle.packing_slip, '') = ''
+			and b.disabled = 0
+			and (b.expiry_date is null or b.expiry_date >= %(posting_date)s)
+		group by sle.batch_no, sle.warehouse
+		having qty > 0
+	""", {
+		"item_code": item_code,
+		"warehouses": warehouses,
+		"posting_date": getdate(posting_date),
+	}, as_dict=True)
+
+	preferred_index = {batch_no: i for i, batch_no in enumerate(preferred_batches or [])}
+	return sorted(batches, key=lambda d: (
+		preferred_index.get(d.batch_no, len(preferred_index)),
+		d.expiry_date or datetime.date.max,
+		d.received_date,
+	))
+
+
+def get_order_line_batches(item_code, sales_order_item=None, work_order=None, voucher_type=None):
+	"""Batches (and serial nos) bought back-to-back or produced for a Sales Order line or Work Order, with the stock qty
+	not yet delivered, or not yet packed for a Packing Slip, in the order they came in"""
+	if not sales_order_item and not work_order:
+		return []
+
+	if sales_order_item:
+		purchase_condition = "po_item.sales_order_item = %(sales_order_item)s"
+		production_condition = "wo.sales_order_item = %(sales_order_item)s"
+	else:
+		purchase_condition = "po_item.work_order = %(work_order)s"
+		production_condition = "wo.name = %(work_order)s"
+
+	values = {"item_code": item_code, "sales_order_item": sales_order_item, "work_order": work_order}
+
+	purchase_receipt_items = frappe.db.sql(f"""
+		select i.batch_no, i.serial_no, i.stock_qty as qty
+		from `tabPurchase Receipt Item` i
+		inner join `tabPurchase Receipt` prec on prec.name = i.parent
+		inner join `tabPurchase Order Item` po_item on po_item.name = i.purchase_order_item
+		where i.docstatus = 1 and (prec.is_return = 0 or prec.reopen_order = 1) and {purchase_condition}
+		order by prec.posting_date, prec.posting_time, prec.creation, i.idx
+	""", values, as_dict=1)
+
+	purchase_invoice_items = frappe.db.sql(f"""
+		select i.batch_no, i.serial_no, i.stock_qty as qty
+		from `tabPurchase Invoice Item` i
+		inner join `tabPurchase Invoice` pinv on pinv.name = i.parent
+		inner join `tabPurchase Order Item` po_item on po_item.name = i.purchase_order_item
+		where pinv.docstatus = 1 and pinv.update_stock = 1 and (pinv.is_return = 0 or pinv.reopen_order = 1)
+			and {purchase_condition}
+		order by pinv.posting_date, pinv.posting_time, pinv.creation, i.idx
+	""", values, as_dict=1)
+
+	produced_items = frappe.db.sql(f"""
+		select i.batch_no, i.serial_no, i.stock_qty as qty
+		from `tabStock Entry Detail` i
+		inner join `tabStock Entry` ste on ste.name = i.parent
+		inner join `tabWork Order` wo on wo.name = ste.work_order
+		where ste.docstatus = 1
+			and ste.purpose = 'Manufacture'
+			and ifnull(i.s_warehouse, '') = ''
+			and ifnull(i.t_warehouse, '') != ''
+			and {production_condition}
+			and i.item_code = %(item_code)s
+		order by ste.posting_date, ste.posting_time, ste.creation, i.idx
+	""", values, as_dict=1)
+
+	# packed stock is delivered from its Packing Slip, which counts it already
+	unpacked_delivery_condition = ""
+	if voucher_type == "Packing Slip":
+		unpacked_delivery_condition = " and ifnull(i.packing_slip, '') = ''"
+
+	delivery_note_items = []
+	sales_invoice_items = []
+	if sales_order_item:
+		delivery_note_items = frappe.db.sql(f"""
+			select i.batch_no, i.serial_no, i.stock_qty as qty
+			from `tabDelivery Note Item` i
+			inner join `tabDelivery Note` dn on dn.name = i.parent
+			where i.docstatus = 1 and (dn.is_return = 0 or dn.reopen_order = 1)
+				and i.sales_order_item = %(sales_order_item)s
+				{unpacked_delivery_condition}
+			order by dn.posting_date, dn.posting_time, dn.creation, i.idx
+		""", values, as_dict=1)
+
+		sales_invoice_items = frappe.db.sql(f"""
+			select i.batch_no, i.serial_no, i.stock_qty as qty
+			from `tabSales Invoice Item` i
+			inner join `tabSales Invoice` sinv on sinv.name = i.parent
+			where sinv.docstatus = 1 and sinv.update_stock = 1 and (sinv.is_return = 0 or sinv.reopen_order = 1)
+				and i.sales_order_item = %(sales_order_item)s
+				{unpacked_delivery_condition}
+			order by sinv.posting_date, sinv.posting_time, sinv.creation, i.idx
+		""", values, as_dict=1)
+
+	packed_items = []
+	if voucher_type == "Packing Slip":
+		if sales_order_item:
+			packed_condition = "i.sales_order_item = %(sales_order_item)s"
+		else:
+			packed_condition = "i.work_order = %(work_order)s"
+
+		packed_items = frappe.db.sql(f"""
+			select i.batch_no, i.serial_no, i.stock_qty as qty
+			from `tabPacking Slip Item` i
+			inner join `tabPacking Slip` ps on ps.name = i.parent
+			where i.docstatus = 1 and ifnull(i.source_packing_slip, '') = '' and {packed_condition}
+			order by ps.posting_date, ps.posting_time, ps.creation, i.idx
+		""", values, as_dict=1)
+
+	from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
+
+	incoming_items = (
+		[d for d in purchase_receipt_items if d.qty > 0]
+		+ [d for d in purchase_invoice_items if d.qty > 0]
+		+ [d for d in delivery_note_items if d.qty < 0]
+		+ [d for d in sales_invoice_items if d.qty < 0]
+		+ [d for d in packed_items if d.qty < 0]
+		+ produced_items
+	)
+
+	outgoing_items = (
+		[d for d in delivery_note_items if d.qty > 0]
+		+ [d for d in sales_invoice_items if d.qty > 0]
+		+ [d for d in purchase_receipt_items if d.qty < 0]
+		+ [d for d in purchase_invoice_items if d.qty < 0]
+		+ [d for d in packed_items if d.qty > 0]
+	)
+
+	batches = {}
+	for in_item in incoming_items:
+		batch = batches.setdefault(cstr(in_item.batch_no), frappe._dict({
+			"batch_no": in_item.batch_no, "serial_nos": [], "qty": 0,
+		}))
+		batch.qty += abs(flt(in_item.qty))
+		batch.serial_nos += get_serial_nos(in_item.serial_no)
+
+	for out_item in outgoing_items:
+		batch = batches.get(cstr(out_item.batch_no))
+		if batch:
+			batch.qty -= abs(flt(out_item.qty))
+			serial_nos_out = get_serial_nos(out_item.serial_no)
+			batch.serial_nos = [d for d in batch.serial_nos if d and d not in serial_nos_out]
+
+	return [d for d in batches.values() if flt(d.qty, 6) > 0]
 
 
 def get_batch_received_date(batch_no, warehouse):
@@ -453,7 +616,7 @@ def get_batch_received_date(batch_no, warehouse):
 	return date[0][0] if date else None
 
 
-def get_batches(item_code, warehouse, posting_date=None, posting_time=None, qty_condition="positive", sales_order_item=None):
+def get_batches(item_code, warehouse, posting_date=None, posting_time=None, qty_condition="positive"):
 	if qty_condition == "both":
 		having = "having qty != 0"
 	elif qty_condition == "negative":
@@ -490,21 +653,7 @@ def get_batches(item_code, warehouse, posting_date=None, posting_time=None, qty_
 		{1}
 	""".format(date_cond, having), args, as_dict=True)
 
-	batches = sorted(batches, key=lambda d: (d.expiry_date or datetime.date.max, d.received_date))
-
-	if sales_order_item:
-		batches_purchased_against_so = frappe.db.sql_list("""
-			select pr_item.batch_no
-			from `tabPurchase Receipt Item` pr_item
-			inner join `tabPurchase Order Item` po_item on po_item.name = pr_item.purchase_order_item
-			where pr_item.docstatus = 1 and po_item.sales_order_item = %s
-		""", sales_order_item)
-
-		available_preferred_batches = [batch for batch in batches if batch.name in batches_purchased_against_so]
-		unpreferred_batches = [batch for batch in batches if batch.name not in batches_purchased_against_so]
-		batches = available_preferred_batches + unpreferred_batches
-
-	return batches
+	return sorted(batches, key=lambda d: (d.expiry_date or datetime.date.max, d.received_date))
 
 
 def validate_serial_no_with_batch(serial_nos, item_code):
@@ -517,6 +666,22 @@ def validate_serial_no_with_batch(serial_nos, item_code):
 	message = "Serial Nos" if len(serial_nos) > 1 else "Serial No"
 	frappe.throw(_("There is no batch found against the {0}: {1}")
 		.format(message, serial_no_link))
+
+
+def validate_batches_not_disabled(doc, tables):
+	"""Disabled batches can't be issued"""
+	for table in tables:
+		for d in doc.get(table) or []:
+			if not d.get("batch_no") or flt(d.get("qty")) <= 0:
+				continue
+
+			if frappe.get_cached_value("Batch", d.batch_no, "disabled"):
+				frappe.throw(_("{0} Row #{1}: {2} of {3} is disabled").format(
+					_(doc.meta.get_label(table)),
+					d.idx,
+					frappe.get_desk_link("Batch", d.batch_no),
+					frappe.get_desk_link("Item", d.item_code),
+				))
 
 
 def validate_batch_no(batch_no, item_code, transaction_date=None):

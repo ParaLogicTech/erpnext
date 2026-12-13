@@ -140,14 +140,11 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 
 					if (this.has_batch_no) {
 						frappe.call({
-							method: "erpnext.stock.doctype.batch.batch.get_sufficient_batch_or_fifo",
+							method: "erpnext.stock.doctype.batch.batch.get_sufficient_batches_for_form",
 							args: {
 								qty: qty,
-								item_code: this.doc.item_code,
-								warehouse: this.doc.warehouse,
-								conversion_factor: flt(this.item.conversion_factor),
-								sales_order_item: this.item.sales_order_item,
 								include_unselected_batches: true,
+								...this.get_batch_args(),
 							},
 							callback: (r) => {
 								if (r.message) {
@@ -367,14 +364,11 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 		}
 
 		return frappe.call({
-			method: "erpnext.stock.doctype.batch.batch.get_sufficient_batch_or_fifo",
+			method: "erpnext.stock.doctype.batch.batch.get_sufficient_batches_for_form",
 			args: {
 				qty: 0,
-				item_code: this.doc.item_code,
-				warehouse: this.doc.warehouse,
-				conversion_factor: flt(this.item.conversion_factor),
-				sales_order_item: this.item.sales_order_item,
 				include_unselected_batches: 1,
+				...this.get_batch_args(),
 			},
 			callback: (r) => {
 				if (r.message) {
@@ -416,6 +410,19 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 			}
 			return true;
 		}
+	},
+
+	get_batch_args: function() {
+		return {
+			item_code: this.doc.item_code,
+			warehouse: this.doc.warehouse,
+			conversion_factor: flt(this.item.conversion_factor),
+			posting_date: this.frm.doc.posting_date,
+			uom: this.item.uom,
+			sales_order_item: this.item.sales_order_item,
+			work_order: this.item.work_order,
+			voucher_type: this.frm.doc.doctype,
+		};
 	},
 
 	set_batch_nos: function(batches, update_qty) {

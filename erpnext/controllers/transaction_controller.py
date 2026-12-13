@@ -29,7 +29,6 @@ from erpnext.controllers.stock_controller import StockController
 from erpnext.controllers.taxes_and_totals import calculate_taxes_and_totals, get_itemised_tax_breakup_html
 from erpnext.setup.utils import get_exchange_rate
 from erpnext.stock.doctype.item.item import validate_item_carton_type
-from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.get_item_details import (
 	get_applies_to_details,
 	get_force_applies_to_fields,
@@ -1808,6 +1807,13 @@ def add_multiple_items(item_codes: str | list, target_doc: str | Document, items
 
 
 def update_item_batch_serial_based_on_purchase_and_production(target):
+	"""Sets the batches and serial nos bought back-to-back or produced for each row's order line. A batch must be in
+	stock in the row's warehouse and issuable, and what the order line's batches don't cover stays in a row without
+	a batch"""
+	from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches
+
+	warehouse_field = "source_warehouse" if target.doctype == "Packing Slip" else "warehouse"
+	batches_used = {}
 	updated_rows = []
 
 	for target_item in target.get("items"):
@@ -1825,158 +1831,63 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 		if not item.has_batch_no and not item.has_serial_no:
 			continue
 
-		if not target_item.get("sales_order") and not target_item.get("work_order"):
+		if target_item.get("sales_order"):
+			order_batches = get_order_line_batches(target_item.item_code,
+				sales_order_item=target_item.get("sales_order_item"), voucher_type=target.doctype)
+		else:
+			order_batches = get_order_line_batches(target_item.item_code,
+				work_order=target_item.get("work_order"), voucher_type=target.doctype)
+
+		if not order_batches:
 			continue
 
-		based_on_field = "sales_order_item" if target_item.get("sales_order") else "work_order"
-		wo_based_on_field = "name" if based_on_field == "work_order" else based_on_field
+		warehouse = target_item.get(warehouse_field)
+		if item.has_batch_no:
+			available_qty = {}
+			if warehouse:
+				for d in get_available_batches(target_item.item_code, [warehouse], posting_date=target.get("posting_date")):
+					available_qty[d.batch_no] = flt(d.qty) - flt(batches_used.get((d.batch_no, warehouse)))
 
-		values = frappe._dict({
-			"item_code": target_item.get("item_code"),
-			"conversion_factor": flt(target_item.get("conversion_factor") or 1),
-			"sales_order": target_item.get("sales_order"),
-			"sales_order_item": target_item.get("sales_order_item"),
-			"work_order": target_item.get("work_order"),
-		})
+			for batch in order_batches:
+				batch.qty = min(batch.qty, flt(available_qty.get(batch.batch_no)))
 
-		purchase_receipt_items = frappe.db.sql(f"""
-			select i.batch_no, i.serial_no, i.qty
-			from `tabPurchase Receipt Item` i
-			inner join `tabPurchase Receipt` prec on prec.name = i.parent
-			inner join `tabPurchase Order Item` po_item on po_item.name = i.purchase_order_item
-			where i.docstatus = 1 and (prec.is_return = 0 or prec.reopen_order = 1)
-				and po_item.{based_on_field} = %({based_on_field})s
-			order by prec.posting_date, prec.posting_time, prec.creation, i.idx
-		""", values, as_dict=1)
+			order_batches = [d for d in order_batches if flt(d.qty, 6) > 0]
+			if not order_batches:
+				continue
 
-		purchase_invoice_items = frappe.db.sql(f"""
-			select i.batch_no, i.serial_no, i.qty
-			from `tabPurchase Invoice Item` i
-			inner join `tabPurchase Invoice` pinv on pinv.name = i.parent
-			inner join `tabPurchase Order Item` po_item on po_item.name = i.purchase_order_item
-			where pinv.docstatus = 1 and pinv.update_stock = 1 and (pinv.is_return = 0 or pinv.reopen_order = 1)
-				and po_item.{based_on_field} = %({based_on_field})s
-			order by pinv.posting_date, pinv.posting_time, pinv.creation, i.idx
-		""", values, as_dict=1)
+		conversion_factor = flt(target_item.get("conversion_factor")) or 1
+		precision = target_item.precision("qty")
+		remaining_qty = flt(target_item.qty)
+		rows = []
 
-		produced_items = frappe.db.sql(f"""
-			select i.batch_no, i.serial_no, i.stock_qty / %(conversion_factor)s as qty
-			from `tabStock Entry Detail` i
-			inner join `tabStock Entry` ste on ste.name = i.parent
-			inner join `tabWork Order` wo on wo.name = ste.work_order
-			where ste.docstatus = 1
-				and ste.purpose = 'Manufacture'
-				and ifnull(i.s_warehouse, '') = ''
-				and ifnull(i.t_warehouse, '') != ''
-				and wo.{wo_based_on_field} = %({based_on_field})s
-				and i.item_code = %(item_code)s
-			order by ste.posting_date, ste.posting_time, ste.creation, i.idx
-		""", values, as_dict=1)
+		for batch in order_batches:
+			qty = flt(min(batch.qty / conversion_factor, remaining_qty), precision)
+			if qty <= 0:
+				continue
 
-		unpacked_delivery_condition = ""
-		if target.doctype == "Packing Slip":
-			unpacked_delivery_condition = " and ifnull(i.packing_slip, '') = ''"
+			row = frappe.copy_doc(target_item) if rows else target_item
+			row.qty = qty
+			row.batch_no = batch.batch_no or None
+			row.serial_no = "\n".join(batch.serial_nos[:cint(math.ceil(flt(qty * conversion_factor, 6)))])
+			rows.append(row)
 
-		delivery_note_items = []
-		sales_invoice_items = []
-		if target_item.get("sales_order_item"):
-			delivery_note_items = frappe.db.sql(f"""
-				select i.batch_no, i.serial_no, i.qty
-				from `tabDelivery Note Item` i
-				inner join `tabDelivery Note` dn on dn.name = i.parent
-				where i.docstatus = 1 and (dn.is_return = 0 or dn.reopen_order = 1)
-					and i.sales_order_item = %(sales_order_item)s
-					{unpacked_delivery_condition}
-				order by dn.posting_date, dn.posting_time, dn.creation, i.idx
-			""", values, as_dict=1)
+			if item.has_batch_no:
+				key = (batch.batch_no, warehouse)
+				batches_used[key] = flt(batches_used.get(key)) + qty * conversion_factor
 
-			sales_invoice_items = frappe.db.sql(f"""
-				select i.batch_no, i.serial_no, i.qty
-				from `tabSales Invoice Item` i
-				inner join `tabSales Invoice` sinv on sinv.name = i.parent
-				where sinv.docstatus = 1 and sinv.update_stock = 1 and (sinv.is_return = 0 or sinv.reopen_order = 1)
-					and i.sales_order_item = %(sales_order_item)s
-					{unpacked_delivery_condition}
-				order by sinv.posting_date, sinv.posting_time, sinv.creation, i.idx
-			""", values, as_dict=1)
+			remaining_qty = flt(remaining_qty - qty, precision)
+			if remaining_qty <= 0:
+				break
 
-		packed_items = []
-		if target.doctype == "Packing Slip":
-			if target_item.get("sales_order_item"):
-				based_on_condition = "and i.sales_order = %(sales_order)s and i.sales_order_item = %(sales_order_item)s"
-			else:
-				based_on_condition = "and i.work_order = %(work_order)s"
+		# what the order line's batches don't cover is left for the user to choose
+		if rows and remaining_qty > 0:
+			row = frappe.copy_doc(target_item)
+			row.qty = remaining_qty
+			row.batch_no = None
+			row.serial_no = None
+			rows.append(row)
 
-			packed_items = frappe.db.sql(f"""
-				select i.batch_no, i.serial_no, i.qty
-				from `tabPacking Slip Item` i
-				inner join `tabPacking Slip` ps on ps.name = i.parent
-				where i.docstatus = 1 and ifnull(i.source_packing_slip, '') = ''
-					{based_on_condition}
-				order by ps.posting_date, ps.posting_time, ps.creation, i.idx
-			""", values, as_dict=1)
-
-		incoming_items = (
-			[d for d in purchase_receipt_items if d.qty > 0]
-			+ [d for d in purchase_invoice_items if d.qty > 0]
-			+ [d for d in delivery_note_items if d.qty < 0]
-			+ [d for d in sales_invoice_items if d.qty < 0]
-			+ [d for d in packed_items if d.qty < 0]
-			+ produced_items
-		)
-
-		outgoing_items = (
-			[d for d in delivery_note_items if d.qty > 0]
-			+ [d for d in sales_invoice_items if d.qty > 0]
-			+ [d for d in purchase_receipt_items if d.qty < 0]
-			+ [d for d in purchase_invoice_items if d.qty < 0]
-			+ [d for d in packed_items if d.qty > 0]
-		)
-
-		batch_wise_details = {}
-
-		# Get received batch/serial details
-		for in_item in incoming_items:
-			current_batch = batch_wise_details.setdefault(cstr(in_item.batch_no), frappe._dict({
-				"batch_no": in_item.batch_no, "serial_nos": [], "remaining_qty": 0,
-			}))
-			current_batch.remaining_qty += abs(flt(in_item.qty))
-			current_batch.serial_nos += get_serial_nos(in_item.serial_no)
-
-		# Remove batch/serial nos delivered
-		for out_item in outgoing_items:
-			current_batch = batch_wise_details.get(cstr(out_item.batch_no))
-			if current_batch:
-				current_batch.remaining_qty -= abs(flt(out_item.qty))
-				if flt(current_batch.remaining_qty, target_item.precision("qty")) <= 0:
-					del batch_wise_details[out_item.batch_no]
-					continue
-
-				serial_nos_to_remove = get_serial_nos(out_item.serial_no)
-				current_batch.serial_nos = list(filter(lambda d: d and d not in serial_nos_to_remove, current_batch.serial_nos))
-
-		if batch_wise_details:
-			max_qty = flt(target_item.qty)
-			remaining_qty = max_qty
-
-			batches = list(batch_wise_details.values())
-			for i, batch in enumerate(batches):
-				if remaining_qty <= 0:
-					break
-
-				if i == 0:
-					row = target_item
-				else:
-					row = frappe.copy_doc(target_item)
-					updated_rows.append(row)
-
-				row.qty = flt(min(batch.remaining_qty, remaining_qty), target_item.precision("qty"))
-				remaining_qty = flt(remaining_qty - row.qty, target_item.precision("qty"))
-
-				row.batch_no = batch.batch_no
-
-				serial_no_qty = cint(math.ceil(row.qty))
-				row.serial_no = "\n".join(batch.serial_nos[:serial_no_qty])
+		updated_rows += rows[1:]
 
 	# Replace with updated list
 	for i, row in enumerate(updated_rows):

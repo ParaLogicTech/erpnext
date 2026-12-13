@@ -17,7 +17,7 @@ from erpnext.controllers.transaction_controller import (
 	TransactionController,
 	update_item_batch_serial_based_on_purchase_and_production,
 )
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches_not_disabled
 from erpnext.stock.get_item_details import (
 	get_conversion_factor,
 	get_default_cost_center,
@@ -82,6 +82,8 @@ class PackingSlip(TransactionController):
 		self.validate_uom_is_convertible(items_table_field="items")
 		self.validate_uom_is_convertible(items_table_field="packaging_items")
 		self.validate_uom_is_integer("uom", ["qty", "rejected_qty"])
+		if not self.get("unpack_against"):
+			validate_batches_not_disabled(self, ["items", "packaging_items"])
 		self.calculate_totals()
 		self.validate_qty()
 		self.validate_weights()
