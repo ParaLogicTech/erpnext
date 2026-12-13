@@ -835,7 +835,6 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn_return.insert()
 		self.assertEqual([(d.item_code, d.qty) for d in dn_return.bundled_items], [("_Test Item", -2)])
 
-		# only whole bundles
 		dn = make_delivery_note(so.name)
 		dn.items[0].qty = 0.5
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", dn.insert)

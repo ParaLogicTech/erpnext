@@ -1996,7 +1996,6 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 
 
 def get_bundled_item_qty_to_pick(bundled_item, bundle_row):
-	"""A component's qty for the whole bundles left to deliver"""
 	if not flt(bundle_row.stock_qty):
 		return 0
 

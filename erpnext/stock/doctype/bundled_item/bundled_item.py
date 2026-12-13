@@ -160,7 +160,6 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 		if is_from_source and bundle_row.item_code:
 			child_row.item_code = bundle_row.item_code
 
-	# qty per bundle left to enter on the document
 	child_row.allow_edit_qty = 0 if is_from_source or bundle_row.qty else 1
 	child_row.allow_select_item_code = 1 if bundle_row.type == "Item Group" and not is_from_source else 0
 
@@ -173,7 +172,6 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	child_row.has_batch_no = item.has_batch_no
 	child_row.has_serial_no = item.has_serial_no
 
-	# whole bundles only: the component qty follows the bundle qty
 	if is_from_source:
 		qty_per_bundle = flt(bundle_row.qty) / flt(bundle_row.source_bundle_qty) if flt(bundle_row.source_bundle_qty) else 0
 		child_row.qty = flt(qty_per_bundle * get_bundle_stock_qty(parent_row), 6)
@@ -401,7 +399,6 @@ def get_bundled_items_of_row(doctype, parent, row_name):
 
 		for row in rows:
 			row.doctype = "Bundled Item"
-			# the Sales Order's Bundled Item row the component is delivered against
 			row.order_bundled_item = row.name if doctype == "Sales Order" else row.previous_detail_docname
 
 		return rows
