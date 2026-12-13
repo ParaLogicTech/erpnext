@@ -2318,6 +2318,37 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		credit_note.submit()
 		self.assertEqual((credit_note.delivery_note_required, credit_note.delivery_status), (0, "Not Applicable"))
 
+	def test_stock_credit_note_returns_bundle_components(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import make_bundle_with_qty_on_order
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		dn.submit()
+
+		# invoiced without Update Stock, so the invoice has no components
+		si = make_sales_invoice(dn.name)
+		si.insert()
+		si.submit()
+		self.assertEqual(si.bundled_items, [])
+
+		# a credit note that updates stock takes them from the order
+		credit_note = make_sales_return(si.name)
+		credit_note.update_stock = 1
+		credit_note.items[0].qty = -1
+		credit_note.insert()
+		self.assertEqual([(d.item_code, d.qty) for d in credit_note.bundled_items], [("_Test Item", -2)])
+		credit_note.submit()
+		self.assertEqual(frappe.db.get_value("Stock Ledger Entry", {"voucher_no": credit_note.name}, "actual_qty"), 2)
+
 	def test_update_stock_and_zero_amount(self):
 		frappe.db.set_single_value("Accounts Settings", "allow_invoicing_without_updating_stock", 0)
 		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")

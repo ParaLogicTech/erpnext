@@ -309,7 +309,10 @@ def get_source_bundled_items(doc, parent_row):
 
 	return_against_row = parent_row.get(RETURN_AGAINST_ROW_FIELDS[doc.doctype])
 	if doc.get("is_return") and doc.get("return_against") and return_against_row:
-		return get_bundled_items_of_row(doc.doctype, doc.return_against, return_against_row)
+		# an invoice without Update Stock has no components: a credit note that updates stock takes the order's
+		returned_items = get_bundled_items_of_row(doc.doctype, doc.return_against, return_against_row)
+		if returned_items:
+			return returned_items
 
 	if parent_row.get("sales_order") and parent_row.get("sales_order_item"):
 		return get_bundled_items_of_row("Sales Order", parent_row.sales_order, parent_row.sales_order_item)
