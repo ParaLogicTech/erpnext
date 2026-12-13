@@ -764,6 +764,28 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 			FG_WAREHOUSE: {"actual_qty": 0, "planned_qty": 10, "projected_qty": 10},
 		})
 
+	def test_writing_off_finished_goods_updates_status(self):
+		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
+		self.submit_stock_entry(wo, "Manufacture", 8)
+		self.submit_packing_slip(wo)
+		self.submit_stock_entry(wo, "Manufacture", 2)
+
+		# Losing what is left to pack completes the Work Order
+		se = test_stock_entry.make_stock_entry(item_code=PROJECTED_FG_ITEM, source=WIP_WAREHOUSE, qty=2,
+			basic_rate=10, do_not_save=True)
+		se.items[0].work_order = wo.name
+		se.insert()
+		se.submit()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "Completed")
+
+		# Cancelling the loss brings it back to be packed, held in the WIP warehouse and planned in the FG warehouse
+		se.cancel()
+		self.assertEqual(frappe.db.get_value("Work Order", wo.name, "status"), "To Pack")
+		self.assertBins(PROJECTED_FG_ITEM, {
+			WIP_WAREHOUSE: {"actual_qty": 2, "reserved_qty_for_production": 2, "projected_qty": 0},
+			FG_WAREHOUSE: {"actual_qty": 8, "planned_qty": 2, "projected_qty": 10},
+		})
+
 	def test_nothing_planned_or_reserved_once_produced(self):
 		frappe.db.set_single_value("Manufacturing Settings", "under_production_allowance", 20)
 
