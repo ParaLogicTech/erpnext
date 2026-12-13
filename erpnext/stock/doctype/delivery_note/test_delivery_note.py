@@ -874,11 +874,11 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn_return.items[0].qty = -1
 		dn_return.submit()
 
-		# the unbilled stock account is cleared at the delivered rate, the difference goes to the expense account
+		# the unbilled stock account is cleared at the delivered rate, the difference goes to the stock adjustment account
 		self.assertEqual(get_gl_balances(dn_return.name), {
 			"Stock In Hand - _TC": 100,
 			account: -20,
-			dn_return.items[0].expense_account: -80,
+			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): -80,
 		})
 		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
 

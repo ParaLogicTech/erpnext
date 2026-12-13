@@ -662,8 +662,8 @@ class DeliveryNote(SellingController):
 
 	def get_unbilled_stock_return_difference_gl_entries(self):
 		"""A return brings stock back at its own rate, which can differ from the rate it was delivered at (e.g. a bundle's
-		components). The unbilled stock account is cleared at the delivered rate, and the difference goes to the row's
-		expense account"""
+		components). The unbilled stock account is cleared at the delivered rate, and the difference goes to the stock
+		adjustment account, as a Purchase Receipt does with its stock value difference"""
 		rows = [d for d in self.get("items") if d.get("unbilled_stock_account") and d.get("delivery_note_item")]
 		if not rows:
 			return []
@@ -677,6 +677,7 @@ class DeliveryNote(SellingController):
 			returned_values[sle.voucher_detail_no] = flt(returned_values.get(sle.voucher_detail_no)) + flt(sle.stock_value_difference)
 
 		precision = frappe.get_precision("GL Entry", "debit")
+		stock_adjustment_account = None
 		gl_entries = []
 		for d in rows:
 			if d.delivery_note_item not in delivered_rates or d.name not in returned_values:
@@ -687,17 +688,17 @@ class DeliveryNote(SellingController):
 			if not difference:
 				continue
 
-			self.check_expense_account(d)
+			stock_adjustment_account = stock_adjustment_account or self.get_company_default("stock_adjustment_account")
 			gl_entries.append(self.get_gl_dict({
 				"account": d.unbilled_stock_account,
-				"against": d.expense_account,
+				"against": stock_adjustment_account,
 				"debit": difference,
 				"cost_center": d.get("cost_center") or self.get("cost_center"),
 				"project": d.get("project") or self.get("project"),
 				"remarks": self.get("remarks") or "Accounting Entry for Stock",
 			}, item=d))
 			gl_entries.append(self.get_gl_dict({
-				"account": d.expense_account,
+				"account": stock_adjustment_account,
 				"against": d.unbilled_stock_account,
 				"credit": difference,
 				"cost_center": d.get("cost_center") or self.get("cost_center"),
