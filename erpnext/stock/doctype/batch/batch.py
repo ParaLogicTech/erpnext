@@ -378,11 +378,8 @@ def get_sufficient_batches(
 	if uom and frappe.get_cached_value("UOM", uom, "must_be_whole_number"):
 		precision = 0
 
-	preferred_batches = None
-	if sales_order_item or work_order:
-		preferred_batches = [d.batch_no for d in get_order_line_batches(item_code, sales_order_item=sales_order_item,
-			work_order=work_order, voucher_type=voucher_type)]
-
+	preferred_batches = get_preferred_batches(item_code, sales_order_item=sales_order_item, work_order=work_order,
+		voucher_type=voucher_type)
 	batches = get_available_batches(item_code, [warehouse], posting_date=posting_date,
 		preferred_batches=preferred_batches)
 
@@ -476,7 +473,16 @@ def get_available_batches(item_code, warehouses, posting_date=None, preferred_ba
 	))
 
 
-def get_order_line_batches(item_code, sales_order_item=None, work_order=None, voucher_type=None):
+def get_preferred_batches(item_code, sales_order_item=None, work_order=None, voucher_type=None):
+	"""Batches to issue first for an order line or Work Order: the ones bought or produced for it"""
+	if not frappe.get_cached_value("Item", item_code, "has_batch_no"):
+		return []
+
+	return [d.batch_no for d in get_order_line_batches_and_serial_nos(item_code, sales_order_item=sales_order_item,
+		work_order=work_order, voucher_type=voucher_type) if d.batch_no]
+
+
+def get_order_line_batches_and_serial_nos(item_code, sales_order_item=None, work_order=None, voucher_type=None):
 	"""Batches (and serial nos) bought back-to-back or produced for a Sales Order line or Work Order, with the stock qty
 	not yet delivered, or not yet packed for a Packing Slip, in the order they came in"""
 	if not sales_order_item and not work_order:

@@ -1811,7 +1811,7 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 	"""Sets the batches and serial nos bought back-to-back or produced for each row's order line. A batch must be in
 	stock in the row's warehouse and issuable, and what the order line's batches don't cover stays in a row without
 	a batch"""
-	from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches
+	from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches_and_serial_nos
 
 	warehouse_field = "source_warehouse" if target.doctype == "Packing Slip" else "warehouse"
 	batches_used = {}
@@ -1833,10 +1833,10 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 			continue
 
 		if target_item.get("sales_order"):
-			order_batches = get_order_line_batches(target_item.item_code,
+			order_batches = get_order_line_batches_and_serial_nos(target_item.item_code,
 				sales_order_item=target_item.get("sales_order_item"), voucher_type=target.doctype)
 		else:
-			order_batches = get_order_line_batches(target_item.item_code,
+			order_batches = get_order_line_batches_and_serial_nos(target_item.item_code,
 				work_order=target_item.get("work_order"), voucher_type=target.doctype)
 
 		if not order_batches:

@@ -14,7 +14,7 @@ import erpnext
 from erpnext.manufacturing.doctype.work_order.work_order import get_stock_entry_for_work_order
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.sales_order import postprocess_delivery_note
-from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches
+from erpnext.stock.doctype.batch.batch import get_available_batches, get_preferred_batches
 from erpnext.stock.doctype.material_request.material_request import (
 	make_stock_entry as make_stock_entry_from_material_request,
 )
@@ -264,7 +264,7 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 
 	# a row picks the batches bought or produced for its order line first, and leaves the others' order as it was
 	location_order = None
-	preferred_batches = get_preferred_batches(item_doc)
+	preferred_batches = get_preferred_batches(item_doc.item_code, sales_order_item=item_doc.get("sales_order_item"))
 	if preferred_batches:
 		location_order = {(d.get("warehouse"), d.get("batch_no")): i for i, d in enumerate(available_locations)}
 		preferred_index = {batch_no: i for i, batch_no in enumerate(preferred_batches)}
@@ -326,13 +326,6 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 
 	item_location_map[item_doc.item_code] = available_locations
 	return locations
-
-
-def get_preferred_batches(item_doc):
-	if not item_doc.get("sales_order_item") or not frappe.get_cached_value("Item", item_doc.item_code, "has_batch_no"):
-		return []
-
-	return [d.batch_no for d in get_order_line_batches(item_doc.item_code, sales_order_item=item_doc.sales_order_item)]
 
 
 def get_available_item_locations(item_code, from_warehouses, required_qty, company):
