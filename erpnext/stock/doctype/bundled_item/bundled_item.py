@@ -59,6 +59,8 @@ def merge_split_bundled_items(bundled_items):
 
 
 def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=None):
+	source_row_names = get_source_row_names(doc, parent_row)
+
 	child_rows = []
 	for d in doc.get("bundled_items"):
 		if d.parent_item != parent_row.item_code or d.item_code != bundle_row.item_code:
@@ -69,17 +71,21 @@ def update_child_item_row(doc, bundle_row, parent_row, previous_detail_docname=N
 		if doc.is_new():
 			if d.flags.is_updated:
 				continue
+			# mapped from another document: the component of another row of the same bundle
+			if d.parent_detail_docname and d.parent_detail_docname not in source_row_names:
+				continue
 		else:
 			if d.parent_detail_docname != parent_row.name:
 				continue
 
 		# a component of an order can be split into a row for each warehouse it's delivered from
-		is_order_component = previous_detail_docname and d.previous_detail_docname == previous_detail_docname
-		if child_rows and not is_order_component:
+		is_split = bool(previous_detail_docname and d.previous_detail_docname == previous_detail_docname
+			and d.parent_detail_docname)
+		if child_rows and not is_split:
 			continue
 
 		child_rows.append(d)
-		if not is_order_component:
+		if not is_split:
 			break
 
 	if not child_rows:
@@ -140,7 +146,8 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	child_row.type = bundle_row.type
 	child_row.parent_item = parent_row.item_code
 	child_row.parent_item_name = parent_row.item_name
-	child_row.parent_detail_docname = parent_row.name
+	# rows are named on save: until then, a row mapped from another document keeps pointing at its source row
+	child_row.parent_detail_docname = parent_row.name or child_row.parent_detail_docname
 	child_row.previous_detail_docname = previous_detail_docname
 
 	is_from_source = bundle_row.doctype == "Bundled Item"
@@ -366,6 +373,16 @@ def get_source_bundled_items(doc, parent_row):
 		return get_bundled_items_of_row("Sales Order", parent_row.sales_order, parent_row.sales_order_item)
 
 	return None
+
+
+def get_source_row_names(doc, parent_row):
+	"""Rows a bundle row's components can point at: its own, and on a new document, the row it returns or its Sales
+	Order row"""
+	names = {parent_row.name, parent_row.get("sales_order_item")}
+	if doc.get("is_return") and doc.doctype in RETURN_AGAINST_ROW_FIELDS:
+		names.add(parent_row.get(RETURN_AGAINST_ROW_FIELDS[doc.doctype]))
+
+	return names - {None, ""}
 
 
 def get_bundled_items_of_row(doctype, parent, row_name):

@@ -1198,6 +1198,7 @@ def make_delivery_note(
 			"doctype": "Bundled Item",
 			"field_map": {
 				"name": "previous_detail_docname",
+				"parent_detail_docname": "parent_detail_docname",
 			},
 		}
 

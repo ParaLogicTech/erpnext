@@ -881,6 +881,38 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.reload()
 		self.assertEqual(dn.items[0].returned_qty, 2)
 
+	def test_return_of_two_rows_of_a_bundle(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+		bundle_item = make_bundle_with_qty_on_order()
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=2, basic_rate=100)
+
+		so = make_sales_order(item_code=bundle_item, qty=2, do_not_submit=True)
+		so.bundled_items[0].update({"item_code": "_Test Item", "qty": 4})
+		so.submit()
+
+		# the 2 bundles in a row each, the second one's components from another warehouse
+		dn = make_delivery_note(so.name)
+		dn.items[0].qty = 1
+		dn.append("items", dn.items[0].as_dict(no_default_fields=True))
+		dn.insert()
+		dn.bundled_items[1].warehouse = "_Test Warehouse 1 - _TC"
+		dn.save()
+		self.assertEqual([(d.qty, d.warehouse) for d in dn.bundled_items], [
+			(2, "_Test Warehouse - _TC"),
+			(2, "_Test Warehouse 1 - _TC"),
+		])
+		dn.submit()
+
+		# each row's components come back to its own warehouse
+		dn_return = make_sales_return(dn.name)
+		dn_return.insert()
+		self.assertEqual([(d.parent_detail_docname, d.qty, d.warehouse) for d in dn_return.bundled_items], [
+			(dn_return.items[0].name, -2, "_Test Warehouse - _TC"),
+			(dn_return.items[1].name, -2, "_Test Warehouse 1 - _TC"),
+		])
+
 	def test_packed_qty_and_print(self):
 		dn = create_delivery_note(qty=2, do_not_save=True)
 		dn.validate_packed_qty()
