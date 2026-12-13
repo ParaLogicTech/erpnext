@@ -647,6 +647,25 @@ class TestSalesOrder(FrappeTestCase):
 		so.bundled_items[0].item_code = "_Test Item"
 		so.submit()
 
+	def test_item_group_listed_twice_in_product_bundle(self):
+		bundle = make_item("_Test Item Group Twice Product Bundle", {"is_stock_item": 0})
+		if not frappe.db.exists("Product Bundle", bundle.name):
+			frappe.get_doc({"doctype": "Product Bundle", "new_item_code": bundle.name, "items": [
+				{"type": "Item Group", "item_group": "_Test Item Group", "qty": 1},
+				{"type": "Item Group", "item_group": "_Test Item Group", "qty": 2},
+			]}).insert()
+
+		other_item = make_item("_Test Item Group Twice Other Item", {"item_group": "_Test Item Group"}).name
+		so = make_sales_order(item_code=bundle.name, qty=1, do_not_submit=True)
+		so.bundled_items[0].item_code = "_Test Item"
+		so.bundled_items[1].item_code = other_item
+		so.save()
+
+		# each component keeps its own qty per bundle when a saved order changes
+		so.items[0].qty = 2
+		so.save()
+		self.assertEqual([(d.item_code, d.qty) for d in so.bundled_items], [("_Test Item", 2), (other_item, 4)])
+
 	def test_drop_shipping(self):
 		from erpnext.buying.doctype.purchase_order.purchase_order import update_status
 		from erpnext.selling.doctype.sales_order.sales_order import make_purchase_order
