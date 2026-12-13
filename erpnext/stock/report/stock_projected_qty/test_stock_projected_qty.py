@@ -41,6 +41,24 @@ class TestStockProjectedQty(FrappeTestCase):
 				if group_by_2:
 					self.assertEqual(sorted(d.group_value for d in item.rows), [WAREHOUSE, OTHER_WAREHOUSE])
 
+	def test_ordered_and_reserved_totals(self):
+		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=10, company="_Test Company")
+		make_stock_entry(item_code=ITEM, target=OTHER_WAREHOUSE, qty=3, basic_rate=10, company="_Test Company")
+		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": WAREHOUSE}, {
+			"ordered_qty": 4, "planned_qty": 2,
+			"reserved_qty": 3, "reserved_qty_for_production": 1, "reserved_qty_for_sub_contract": 0.5,
+		})
+		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": OTHER_WAREHOUSE}, {
+			"ordered_qty": 1, "reserved_qty_for_sub_contract": 2,
+		})
+
+		rows = {d["warehouse"]: frappe._dict(d) for d in run_report()}
+		self.assertEqual((rows[WAREHOUSE].total_ordered_qty, rows[WAREHOUSE].total_reserved_qty), (6, 4.5))
+		self.assertEqual((rows[OTHER_WAREHOUSE].total_ordered_qty, rows[OTHER_WAREHOUSE].total_reserved_qty), (1, 2))
+
+		total = frappe._dict(run_report(group_by_1="Group by Item")[0].totals)
+		self.assertEqual((total.total_ordered_qty, total.total_reserved_qty), (7, 6.5))
+
 
 def run_report(**filters):
 	return execute(frappe._dict({"company": "_Test Company", "item_code": ITEM, **filters}))[1]
