@@ -10,5 +10,9 @@ def get_data():
 				"label": _("Bank Details"),
 				"items": ["Bank Account"],
 			},
+			{
+				"label": _("Payments"),
+				"items": ["Payment Entry", "Payment Request"],
+			},
 		],
 	}
