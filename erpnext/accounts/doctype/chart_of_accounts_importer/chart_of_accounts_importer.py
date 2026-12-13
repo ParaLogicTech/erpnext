@@ -476,7 +476,6 @@ def unset_existing_data(company):
 		"Account",
 		"Party Account",
 		"Mode of Payment Account",
-		"Tax Withholding Account",
 		"Sales Taxes and Charges Template",
 		"Purchase Taxes and Charges Template",
 	]:

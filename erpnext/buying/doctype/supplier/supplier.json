@@ -29,7 +29,6 @@
   "tax_cnic",
   "column_break_fxf2z",
   "tax_strn",
-  "pan",
   "column_break2",
   "supplier_details",
   "column_break_13",
@@ -52,7 +51,6 @@
   "payment_terms",
   "column_break_47",
   "tax_category",
-  "tax_withholding_category",
   "column_break_cnhyz",
   "default_bank_account",
   "is_frozen",
@@ -129,12 +127,6 @@
    "options": "Tax Category"
   },
   {
-   "fieldname": "tax_withholding_category",
-   "fieldtype": "Link",
-   "label": "Tax Withholding Category",
-   "options": "Tax Withholding Category"
-  },
-  {
    "default": "0",
    "fieldname": "is_transporter",
    "fieldtype": "Check",
@@ -187,12 +179,6 @@
    "label": "Supplier Type",
    "options": "Company\nIndividual",
    "reqd": 1
-  },
-  {
-   "fieldname": "pan",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "PAN"
   },
   {
    "fieldname": "language",
@@ -441,7 +427,7 @@
  "idx": 370,
  "image_field": "image",
  "links": [],
- "modified": "2026-09-12 17:23:04.001156",
+ "modified": "2026-12-13 10:29:49.728657",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Supplier",
