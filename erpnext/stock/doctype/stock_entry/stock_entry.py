@@ -122,6 +122,7 @@ class StockEntry(TransactionController):
 		self.validate_finished_goods()
 		self.validate_with_previous_doc()
 		self.validate_with_material_request()
+		self.validate_with_outgoing_stock_entry()
 		self.validate_packing_slips()
 		self.validate_batch()
 		self.validate_inspection()
@@ -1832,6 +1833,23 @@ class StockEntry(TransactionController):
 					frappe.throw(_("Row #{0}: Warehouse does not match Material Request {1}. Warehouse must be {2}").format(
 						item.idx, item.material_request, frappe.bold(mreq_item.warehouse),
 					), frappe.MappingMismatchError)
+
+	def validate_with_outgoing_stock_entry(self):
+		# the rows are received out of the outgoing entry's transit warehouse, so they must all come from that entry
+		if self.purpose != "Receive at Warehouse":
+			return
+		# it is mandatory, checked after validate
+		if not self.outgoing_stock_entry:
+			return
+
+		for d in self.items:
+			if d.against_stock_entry and d.against_stock_entry != self.outgoing_stock_entry:
+				frappe.throw(_("Row #{0}: {1} was sent with {2}, not {3}. Receive it in a separate entry.").format(
+					d.idx,
+					frappe.bold(d.item_code),
+					frappe.get_desk_link("Stock Entry", d.against_stock_entry),
+					frappe.get_desk_link("Stock Entry", self.outgoing_stock_entry),
+				), frappe.MappingMismatchError)
 
 	def validate_packing_slips(self):
 		if self.purpose not in ("Send to Subcontractor", "Material Issue", "Material Transfer"):

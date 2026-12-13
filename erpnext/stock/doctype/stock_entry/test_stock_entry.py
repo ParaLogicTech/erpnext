@@ -1024,7 +1024,7 @@ class TestStockEntry(FrappeTestCase):
 
 		transit_warehouse = set_test_transit_warehouse(self)
 
-		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=50, basic_rate=100)
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=60, basic_rate=100)
 		outward_entry = make_stock_entry(item_code="_Test Item",
 			purpose="Send to Warehouse",
 			source="_Test Warehouse - _TC",
@@ -1037,6 +1037,18 @@ class TestStockEntry(FrappeTestCase):
 
 		doc = frappe.get_doc("Stock Entry", outward_entry.name)
 		self.assertEqual(doc.per_transferred, 50)
+
+		# rows of another send can't be received in the same entry
+		other_outward_entry = make_stock_entry(item_code="_Test Item",
+			purpose="Send to Warehouse",
+			source="_Test Warehouse - _TC",
+			target=transit_warehouse, qty=10, basic_rate=100)
+		mixed_inward_entry = make_stock_in_entry(outward_entry.name)
+		mixed_inward_entry.items[0].t_warehouse = warehouse
+		other_row = make_stock_in_entry(other_outward_entry.name).items[0]
+		other_row.t_warehouse = warehouse
+		mixed_inward_entry.append("items", other_row.as_dict(no_default_fields=True))
+		self.assertRaises(frappe.MappingMismatchError, mixed_inward_entry.insert)
 
 		inward_entry2 = make_stock_in_entry(outward_entry.name)
 		inward_entry2.items[0].t_warehouse = warehouse

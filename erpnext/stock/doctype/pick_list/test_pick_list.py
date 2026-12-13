@@ -33,6 +33,11 @@ from erpnext.tests.utils import get_user_without_roles
 
 PICK_ITEM = "_Test Pick List Item"
 BOX_ITEM = "_Test Pick List Box Item"
+BUNDLE_ITEM = "_Test Pick List Bundle"
+BUNDLE_PART = "_Test Pick List Bundle Part"
+BUNDLE_FLUID = "_Test Pick List Bundle Fluid"
+WAREHOUSE = "_Test Warehouse - _TC"
+WAREHOUSE_1 = "_Test Warehouse 1 - _TC"
 
 
 def make_pick_list_item(qty):
@@ -49,6 +54,50 @@ def make_pick_list_item(qty):
 	return item_code
 
 
+def make_pick_list_bundle():
+	"""A bundle of 2 parts, a fluid whose item and qty are entered on the order, and 1 non-stock item"""
+	from erpnext.stock.doctype.item.test_item import create_item
+
+	create_item(BUNDLE_ITEM, is_stock_item=0)
+	for item_code, item_group in ((BUNDLE_PART, "_Test Item Group"), (BUNDLE_FLUID, "_Test Item Group Desktops")):
+		make_item(item_code, {"is_stock_item": 1, "stock_uom": "_Test UOM 1", "item_group": item_group})
+
+	if not frappe.db.exists("Product Bundle", {"new_item_code": BUNDLE_ITEM}):
+		frappe.get_doc({
+			"doctype": "Product Bundle",
+			"new_item_code": BUNDLE_ITEM,
+			"items": [
+				{"type": "Item", "item_code": BUNDLE_PART, "qty": 2},
+				{"type": "Item Group", "item_group": "_Test Item Group Desktops", "qty": 0},
+				{"type": "Item", "item_code": "_Test Non Stock Item", "qty": 1},
+			],
+		}).insert()
+
+
+def set_stock(item_code, warehouse, qty):
+	stock_qty = get_actual_qty(item_code, warehouse)
+	if qty > stock_qty:
+		make_stock_entry(item_code=item_code, target=warehouse, qty=qty - stock_qty, basic_rate=100)
+	elif qty < stock_qty:
+		make_stock_entry(item_code=item_code, source=warehouse, qty=stock_qty - qty)
+
+
+def get_actual_qty(item_code, warehouse):
+	return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty"))
+
+
+def make_bundle_order(bundles, fluid_qty, extra_items=None):
+	items = [{"item_code": BUNDLE_ITEM, "qty": bundles, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()}]
+	so = frappe.get_doc({
+		"doctype": "Sales Order",
+		"customer": "_Test Customer",
+		"company": "_Test Company",
+		"items": items + (extra_items or []),
+	}).insert()
+	so.bundled_items[1].update({"item_code": BUNDLE_FLUID, "qty": fluid_qty})
+	return so.submit()
+
+
 class TestPickList(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -60,6 +109,7 @@ class TestPickList(FrappeTestCase):
 			"uom_conversion_graph": [dict(from_qty=1, from_uom="Box", to_uom="_Test UOM", to_qty=10)],
 		})
 		make_stock_entry(item_code=BOX_ITEM, target="_Test Warehouse - _TC", qty=100, basic_rate=10)
+		make_pick_list_bundle()
 
 	def test_create_stock_entry_permission(self):
 		pick_list = make_pick_list([{"item_code": PICK_ITEM, "qty": 1}], purpose="Material Transfer").insert()
@@ -738,6 +788,209 @@ class TestPickList(FrappeTestCase):
 		pick_list = make_pick_list([{"item_code": BOX_ITEM, "qty": 1}])
 		pick_list.locations[0].uom = "_Test Pick List UOM"
 		self.assertRaisesRegex(frappe.ValidationError, "cannot be converted to UOM", pick_list.insert)
+
+	def test_bundle_components_are_picked_and_delivered_as_whole_bundles(self):
+		for item_code, qty in ((BUNDLE_PART, 6), (BUNDLE_FLUID, 4)):
+			set_stock(item_code, WAREHOUSE, qty)
+			set_stock(item_code, WAREHOUSE_1, 0)
+
+		# 3 bundles of 2 parts and 1.5 of fluid
+		so = make_bundle_order(3, 4.5)
+		bundle_row = so.items[0].name
+		part_row, fluid_row, service_row = (d.name for d in so.bundled_items)
+
+		# the stock components are picked instead of the bundle, the fluid short of 0.5
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list.insert()
+		self.assertEqual([
+			(d.item_code, d.qty, d.picked_qty, d.warehouse, d.sales_order_item, d.product_bundle_item)
+			for d in pick_list.locations
+		], [
+			(BUNDLE_PART, 6, 6, WAREHOUSE, bundle_row, part_row),
+			(BUNDLE_FLUID, 4, 4, WAREHOUSE, bundle_row, fluid_row),
+			(BUNDLE_FLUID, 0.5, 0, None, bundle_row, fluid_row),
+		])
+		pick_list.submit()
+
+		# the fluid picked makes up 2 whole bundles, and the components follow the bundle qty
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual([(d.item_code, d.qty, d.warehouse, d.sales_order_item) for d in dn.items], [
+			(BUNDLE_ITEM, 2, WAREHOUSE, bundle_row),
+		])
+		self.assertEqual(dn.set_warehouse, WAREHOUSE)
+		dn.insert()
+		self.assertEqual([(d.item_code, d.qty, d.previous_detail_docname) for d in dn.bundled_items], [
+			(BUNDLE_PART, 4, part_row),
+			(BUNDLE_FLUID, 3, fluid_row),
+			("_Test Non Stock Item", 2, service_row),
+		])
+		self.assertEqual([d.warehouse for d in dn.bundled_items[:2]], [WAREHOUSE, WAREHOUSE])
+		dn.submit()
+
+		so.reload()
+		self.assertEqual(so.items[0].delivered_qty, 2)
+		self.assertEqual([d.delivered_qty for d in so.bundled_items], [4, 3, 2])
+
+		# the next pick list picks the components of the bundle left
+		pick_list = create_pick_list_from_sales_order(so.name)
+		self.assertEqual([(d.item_code, d.qty, d.picked_qty) for d in pick_list.locations], [
+			(BUNDLE_PART, 2, 2),
+			(BUNDLE_FLUID, 1, 1),
+			(BUNDLE_FLUID, 0.5, 0),
+		])
+
+	def test_delivery_note_leaves_out_bundles_picked_short(self):
+		make_pick_list_item(1)
+		set_stock(BUNDLE_PART, WAREHOUSE, 2)
+		set_stock(BUNDLE_PART, WAREHOUSE_1, 0)
+		set_stock(BUNDLE_FLUID, WAREHOUSE, 1)
+		set_stock(BUNDLE_FLUID, WAREHOUSE_1, 0)
+		so = make_bundle_order(1, 1.5, extra_items=[
+			{"item_code": PICK_ITEM, "qty": 1, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()},
+		])
+
+		# the components, picked or not, are where the bundle is on the order
+		pick_list = create_pick_list_from_sales_order(so.name)
+		self.assertEqual([d.item_code for d in pick_list.locations], [BUNDLE_PART, BUNDLE_FLUID, BUNDLE_FLUID, PICK_ITEM])
+		pick_list.insert()
+		pick_list.submit()
+
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual([d.item_code for d in dn.items], [PICK_ITEM])
+		self.assertEqual(dn.bundled_items, [])
+
+	def test_bundle_component_picked_from_several_warehouses(self):
+		set_stock(BUNDLE_PART, WAREHOUSE, 1)
+		set_stock(BUNDLE_PART, WAREHOUSE_1, 3)
+		set_stock(BUNDLE_FLUID, WAREHOUSE, 3)
+		so = make_bundle_order(2, 3)
+		part_row, fluid_row, service_row = (d.name for d in so.bundled_items)
+
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list.pick_manually = 1
+		pick_list.set("locations", [])
+		for item_code, picked_qty, warehouse, product_bundle_item in (
+			(BUNDLE_PART, 3, WAREHOUSE_1, part_row),
+			(BUNDLE_PART, 1, WAREHOUSE, part_row),
+			(BUNDLE_FLUID, 3, WAREHOUSE, fluid_row),
+		):
+			pick_list.append("locations", {
+				"item_code": item_code,
+				"qty": picked_qty,
+				"picked_qty": picked_qty,
+				"uom": "_Test UOM 1",
+				"stock_uom": "_Test UOM 1",
+				"conversion_factor": 1,
+				"warehouse": warehouse,
+				"sales_order": so.name,
+				"sales_order_item": so.items[0].name,
+				"product_bundle_item": product_bundle_item,
+			})
+		pick_list.insert()
+		pick_list.submit()
+
+		# each part row is delivered from its own warehouse, so both bundles are delivered
+		dn = create_delivery_note(pick_list.name)
+		self.assertEqual([(d.item_code, d.qty) for d in dn.items], [(BUNDLE_ITEM, 2)])
+		# the bundle row is in the first part's warehouse, but the other part isn't
+		self.assertIsNone(dn.set_warehouse)
+		dn.insert()
+		self.assertEqual([(d.item_code, d.qty, d.warehouse, d.previous_detail_docname) for d in dn.bundled_items[:3]], [
+			(BUNDLE_PART, 3, WAREHOUSE_1, part_row),
+			(BUNDLE_PART, 1, WAREHOUSE, part_row),
+			(BUNDLE_FLUID, 3, WAREHOUSE, fluid_row),
+		])
+		dn.submit()
+
+		so.reload()
+		self.assertEqual(so.items[0].delivered_qty, 2)
+		self.assertEqual([d.delivered_qty for d in so.bundled_items], [4, 3, 2])
+		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [0, 0])
+
+		# returning 1 bundle takes the parts back row by row: the first row covers it, the second is dropped
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.insert()
+		self.assertEqual([(d.item_code, d.qty, d.warehouse) for d in dn_return.bundled_items[:2]], [
+			(BUNDLE_PART, -2, WAREHOUSE_1),
+			(BUNDLE_FLUID, -1.5, WAREHOUSE),
+		])
+		dn_return.submit()
+		self.assertEqual([get_actual_qty(BUNDLE_PART, WAREHOUSE), get_actual_qty(BUNDLE_PART, WAREHOUSE_1)], [0, 2])
+
+	def test_bundle_component_serial_nos_follow_split_rows(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+		from erpnext.stock.doctype.item.test_item import create_item
+
+		bundle_item, part = "_Test Pick List Serial Bundle", "_Test Pick List Serial Part"
+		create_item(bundle_item, is_stock_item=0)
+		make_item(part, {"is_stock_item": 1, "has_serial_no": 1})
+		if not frappe.db.exists("Product Bundle", {"new_item_code": bundle_item}):
+			frappe.get_doc({
+				"doctype": "Product Bundle",
+				"new_item_code": bundle_item,
+				"items": [{"type": "Item", "item_code": part, "qty": 1}],
+			}).insert()
+
+		prefix = frappe.generate_hash(length=6)
+		serial_nos = [f"_TPLB-{prefix}-{i}" for i in range(3)]
+		make_stock_entry(item_code=part, target=WAREHOUSE, qty=1, basic_rate=100, serial_no=serial_nos[0])
+		make_stock_entry(item_code=part, target=WAREHOUSE_1, qty=2, basic_rate=100, serial_no="\n".join(serial_nos[1:]))
+
+		so = frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"company": "_Test Company",
+			"items": [{"item_code": bundle_item, "qty": 3, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()}],
+		}).insert()
+		so.submit()
+
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list.pick_manually = 1
+		pick_list.set("locations", [])
+		for qty, warehouse, serial_no in ((1, WAREHOUSE, serial_nos[0]), (2, WAREHOUSE_1, "\n".join(serial_nos[1:]))):
+			pick_list.append("locations", {
+				"item_code": part,
+				"qty": qty,
+				"picked_qty": qty,
+				"conversion_factor": 1,
+				"warehouse": warehouse,
+				"serial_no": serial_no,
+				"sales_order": so.name,
+				"sales_order_item": so.items[0].name,
+				"product_bundle_item": so.bundled_items[0].name,
+			})
+		pick_list.insert()
+		pick_list.submit()
+
+		# each row delivers the serial nos picked from its warehouse
+		dn = create_delivery_note(pick_list.name)
+		dn.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in dn.bundled_items], [
+			(1, WAREHOUSE, serial_nos[0]),
+			(2, WAREHOUSE_1, "\n".join(serial_nos[1:])),
+		])
+		dn.submit()
+		self.assertEqual([frappe.db.get_value("Serial No", d, "warehouse") for d in serial_nos], [None, None, None])
+
+		# Duplicate doesn't copy the delivered serial nos
+		duplicate = frappe.copy_doc(dn, ignore_no_copy=False)
+		duplicate.docstatus = 0
+		duplicate.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in duplicate.bundled_items], [
+			(1, WAREHOUSE, None),
+			(2, WAREHOUSE_1, None),
+		])
+
+		# returning 1 bundle brings back the first row's serial no to its warehouse
+		dn_return = make_sales_return(dn.name)
+		dn_return.items[0].qty = -1
+		dn_return.insert()
+		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in dn_return.bundled_items], [(-1, WAREHOUSE, serial_nos[0])])
+		dn_return.submit()
+		self.assertEqual(frappe.db.get_value("Serial No", serial_nos[0], "warehouse"), WAREHOUSE)
 
 	def test_get_item_details(self):
 		self.assertEqual(get_item_details(BOX_ITEM).uom, "_Test UOM")

@@ -28,6 +28,7 @@
   "column_break_15",
   "sales_order",
   "sales_order_item",
+  "product_bundle_item",
   "material_request",
   "material_request_item"
  ],
@@ -204,12 +205,20 @@
    "label": "Picked Qty (in Stock UOM)",
    "precision": "6",
    "read_only": 1
+  },
+  {
+   "description": "The Sales Order's Bundled Item row this component is picked for",
+   "fieldname": "product_bundle_item",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Product Bundle Item",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-12-12 12:52:16.172803",
+ "modified": "2026-12-12 18:12:18.162158",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List Item",

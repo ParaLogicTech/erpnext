@@ -487,6 +487,14 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			"doctype": "Payment Schedule",
 			"postprocess": update_terms,
 		},
+		# the row a component belongs to, which tells apart the components of two rows of the same bundle
+		"Bundled Item": {
+			"doctype": "Bundled Item",
+			"field_map": {
+				"parent_detail_docname": "parent_detail_docname",
+				"serial_no": "serial_no",
+			},
+		},
 	}
 
 	frappe.utils.call_hook_method("update_sales_purchase_return_mapper", mapper, doctype)
