@@ -19,7 +19,7 @@ def get_data():
 			},
 			{
 				"label": _("Reference"),
-				"items": ["Journal Entry", "Bank Guarantee"],
+				"items": ["Journal Entry"],
 			},
 		],
 	}
