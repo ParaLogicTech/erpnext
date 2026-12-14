@@ -137,6 +137,8 @@ class SalesOrder(SellingController):
 		}
 
 	def update_status(self, status):
+		from erpnext.stock.doctype.packing_slip.packing_slip import update_packing_slips_can_reassign
+
 		self.check_modified_date()
 		self.set_status(status=status)
 		self.set_delivery_status(update=True)
@@ -145,6 +147,7 @@ class SalesOrder(SellingController):
 		self.set_status(update=True, status=status)
 		self.update_project_billing_and_sales()
 		self.update_reserved_qty()
+		update_packing_slips_can_reassign(self.name)
 		self.notify_update()
 		clear_doctype_notifications(self)
 
