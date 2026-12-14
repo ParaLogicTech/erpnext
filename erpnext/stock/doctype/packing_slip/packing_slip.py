@@ -1159,13 +1159,12 @@ class PackingSlip(TransactionController):
 			}, update_modified=update_modified)
 
 	def set_can_reassign(self, update=False):
-		has_source_packing_slip = any(d.source_packing_slip for d in self.items)
-		if self.status != "In Stock" or has_source_packing_slip:
-			self.can_reassign = 0
-		elif not self.is_reassigned and self.get_open_sales_orders():
-			self.can_reassign = 0
-		else:
-			self.can_reassign = 1
+		self.can_reassign = get_can_reassign(
+			self.status,
+			is_nested=any(d.source_packing_slip for d in self.items),
+			is_reassigned=self.is_reassigned,
+			has_open_sales_order=bool(self.get_open_sales_orders()),
+		)
 
 		if update:
 			self.db_set("can_reassign", self.can_reassign, update_modified=False)
@@ -2568,6 +2567,35 @@ def _get_packing_slips_for_reassignment(
 		limit=limit,
 		txt="%(txt)s",
 	), {"txt": ("%%%s%%" % txt), "for_customer": for_customer}, as_dict=as_dict)
+
+
+def update_can_reassign_for_sales_order(sales_order):
+	"""Packages are tied to an order only while it has something to deliver"""
+	# One query for all of the order's packages: an order can have hundreds. Open orders as in get_open_sales_orders
+	packing_slips = frappe.db.sql("""
+		select p.name, p.status, p.is_reassigned, p.can_reassign,
+			max(ifnull(i.source_packing_slip, '') != '') as is_nested,
+			max(ifnull(so.docstatus = 1 and so.delivery_status = 'To Deliver', 0)) as has_open_sales_order
+		from `tabPacking Slip` p
+		inner join `tabPacking Slip Item` i on i.parent = p.name
+		left join `tabSales Order` so on so.name = i.sales_order
+		where p.docstatus = 1 and p.status = 'In Stock'
+			and p.name in (select parent from `tabPacking Slip Item` where sales_order = %s)
+		group by p.name
+	""", sales_order, as_dict=1)
+
+	for d in packing_slips:
+		can_reassign = get_can_reassign(d.status, d.is_nested, d.is_reassigned, d.has_open_sales_order)
+		if can_reassign != d.can_reassign:
+			frappe.db.set_value("Packing Slip", d.name, "can_reassign", can_reassign, update_modified=False)
+
+
+def get_can_reassign(status, is_nested, is_reassigned, has_open_sales_order):
+	if status != "In Stock" or is_nested:
+		return 0
+	if not is_reassigned and has_open_sales_order:
+		return 0
+	return 1
 
 
 def get_unreserved_or_customer_package_condition(customer_field):

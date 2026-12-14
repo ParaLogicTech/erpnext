@@ -792,16 +792,9 @@ class SalesOrder(SellingController):
 			})
 
 	def update_packing_slips_can_reassign(self):
-		# Packages are tied to an order only while it has something to deliver
-		packing_slips = frappe.db.sql_list("""
-			select distinct p.name
-			from `tabPacking Slip Item` i
-			inner join `tabPacking Slip` p on p.name = i.parent
-			where i.sales_order = %s and p.docstatus = 1 and p.status = 'In Stock'
-		""", self.name)
+		from erpnext.stock.doctype.packing_slip.packing_slip import update_can_reassign_for_sales_order
 
-		for name in packing_slips:
-			frappe.get_doc("Packing Slip", name).set_can_reassign(update=True)
+		update_can_reassign_for_sales_order(self.name)
 
 	def validate_supplier_after_submit(self):
 		"""Check that supplier is the same after submit if PO is already made"""
