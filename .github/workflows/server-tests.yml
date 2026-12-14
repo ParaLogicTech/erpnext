@@ -55,7 +55,7 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check for valid Python & Merge Conflicts
         run: |
@@ -154,7 +154,7 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -209,7 +209,7 @@ jobs:
     steps:
       - name: Find Latest Timings
         id: lookup
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: test-timings.json
           key: test-timings-latest
@@ -244,7 +244,7 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bench
         uses: ./.github/actions/setup-bench
@@ -269,7 +269,7 @@ jobs:
       # Every cache step uses the same path: the cache only matches a restore to a save of the same path
       - name: Restore Test Timings
         if: ${{ needs.timings.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: test-timings.json
           key: ${{ needs.timings.outputs.key }}
@@ -296,7 +296,7 @@ jobs:
 
       - name: Upload Test Timings
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-timings-${{ matrix.build }}
           path: /home/runner/frappe-bench/sites/test-timings-${{ matrix.build }}.json
@@ -307,7 +307,7 @@ jobs:
       # The coverage job sends the builds' files to Codecov together
       - name: Upload Coverage
         if: ${{ always() && env.WITH_COVERAGE == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ matrix.build }}
           path: /home/runner/frappe-bench/sites/coverage.xml
@@ -337,17 +337,17 @@ jobs:
 
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Restore Test Timings
         if: ${{ needs.timings.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: test-timings.json
           key: ${{ needs.timings.outputs.key }}
 
       - name: Download Build Timings
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: test-timings-*
           path: build-timings
@@ -364,7 +364,7 @@ jobs:
           mv merged-timings.json test-timings.json
 
       - name: Save Test Timings
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: test-timings.json
           key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
@@ -383,11 +383,11 @@ jobs:
     steps:
       # Codecov matches the report's file paths to the repository's files
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # One folder per build, as every build's file is named coverage.xml
       - name: Download Build Coverage
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
           path: build-coverage
@@ -406,7 +406,7 @@ jobs:
 
       - name: Upload Coverage
         if: ${{ steps.check.outputs.files != '' }}
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ steps.check.outputs.files }}

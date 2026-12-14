@@ -40,7 +40,7 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The queries read Link/Select fieldnames from this module, since the scan doesn't include DocType JSON.
       # The script lives with the queries; it's kept out of the source folder so it isn't scanned.
