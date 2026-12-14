@@ -94,13 +94,13 @@
    "read_only": 1
   },
   {
-   "default": "Material Transfer for Manufacture",
+   "default": "Delivery",
    "fieldname": "purpose",
    "fieldtype": "Select",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Purpose",
-   "options": "Material Transfer for Manufacture\nMaterial Transfer\nDelivery",
+   "options": "Delivery\nMaterial Transfer\nMaterial Transfer for Manufacture",
    "reqd": 1
   },
   {
@@ -175,7 +175,7 @@
  "grid_page_length": 500,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-12 13:17:32.083972",
+ "modified": "2026-12-14 02:09:29.662630",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Pick List",

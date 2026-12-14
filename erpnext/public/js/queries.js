@@ -146,6 +146,13 @@ $.extend(erpnext.queries, {
 		};
 	},
 
+	remove_branch_filter: function(filters) {
+		let index = filters.findIndex((f) => f[1] == "branch");
+		if (index >= 0) {
+			filters.splice(index, 1);
+		}
+	},
+
 	service_template: function(applies_to_item, filters) {
 		if (!filters) {
 			filters = {};

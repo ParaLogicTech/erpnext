@@ -615,6 +615,7 @@ class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
 	def test_create_pick_list(self):
 		wo = make_packed_test_work_order(10)
 		pick_list = create_pick_list(wo.name, for_qty=5)
+		self.assertEqual(pick_list.purpose, "Material Transfer for Manufacture")
 		self.assertEqual(pick_list.for_qty, 5)
 		self.assertEqual([(d.item_code, d.qty) for d in pick_list.locations], [(RM_ITEM, 5)])
 

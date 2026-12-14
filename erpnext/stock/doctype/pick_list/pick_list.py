@@ -202,7 +202,9 @@ class PickList(Document):
 		if self.parent_warehouse:
 			lft, rgt = frappe.db.get_value("Warehouse", self.parent_warehouse, ["lft", "rgt"])
 			filters.update({"lft": [">", lft], "rgt": ["<", rgt]})
-		if self.branch:
+
+		# a transfer can take stock from another branch
+		if self.branch and self.purpose == "Delivery":
 			filters["branch"] = ["in", [self.branch, ""]]
 
 		return frappe.get_all("Warehouse", filters=filters, pluck="name")

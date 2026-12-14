@@ -105,6 +105,15 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 		}
 	}
 
+	get_warehouse_filters(fieldname, filters) {
+		super.get_warehouse_filters(fieldname, filters);
+
+		// the branch is the one requesting the stock, so it limits only the target warehouse
+		if (fieldname == "from_warehouse") {
+			erpnext.queries.remove_branch_filter(filters);
+		}
+	}
+
 	setup_buttons() {
 		if (this.frm.doc.docstatus == 0) {
 			if (frappe.model.can_read("Sales Order")) {
