@@ -524,6 +524,10 @@ class TestPickList(FrappeTestCase):
 			sorted([(warehouses["_Test Branch"], 2), (warehouses[""], 2)]))
 		self.assertEqual(get_picked(), sorted((warehouse, 2) for warehouse in warehouses.values()))
 
+		# a transfer can take stock from another branch
+		self.assertEqual(get_picked(branch="_Test Branch", purpose="Material Transfer"),
+			sorted((warehouse, 2) for warehouse in warehouses.values()))
+
 	def test_picks_by_warehouse_stock_type(self):
 		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 		from erpnext.stock.utils import InvalidWarehouseStockType
