@@ -33,7 +33,6 @@ class StockLedgerEntry(Document):
 		from erpnext.stock.utils import validate_warehouse_company
 		self.validate_mandatory()
 		self.validate_item()
-		self.validate_batch()
 		self.validate_date()
 		validate_warehouse_company(self.warehouse, self.company)
 		self.scrub_posting_time()
@@ -70,38 +69,44 @@ class StockLedgerEntry(Document):
 			frappe.throw(_("Stock cannot be created for a future date {0}").format(self.get_formatted("posting_date")))
 
 	def validate_item(self):
-		item_det = frappe.db.sql("""select name, item_name, has_batch_no, docstatus,
-			is_stock_item, has_variants, stock_uom, create_new_batch
-			from tabItem where name=%s""", self.item_code, as_dict=True)
-
-		if not item_det:
+		item = frappe.db.get_value("Item", self.item_code,
+			["item_name", "has_batch_no", "is_stock_item", "has_variants", "stock_uom"], as_dict=1, cache=True)
+		if not item:
 			frappe.throw(_("Item {0} not found").format(self.item_code))
 
-		item_det = item_det[0]
-
-		if not item_det.is_stock_item:
+		if not item.is_stock_item:
 			frappe.throw(_("Item {0} must be a stock Item").format(self.item_code))
 
-		# check if batch number is required
-		if self.is_cancelled == "No":
-			batch_item = self.item_code if self.item_code == item_det.item_name else self.item_code + ": " + item_det.item_name
+		self.validate_batch(item)
 
-			if item_det.has_batch_no:
-				if not self.batch_no:
-					frappe.throw(_("Batch number is mandatory for Item {0}").format(frappe.bold(batch_item)))
-				elif not frappe.db.get_value("Batch", {"item": self.item_code, "name": self.batch_no}):
-					frappe.throw(_("{0} is not a valid Batch Number for Item {1}").format(
-						self.batch_no, frappe.bold(batch_item),
-					))
-
-			elif not item_det.has_batch_no and self.batch_no:
-				frappe.throw(_("Item {0} cannot have Batch").format(frappe.bold(batch_item)))
-
-		if item_det.has_variants:
+		if item.has_variants:
 			frappe.throw(_("Stock cannot exist for Item {0} since has variants").format(self.item_code),
 				ItemTemplateCannotHaveStock)
 
-		self.stock_uom = item_det.stock_uom
+		self.stock_uom = item.stock_uom
+
+	def validate_batch(self, item):
+		# a cancellation only reverses what was accepted
+		if self.is_cancelled != "No":
+			return
+
+		item_label = self.item_code if self.item_code == item.item_name else f"{self.item_code}: {item.item_name}"
+		if item.has_batch_no and not self.batch_no:
+			frappe.throw(_("Batch number is mandatory for Item {0}").format(frappe.bold(item_label)))
+		if not item.has_batch_no and self.batch_no:
+			frappe.throw(_("Item {0} cannot have Batch").format(frappe.bold(item_label)))
+
+		if not self.batch_no:
+			return
+
+		batch = frappe.db.get_value("Batch", self.batch_no, ["item", "expiry_date"], as_dict=1, cache=True)
+		if not batch or batch.item != self.item_code:
+			frappe.throw(_("{0} is not a valid Batch Number for Item {1}").format(self.batch_no, frappe.bold(item_label)))
+
+		# Stock Entries can move or write off expired stock
+		expired = batch.expiry_date and getdate(self.posting_date) > getdate(batch.expiry_date)
+		if expired and self.voucher_type != "Stock Entry":
+			frappe.throw(_("Batch {0} of Item {1} has expired.").format(self.batch_no, self.item_code))
 
 	def validate_dependency(self):
 		# this validation also prevents circular dependency when checking whether dependency reference exists
@@ -167,13 +172,6 @@ class StockLedgerEntry(Document):
 	def scrub_posting_time(self):
 		if not self.posting_time or self.posting_time == "00:0":
 			self.posting_time = "00:00"
-
-	def validate_batch(self):
-		if self.batch_no and self.voucher_type != "Stock Entry":
-			expiry_date = frappe.db.get_value("Batch", self.batch_no, "expiry_date", cache=True)
-			if expiry_date:
-				if getdate(self.posting_date) > getdate(expiry_date):
-					frappe.throw(_("Batch {0} of Item {1} has expired.").format(self.batch_no, self.item_code))
 
 	def validate_and_set_fiscal_year(self):
 		if not self.fiscal_year:

@@ -113,6 +113,8 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 			this.frm.add_custom_button(__("Packing Slip"), () => {
 				this.get_items_from_packing_slip("Packing Slip");
 			}, __("Get Items From"));
+
+			this.create_select_batch_button();
 		}
 
 		if (this.frm.doc.docstatus == 1 && ["In Stock", "Rejected"].includes(this.frm.doc.status)) {
@@ -143,8 +145,48 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 		erpnext.utils.setup_remove_zero_qty_rows(this.frm, ["qty", "rejected_qty"]);
 	}
 
+	create_select_batch_button() {
+		let grid = this.frm.fields_dict.items.grid;
+		grid.add_custom_button(__("Select Batches"), () => {
+			let row = this.get_focused_batch_row();
+			if (row) {
+				new erpnext.stock.SerialBatchSelector(this.frm, row, {
+					warehouse_field: "source_warehouse",
+					callback: () => this.calculate_totals(),
+				});
+			}
+		});
+		grid.custom_buttons[__("Select Batches")].addClass("hidden btn-primary");
+	}
+
+	show_hide_select_batch_button() {
+		let button = this.frm.fields_dict.items.grid.custom_buttons[__("Select Batches")];
+		if (button) {
+			button.toggleClass("hidden", !this.get_focused_batch_row());
+		}
+	}
+
+	get_focused_batch_row() {
+		if (this.frm.doc.docstatus != 0 || this.frm.doc.is_unpack || !this.frm.focused_item_dn) {
+			return null;
+		}
+
+		let row = frappe.get_doc("Packing Slip Item", this.frm.focused_item_dn);
+		// a split row would copy the rejected qty, and repacked rows keep their batch
+		if (!row || !row.item_code || !row.has_batch_no || row.source_packing_slip || flt(row.rejected_qty)) {
+			return null;
+		}
+
+		return row;
+	}
+
 	company() {
 		erpnext.accounts.dimensions.set_default_dimensions(this.frm);
+	}
+
+	items_row_focused(doc, cdt, cdn) {
+		this.frm.focused_item_dn = cdn;
+		this.show_hide_select_batch_button();
 	}
 
 	rejected_qty() {

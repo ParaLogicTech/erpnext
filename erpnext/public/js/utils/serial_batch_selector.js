@@ -452,10 +452,10 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 				}
 
 				if (batch.selected_qty === 0) {
-					this.frm.doc.items = this.frm.doc.items.filter(d => d.batch_no != batch.batch_no || (d.batch_no === batch.batch_no && d.warehouse != this.doc.warehouse));
+					this.frm.doc.items = this.frm.doc.items.filter(d => d.batch_no != batch.batch_no || (d.batch_no === batch.batch_no && d[this.warehouse_field] != this.doc.warehouse));
 				}
 
-				let items = this.frm.doc.items.filter(d => d.batch_no === batch.batch_no && d.warehouse === this.doc.warehouse);
+				let items = this.frm.doc.items.filter(d => d.batch_no === batch.batch_no && d[this.warehouse_field] === this.doc.warehouse);
 
 				if (items.length > 0) {
 					for (let item of items) {
@@ -465,12 +465,12 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 					let item = frappe.model.copy_doc(this.item, true, this.frm.doc, "items");
 					item.batch_no = batch.batch_no;
 					item.qty = batch.selected_qty;
-					item.warehouse = this.doc.warehouse;
+					item[this.warehouse_field] = this.doc.warehouse;
 				} else {
 					let item = frappe.model.copy_doc(this.item, true, this.frm.doc, "items");
 					item.batch_no = batch.batch_no;
 					item.qty = batch.selected_qty;
-					item.warehouse = this.doc.warehouse;
+					item[this.warehouse_field] = this.doc.warehouse;
 				}
 			}
 

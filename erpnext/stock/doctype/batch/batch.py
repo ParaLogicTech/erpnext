@@ -13,7 +13,7 @@ from frappe.utils.data import add_days
 
 from erpnext.permissions import check_form_permission
 
-BATCH_SELECTOR_DOCTYPES = ("Delivery Note", "Sales Invoice", "Stock Entry")
+BATCH_SELECTOR_DOCTYPES = ("Delivery Note", "Sales Invoice", "Stock Entry", "Packing Slip")
 
 
 class UnableToSelectBatchError(frappe.ValidationError):
