@@ -558,6 +558,47 @@ class TestPickList(FrappeTestCase):
 		})
 		self.assertRaises(InvalidWarehouseStockType, pick_list.validate_warehouse_stock_types)
 
+	def test_picks_rejected_stock_only_under_a_rejected_parent_warehouse(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.utils import InvalidWarehouseStockType
+
+		if not frappe.db.exists("Warehouse Type", "_Test Rejected"):
+			frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test Rejected", "stock_type": "Rejected"}).insert()
+
+		item_code = make_item("_Test Pick List Rejected Stock Item", {"is_stock_item": 1}).name
+		available_warehouse = create_warehouse("_Test Pick List Available Warehouse")
+		rejected_group = create_warehouse("_Test Pick List Rejected Group", {"is_group": 1, "warehouse_type": "_Test Rejected"})
+		rejected_warehouse = create_warehouse("_Test Pick List Rejected Warehouse", {
+			"parent_warehouse": rejected_group,
+			"warehouse_type": "_Test Rejected",
+		})
+		available_under_rejected = create_warehouse("_Test Pick List Available Under Rejected Warehouse", {
+			"parent_warehouse": rejected_group,
+		})
+		for warehouse in (available_warehouse, rejected_warehouse, available_under_rejected):
+			make_stock_entry(item_code=item_code, target=warehouse, qty=2, basic_rate=100)
+
+		def get_picked(purpose, parent_warehouse=None):
+			pick_list = make_pick_list([{"item_code": item_code, "qty": 10}], purpose=purpose, parent_warehouse=parent_warehouse)
+			return sorted(d.warehouse for d in pick_list.locations if d.warehouse)
+
+		for purpose in ("Delivery", "Material Transfer"):
+			self.assertEqual(get_picked(purpose), sorted([available_warehouse, available_under_rejected]))
+			# a Rejected Parent Warehouse picks its rejected stock too
+			self.assertEqual(get_picked(purpose, rejected_group), sorted([rejected_warehouse, available_under_rejected]))
+
+		pick_list = frappe.get_doc({
+			"doctype": "Pick List",
+			"company": "_Test Company",
+			"purpose": "Delivery",
+			"pick_manually": 1,
+			"locations": [{"item_code": item_code, "qty": 1, "picked_qty": 1, "warehouse": rejected_warehouse}],
+		})
+		self.assertRaises(InvalidWarehouseStockType, pick_list.validate_warehouse_stock_types)
+
+		pick_list.parent_warehouse = rejected_group
+		pick_list.validate_warehouse_stock_types()
+
 	def test_mandatory_parent_warehouse_waits_to_pick(self):
 		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
