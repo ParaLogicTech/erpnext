@@ -44,6 +44,7 @@ class DeliveryNote(SellingController):
 		self.check_order_on_hold_or_closed()
 		self.validate_project()
 		self.validate_warehouse()
+		self.validate_batches()
 		self.validate_campaign()
 		self.set_unbilled_stock_account()
 

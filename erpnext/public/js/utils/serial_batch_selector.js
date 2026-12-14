@@ -140,14 +140,11 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 
 					if (this.has_batch_no) {
 						frappe.call({
-							method: "erpnext.stock.doctype.batch.batch.get_sufficient_batch_or_fifo",
+							method: "erpnext.stock.doctype.batch.batch.get_sufficient_batches_for_form",
 							args: {
 								qty: qty,
-								item_code: this.doc.item_code,
-								warehouse: this.doc.warehouse,
-								conversion_factor: flt(this.item.conversion_factor),
-								sales_order_item: this.item.sales_order_item,
 								include_unselected_batches: true,
+								...this.get_batch_args(),
 							},
 							callback: (r) => {
 								if (r.message) {
@@ -367,14 +364,11 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 		}
 
 		return frappe.call({
-			method: "erpnext.stock.doctype.batch.batch.get_sufficient_batch_or_fifo",
+			method: "erpnext.stock.doctype.batch.batch.get_sufficient_batches_for_form",
 			args: {
 				qty: 0,
-				item_code: this.doc.item_code,
-				warehouse: this.doc.warehouse,
-				conversion_factor: flt(this.item.conversion_factor),
-				sales_order_item: this.item.sales_order_item,
 				include_unselected_batches: 1,
+				...this.get_batch_args(),
 			},
 			callback: (r) => {
 				if (r.message) {
@@ -418,6 +412,19 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 		}
 	},
 
+	get_batch_args: function() {
+		return {
+			item_code: this.doc.item_code,
+			warehouse: this.doc.warehouse,
+			conversion_factor: flt(this.item.conversion_factor),
+			posting_date: this.frm.doc.posting_date,
+			uom: this.item.uom,
+			sales_order_item: this.item.sales_order_item,
+			work_order: this.item.work_order,
+			voucher_type: this.frm.doc.doctype,
+		};
+	},
+
 	set_batch_nos: function(batches, update_qty) {
 		batches = batches || [];
 
@@ -445,10 +452,10 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 				}
 
 				if (batch.selected_qty === 0) {
-					this.frm.doc.items = this.frm.doc.items.filter(d => d.batch_no != batch.batch_no || (d.batch_no === batch.batch_no && d.warehouse != this.doc.warehouse));
+					this.frm.doc.items = this.frm.doc.items.filter(d => d.batch_no != batch.batch_no || (d.batch_no === batch.batch_no && d[this.warehouse_field] != this.doc.warehouse));
 				}
 
-				let items = this.frm.doc.items.filter(d => d.batch_no === batch.batch_no && d.warehouse === this.doc.warehouse);
+				let items = this.frm.doc.items.filter(d => d.batch_no === batch.batch_no && d[this.warehouse_field] === this.doc.warehouse);
 
 				if (items.length > 0) {
 					for (let item of items) {
@@ -458,12 +465,12 @@ erpnext.stock.SerialBatchSelector = Class.extend({
 					let item = frappe.model.copy_doc(this.item, true, this.frm.doc, "items");
 					item.batch_no = batch.batch_no;
 					item.qty = batch.selected_qty;
-					item.warehouse = this.doc.warehouse;
+					item[this.warehouse_field] = this.doc.warehouse;
 				} else {
 					let item = frappe.model.copy_doc(this.item, true, this.frm.doc, "items");
 					item.batch_no = batch.batch_no;
 					item.qty = batch.selected_qty;
-					item.warehouse = this.doc.warehouse;
+					item[this.warehouse_field] = this.doc.warehouse;
 				}
 			}
 

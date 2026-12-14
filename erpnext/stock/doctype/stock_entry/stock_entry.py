@@ -18,7 +18,7 @@ from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
 from erpnext.permissions import check_form_permission
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batch_no
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batches
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
 	has_alternative_item,
@@ -1862,10 +1862,9 @@ class StockEntry(TransactionController):
 		super().validate_packing_slips()
 
 	def validate_batch(self):
+		# other purposes can move or write off disabled and expired stock
 		if self.purpose in ["Material Transfer for Manufacture", "Manufacture", "Repack", "Send to Subcontractor"]:
-			for item in self.get("items"):
-				if item.batch_no:
-					validate_batch_no(item.batch_no, item.item_code, transaction_date=self.posting_date)
+			validate_batches(self, ["items"], transaction_date=self.posting_date)
 
 	def update_purchase_order_supplied_items(self):
 		if not self.purchase_order or self.purpose != "Send to Subcontractor":

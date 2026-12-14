@@ -92,6 +92,7 @@ class SalesInvoice(SellingController):
 			self.update_current_stock()
 			self.validate_delivery_note_if_update_stock()
 			self.set_delivery_date()
+			self.validate_batches()
 
 		self.validate_update_stock_mandatory()
 

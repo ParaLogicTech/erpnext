@@ -437,6 +437,25 @@ class TestStockEntry(FrappeTestCase):
 
 		set_perpetual_inventory(0, repack.company)
 
+	def test_expired_batch_is_written_off_but_not_repacked(self):
+		from frappe.utils import add_days
+
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		batch_no = make_batch_with_stock(item_code, "_TBS Stock Entry Expired", expiry_date=add_days(nowdate(), -1))
+
+		repack = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=1, batch_no=batch_no,
+			purpose="Repack", do_not_save=True)
+		repack.append("items", {
+			"item_code": "_Test Item", "t_warehouse": "_Test Warehouse - _TC", "qty": 1, "basic_rate": 10,
+			"conversion_factor": 1,
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "Row #1: .* has expired", repack.insert)
+
+		issue = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=1, batch_no=batch_no)
+		self.assertEqual(issue.docstatus, 1)
+
 	def test_repack_with_additional_costs(self):
 		company = frappe.db.get_value("Warehouse", "Stores - TCP1", "company")
 

@@ -4,7 +4,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import flt, today
+from frappe.utils import add_days, flt, today
 
 test_dependencies = ["Item", "Sales Invoice", "Stock Entry", "Batch"]
 
@@ -1022,6 +1022,36 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual([(d.qty, d.warehouse, d.serial_no) for d in dn_return.bundled_items], [(-1, WAREHOUSE, serial_nos[0])])
 		dn_return.submit()
 		self.assertEqual(frappe.db.get_value("Serial No", serial_nos[0], "warehouse"), WAREHOUSE)
+
+	def test_batches_bought_for_the_order_line_are_picked_first(self):
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_back_to_back_batch
+
+		item_code = "_Test Pick List Order Batch Item"
+		so, own_batch = make_back_to_back_batch(item_code, ordered_qty=10, received_qty=6)
+		older_batch = make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=10, basic_rate=10,
+			posting_date=add_days(today(), -3)).items[0].batch_no
+
+		# 6 of the order go from the older batch, so 4 are left to pick and the order's batch still has 6
+		dn = make_delivery_note(so.name)
+		dn.items = dn.items[:1]
+		dn.items[0].update({"batch_no": older_batch, "qty": 6})
+		dn.submit()
+
+		other_so = frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": "_Test Customer",
+			"company": "_Test Company",
+			"items": [{"item_code": item_code, "qty": 2, "rate": 100, "warehouse": WAREHOUSE, "delivery_date": today()}],
+		}).submit()
+
+		# another order's row picks by receipt as before, not what's left of this order's batch
+		pick_list = create_pick_list_from_sales_order(so.name)
+		pick_list = create_pick_list_from_sales_order(other_so.name, pick_list)
+		pick_list.insert()
+		self.assertEqual([(d.sales_order, d.batch_no, d.qty) for d in pick_list.locations], [
+			(so.name, own_batch, 4),
+			(other_so.name, older_batch, 2),
+		])
 
 	def test_get_item_details(self):
 		self.assertEqual(get_item_details(BOX_ITEM).uom, "_Test UOM")

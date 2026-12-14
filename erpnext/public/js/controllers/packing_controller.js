@@ -32,6 +32,7 @@ erpnext.stock.PackingController = class PackingController extends erpnext.stock.
 				callback: function(r) {
 					if (!r.exc) {
 						me.calculate_totals();
+						me.show_hide_select_batch_button && me.show_hide_select_batch_button();
 					}
 				},
 			});
