@@ -206,6 +206,33 @@ class TestPurchaseOrder(FrappeTestCase):
 		self.assertEqual(len(po.get("items")), 1)
 		self.assertEqual(po.status, "To Receive and Bill")
 
+	@change_settings("Stock Settings", {"no_partial_indent": 0})
+	def test_remove_item_in_update_child_qty_rate_releases_ordered_qty(self):
+		ordered_before, requested_before = get_ordered_qty(), get_requested_qty()
+
+		mr = make_material_request(qty=10)
+		po = make_purchase_order(mr.name)
+		po.supplier = "_Test Supplier"
+		po.items[0].qty = 4
+		po.save()
+		po.submit()
+		self.assertEqual((get_ordered_qty(), get_requested_qty()), (ordered_before + 4, requested_before + 6))
+
+		requested_row = po.items[0]
+		update_child_items("Purchase Order", po.name, json.dumps([
+			{"item_code": "_Test Item", "rate": requested_row.rate, "qty": 4, "docname": requested_row.name},
+			{"item_code": "_Test Item 2", "rate": 200, "qty": 7},
+		]))
+
+		# Removing the requested row gives the Material Request its qty back and stops counting it as ordered
+		po.reload()
+		added_row = next(d for d in po.items if d.item_code == "_Test Item 2")
+		update_child_items("Purchase Order", po.name, json.dumps([
+			{"item_code": "_Test Item 2", "rate": 200, "qty": 7, "docname": added_row.name},
+		]))
+		self.assertEqual((get_ordered_qty(), get_requested_qty()), (ordered_before, requested_before + 10))
+		self.assertEqual(frappe.db.get_value("Material Request Item", mr.items[0].name, "ordered_qty"), 0)
+
 	def test_update_child_qty_rate_perm(self):
 		po = create_purchase_order(item_code="_Test Item", qty=4)
 
