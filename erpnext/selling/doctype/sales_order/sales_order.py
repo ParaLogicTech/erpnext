@@ -137,8 +137,6 @@ class SalesOrder(SellingController):
 		}
 
 	def update_status(self, status):
-		from erpnext.stock.doctype.packing_slip.packing_slip import update_packing_slips_can_reassign
-
 		self.check_modified_date()
 		self.set_status(status=status)
 		self.set_delivery_status(update=True)
@@ -147,7 +145,6 @@ class SalesOrder(SellingController):
 		self.set_status(update=True, status=status)
 		self.update_project_billing_and_sales()
 		self.update_reserved_qty()
-		update_packing_slips_can_reassign(self.name)
 		self.notify_update()
 		clear_doctype_notifications(self)
 
@@ -220,6 +217,7 @@ class SalesOrder(SellingController):
 		self.update_project_billing_and_sales()
 
 	def set_delivery_status(self, update=False, update_modified=True):
+		previous_delivery_status = self.delivery_status
 		data = self.get_delivery_status_data()
 
 		# update values in rows
@@ -260,6 +258,9 @@ class SalesOrder(SellingController):
 				"per_delivered": self.per_delivered,
 				"delivery_status": self.delivery_status,
 			}, update_modified=update_modified)
+
+			if self.delivery_status != previous_delivery_status:
+				self.update_packing_slips_can_reassign()
 
 	def set_production_packing_status(self, update=False, update_modified=True):
 		data = self.get_production_packing_status_data()
@@ -789,6 +790,18 @@ class SalesOrder(SellingController):
 			update_bin_qty(item_code, warehouse, {
 				"reserved_qty": get_reserved_qty(item_code, warehouse),
 			})
+
+	def update_packing_slips_can_reassign(self):
+		# Packages are tied to an order only while it has something to deliver
+		packing_slips = frappe.db.sql_list("""
+			select distinct p.name
+			from `tabPacking Slip Item` i
+			inner join `tabPacking Slip` p on p.name = i.parent
+			where i.sales_order = %s and p.docstatus = 1 and p.status = 'In Stock'
+		""", self.name)
+
+		for name in packing_slips:
+			frappe.get_doc("Packing Slip", name).set_can_reassign(update=True)
 
 	def validate_supplier_after_submit(self):
 		"""Check that supplier is the same after submit if PO is already made"""

@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import (
@@ -681,12 +681,12 @@ class TestPackingSlip(FrappeTestCase):
 			slips = _get_packing_slips_for_reassignment(filters={"selected_items": selected_items, **filters})
 			return [d.name for d in slips if d.name in (free_ps.name, internal_ps.name, own_ps.name, other_ps.name)]
 
-		# Another customer's package is reserved for them: only listed when asked for
+		# Another customer's package only when asked for
 		self.assertEqual(get_slips(for_customer="_Test Customer"), [free_ps.name, internal_ps.name, own_ps.name])
 		self.assertEqual(get_slips(for_customer="_Test Customer", show_other_customers=1),
 			[free_ps.name, internal_ps.name, own_ps.name, other_ps.name])
 
-		# And the other way round, from the package
+		# Orders for the package
 		order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
 		other_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE, customer="_Test Customer 1")
 
@@ -707,7 +707,7 @@ class TestPackingSlip(FrappeTestCase):
 		ps = create_packing_slip_from_sales_order(closed_order, qty=4)
 		self.assertEqual(ps.can_reassign, 0)
 
-		# Closing the order frees its packages for reassignment
+		# Closing the order frees its packages
 		closed_order.reload()
 		closed_order.update_status("Closed")
 		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 1)
@@ -733,6 +733,25 @@ class TestPackingSlip(FrappeTestCase):
 		closed_order.reload()
 		closed_order.update_status("Draft")
 		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 1)
+
+	def test_reassign_delivered_order_packages(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		delivered_ps = create_packing_slip_from_sales_order(so, qty=9)
+		leftover_ps = create_packing_slip_from_sales_order(so, qty=1)
+		self.assertEqual(leftover_ps.can_reassign, 0)
+
+		# Delivered within the under-delivery allowance: the leftover package is freed
+		with change_settings("Stock Settings", {"under_delivery_allowance": 20}):
+			dn = make_delivery_note(delivered_ps.name)
+			dn.insert()
+			dn.submit()
+			self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "Delivered")
+			self.assertEqual(frappe.db.get_value("Packing Slip", leftover_ps.name, "can_reassign"), 1)
+
+			# Cancelling the delivery ties it to the order again
+			dn.cancel()
+			self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "To Deliver")
+			self.assertEqual(frappe.db.get_value("Packing Slip", leftover_ps.name, "can_reassign"), 0)
 
 	def test_pallet_packing_from_sales_order(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)

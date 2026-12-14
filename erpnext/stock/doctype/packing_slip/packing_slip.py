@@ -1171,9 +1171,16 @@ class PackingSlip(TransactionController):
 			self.db_set("can_reassign", self.can_reassign, update_modified=False)
 
 	def get_open_sales_orders(self):
-		"""Sales Orders the package was packed for that are still open: a closed order's packages can be reassigned"""
-		sales_orders = {d.sales_order for d in self.items if d.sales_order}
-		return [name for name in sales_orders if frappe.db.get_value("Sales Order", name, "status") != "Closed"]
+		# Closed orders' delivery status is no longer To Deliver either
+		sales_orders = list({d.sales_order for d in self.items if d.sales_order})
+		if not sales_orders:
+			return []
+
+		return frappe.get_all("Sales Order", filters={
+			"name": ["in", sales_orders],
+			"docstatus": 1,
+			"delivery_status": "To Deliver",
+		}, pluck="name")
 
 	def process_packing_slip_ledger(self, validate=False):
 		def get_qty_map(packing_slip_item_key, sles, is_incoming=False):
@@ -2380,7 +2387,7 @@ def _get_sales_orders_for_reassignment(
 	if not ps_doc.can_reassign:
 		return []
 
-	# A package packed for a customer is reserved for them, so other customers' orders are only listed when asked for
+	# Other customers' orders only when asked for
 	customer_condition = ""
 	show_other_customers = cint(filters.pop("show_other_customers", 0))
 	if not show_other_customers and not is_free_package_customer(ps_doc.customer):
@@ -2524,7 +2531,7 @@ def _get_packing_slips_for_reassignment(
 	exists_conditions = " and ".join(exists_conditions)
 	exists_conditions = " and " + exists_conditions if exists_conditions else ""
 
-	# Other customers' packages are reserved for them, so they're only listed when asked for
+	# Other customers' packages only when asked for
 	customer_condition = ""
 	for_customer = filters.pop("for_customer", None)
 	show_other_customers = cint(filters.pop("show_other_customers", 0))
@@ -2563,21 +2570,8 @@ def _get_packing_slips_for_reassignment(
 	), {"txt": ("%%%s%%" % txt), "for_customer": for_customer}, as_dict=as_dict)
 
 
-def update_packing_slips_can_reassign(sales_order):
-	"""A closed order's packages can be reassigned, and stop being reassignable when it's reopened"""
-	packing_slips = frappe.db.sql_list("""
-		select distinct p.name
-		from `tabPacking Slip Item` i
-		inner join `tabPacking Slip` p on p.name = i.parent
-		where i.sales_order = %s and p.docstatus = 1 and p.status = 'In Stock'
-	""", sales_order)
-
-	for name in packing_slips:
-		frappe.get_doc("Packing Slip", name).set_can_reassign(update=True)
-
-
 def get_free_or_customer_package_condition(customer_field):
-	"""Packages anyone can take (no customer or an internal one) or packed for the customer in %(for_customer)s"""
+	"""No customer, an internal customer, or %(for_customer)s"""
 	return """(ifnull({0}, '') = '' or {0} = %(for_customer)s
 		or exists(select c.name from `tabCustomer` c where c.name = {0} and c.is_internal_customer = 1))""".format(
 		customer_field,
