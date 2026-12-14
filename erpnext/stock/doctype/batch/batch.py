@@ -13,7 +13,6 @@ from frappe.utils.data import add_days
 
 from erpnext.permissions import check_form_permission
 
-# forms whose batch selector dialog lists the batches to issue from
 BATCH_SELECTOR_DOCTYPES = ("Delivery Note", "Sales Invoice", "Stock Entry")
 
 
@@ -367,8 +366,7 @@ def get_sufficient_batches(
 	work_order=None,
 	voucher_type=None,
 ):
-	"""Batches to issue qty from, by the order of get_available_batches. In a UOM that must be a whole number, each
-	batch gives whole units only. With include_empty_batch, what no batch covers is returned without a batch"""
+	"""Batches to issue qty from, in get_available_batches order, with whole units only in a whole-number UOM"""
 	if not warehouse or (not qty and not cint(include_unselected_batches)):
 		return []
 
@@ -389,7 +387,8 @@ def get_sufficient_batches(
 	if batches_used:
 		for batch in batches:
 			if batch.batch_no in batches_used:
-				batch.qty -= flt(batches_used.get(batch.batch_no))
+				used_qty = flt(batches_used.get(batch.batch_no))
+				batch.qty -= used_qty
 
 		batches = [d for d in batches if d.qty > 0]
 
@@ -410,11 +409,12 @@ def get_sufficient_batches(
 			continue
 
 		selected_stock_qty = selected_qty * conversion_factor
-		selected_batches.append(frappe._dict({
+		selected_batch = frappe._dict({
 			"batch_no": batch.batch_no,
 			"available_qty": batch.qty / conversion_factor,
 			"selected_qty": selected_qty,
-		}))
+		})
+		selected_batches.append(selected_batch)
 
 		if isinstance(batches_used, dict):
 			batches_used.setdefault(batch.batch_no, 0)
@@ -442,9 +442,7 @@ def get_sufficient_batches(
 
 
 def get_available_batches(item_code, warehouses, posting_date=None, preferred_batches=None):
-	"""Batches of an item that can be issued from the warehouses, with their qty in each: in stock, not packed on a
-	Packing Slip, not disabled and not expired on the posting date. The preferred batches come first, in their order,
-	then the earliest to expire, then the first received"""
+	"""Batches that can be issued, per warehouse: preferred ones first, then by expiry, then by receipt"""
 	if not warehouses:
 		return []
 
@@ -474,7 +472,7 @@ def get_available_batches(item_code, warehouses, posting_date=None, preferred_ba
 
 
 def get_preferred_batches(item_code, sales_order_item=None, work_order=None, voucher_type=None):
-	"""Batches to issue first for an order line or Work Order: the ones bought or produced for it"""
+	"""Batches bought or produced for the order line or Work Order"""
 	if not frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		return []
 
@@ -483,8 +481,7 @@ def get_preferred_batches(item_code, sales_order_item=None, work_order=None, vou
 
 
 def get_order_line_batches_and_serial_nos(item_code, sales_order_item=None, work_order=None, voucher_type=None):
-	"""Batches (and serial nos) bought back-to-back or produced for a Sales Order line or Work Order, with the stock qty
-	not yet delivered, or not yet packed for a Packing Slip, in the order they came in"""
+	"""Batches and serial nos bought or produced for the order line or Work Order, with the stock qty still to issue"""
 	if not sales_order_item and not work_order:
 		return []
 
@@ -530,7 +527,7 @@ def get_order_line_batches_and_serial_nos(item_code, sales_order_item=None, work
 		order by ste.posting_date, ste.posting_time, ste.creation, i.idx
 	""", values, as_dict=1)
 
-	# packed stock is delivered from its Packing Slip, which counts it already
+	# the Packing Slip already counts what it packed
 	unpacked_delivery_condition = ""
 	if voucher_type == "Packing Slip":
 		unpacked_delivery_condition = " and ifnull(i.packing_slip, '') = ''"
@@ -594,18 +591,28 @@ def get_order_line_batches_and_serial_nos(item_code, sales_order_item=None, work
 
 	batches = {}
 	for in_item in incoming_items:
-		batch = batches.setdefault(cstr(in_item.batch_no), frappe._dict({
-			"batch_no": in_item.batch_no, "serial_nos": [], "qty": 0,
-		}))
-		batch.qty += abs(flt(in_item.qty))
-		batch.serial_nos += get_serial_nos(in_item.serial_no)
+		batch_key = cstr(in_item.batch_no)
+		if batch_key not in batches:
+			batches[batch_key] = frappe._dict({"batch_no": in_item.batch_no, "serial_nos": [], "qty": 0})
+
+		in_qty = abs(flt(in_item.qty))
+		serial_nos_in = get_serial_nos(in_item.serial_no)
+
+		batch = batches[batch_key]
+		batch.qty += in_qty
+		batch.serial_nos += serial_nos_in
 
 	for out_item in outgoing_items:
-		batch = batches.get(cstr(out_item.batch_no))
-		if batch:
-			batch.qty -= abs(flt(out_item.qty))
-			serial_nos_out = get_serial_nos(out_item.serial_no)
-			batch.serial_nos = [d for d in batch.serial_nos if d and d not in serial_nos_out]
+		batch_key = cstr(out_item.batch_no)
+		batch = batches.get(batch_key)
+		if not batch:
+			continue
+
+		out_qty = abs(flt(out_item.qty))
+		serial_nos_out = get_serial_nos(out_item.serial_no)
+
+		batch.qty -= out_qty
+		batch.serial_nos = [d for d in batch.serial_nos if d and d not in serial_nos_out]
 
 	return [d for d in batches.values() if flt(d.qty, 6) > 0]
 
@@ -674,44 +681,35 @@ def validate_serial_no_with_batch(serial_nos, item_code):
 		.format(message, serial_no_link))
 
 
-def validate_batches_not_disabled(doc, tables):
-	"""Disabled batches can't be issued"""
+def validate_batches(doc, tables, transaction_date=None):
 	for table in tables:
+		table_label = _(doc.meta.get_label(table))
 		for d in doc.get(table) or []:
 			if not d.get("batch_no") or flt(d.get("qty")) <= 0:
 				continue
 
-			if frappe.get_cached_value("Batch", d.batch_no, "disabled"):
-				frappe.throw(_("{0} Row #{1}: {2} of {3} is disabled").format(
-					_(doc.meta.get_label(table)),
-					d.idx,
-					frappe.get_desk_link("Batch", d.batch_no),
-					frappe.get_desk_link("Item", d.item_code),
-				))
+			row_label = _("{0} Row #{1}").format(table_label, d.idx)
+			validate_batch_no(d.batch_no, d.item_code, transaction_date=transaction_date, row_label=row_label)
 
 
-def validate_batch_no(batch_no, item_code, transaction_date=None):
+def validate_batch_no(batch_no, item_code, transaction_date=None, row_label=None):
 	if not batch_no:
 		return
 
-	batch_details = frappe.db.get_value("Batch", batch_no, ["item", "disabled", "expiry_date"], as_dict=1)
+	prefix = f"{row_label}: " if row_label else ""
+	batch_link = frappe.get_desk_link("Batch", batch_no)
+	item_link = frappe.get_desk_link("Item", item_code)
+
+	batch_details = frappe.db.get_value("Batch", batch_no, ["item", "disabled", "expiry_date"], as_dict=1, cache=True)
 	if not batch_details:
-		frappe.throw(_("Batch {0} does not exist").format(frappe.bold(batch_no)))
+		frappe.throw(prefix + _("Batch {0} does not exist").format(frappe.bold(batch_no)))
 
 	if batch_details.item != item_code:
-		frappe.throw(_("{0} is not a valid Batch No for Item {1}").format(
-			frappe.bold(batch_no), frappe.bold(item_code),
-		))
+		frappe.throw(prefix + _("{0} is not a valid Batch No for Item {1}").format(batch_link, item_link))
 
 	if batch_details.disabled:
-		frappe.throw(_("{0} of {1} is disabled").format(
-			frappe.get_desk_link("Batch", batch_no),
-			frappe.get_desk_link("Item", item_code),
-		))
+		frappe.throw(prefix + _("{0} of {1} is disabled").format(batch_link, item_link))
 
 	transaction_date = getdate(transaction_date)
 	if batch_details.expiry_date and transaction_date > getdate(batch_details.expiry_date):
-		frappe.throw(_("{0} of {1} has expired").format(
-			frappe.get_desk_link("Batch", batch_no),
-			frappe.get_desk_link("Item", item_code),
-		))
+		frappe.throw(prefix + _("{0} of {1} has expired").format(batch_link, item_link))

@@ -17,7 +17,7 @@ from erpnext.controllers.transaction_controller import (
 	TransactionController,
 	update_item_batch_serial_based_on_purchase_and_production,
 )
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches_not_disabled
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches
 from erpnext.stock.get_item_details import (
 	get_conversion_factor,
 	get_default_cost_center,
@@ -82,8 +82,7 @@ class PackingSlip(TransactionController):
 		self.validate_uom_is_convertible(items_table_field="items")
 		self.validate_uom_is_convertible(items_table_field="packaging_items")
 		self.validate_uom_is_integer("uom", ["qty", "rejected_qty"])
-		if not self.get("unpack_against"):
-			validate_batches_not_disabled(self, ["items", "packaging_items"])
+		self.validate_batches()
 		self.calculate_totals()
 		self.validate_qty()
 		self.validate_weights()
@@ -390,6 +389,12 @@ class PackingSlip(TransactionController):
 		for w in set(warehouses + [self.target_warehouse]):
 			if w:
 				validate_warehouse_stock_type(w, "packing", self.doctype)
+
+	def validate_batches(self):
+		if self.get("unpack_against"):
+			return
+
+		validate_batches(self, self.item_table_fields, transaction_date=self.posting_date)
 
 	def determine_warehouse_from_sales_order(self):
 		sales_order_row_names = [d.sales_order_item for d in self.get("items") if d.get("sales_order_item")]

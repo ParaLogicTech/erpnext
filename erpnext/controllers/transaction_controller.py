@@ -1835,9 +1835,7 @@ def add_multiple_items(item_codes: str | list, target_doc: str | Document, items
 
 
 def update_item_batch_serial_based_on_purchase_and_production(target):
-	"""Sets the batches and serial nos bought back-to-back or produced for each row's order line. A batch must be in
-	stock in the row's warehouse and issuable, and what the order line's batches don't cover stays in a row without
-	a batch"""
+	"""Splits each row over the batches bought back-to-back or produced for its order line, if they can be issued"""
 	from erpnext.stock.doctype.batch.batch import get_available_batches, get_order_line_batches_and_serial_nos
 
 	warehouse_field = "source_warehouse" if target.doctype == "Packing Slip" else "warehouse"
@@ -1873,11 +1871,15 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 		if item.has_batch_no:
 			available_qty = {}
 			if warehouse:
-				for d in get_available_batches(target_item.item_code, [warehouse], posting_date=target.get("posting_date")):
-					available_qty[d.batch_no] = flt(d.qty) - flt(batches_used.get((d.batch_no, warehouse)))
+				available_batches = get_available_batches(target_item.item_code, [warehouse],
+					posting_date=target.get("posting_date"))
+				for d in available_batches:
+					used_qty = flt(batches_used.get((d.batch_no, warehouse)))
+					available_qty[d.batch_no] = flt(d.qty) - used_qty
 
 			for batch in order_batches:
-				batch.qty = min(batch.qty, flt(available_qty.get(batch.batch_no)))
+				batch_available_qty = flt(available_qty.get(batch.batch_no))
+				batch.qty = min(batch.qty, batch_available_qty)
 
 			order_batches = [d for d in order_batches if flt(d.qty, 6) > 0]
 			if not order_batches:
@@ -1885,32 +1887,37 @@ def update_item_batch_serial_based_on_purchase_and_production(target):
 
 		conversion_factor = flt(target_item.get("conversion_factor")) or 1
 		precision = target_item.precision("qty")
-		# in a UOM that must be a whole number, a unit doesn't come from two batches
+		# a whole-number UOM takes whole units from each batch
 		whole_number = target_item.get("uom") and frappe.get_cached_value("UOM", target_item.uom, "must_be_whole_number")
 		remaining_qty = flt(target_item.qty)
 		rows = []
 
 		for batch in order_batches:
-			qty = min(batch.qty / conversion_factor, remaining_qty)
-			qty = round_down(qty, 0) if whole_number else flt(qty, precision)
+			batch_qty = batch.qty / conversion_factor
+			qty = min(batch_qty, remaining_qty)
+			qty = round_down(qty, 0 if whole_number else precision)
 			if qty <= 0:
 				continue
+
+			stock_qty = qty * conversion_factor
+			serial_no_count = cint(math.ceil(flt(stock_qty, 6)))
 
 			row = frappe.copy_doc(target_item) if rows else target_item
 			row.qty = qty
 			row.batch_no = batch.batch_no or None
-			row.serial_no = "\n".join(batch.serial_nos[:cint(math.ceil(flt(qty * conversion_factor, 6)))])
+			row.serial_no = "\n".join(batch.serial_nos[:serial_no_count])
 			rows.append(row)
 
 			if item.has_batch_no:
 				key = (batch.batch_no, warehouse)
-				batches_used[key] = flt(batches_used.get(key)) + qty * conversion_factor
+				used_qty = flt(batches_used.get(key))
+				batches_used[key] = used_qty + stock_qty
 
 			remaining_qty = flt(remaining_qty - qty, precision)
 			if remaining_qty <= 0:
 				break
 
-		# what the order line's batches don't cover is left for the user to choose
+		# the rest is left without a batch
 		if rows and remaining_qty > 0:
 			row = frappe.copy_doc(target_item)
 			row.qty = remaining_qty

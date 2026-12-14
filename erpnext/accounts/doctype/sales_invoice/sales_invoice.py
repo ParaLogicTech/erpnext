@@ -35,7 +35,6 @@ from erpnext.controllers.selling_controller import SellingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
 from erpnext.permissions import check_form_permission
 from erpnext.projects.doctype.timesheet.timesheet import get_projectwise_timesheet_data
-from erpnext.stock.doctype.batch.batch import validate_batches_not_disabled
 from erpnext.stock.doctype.bundled_item.bundled_item import make_bundled_item_list
 from erpnext.stock.doctype.delivery_note.delivery_note import (
 	calculate_billed_qty_and_amount,
@@ -93,8 +92,7 @@ class SalesInvoice(SellingController):
 			self.update_current_stock()
 			self.validate_delivery_note_if_update_stock()
 			self.set_delivery_date()
-			if not self.is_return:
-				validate_batches_not_disabled(self, ["items", "bundled_items"])
+			self.validate_batches()
 
 		self.validate_update_stock_mandatory()
 

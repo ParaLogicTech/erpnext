@@ -22,7 +22,7 @@ from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_
 from erpnext.overrides.sales_person.sales_person_hooks import get_sales_person_commission_details
 from erpnext.permissions import has_valuation_read_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches
 from erpnext.stock.get_item_details import (
 	get_last_purchase_rate,
 	get_min_margin_validation,
@@ -1012,6 +1012,12 @@ class SellingController(TransactionController):
 				frappe.throw(_("Delivery Warehouse is mandatory for Stock Item {0}").format(
 					frappe.bold(d.get("item_code")),
 				), WarehouseRequired)
+
+	def validate_batches(self):
+		if self.get("is_return"):
+			return
+
+		validate_batches(self, ["items", "bundled_items"], transaction_date=self.get("posting_date"))
 
 	def validate_target_warehouse(self):
 		if frappe.get_meta(self.doctype + " Item").has_field("target_warehouse"):

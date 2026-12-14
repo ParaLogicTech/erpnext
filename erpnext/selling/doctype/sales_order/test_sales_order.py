@@ -1540,8 +1540,7 @@ test_dependencies = ["Currency Exchange"]
 
 
 def make_back_to_back_batch(item_code, ordered_qty, received_qty, warehouse="_Test Warehouse - _TC", uom=None):
-	"""A Sales Order of a batched item with part of it bought back-to-back, which gives the order line a batch of its
-	own"""
+	"""A Sales Order with part of its qty bought back-to-back into a batch"""
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
 	make_item(item_code, {"is_stock_item": 1, "has_batch_no": 1, "create_new_batch": 1})

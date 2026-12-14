@@ -14,7 +14,6 @@ from frappe.utils import cint, flt
 import erpnext
 from erpnext.accounts.general_ledger import process_gl_map
 from erpnext.controllers.selling_controller import SellingController
-from erpnext.stock.doctype.batch.batch import validate_batches_not_disabled
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
 	make_bundled_item_list,
@@ -45,8 +44,7 @@ class DeliveryNote(SellingController):
 		self.check_order_on_hold_or_closed()
 		self.validate_project()
 		self.validate_warehouse()
-		if not self.is_return:
-			validate_batches_not_disabled(self, ["items", "bundled_items"])
+		self.validate_batches()
 		self.validate_campaign()
 		self.set_unbilled_stock_account()
 

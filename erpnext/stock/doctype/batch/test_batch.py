@@ -189,7 +189,21 @@ class TestBatch(FrappeTestCase):
 
 		delivery_note = make_batch_delivery_note(item_code, 1)
 		delivery_note.items[0].batch_no = "_TBS Disabled Delivery"
-		self.assertRaisesRegex(ValidationError, "is disabled", delivery_note.insert)
+		self.assertRaisesRegex(ValidationError, "Row #1: .* is disabled", delivery_note.insert)
+
+	def test_expired_batch_is_not_delivered(self):
+		item_code = "_Test Batch Expired Delivery Item"
+		self.make_batch_item(item_code)
+		make_batch_with_stock(item_code, "_TBS Expired Delivery", expiry_date=add_days(today(), -1))
+		make_batch_with_stock(item_code, "_TBS Expiring Delivery", expiry_date=today())
+
+		delivery_note = make_batch_delivery_note(item_code, 1)
+		delivery_note.items[0].batch_no = "_TBS Expired Delivery"
+		self.assertRaisesRegex(ValidationError, "Row #1: .* has expired", delivery_note.insert)
+
+		# usable on its expiry date
+		delivery_note.items[0].batch_no = "_TBS Expiring Delivery"
+		delivery_note.insert()
 
 	def test_stock_entry_outgoing(self):
 		"""Test automatic batch selection for outgoing stock entry"""

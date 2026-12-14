@@ -276,7 +276,7 @@ def get_items_with_location_and_quantity(row, item_location_map, exclude_warehou
 	locations = []
 	skipped_locations = []
 
-	# a row picks the batches bought or produced for its order line first, and leaves the others' order as it was
+	# the order line's own batches first, other rows keep the usual order
 	location_order = None
 	preferred_batches = get_preferred_batches(row.item_code, sales_order_item=row.get("sales_order_item"))
 	if preferred_batches:
@@ -398,9 +398,10 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 
 
 def get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company):
+	available_batches = get_available_batches(item_code, from_warehouses, posting_date=today())
 	return [
 		frappe._dict({"warehouse": d.warehouse, "batch_no": d.batch_no, "qty": d.qty})
-		for d in get_available_batches(item_code, from_warehouses, posting_date=today())
+		for d in available_batches
 	]
 
 
