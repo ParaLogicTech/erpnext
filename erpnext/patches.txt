@@ -459,3 +459,4 @@ erpnext.patches.v15_0.set_bin_in_transit_qty
 erpnext.patches.v15_0.remove_regional_custom_fields
 erpnext.patches.v15_0.set_bin_work_order_wip_qty
 erpnext.patches.v15_0.remove_account_subtype_bank_guarantee_cashier_closing
+erpnext.patches.v15_0.remove_gross_and_net_profit_report
