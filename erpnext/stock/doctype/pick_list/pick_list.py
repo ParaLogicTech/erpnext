@@ -19,7 +19,11 @@ from erpnext.stock.doctype.material_request.material_request import (
 	make_stock_entry as make_stock_entry_from_material_request,
 )
 from erpnext.stock.get_item_details import get_conversion_factor
-from erpnext.stock.utils import STOCK_TYPES_NOT_ALLOWED, validate_warehouse_stock_type
+from erpnext.stock.utils import (
+	STOCK_TYPES_NOT_ALLOWED,
+	InvalidWarehouseStockType,
+	validate_warehouse_stock_type,
+)
 from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 # TODO: Prioritize SO or WO group warehouse
@@ -77,11 +81,23 @@ class PickList(Document):
 			item.stock_picked_qty = flt(flt(item.picked_qty) * flt(item.conversion_factor), 6)
 
 	def validate_warehouse_stock_types(self):
+		picks_rejected_stock = self.picks_rejected_stock()
 		for warehouse in {d.warehouse for d in self.get("locations") if d.warehouse}:
 			validate_warehouse_stock_type(warehouse, self.get_stock_type_purpose(), self.doctype)
 
+			stock_type = frappe.get_cached_value("Warehouse", warehouse, "stock_type")
+			if stock_type == "Rejected" and not picks_rejected_stock:
+				frappe.throw(_("Warehouse {0} has Stock Type Rejected, which can only be picked under a Parent Warehouse "
+					"with Stock Type Rejected").format(frappe.get_desk_link("Warehouse", warehouse)), InvalidWarehouseStockType)
+
 	def get_stock_type_purpose(self):
 		return "selling" if self.purpose == "Delivery" else "picking"
+
+	def picks_rejected_stock(self):
+		if not self.parent_warehouse:
+			return False
+
+		return frappe.get_cached_value("Warehouse", self.parent_warehouse, "stock_type") == "Rejected"
 
 	def validate_picked_stock(self):
 		from erpnext.stock.doctype.batch.batch import get_batch_qty
@@ -199,8 +215,14 @@ class PickList(Document):
 		filters = {
 			"company": self.company,
 			"is_group": 0,
-			"stock_type": ["not in", STOCK_TYPES_NOT_ALLOWED[self.get_stock_type_purpose()]],
 		}
+
+		# rejected stock is picked only under a Rejected Parent Warehouse, which picks nothing else
+		if self.picks_rejected_stock():
+			filters["stock_type"] = "Rejected"
+		else:
+			filters["stock_type"] = ["not in", STOCK_TYPES_NOT_ALLOWED[self.get_stock_type_purpose()] + ["Rejected"]]
+
 		if self.parent_warehouse:
 			lft, rgt = frappe.db.get_value("Warehouse", self.parent_warehouse, ["lft", "rgt"])
 			filters.update({"lft": [">", lft], "rgt": ["<", rgt]})

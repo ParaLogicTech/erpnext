@@ -13,6 +13,10 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 		this.setup_queries();
 	}
 
+	onload() {
+		this.set_parent_warehouse_stock_type();
+	}
+
 	refresh() {
 		this.setup_buttons();
 	}
@@ -66,6 +70,10 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 		}
 
 		let stock_types = this.frm.doc.purpose == "Delivery" ? ["In Transit", "In Progress"] : ["In Transit"];
+		// rejected stock is picked only under a Rejected Parent Warehouse
+		if (fieldname == "warehouse" && this.parent_warehouse_stock_type != "Rejected") {
+			stock_types.push("Rejected");
+		}
 		filters.push(["Warehouse", "stock_type", "not in", stock_types]);
 
 		// a transfer can take stock from another branch
@@ -152,8 +160,19 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 	}
 
 	parent_warehouse() {
+		this.set_parent_warehouse_stock_type();
+
 		if (this.frm.doc.docstatus == 0 && !this.frm.doc.pick_manually && (this.frm.doc.locations || []).length) {
 			this.set_item_locations(false);
+		}
+	}
+
+	set_parent_warehouse_stock_type() {
+		this.parent_warehouse_stock_type = null;
+		if (this.frm.doc.parent_warehouse) {
+			frappe.db.get_value("Warehouse", this.frm.doc.parent_warehouse, "stock_type", (r) => {
+				this.parent_warehouse_stock_type = r && r.stock_type;
+			});
 		}
 	}
 
