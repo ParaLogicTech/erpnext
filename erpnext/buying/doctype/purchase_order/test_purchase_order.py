@@ -233,6 +233,31 @@ class TestPurchaseOrder(FrappeTestCase):
 		self.assertEqual((get_ordered_qty(), get_requested_qty()), (ordered_before, requested_before + 10))
 		self.assertEqual(frappe.db.get_value("Material Request Item", mr.items[0].name, "ordered_qty"), 0)
 
+	def test_remove_item_of_stopped_material_request_in_update_child_qty_rate(self):
+		ordered_before = get_ordered_qty()
+
+		mr = make_material_request(qty=10)
+		po = make_purchase_order(mr.name)
+		po.supplier = "_Test Supplier"
+		po.items[0].qty = 4
+		po.save()
+		po.submit()
+
+		requested_row = po.items[0]
+		update_child_items("Purchase Order", po.name, json.dumps([
+			{"item_code": "_Test Item", "rate": requested_row.rate, "qty": 4, "docname": requested_row.name},
+			{"item_code": "_Test Item 2", "rate": 200, "qty": 7},
+		]))
+		mr.reload()
+		mr.update_status("Stopped")
+
+		po.reload()
+		added_row = next(d for d in po.items if d.item_code == "_Test Item 2")
+		update_child_items("Purchase Order", po.name, json.dumps([
+			{"item_code": "_Test Item 2", "rate": 200, "qty": 7, "docname": added_row.name},
+		]))
+		self.assertEqual(get_ordered_qty(), ordered_before)
+
 	def test_update_child_qty_rate_perm(self):
 		po = create_purchase_order(item_code="_Test Item", qty=4)
 

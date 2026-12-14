@@ -1786,10 +1786,15 @@ def update_removed_item_rows(previous_doc, doc):
 
 	elif doc.doctype == "Purchase Order":
 		previous_doc.update_previous_doc_status()
-		previous_doc.update_requested_qty()
 		previous_doc.update_ordered_qty(removed_rows)
-		if previous_doc.get("is_subcontracted"):
-			previous_doc.update_reserved_qty_for_subcontract()
+
+		# Not through update_requested_qty, which refuses a stopped Material Request: removing the row stays allowed
+		material_requests = {d.material_request for d in previous_doc.items if d.name in removed_rows}
+		for name in material_requests:
+			if name:
+				frappe.get_doc("Material Request", name).update_requested_qty()
+
+	previous_doc.update_blanket_order()
 
 
 @frappe.whitelist()
