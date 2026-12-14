@@ -168,10 +168,14 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 	}
 
 	set_parent_warehouse_stock_type() {
+		let parent_warehouse = this.frm.doc.parent_warehouse;
 		this.parent_warehouse_stock_type = null;
-		if (this.frm.doc.parent_warehouse) {
-			frappe.db.get_value("Warehouse", this.frm.doc.parent_warehouse, "stock_type", (r) => {
-				this.parent_warehouse_stock_type = r && r.stock_type;
+		if (parent_warehouse) {
+			frappe.db.get_value("Warehouse", parent_warehouse, "stock_type", (r) => {
+				// a reply for a Parent Warehouse changed since is ignored
+				if (this.frm.doc.parent_warehouse == parent_warehouse) {
+					this.parent_warehouse_stock_type = r && r.stock_type;
+				}
 			});
 		}
 	}
