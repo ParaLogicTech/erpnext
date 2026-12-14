@@ -157,7 +157,8 @@ class PickList(Document):
 			self.item_location_map.setdefault(item_code,
 				get_available_item_locations(item_code, from_warehouses, self.item_count_map.get(item_code), self.company))
 
-			locations = get_items_with_location_and_quantity(item_doc, self.item_location_map)
+			locations = get_items_with_location_and_quantity(item_doc, self.item_location_map,
+				exclude_warehouse=self.get_target_warehouse(item_doc))
 
 			item_doc.idx = None
 			item_doc.name = None
@@ -209,6 +210,17 @@ class PickList(Document):
 
 		return frappe.get_all("Warehouse", filters=filters, pluck="name")
 
+	def get_target_warehouse(self, item_doc):
+		"""The warehouse a transfer moves the row's stock to, which it can't be picked from"""
+		if item_doc.material_request_item:
+			return frappe.db.get_value("Material Request Item", item_doc.material_request_item, "warehouse")
+
+		if self.work_order:
+			skip_transfer, wip_warehouse = frappe.db.get_value("Work Order", self.work_order,
+				["skip_transfer", "wip_warehouse"])
+			if not skip_transfer:
+				return wip_warehouse
+
 	def aggregate_item_qty(self):
 		locations = self.get("locations")
 		self.item_count_map = {}
@@ -258,7 +270,7 @@ def validate_item_locations(pick_list):
 		frappe.throw(_("Add items in the Item Locations table"))
 
 
-def get_items_with_location_and_quantity(item_doc, item_location_map):
+def get_items_with_location_and_quantity(item_doc, item_location_map, exclude_warehouse=None):
 	available_locations = item_location_map.get(item_doc.item_code)
 	locations = []
 	skipped_locations = []
@@ -268,6 +280,11 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 	while remaining_stock_qty > 0 and available_locations:
 		item_location = available_locations.pop(0)
 		item_location = frappe._dict(item_location)
+
+		if exclude_warehouse and item_location.warehouse == exclude_warehouse:
+			# keep it for other rows
+			skipped_locations.append(item_location)
+			continue
 
 		stock_qty = remaining_stock_qty if item_location.qty >= remaining_stock_qty else item_location.qty
 		qty = stock_qty / (item_doc.conversion_factor or 1)
