@@ -8,7 +8,11 @@ def get_data():
 		"transactions": [
 			{
 				"label": _("Bank Details"),
-				"items": ["Bank Account", "Bank Guarantee"],
+				"items": ["Bank Account"],
+			},
+			{
+				"label": _("Payments"),
+				"items": ["Payment Entry", "Payment Request"],
 			},
 		],
 	}

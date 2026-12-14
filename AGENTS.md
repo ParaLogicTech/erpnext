@@ -51,7 +51,12 @@ Dependencies point downward:
   description on a "Depends on" line; CI tests against its branch.
 - **FORK.md**: update it in the same pull request when a change adds or removes a module or main DocType, or adds or
   changes a hook other apps use.
-- **Commit messages** follow Conventional Commits (`fix: …`, `feat: …`, `docs: …`), one subject line.
+- **Commit messages** follow Conventional Commits (`fix: …`, `feat: …`, `docs: …`), one subject line. So do pull
+  request titles: `feat` makes the next release a minor one, anything else a patch.
+- **Release notes**: a pull request users will notice fills in the template's "Release notes" section with one or two
+  plain sentences for System Managers, no code names. Leave it empty for tests, CI and refactors. Outside a
+  release pull request, don't edit `__version__` or `erpnext/change_log/`: the Prepare Release workflow writes them
+  (see README "Releases").
 - **No customer details**: don't name clients or quote client data in code, comments, commits or pull requests.
   Describe cases generically.
 

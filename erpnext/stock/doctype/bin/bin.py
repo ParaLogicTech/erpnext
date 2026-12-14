@@ -51,8 +51,8 @@ class Bin(Document):
 		return (sle and sle[0]) or None
 
 	def update_reserved_qty_for_production(self):
-		"""Update qty reserved for production from Production Item tables
-			in open work orders"""
+		"""Update the qty open Work Orders reserve in this warehouse: materials still to be transferred or consumed,
+		and finished goods produced in the WIP warehouse that are still to be packed"""
 		self.reserved_qty_for_production = get_reserved_qty_for_production(self.item_code, self.warehouse)
 
 		self.set_projected_qty()

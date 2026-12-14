@@ -524,6 +524,10 @@ class TestPickList(FrappeTestCase):
 			sorted([(warehouses["_Test Branch"], 2), (warehouses[""], 2)]))
 		self.assertEqual(get_picked(), sorted((warehouse, 2) for warehouse in warehouses.values()))
 
+		# a transfer can take stock from another branch
+		self.assertEqual(get_picked(branch="_Test Branch", purpose="Material Transfer"),
+			sorted((warehouse, 2) for warehouse in warehouses.values()))
+
 	def test_picks_by_warehouse_stock_type(self):
 		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 		from erpnext.stock.utils import InvalidWarehouseStockType
@@ -725,6 +729,33 @@ class TestPickList(FrappeTestCase):
 		pick_list = create_pick_list_from_material_request(mr.name)
 		pick_list = create_pick_list_from_material_request(mr.name, pick_list)
 		self.assertEqual([(d.qty, d.material_request_item) for d in pick_list.locations], [(3, mr.items[0].name)])
+
+	def test_transfer_is_not_picked_from_its_target_warehouse(self):
+		item_code = make_item("_Test Pick List Transfer Target Item", {"is_stock_item": 1}).name
+		set_stock(item_code, WAREHOUSE_1, 5)
+		set_stock(item_code, WAREHOUSE, 5)
+
+		mr = make_material_request(material_request_type="Material Transfer", item_code=item_code, qty=3,
+			warehouse=WAREHOUSE_1, do_not_submit=True)
+		mr.append("items", {**mr.items[0].as_dict(no_default_fields=True), "warehouse": WAREHOUSE})
+		mr.submit()
+
+		# each row picks from the other row's target, which it leaves for that row
+		pick_list = create_pick_list_from_material_request(mr.name)
+		self.assertEqual([(d.material_request_item, d.warehouse, d.picked_qty) for d in pick_list.locations], [
+			(mr.items[0].name, WAREHOUSE, 3),
+			(mr.items[1].name, WAREHOUSE_1, 3),
+		])
+
+	def test_transfer_for_manufacture_is_not_picked_from_the_wip_warehouse(self):
+		item_code = make_item("_Test Pick List WIP Item", {"is_stock_item": 1}).name
+		set_stock(item_code, WAREHOUSE_1, 5)
+		set_stock(item_code, WAREHOUSE, 5)
+		work_order = make_wo_order_test_record(wip_warehouse=WAREHOUSE_1, do_not_submit=True)
+
+		pick_list = make_pick_list([{"item_code": item_code, "qty": 3}], purpose="Material Transfer for Manufacture",
+			work_order=work_order.name)
+		self.assertEqual([(d.warehouse, d.picked_qty) for d in pick_list.locations], [(WAREHOUSE, 3)])
 
 	def test_stock_entry_from_work_order(self):
 		for item_code in ("_Test Item", "_Test Item Home Desktop 100"):

@@ -10,7 +10,6 @@
   "account_name",
   "bank",
   "account_type",
-  "account_subtype",
   "column_break_7",
   "company",
   "account",
@@ -68,12 +67,6 @@
    "fieldtype": "Link",
    "label": "Account Type",
    "options": "Account Type"
-  },
-  {
-   "fieldname": "account_subtype",
-   "fieldtype": "Link",
-   "label": "Account Subtype",
-   "options": "Account Subtype"
   },
   {
    "fieldname": "column_break_7",
@@ -218,7 +211,7 @@
  ],
  "grid_page_length": 500,
  "links": [],
- "modified": "2026-09-12 16:31:02.247217",
+ "modified": "2026-12-13 11:05:27.771475",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Bank Account",

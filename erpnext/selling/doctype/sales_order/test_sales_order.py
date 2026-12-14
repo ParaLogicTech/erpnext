@@ -410,6 +410,29 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(len(so.get("items")), 1)
 		self.assertEqual(so.status, "To Deliver and Bill")
 
+	def test_remove_item_in_update_child_qty_rate_releases_reserved_qty(self):
+		make_item("_Product Bundle Item", {"is_stock_item": 0, "item_defaults": [{
+			"company": "_Test Company",
+			"default_warehouse": "_Test Warehouse - _TC",
+		}]})
+		make_item("_Packed Item", {"is_stock_item": 1})
+		make_product_bundle("_Product Bundle Item", ["_Packed Item"], 2)
+		reserved_before = (get_reserved_qty("_Test Item 2"), get_reserved_qty("_Packed Item"))
+
+		so = make_sales_order(item_code="_Test Item", qty=1)
+		kept_row = {"item_code": "_Test Item", "qty": 1, "rate": so.items[0].rate, "docname": so.items[0].name}
+		update_child_items("Sales Order", so.name, json.dumps([
+			kept_row,
+			{"item_code": "_Test Item 2", "qty": 3, "rate": 100},
+			{"item_code": "_Product Bundle Item", "qty": 2, "rate": 200},
+		]))
+		self.assertEqual((get_reserved_qty("_Test Item 2"), get_reserved_qty("_Packed Item")),
+			(reserved_before[0] + 3, reserved_before[1] + 4))
+
+		# Removing the rows releases what they reserved, bundle components included
+		update_child_items("Sales Order", so.name, json.dumps([kept_row]))
+		self.assertEqual((get_reserved_qty("_Test Item 2"), get_reserved_qty("_Packed Item")), reserved_before)
+
 	def test_update_child_qty_rate(self):
 		so = make_sales_order(item_code="_Test Item", qty=4)
 		create_dn_against_so(so.name, 4)
@@ -646,6 +669,25 @@ class TestSalesOrder(FrappeTestCase):
 		so.reload()
 		so.bundled_items[0].item_code = "_Test Item"
 		so.submit()
+
+	def test_item_group_listed_twice_in_product_bundle(self):
+		bundle = make_item("_Test Item Group Twice Product Bundle", {"is_stock_item": 0})
+		if not frappe.db.exists("Product Bundle", bundle.name):
+			frappe.get_doc({"doctype": "Product Bundle", "new_item_code": bundle.name, "items": [
+				{"type": "Item Group", "item_group": "_Test Item Group", "qty": 1},
+				{"type": "Item Group", "item_group": "_Test Item Group", "qty": 2},
+			]}).insert()
+
+		other_item = make_item("_Test Item Group Twice Other Item", {"item_group": "_Test Item Group"}).name
+		so = make_sales_order(item_code=bundle.name, qty=1, do_not_submit=True)
+		so.bundled_items[0].item_code = "_Test Item"
+		so.bundled_items[1].item_code = other_item
+		so.save()
+
+		# each component keeps its own qty per bundle when a saved order changes
+		so.items[0].qty = 2
+		so.save()
+		self.assertEqual([(d.item_code, d.qty) for d in so.bundled_items], [("_Test Item", 2), (other_item, 4)])
 
 	def test_drop_shipping(self):
 		from erpnext.buying.doctype.purchase_order.purchase_order import update_status

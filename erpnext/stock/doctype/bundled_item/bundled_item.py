@@ -95,9 +95,11 @@ def get_child_rows(doc, parent_row, is_component, split_unlinked=False):
 		if d.parent_item != parent_row.item_code or not is_component(d):
 			continue
 
+		# another row of the bundle lists the same component
+		if d.flags.is_updated:
+			continue
+
 		if doc.is_new():
-			if d.flags.is_updated:
-				continue
 			# mapped from another document: the component of another row of the same bundle
 			if d.parent_detail_docname in other_source_row_names - source_row_names:
 				continue

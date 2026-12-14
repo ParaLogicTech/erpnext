@@ -67,6 +67,11 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 
 		let stock_types = this.frm.doc.purpose == "Delivery" ? ["In Transit", "In Progress"] : ["In Transit"];
 		filters.push(["Warehouse", "stock_type", "not in", stock_types]);
+
+		// a transfer can take stock from another branch
+		if (this.frm.doc.purpose != "Delivery") {
+			erpnext.queries.remove_branch_filter(filters);
+		}
 	}
 
 	setup_buttons() {

@@ -909,7 +909,12 @@ class WorkOrder(StatusUpdaterERP):
 
 			if self.packed_qty and (packed_qty >= min_packing_qty or self.status == "Stopped"):
 				self.packing_status = "Packed"
-			elif self.status == "Stopped" or not self.packing_slip_required or not self.completed_qty:
+			elif (
+				self.status == "Stopped"
+				or not self.packing_slip_required
+				or not self.completed_qty
+				or packed_qty >= min_packing_qty  # nothing packed, everything written off
+			):
 				self.packing_status = "Not Applicable"
 			else:
 				self.packing_status = "To Pack"
@@ -1961,6 +1966,7 @@ def create_pick_list(source_name: str, target_doc: str | Document | None = None,
 		},
 	}, target_doc)
 
+	doc.purpose = "Material Transfer for Manufacture"
 	doc.for_qty = for_qty
 
 	doc.run_method("postprocess_after_mapping")
