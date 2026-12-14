@@ -1163,7 +1163,12 @@ class PackingSlip(TransactionController):
 			self.status,
 			is_nested=any(d.source_packing_slip for d in self.items),
 			is_reassigned=self.is_reassigned,
-			has_open_sales_order=bool(self.get_open_sales_orders()),
+			# Skips the query when the answer doesn't matter
+			has_open_sales_order=(
+				self.status == "In Stock"
+				and not self.is_reassigned
+				and bool(self.get_open_sales_orders())
+			),
 		)
 
 		if update:
