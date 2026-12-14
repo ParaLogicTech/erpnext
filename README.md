@@ -121,9 +121,23 @@ For support, implementation or other inquiries, contact ParaLogic through [paral
 5. A pull request that needs an unmerged frappe or crm change names it in its description, on a line of its own:
    "Depends on" followed by the pull request (`ParaLogicTech/frappe` or `ParaLogicTech/crm` and its number, joined
    by `#`). CI then tests against that branch.
-6. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`fix: …`, `feat: …`).
+6. Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org)
+   (`fix: …`, `feat: …`).
+7. Fill in the "Release notes" section of the pull request template for changes users will notice, in plain words
+   for System Managers. Leave it empty for tests, CI and refactors.
 
 ERPNext's [Code of Conduct](CODE_OF_CONDUCT.md) applies here too.
+
+## Releases
+
+Versions are `15.MINOR.PATCH`, numbered by this repository (not upstream ERPNext's). On each day with new merges into
+`version-15`, the Prepare Release workflow opens a release pull request:
+- a minor release when a merged pull request's title starts with `feat`, a patch release otherwise;
+- the merged pull requests' release notes, collected into `erpnext/change_log/v15/v15_MINOR_PATCH.md`. Edit them in
+  the release pull request if needed, keeping each item on one line (GitHub's release page shows every line break).
+  System Managers see them after their site is updated.
+
+Merging it publishes the [GitHub release](https://github.com/ParaLogicTech/erpnext/releases).
 
 ## License
 
