@@ -1769,6 +1769,33 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	if parent_doctype == "Sales Order":
 		parent_doc.update_previous_doc_status()
 
+	update_removed_item_rows(parent_doc.get_doc_before_save(), parent_doc)
+
+
+def update_removed_item_rows(previous_doc, doc):
+	# The updates above go through the rows left on the order, so the Bins and previous documents of removed rows
+	# would keep counting them. Recalculate those through the order as it was before saving.
+	current_rows = {d.name for d in doc.items}
+	removed_rows = [d.name for d in previous_doc.items if d.name not in current_rows]
+	if not removed_rows:
+		return
+
+	if doc.doctype == "Sales Order":
+		previous_doc.update_reserved_qty(removed_rows)
+		previous_doc.update_previous_doc_status()
+
+	elif doc.doctype == "Purchase Order":
+		previous_doc.update_previous_doc_status()
+		previous_doc.update_ordered_qty(removed_rows)
+
+		# Not through update_requested_qty, which refuses a stopped Material Request: removing the row stays allowed
+		material_requests = {d.material_request for d in previous_doc.items if d.name in removed_rows}
+		for name in material_requests:
+			if name:
+				frappe.get_doc("Material Request", name).update_requested_qty()
+
+	previous_doc.update_blanket_order()
+
 
 @frappe.whitelist()
 def add_multiple_items(item_codes: str | list, target_doc: str | Document, items_field: str = "items"):
