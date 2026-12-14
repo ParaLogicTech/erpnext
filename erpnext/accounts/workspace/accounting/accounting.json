@@ -663,6 +663,7 @@
    "link_to": "FBR Sales Tax Report",
    "link_type": "Report",
    "onboard": 0,
+   "only_for": "Pakistan",
    "type": "Link"
   },
   {
@@ -674,6 +675,7 @@
    "link_to": "SRB Service Tax Report",
    "link_type": "Report",
    "onboard": 0,
+   "only_for": "Pakistan",
    "type": "Link"
   },
   {
@@ -685,6 +687,7 @@
    "link_to": "FBR Advance Tax Report",
    "link_type": "Report",
    "onboard": 0,
+   "only_for": "Pakistan",
    "type": "Link"
   },
   {
@@ -695,6 +698,7 @@
    "link_to": "UAE VAT 201",
    "link_type": "Report",
    "onboard": 0,
+   "only_for": "United Arab Emirates",
    "type": "Link"
   },
   {
@@ -1189,7 +1193,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-14 00:31:52.039772",
+ "modified": "2026-12-14 11:44:09.210247",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounting",
