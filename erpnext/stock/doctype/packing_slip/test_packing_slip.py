@@ -668,7 +668,7 @@ class TestPackingSlip(FrappeTestCase):
 
 	def test_other_customers_packages_for_reassignment(self):
 		internal_customer = get_internal_customer()
-		free_ps = create_packing_slip(qty=1)
+		unreserved_ps = create_packing_slip(qty=1)
 		internal_ps = create_packing_slip(qty=1, customer=internal_customer)
 		own_ps = create_packing_slip(qty=1, customer="_Test Customer")
 		other_ps = create_packing_slip(qty=1, customer="_Test Customer 1")
@@ -679,12 +679,12 @@ class TestPackingSlip(FrappeTestCase):
 
 		def get_slips(**filters):
 			slips = _get_packing_slips_for_reassignment(filters={"selected_items": selected_items, **filters})
-			return [d.name for d in slips if d.name in (free_ps.name, internal_ps.name, own_ps.name, other_ps.name)]
+			return [d.name for d in slips if d.name in (unreserved_ps.name, internal_ps.name, own_ps.name, other_ps.name)]
 
 		# Another customer's package only when asked for
-		self.assertEqual(get_slips(for_customer="_Test Customer"), [free_ps.name, internal_ps.name, own_ps.name])
+		self.assertEqual(get_slips(for_customer="_Test Customer"), [unreserved_ps.name, internal_ps.name, own_ps.name])
 		self.assertEqual(get_slips(for_customer="_Test Customer", show_other_customers=1),
-			[free_ps.name, internal_ps.name, own_ps.name, other_ps.name])
+			[unreserved_ps.name, internal_ps.name, own_ps.name, other_ps.name])
 
 		# Orders for the package
 		order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
@@ -707,7 +707,7 @@ class TestPackingSlip(FrappeTestCase):
 		ps = create_packing_slip_from_sales_order(closed_order, qty=4)
 		self.assertEqual(ps.can_reassign, 0)
 
-		# Closing the order frees its packages
+		# Closing the order releases its packages
 		closed_order.reload()
 		closed_order.update_status("Closed")
 		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 1)
@@ -740,7 +740,7 @@ class TestPackingSlip(FrappeTestCase):
 		leftover_ps = create_packing_slip_from_sales_order(so, qty=1)
 		self.assertEqual(leftover_ps.can_reassign, 0)
 
-		# Delivered within the under-delivery allowance: the leftover package is freed
+		# Delivered within the under-delivery allowance: the leftover package is released
 		with change_settings("Stock Settings", {"under_delivery_allowance": 20}):
 			dn = make_delivery_note(delivered_ps.name)
 			dn.insert()

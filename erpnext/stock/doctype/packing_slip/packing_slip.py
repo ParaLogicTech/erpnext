@@ -2390,7 +2390,7 @@ def _get_sales_orders_for_reassignment(
 	# Other customers' orders only when asked for
 	customer_condition = ""
 	show_other_customers = cint(filters.pop("show_other_customers", 0))
-	if not show_other_customers and not is_free_package_customer(ps_doc.customer):
+	if not show_other_customers and not is_unreserved_package_customer(ps_doc.customer):
 		customer_condition = " and `tabSales Order`.customer = %(package_customer)s"
 
 	filters["company"] = ps_doc.get("company")
@@ -2536,7 +2536,7 @@ def _get_packing_slips_for_reassignment(
 	for_customer = filters.pop("for_customer", None)
 	show_other_customers = cint(filters.pop("show_other_customers", 0))
 	if for_customer and not show_other_customers:
-		customer_condition = " and " + get_free_or_customer_package_condition("`tabPacking Slip`.customer")
+		customer_condition = " and " + get_unreserved_or_customer_package_condition("`tabPacking Slip`.customer")
 
 	# Other Filters
 	no_customer = filters.pop("no_customer", False)
@@ -2570,7 +2570,7 @@ def _get_packing_slips_for_reassignment(
 	), {"txt": ("%%%s%%" % txt), "for_customer": for_customer}, as_dict=as_dict)
 
 
-def get_free_or_customer_package_condition(customer_field):
+def get_unreserved_or_customer_package_condition(customer_field):
 	"""No customer, an internal customer, or %(for_customer)s"""
 	return """(ifnull({0}, '') = '' or {0} = %(for_customer)s
 		or exists(select c.name from `tabCustomer` c where c.name = {0} and c.is_internal_customer = 1))""".format(
@@ -2578,7 +2578,7 @@ def get_free_or_customer_package_condition(customer_field):
 	)
 
 
-def is_free_package_customer(customer):
+def is_unreserved_package_customer(customer):
 	return not customer or cint(frappe.get_cached_value("Customer", customer, "is_internal_customer"))
 
 
