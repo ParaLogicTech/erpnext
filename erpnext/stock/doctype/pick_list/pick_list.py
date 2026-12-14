@@ -30,6 +30,11 @@ from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 
 class PickList(Document):
+	def onload(self):
+		if self.parent_warehouse:
+			self.set_onload("parent_warehouse_stock_type",
+				frappe.get_cached_value("Warehouse", self.parent_warehouse, "stock_type"))
+
 	def validate(self):
 		validate_uom_is_convertible(self, items_table_field="locations")
 		self.validate_sales_orders()

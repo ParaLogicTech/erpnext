@@ -14,7 +14,7 @@ erpnext.stock.PickListController = class PickListController extends erpnext.stoc
 	}
 
 	onload() {
-		this.set_parent_warehouse_stock_type();
+		this.parent_warehouse_stock_type = this.frm.doc.__onload?.parent_warehouse_stock_type;
 	}
 
 	refresh() {
