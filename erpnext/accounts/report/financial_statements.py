@@ -257,7 +257,6 @@ def prepare_data(accounts, balance_must_be, period_list, company_currency):
 			"year_start_date": year_start_date,
 			"year_end_date": year_end_date,
 			"currency": company_currency,
-			"include_in_gross": d.include_in_gross,
 			"account_type": d.account_type,
 			"is_group": d.is_group,
 			"opening_balance": d.get("opening_balance", 0.0) * (1 if balance_must_be == "Debit" else -1),
@@ -327,7 +326,7 @@ def get_accounts(company, root_type):
 	return frappe.db.sql("""
 		select name, account_name, account_number, account_type,
 			parent_account, lft, rgt, is_group,
-			root_type, report_type, include_in_gross
+			root_type, report_type
 		from `tabAccount`
 		where company = %s and root_type = %s order by lft
 	""", (company, root_type), as_dict=True)
