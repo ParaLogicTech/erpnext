@@ -151,16 +151,17 @@ class PickList(Document):
 
 		# reset
 		self.set("locations", [])
-		for item_doc in items:
-			item_code = item_doc.item_code
+		for item_row in items:
+			item_code = item_row.item_code
 
 			self.item_location_map.setdefault(item_code,
 				get_available_item_locations(item_code, from_warehouses, self.item_count_map.get(item_code), self.company))
 
-			locations = get_items_with_location_and_quantity(item_doc, self.item_location_map)
+			locations = get_items_with_location_and_quantity(item_row, self.item_location_map,
+				exclude_warehouse=self.get_target_warehouse(item_row))
 
-			item_doc.idx = None
-			item_doc.name = None
+			item_row.idx = None
+			item_row.name = None
 
 			for row in locations:
 				row.update({
@@ -168,16 +169,16 @@ class PickList(Document):
 					"stock_picked_qty": row.stock_qty,
 				})
 
-				location = item_doc.as_dict()
+				location = item_row.as_dict()
 				location.update(row)
 				self.append("locations", location)
 
 			# what couldn't be picked stays as an unpicked row, to be picked when stock arrives
-			unpicked_stock_qty = flt(flt(item_doc.stock_qty) - sum(flt(row.stock_qty) for row in locations), 6)
+			unpicked_stock_qty = flt(flt(item_row.stock_qty) - sum(flt(row.stock_qty) for row in locations), 6)
 			if unpicked_stock_qty > 0:
-				location = item_doc.as_dict()
+				location = item_row.as_dict()
 				location.update({
-					"qty": unpicked_stock_qty / (flt(item_doc.conversion_factor) or 1),
+					"qty": unpicked_stock_qty / (flt(item_row.conversion_factor) or 1),
 					"stock_qty": unpicked_stock_qty,
 					"picked_qty": 0,
 					"stock_picked_qty": 0,
@@ -208,6 +209,17 @@ class PickList(Document):
 			filters["branch"] = ["in", [self.branch, ""]]
 
 		return frappe.get_all("Warehouse", filters=filters, pluck="name")
+
+	def get_target_warehouse(self, row):
+		"""The warehouse a transfer moves the row's stock to, which it can't be picked from"""
+		if row.material_request_item:
+			return frappe.db.get_value("Material Request Item", row.material_request_item, "warehouse", cache=True)
+
+		if self.work_order:
+			skip_transfer, wip_warehouse = frappe.db.get_value("Work Order", self.work_order,
+				["skip_transfer", "wip_warehouse"], cache=True)
+			if not skip_transfer:
+				return wip_warehouse
 
 	def aggregate_item_qty(self):
 		locations = self.get("locations")
@@ -258,24 +270,29 @@ def validate_item_locations(pick_list):
 		frappe.throw(_("Add items in the Item Locations table"))
 
 
-def get_items_with_location_and_quantity(item_doc, item_location_map):
-	available_locations = item_location_map.get(item_doc.item_code)
+def get_items_with_location_and_quantity(row, item_location_map, exclude_warehouse=None):
+	available_locations = item_location_map.get(row.item_code)
 	locations = []
 	skipped_locations = []
 
 	# stock qty is rounded to 6 decimals, so float leftovers don't get picked from the next warehouse
-	remaining_stock_qty = flt(item_doc.stock_qty, 6)
+	remaining_stock_qty = flt(row.stock_qty, 6)
 	while remaining_stock_qty > 0 and available_locations:
 		item_location = available_locations.pop(0)
 		item_location = frappe._dict(item_location)
 
-		stock_qty = remaining_stock_qty if item_location.qty >= remaining_stock_qty else item_location.qty
-		qty = stock_qty / (item_doc.conversion_factor or 1)
+		if exclude_warehouse and item_location.warehouse == exclude_warehouse:
+			# keep it for other rows
+			skipped_locations.append(item_location)
+			continue
 
-		uom_must_be_whole_number = frappe.db.get_value("UOM", item_doc.uom, "must_be_whole_number")
+		stock_qty = remaining_stock_qty if item_location.qty >= remaining_stock_qty else item_location.qty
+		qty = stock_qty / (row.conversion_factor or 1)
+
+		uom_must_be_whole_number = frappe.db.get_value("UOM", row.uom, "must_be_whole_number")
 		if uom_must_be_whole_number:
 			qty = floor(flt(qty, 6))
-			stock_qty = flt(qty * (item_doc.conversion_factor or 1), 6)
+			stock_qty = flt(qty * (row.conversion_factor or 1), 6)
 			if not stock_qty:
 				if item_location.qty < remaining_stock_qty:
 					# less than a whole unit in this warehouse: try the next one, and keep this one for other rows
@@ -296,7 +313,7 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 			"qty": qty,
 			"stock_qty": stock_qty,
 			"warehouse": item_location.warehouse,
-			"serial_no": serial_nos if auto_set_serial_no else item_doc.serial_no,
+			"serial_no": serial_nos if auto_set_serial_no else row.serial_no,
 			"batch_no": item_location.batch_no,
 		}))
 
@@ -312,7 +329,7 @@ def get_items_with_location_and_quantity(item_doc, item_location_map):
 			available_locations = [item_location] + available_locations
 
 	# update available locations for the item
-	item_location_map[item_doc.item_code] = skipped_locations + available_locations
+	item_location_map[row.item_code] = skipped_locations + available_locations
 	return locations
 
 
