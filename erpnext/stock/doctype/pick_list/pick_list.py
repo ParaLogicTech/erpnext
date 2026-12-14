@@ -212,17 +212,16 @@ class PickList(Document):
 			self.save()
 
 	def get_warehouses_to_pick_from(self):
+		stock_types_not_allowed = STOCK_TYPES_NOT_ALLOWED[self.get_stock_type_purpose()]
+		# rejected stock is picked only under a Rejected Parent Warehouse
+		if not self.picks_rejected_stock():
+			stock_types_not_allowed = stock_types_not_allowed + ["Rejected"]
+
 		filters = {
 			"company": self.company,
 			"is_group": 0,
+			"stock_type": ["not in", stock_types_not_allowed],
 		}
-
-		# rejected stock is picked only under a Rejected Parent Warehouse, which picks nothing else
-		if self.picks_rejected_stock():
-			filters["stock_type"] = "Rejected"
-		else:
-			filters["stock_type"] = ["not in", STOCK_TYPES_NOT_ALLOWED[self.get_stock_type_purpose()] + ["Rejected"]]
-
 		if self.parent_warehouse:
 			lft, rgt = frappe.db.get_value("Warehouse", self.parent_warehouse, ["lft", "rgt"])
 			filters.update({"lft": [">", lft], "rgt": ["<", rgt]})

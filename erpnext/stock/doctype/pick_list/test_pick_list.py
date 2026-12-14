@@ -584,8 +584,8 @@ class TestPickList(FrappeTestCase):
 
 		for purpose in ("Delivery", "Material Transfer"):
 			self.assertEqual(get_picked(purpose), sorted([available_warehouse, available_under_rejected]))
-			# a Rejected Parent Warehouse picks its rejected stock only
-			self.assertEqual(get_picked(purpose, rejected_group), [rejected_warehouse])
+			# a Rejected Parent Warehouse picks its rejected stock too
+			self.assertEqual(get_picked(purpose, rejected_group), sorted([rejected_warehouse, available_under_rejected]))
 
 		pick_list = frappe.get_doc({
 			"doctype": "Pick List",
