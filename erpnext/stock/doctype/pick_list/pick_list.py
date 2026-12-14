@@ -377,7 +377,7 @@ def get_available_item_locations(item_code, from_warehouses, required_qty, compa
 	if not from_warehouses:
 		locations = []
 	elif frappe.get_cached_value("Item", item_code, "has_serial_no"):
-		locations = get_available_item_locations_for_serialized_item(item_code, from_warehouses, required_qty, company)
+		locations = get_available_item_locations_for_serialized_item(item_code, from_warehouses, company)
 	elif frappe.get_cached_value("Item", item_code, "has_batch_no"):
 		locations = get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company)
 	else:
@@ -394,17 +394,17 @@ def get_available_item_locations(item_code, from_warehouses, required_qty, compa
 	return locations
 
 
-def get_available_item_locations_for_serialized_item(item_code, from_warehouses, required_qty, company):
+def get_available_item_locations_for_serialized_item(item_code, from_warehouses, company):
 	filters = {
 		"item_code": item_code,
 		"company": company,
 		"warehouse": ["in", from_warehouses],
 	}
 
+	# all of them: rows skip their target warehouse, so the oldest few may not be pickable
 	serial_nos = frappe.get_all("Serial No",
 		fields=["name", "warehouse"],
 		filters=filters,
-		limit=required_qty,
 		order_by="purchase_date",
 		as_list=1)
 
