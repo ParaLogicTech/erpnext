@@ -4,7 +4,6 @@ from erpnext.stock.stock_balance import update_bin_packed_qty_for_customers
 
 
 def execute():
-	"""Bins now count packages for external customers with no open Sales Order, and subtract them from projected qty"""
 	item_warehouses = frappe.db.sql("""
 		select distinct i.item_code, p.warehouse
 		from `tabPacking Slip Item` i

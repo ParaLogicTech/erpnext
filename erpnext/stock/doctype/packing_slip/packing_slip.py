@@ -943,7 +943,7 @@ class PackingSlip(TransactionController):
 		if self.is_unpack and self.unpack_against:
 			packing_slips.add(self.unpack_against)
 
-		# A package can only be cancelled while it's still in its target warehouse
+		# Cancelled only while in its target warehouse
 		item_warehouses = self.get_item_warehouses(self.target_warehouse)
 		for name in packing_slips:
 			doc = frappe.get_doc("Packing Slip", name)
@@ -1190,7 +1190,6 @@ class PackingSlip(TransactionController):
 			self.db_set("can_reassign", self.can_reassign, update_modified=False)
 
 	def get_item_warehouses(self, *warehouses):
-		"""(item_code, warehouse) pairs of the package's contents in each of the given warehouses"""
 		return {(d.item_code, warehouse) for d in self.items for warehouse in warehouses if d.item_code and warehouse}
 
 	def get_open_sales_orders(self):
@@ -2617,7 +2616,6 @@ def update_can_reassign_for_sales_order(sales_order):
 
 
 def update_bin_packed_qty_for_sales_order(sales_order):
-	"""An order's packages count as packed for the customer while the order isn't open"""
 	item_warehouses = frappe.db.sql("""
 		select distinct i.item_code, p.warehouse
 		from `tabPacking Slip Item` i
