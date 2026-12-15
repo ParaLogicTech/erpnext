@@ -86,7 +86,7 @@ def get_reserved_qty(item_code, warehouse):
 	args = {"item_code": item_code, "warehouse": warehouse}
 
 	reserved_qty = frappe.db.sql("""
-		select sum(i.stock_qty * (i.qty - i.delivered_qty) / i.qty)
+		select sum((i.qty - i.delivered_qty) * i.conversion_factor)
 		from `tabSales Order Item` i
 		inner join `tabSales Order` so on so.name = i.parent
 		where i.item_code = %(item_code)s and i.warehouse = %(warehouse)s
