@@ -703,6 +703,48 @@ class TestPickList(FrappeTestCase):
 		self.assertEqual(len(set(picked_serial_nos)), 2)
 		self.assertTrue(set(picked_serial_nos) <= set(serial_nos))
 
+	def test_serial_nos_reserved_for_others_are_not_picked(self):
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+		from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
+
+		item_code = make_item("_Test Pick List Reserved Serial Item", {"is_stock_item": 1, "has_serial_no": 1}).name
+		serial_nos = ["_TPL-RSV-SN-001", "_TPL-RSV-SN-002", "_TPL-RSV-SN-003", "_TPL-RSV-SN-004"]
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=4, basic_rate=100, serial_no="\n".join(serial_nos))
+
+		so = make_sales_order(item_code=item_code, qty=4, warehouse=WAREHOUSE)
+		other_so = make_sales_order(item_code=item_code, qty=2, warehouse=WAREHOUSE)
+		reservations = {
+			serial_nos[0]: {"is_reserved": 1, "reserved_customer": "_Test Customer 1"},
+			serial_nos[1]: {"is_reserved": 1, "reserved_customer": "_Test Customer", "sales_order": other_so.name},
+			serial_nos[2]: {"is_reserved": 1, "reserved_customer": "_Test Customer"},
+		}
+		for serial_no, values in reservations.items():
+			frappe.db.set_value("Serial No", serial_no, values)
+
+		def get_picked(pick_list):
+			return sorted(serial_no for d in pick_list.locations for serial_no in get_serial_nos(d.serial_no))
+
+		with change_settings("Stock Settings", automatically_set_serial_nos_based_on_fifo=1):
+			# not those reserved for another customer or another order
+			pick_list = create_pick_list_from_sales_order(so.name).insert()
+			self.assertEqual(get_picked(pick_list), [serial_nos[2], serial_nos[3]])
+
+			# a transfer can't move reserved serial nos at all
+			pick_list = make_pick_list([{"item_code": item_code, "qty": 4}], purpose="Material Transfer")
+			self.assertEqual(get_picked(pick_list), [serial_nos[3]])
+
+			# an order row that delivers the serial nos produced for it takes only those
+			frappe.db.set_value("Serial No", serial_nos[3], "sales_order", other_so.name)
+			frappe.db.set_value("Sales Order Item", other_so.items[0].name, "ensure_delivery_based_on_produced_serial_no", 1)
+			pick_list = create_pick_list_from_sales_order(other_so.name).insert()
+			self.assertEqual(get_picked(pick_list), [serial_nos[1], serial_nos[3]])
+
+		# the Delivery Note accepts what was picked
+		pick_list.submit()
+		delivery_note = create_delivery_note(pick_list.name)
+		delivery_note.submit()
+		self.assertEqual(delivery_note.docstatus, 1)
+
 	def test_same_item_rows_are_merged(self):
 		pick_list = make_pick_list([
 			{"item_code": PICK_ITEM, "qty": 2},
