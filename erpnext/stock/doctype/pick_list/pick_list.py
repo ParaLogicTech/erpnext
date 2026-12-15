@@ -429,7 +429,7 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 		"warehouse": ["in", from_warehouses],
 	}
 
-	# all of them: rows skip their target warehouse and serial nos reserved for others, so the oldest few may not do
+	# all of them: a row skips those in its target warehouse or reserved for others
 	serial_nos = frappe.get_all("Serial No",
 		fields=["name", "warehouse", "is_reserved", "reserved_customer", "sales_order"],
 		filters=filters,
