@@ -460,3 +460,4 @@ erpnext.patches.v15_0.remove_regional_custom_fields
 erpnext.patches.v15_0.set_bin_work_order_wip_qty
 erpnext.patches.v15_0.remove_account_subtype_bank_guarantee_cashier_closing
 erpnext.patches.v15_0.recalculate_bin_reserved_ordered_requested_qty
+erpnext.patches.v15_0.set_can_reassign_for_delivered_order_packing_slips

@@ -551,6 +551,12 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 					fieldname: "transaction_date",
 				},
 				{
+					fieldname: "show_other_customers",
+					label: __("Show Other Customers' Orders"),
+					fieldtype: "Check",
+					hidden: this.frm.doc.customer ? 0 : 1,
+				},
+				{
 					fieldname: "hide_invalid_qty",
 					label: __("Hide Invalid Qty Orders"),
 					fieldtype: "Check",

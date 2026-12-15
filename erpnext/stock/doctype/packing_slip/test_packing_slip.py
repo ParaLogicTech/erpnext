@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import (
@@ -666,6 +666,93 @@ class TestPackingSlip(FrappeTestCase):
 		self.assertEqual(get_slips(show_reassigned=1), [small_ps.name, large_ps.name, customer_ps.name, reassigned_ps.name])
 		self.assertEqual(_get_packing_slips_for_reassignment(filters={}), [])
 
+	def test_other_customers_packages_for_reassignment(self):
+		internal_customer = get_internal_customer()
+		unreserved_ps = create_packing_slip(qty=1)
+		internal_ps = create_packing_slip(qty=1, customer=internal_customer)
+		own_ps = create_packing_slip(qty=1, customer="_Test Customer")
+		other_ps = create_packing_slip(qty=1, customer="_Test Customer 1")
+
+		selected_items = [{
+			"item_code": PACKED_ITEM, "uom": "Nos", "qty": 10, "delivered_qty": 0, "packed_qty": 0, "work_order_qty": 0,
+		}]
+
+		def get_slips(**filters):
+			slips = _get_packing_slips_for_reassignment(filters={"selected_items": selected_items, **filters})
+			return [d.name for d in slips if d.name in (unreserved_ps.name, internal_ps.name, own_ps.name, other_ps.name)]
+
+		# Another customer's package only when asked for
+		self.assertEqual(get_slips(for_customer="_Test Customer"), [unreserved_ps.name, internal_ps.name, own_ps.name])
+		self.assertEqual(get_slips(for_customer="_Test Customer", show_other_customers=1),
+			[unreserved_ps.name, internal_ps.name, own_ps.name, other_ps.name])
+
+		# Orders for the package
+		order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		other_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE, customer="_Test Customer 1")
+
+		def get_orders(packing_slip, **filters):
+			orders = _get_sales_orders_for_reassignment(filters={"packing_slip": packing_slip.name, **filters})
+			return [d.name for d in orders if d.name in (order.name, other_order.name)]
+
+		self.assertEqual(get_orders(internal_ps), [order.name, other_order.name])
+		self.assertEqual(get_orders(own_ps), [order.name])
+		self.assertEqual(get_orders(own_ps, show_other_customers=1), [order.name, other_order.name])
+
+		# Reassigning another customer's package stays allowed
+		reassign_sales_order([other_ps.name], order.name)
+		self.assertEqual(frappe.db.get_value("Packing Slip", other_ps.name, "customer"), "_Test Customer")
+
+	def test_reassign_closed_order_packages(self):
+		closed_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip_from_sales_order(closed_order, qty=4)
+		self.assertEqual(ps.can_reassign, 0)
+
+		# Closing the order releases its packages
+		closed_order.reload()
+		closed_order.update_status("Closed")
+		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 1)
+
+		# Reopening ties them to the order again
+		closed_order.reload()
+		closed_order.update_status("Draft")
+		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 0)
+		self.assertRaises(frappe.ValidationError, reassign_sales_order, [ps.name])
+
+		closed_order.reload()
+		closed_order.update_status("Closed")
+		new_order = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		reassign_sales_order([ps.name], new_order.name)
+
+		ps.reload()
+		self.assertEqual(ps.items[0].sales_order, new_order.name)
+		self.assertEqual(ps.is_reassigned, 1)
+		self.assertEqual(frappe.db.get_value("Sales Order Item", closed_order.items[0].name, "packed_qty"), 0)
+		self.assertEqual(frappe.db.get_value("Sales Order Item", new_order.items[0].name, "packed_qty"), 4)
+
+		# Reopening the old order doesn't take it back
+		closed_order.reload()
+		closed_order.update_status("Draft")
+		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "can_reassign"), 1)
+
+	def test_reassign_delivered_order_packages(self):
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		delivered_ps = create_packing_slip_from_sales_order(so, qty=9)
+		leftover_ps = create_packing_slip_from_sales_order(so, qty=1)
+		self.assertEqual(leftover_ps.can_reassign, 0)
+
+		# Delivered within the under-delivery allowance: the leftover package is released
+		with change_settings("Stock Settings", {"under_delivery_allowance": 20}):
+			dn = make_delivery_note(delivered_ps.name)
+			dn.insert()
+			dn.submit()
+			self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "Delivered")
+			self.assertEqual(frappe.db.get_value("Packing Slip", leftover_ps.name, "can_reassign"), 1)
+
+			# Cancelling the delivery ties it to the order again
+			dn.cancel()
+			self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "To Deliver")
+			self.assertEqual(frappe.db.get_value("Packing Slip", leftover_ps.name, "can_reassign"), 0)
+
 	def test_pallet_packing_from_sales_order(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
 		cartons = [create_packing_slip_from_sales_order(so, qty=2) for i in range(3)]
@@ -710,6 +797,18 @@ def make_test_packing_items():
 
 	make_package_type(PACKAGE_TYPE, material_qty=1)
 	make_package_type(PALLET_TYPE, material_qty=10)
+
+
+def get_internal_customer():
+	from erpnext.selling.doctype.customer.test_customer import make_customer
+
+	customer = frappe.db.get_value("Customer", {"represents_company": "_Test Company 1"})
+	if not customer:
+		customer = make_customer(is_internal_customer=1, represents_company="_Test Company 1",
+			companies=[{"company": COMPANY}]).name
+
+	frappe.db.set_value("Customer", customer, "is_internal_customer", 1)
+	return customer
 
 
 def make_package_type(name, material_qty):

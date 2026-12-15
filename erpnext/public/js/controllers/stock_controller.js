@@ -666,7 +666,7 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		return dialog;
 	}
 
-	show_dialog_for_packing_slip_reassignment(selected_items, callback) {
+	show_dialog_for_packing_slip_reassignment(selected_items, callback, customer) {
 		let msd = new frappe.ui.form.MultiSelectDialog({
 			doctype: "Packing Slip",
 			date_field: "posting_date",
@@ -705,6 +705,12 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 					fieldtype: "Check",
 				},
 				{
+					fieldname: "show_other_customers",
+					label: __("Show Other Customers' Packages"),
+					fieldtype: "Check",
+					hidden: customer ? 0 : 1,
+				},
+				{
 					fieldname: "hide_invalid_qty",
 					label: __("Hide Invalid Qty Packages"),
 					fieldtype: "Check",
@@ -716,6 +722,7 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 					query: "erpnext.stock.doctype.packing_slip.packing_slip.get_packing_slips_for_reassignment",
 					filters: {
 						selected_items: selected_items,
+						for_customer: customer,
 					},
 				};
 			},

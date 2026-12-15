@@ -834,7 +834,7 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 
 		this.show_dialog_for_packing_slip_reassignment(selected_items, (selections) => {
 			return this.reassign_packing_slips(this.frm.doc.name, selections);
-		});
+		}, this.frm.doc.customer);
 	}
 
 	hold_sales_order() {
