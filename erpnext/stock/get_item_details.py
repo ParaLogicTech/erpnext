@@ -11,7 +11,7 @@ from frappe.utils import add_days, add_months, add_years, cint, cstr, flt, getda
 
 from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
-from erpnext.permissions import has_valuation_read_permission
+from erpnext.permissions import check_form_permission, has_valuation_read_permission
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
@@ -1383,7 +1383,10 @@ def get_bin_details_and_serial_nos(
 	serial_no: str | None = None,
 	sales_order: str | None = None,
 	customer: str | None = None,
+	doctype: str | None = None,
 ):
+	check_transaction_form_permission(doctype)
+
 	bin_details_and_serial_nos = frappe._dict({"actual_batch_qty": 0})
 	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse))
 
@@ -1446,7 +1449,10 @@ def get_batch_qty_and_serial_no(
 	stock_qty: float | None,
 	sales_order: str | None = None,
 	customer: str | None = None,
+	doctype: str | None = None,
 ):
+	check_transaction_form_permission(doctype)
+
 	batch_qty_and_serial_no = frappe._dict({
 		"actual_batch_qty": get_batch_qty(batch_no, warehouse, item_code),
 	})
@@ -1463,6 +1469,16 @@ def get_batch_qty_and_serial_no(
 		batch_qty_and_serial_no["serial_no"] = get_serial_no(args, sales_order=sales_order, customer=customer)
 
 	return batch_qty_and_serial_no
+
+
+def check_transaction_form_permission(doctype):
+	# the selling forms of other apps use these lookups too, so the form asking is checked
+	if not doctype:
+		frappe.throw(_("Form DocType is required"), exc=frappe.PermissionError)
+	if not frappe.get_meta(doctype).has_field("items"):
+		frappe.throw(_("{0} has no Items table").format(_(doctype)), exc=frappe.PermissionError)
+
+	check_form_permission(doctype)
 
 
 def get_batch_qty(batch_no, warehouse, item_code):
@@ -1705,6 +1721,11 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
+def get_serial_no_for_form(item_code: str, warehouse: str | None, stock_qty: float | None):
+	check_form_permission("Stock Entry")
+	return get_serial_no(frappe._dict({"item_code": item_code, "warehouse": warehouse, "stock_qty": stock_qty}))
+
+
 def get_serial_no(
 	args: str | dict,
 	serial_nos: str | None = None,

@@ -30,13 +30,14 @@ from erpnext.stock.get_item_details import (
 	get_multiple_weights_per_unit,
 	get_product_bundle_valuation_rate,
 	get_serial_no,
+	get_serial_no_for_form,
 	get_serial_nos_by_fifo,
 	get_skip_delivery_note,
 	get_weight_per_unit,
 	process_args,
 	scan_barcode,
 )
-from erpnext.tests.utils import get_user_with_roles
+from erpnext.tests.utils import get_user_with_roles, get_user_without_roles
 
 test_dependencies = ["Project"]
 
@@ -356,7 +357,7 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(get_serial_no(json.dumps({"doctype": "Sales Invoice", "item_code": item})), "")
 		self.assertEqual(get_serial_no(frappe._dict({"item_code": item}), serial_nos="POS-SERIAL"), "POS-SERIAL")
 
-		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1)
+		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1, doctype="Delivery Note")
 		self.assertEqual((out.actual_qty, out.serial_no), (3, serial_nos[0]))
 		self.assertEqual(get_multilple_bin_details(json.dumps([item, item]), WAREHOUSE)[item].actual_qty, 3)
 
@@ -388,12 +389,39 @@ class TestGetItemDetails(FrappeTestCase):
 		row = make_stock_entry(item_code=item, target=WAREHOUSE, qty=2, basic_rate=10).items[0]
 		serial_nos = row.serial_no.split("\n")
 
-		out = get_batch_qty_and_serial_no(row.batch_no, WAREHOUSE, item, 2)
+		out = get_batch_qty_and_serial_no(row.batch_no, WAREHOUSE, item, 2, doctype="Delivery Note")
 		self.assertEqual((out.actual_batch_qty, out.serial_no), (2, "\n".join(serial_nos)))
-		self.assertNotIn("serial_no", get_batch_qty_and_serial_no(row.batch_no, WAREHOUSE, item, 3))
+		self.assertNotIn("serial_no", get_batch_qty_and_serial_no(row.batch_no, WAREHOUSE, item, 3, doctype="Delivery Note"))
 
-		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1, batch_no=row.batch_no)
+		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1, batch_no=row.batch_no, doctype="Delivery Note")
 		self.assertEqual((out.actual_batch_qty, out.serial_no), (2, serial_nos[0]))
+
+	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
+	def test_serial_no_lookups_check_the_form(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		item = make_serial_no_item()[0]
+		serial_no = get_serial_no(frappe._dict({"item_code": item, "warehouse": WAREHOUSE, "stock_qty": 1}))
+		stock_user = get_user_with_roles("test_item_details_stock_user@example.com", "Stock User")
+		user_without_roles = get_user_without_roles()
+
+		self.assertEqual(get_serial_no_for_form(item, WAREHOUSE, 1), serial_no)
+		self.assertRaises(frappe.PermissionError, get_bin_details_and_serial_nos, item, WAREHOUSE, stock_qty=1)
+		self.assertRaises(frappe.PermissionError, get_bin_details_and_serial_nos, item, WAREHOUSE, stock_qty=1,
+			doctype="ToDo")
+
+		frappe.set_user(user_without_roles)
+		self.assertRaises(frappe.PermissionError, get_serial_no_for_form, item, WAREHOUSE, 1)
+		self.assertRaises(frappe.PermissionError, get_bin_details_and_serial_nos, item, WAREHOUSE, stock_qty=1,
+			doctype="Delivery Note")
+		self.assertRaises(frappe.PermissionError, get_batch_qty_and_serial_no, "_Test Batch", WAREHOUSE, item, 1,
+			doctype="Delivery Note")
+
+		frappe.set_user(stock_user)
+		self.assertEqual(get_serial_no_for_form(item, WAREHOUSE, 1), serial_no)
+		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1, doctype="Delivery Note")
+		self.assertEqual(out.serial_no, serial_no)
+		# the settings are restored as Administrator
+		frappe.set_user("Administrator")
 
 	def test_sales_and_purchase_history(self):
 		self.assertEqual((get_last_billed_rate(None, "_Test Customer"), get_in_transit_qty(None), get_avg_monthly_sales(None)), (0, 0, 0))

@@ -439,6 +439,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					serial_no: item.serial_no || "",
 					sales_order: item.sales_order,
 					customer: this.frm.doc.customer,
+					doctype: this.frm.doctype,
 				},
 			});
 		}
@@ -529,6 +530,7 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					"item_code": item.item_code,
 					"sales_order": item.sales_order,
 					"customer": this.frm.doc.customer,
+					"doctype": this.frm.doctype,
 				},
 			});
 		}
