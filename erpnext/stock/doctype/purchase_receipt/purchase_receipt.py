@@ -14,6 +14,10 @@ from erpnext.assets.doctype.asset_category.asset_category import get_asset_categ
 from erpnext.buying.utils import check_on_hold_or_closed_status
 from erpnext.controllers.buying_controller import BuyingController
 from erpnext.stock import get_warehouse_account_map
+from erpnext.stock.doctype.serial_no.serial_no import (
+	reserve_serial_nos_for_sales_orders,
+	update_serial_nos_after_submit,
+)
 
 form_grid_templates = {
 	"items": "templates/form_grid/item_grid.html",
@@ -80,8 +84,8 @@ class PurchaseReceipt(BuyingController):
 		# depends upon updated ordered qty in PO
 		self.update_stock_ledger()
 
-		from erpnext.stock.doctype.serial_no.serial_no import update_serial_nos_after_submit
 		update_serial_nos_after_submit(self, "items")
+		reserve_serial_nos_for_sales_orders(self)
 
 		self.make_gl_entries()
 
@@ -107,6 +111,7 @@ class PurchaseReceipt(BuyingController):
 		# Updating stock ledger should always be called after updating prevdoc status,
 		# because updating ordered qty in bin depends upon updated ordered qty in PO
 		self.update_stock_ledger()
+		reserve_serial_nos_for_sales_orders(self)
 		self.make_gl_entries_on_cancel()
 		self.unlink_auto_created_batches()
 

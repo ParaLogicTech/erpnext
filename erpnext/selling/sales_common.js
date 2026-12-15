@@ -437,6 +437,9 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					batch_no: item.batch_no,
 					stock_qty: flt(item.stock_qty),
 					serial_no: item.serial_no || "",
+					sales_order: item.sales_order,
+					customer: this.frm.doc.customer,
+					doctype: this.frm.doctype,
 				},
 			});
 		}
@@ -525,6 +528,9 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					"stock_qty": flt(item.stock_qty || item.qty),
 					"warehouse": item.warehouse,
 					"item_code": item.item_code,
+					"sales_order": item.sales_order,
+					"customer": this.frm.doc.customer,
+					"doctype": this.frm.doctype,
 				},
 			});
 		}

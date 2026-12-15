@@ -180,7 +180,7 @@ class PickList(Document):
 				get_available_item_locations(item_code, from_warehouses, self.item_count_map.get(item_code), self.company))
 
 			locations = get_items_with_location_and_quantity(item_row, self.item_location_map,
-				exclude_warehouse=self.get_target_warehouse(item_row))
+				can_pick=self.get_location_check(item_row), priority=self.get_location_priority(item_row))
 
 			item_row.idx = None
 			item_row.name = None
@@ -236,6 +236,35 @@ class PickList(Document):
 			filters["branch"] = ["in", [self.branch, ""]]
 
 		return frappe.get_all("Warehouse", filters=filters, pluck="name")
+
+	def get_location_check(self, row):
+		target_warehouse = self.get_target_warehouse(row)
+
+		def can_pick(location):
+			if location.warehouse == target_warehouse:
+				return False
+
+			# reserved serial nos are delivered only to their customer and Sales Order
+			if location.is_reserved and self.purpose == "Delivery":
+				if not location.reserved_customer or location.reserved_customer != self.customer:
+					return False
+				if location.sales_order and location.sales_order != row.sales_order:
+					return False
+
+			return True
+
+		return can_pick
+
+	def get_location_priority(self, row):
+		"""Delivery: the order's reserved serial nos, then the customer's, then the rest. Others: reserved last"""
+		def priority(location):
+			if self.purpose != "Delivery":
+				return cint(location.is_reserved)
+			if location.is_reserved and location.sales_order and location.sales_order == row.sales_order:
+				return 0
+			return 1 if location.is_reserved else 2
+
+		return priority
 
 	def get_target_warehouse(self, row):
 		"""The warehouse a transfer moves the row's stock to, which it can't be picked from"""
@@ -297,7 +326,7 @@ def validate_item_locations(pick_list):
 		frappe.throw(_("Add items in the Item Locations table"))
 
 
-def get_items_with_location_and_quantity(row, item_location_map, exclude_warehouse=None):
+def get_items_with_location_and_quantity(row, item_location_map, can_pick=None, priority=None):
 	available_locations = item_location_map.get(row.item_code)
 	locations = []
 	skipped_locations = []
@@ -311,13 +340,16 @@ def get_items_with_location_and_quantity(row, item_location_map, exclude_warehou
 		available_locations = sorted(available_locations,
 			key=lambda d: preferred_index.get(d.get("batch_no"), len(preferred_index)))
 
+	if priority:
+		available_locations = sorted(available_locations, key=lambda d: priority(frappe._dict(d)))
+
 	# stock qty is rounded to 6 decimals, so float leftovers don't get picked from the next warehouse
 	remaining_stock_qty = flt(row.stock_qty, 6)
 	while remaining_stock_qty > 0 and available_locations:
 		item_location = available_locations.pop(0)
 		item_location = frappe._dict(item_location)
 
-		if exclude_warehouse and item_location.warehouse == exclude_warehouse:
+		if can_pick and not can_pick(item_location):
 			# keep it for other rows
 			skipped_locations.append(item_location)
 			continue
@@ -401,26 +433,30 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 		"warehouse": ["in", from_warehouses],
 	}
 
-	# all of them: rows skip their target warehouse, so the oldest few may not be pickable
+	# all of them, since rows can skip some
 	serial_nos = frappe.get_all("Serial No",
-		fields=["name", "warehouse"],
+		fields=["name", "warehouse", "is_reserved", "reserved_customer", "sales_order"],
 		filters=filters,
-		order_by="purchase_date",
-		as_list=1)
+		order_by="purchase_date")
 
-	warehouse_serial_nos_map = frappe._dict()
-	for serial_no, warehouse in serial_nos:
-		warehouse_serial_nos_map.setdefault(warehouse, []).append(serial_no)
+	locations = {}
+	for d in serial_nos:
+		reserved_customer = d.reserved_customer if d.is_reserved else None
+		key = (d.warehouse, cint(d.is_reserved), reserved_customer, d.sales_order)
+		if key not in locations:
+			locations[key] = {
+				"qty": 0,
+				"warehouse": d.warehouse,
+				"serial_no": [],
+				"is_reserved": cint(d.is_reserved),
+				"reserved_customer": reserved_customer,
+				"sales_order": d.sales_order,
+			}
 
-	locations = []
-	for warehouse, serial_nos in warehouse_serial_nos_map.items():
-		locations.append({
-			"qty": len(serial_nos),
-			"warehouse": warehouse,
-			"serial_no": serial_nos,
-		})
+		locations[key]["qty"] += 1
+		locations[key]["serial_no"].append(d.name)
 
-	return locations
+	return list(locations.values())
 
 
 def get_available_item_locations_for_batched_item(item_code, from_warehouses, required_qty, company):

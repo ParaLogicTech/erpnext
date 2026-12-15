@@ -11,7 +11,7 @@ from frappe.utils import add_days, add_months, add_years, cint, cstr, flt, getda
 
 from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
-from erpnext.permissions import has_valuation_read_permission
+from erpnext.permissions import check_form_permission, has_valuation_read_permission
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
@@ -1201,34 +1201,39 @@ def get_pos_profile_item_details(args, pos_profile=None):
 	return res
 
 
-def get_serial_nos_by_fifo(args, sales_order=None):
-	if frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
-		return "\n".join(frappe.db.sql_list("""select name from `tabSerial No`
-			where item_code=%(item_code)s and warehouse=%(warehouse)s
-			and ifnull(sales_order, '') = ifnull(%(sales_order)s, '')
-			order by purchase_date, purchase_time
-			asc limit %(qty)s""",
-			{
-				"item_code": args.item_code,
-				"warehouse": args.warehouse,
-				"qty": abs(cint(args.stock_qty)),
-				"sales_order": sales_order,
-			}))
+def get_serial_nos_by_fifo(args, sales_order=None, customer=None):
+	"""Oldest first. For a customer: reserved for the order, then for the customer, never others'.
+	Without a customer: reserved last."""
+	if not frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
+		return
 
+	if customer:
+		reservation_condition = """and (is_reserved = 0
+			or (reserved_customer = %(customer)s and ifnull(sales_order, '') in ('', %(sales_order)s)))"""
+		reserved_order = """(is_reserved = 1 and ifnull(sales_order, '') != '' and sales_order = %(sales_order)s) desc,
+			is_reserved desc"""
+	else:
+		reservation_condition = ""
+		reserved_order = "is_reserved"
 
-def get_serial_no_batchwise(args, sales_order=None):
-	if frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
-		return "\n".join(frappe.db.sql_list("""select name from `tabSerial No`
-			where item_code=%(item_code)s and warehouse=%(warehouse)s
-			and ifnull(sales_order, '') = ifnull(%(sales_order)s, '')
-			and (%(batch_no)s IS NULL or batch_no = %(batch_no)s)
-			order by purchase_date, purchase_time limit %(qty)s""", {
-				"item_code": args.item_code,
-				"warehouse": args.warehouse,
-				"batch_no": args.batch_no,
-				"qty": abs(cint(args.stock_qty)),
-				"sales_order": sales_order,
-			}))
+	serial_nos = frappe.db.sql_list(f"""
+		select name
+		from `tabSerial No`
+		where item_code = %(item_code)s and warehouse = %(warehouse)s
+			and (%(batch_no)s is null or batch_no = %(batch_no)s)
+			{reservation_condition}
+		order by {reserved_order}, purchase_date, purchase_time
+		limit %(qty)s
+	""", {
+		"item_code": args.item_code,
+		"warehouse": args.warehouse,
+		"batch_no": args.get("batch_no") or None,
+		"qty": abs(cint(args.stock_qty)),
+		"sales_order": sales_order or "",
+		"customer": customer,
+	})
+
+	return "\n".join(serial_nos)
 
 
 @frappe.whitelist()
@@ -1360,13 +1365,13 @@ def set_serial_batch_details(args, out):
 		and out.warehouse and out.stock_qty > 0
 	):
 		if out.has_serial_no and args.get("batch_no"):
-			reserved_so = get_so_reservation_for_item(args)
 			out.batch_no = args.get("batch_no")
-			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so)
+			out.serial_no = get_serial_no(out, args.serial_no, sales_order=args.get("sales_order"),
+				customer=args.get("customer"))
 
 		elif out.has_serial_no:
-			reserved_so = get_so_reservation_for_item(args)
-			out.serial_no = get_serial_no(out, args.serial_no, sales_order=reserved_so)
+			out.serial_no = get_serial_no(out, args.serial_no, sales_order=args.get("sales_order"),
+				customer=args.get("customer"))
 
 
 @frappe.whitelist()
@@ -1376,7 +1381,12 @@ def get_bin_details_and_serial_nos(
 	stock_qty: float | None = None,
 	batch_no: str | None = None,
 	serial_no: str | None = None,
+	sales_order: str | None = None,
+	customer: str | None = None,
+	doctype: str | None = None,
 ):
+	check_transaction_form_permission(doctype)
+
 	bin_details_and_serial_nos = frappe._dict({"actual_batch_qty": 0})
 	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse))
 
@@ -1393,7 +1403,7 @@ def get_bin_details_and_serial_nos(
 			"serial_no": serial_no,
 			"stock_qty": stock_qty,
 		})
-		serial_no = get_serial_no(args)
+		serial_no = get_serial_no(args, sales_order=sales_order, customer=customer)
 		bin_details_and_serial_nos["serial_no"] = serial_no
 
 	return bin_details_and_serial_nos
@@ -1432,7 +1442,17 @@ def get_bin_details(item_code: str | None, warehouse: str | None):
 
 
 @frappe.whitelist()
-def get_batch_qty_and_serial_no(batch_no: str, warehouse: str | None, item_code: str, stock_qty: float | None):
+def get_batch_qty_and_serial_no(
+	batch_no: str,
+	warehouse: str | None,
+	item_code: str,
+	stock_qty: float | None,
+	sales_order: str | None = None,
+	customer: str | None = None,
+	doctype: str | None = None,
+):
+	check_transaction_form_permission(doctype)
+
 	batch_qty_and_serial_no = frappe._dict({
 		"actual_batch_qty": get_batch_qty(batch_no, warehouse, item_code),
 	})
@@ -1446,9 +1466,19 @@ def get_batch_qty_and_serial_no(batch_no: str, warehouse: str | None, item_code:
 			"stock_qty": stock_qty,
 			"batch_no": batch_no,
 		})
-		batch_qty_and_serial_no["serial_no"] = get_serial_no(args)
+		batch_qty_and_serial_no["serial_no"] = get_serial_no(args, sales_order=sales_order, customer=customer)
 
 	return batch_qty_and_serial_no
+
+
+def check_transaction_form_permission(doctype):
+	# the selling forms of other apps use these lookups too, so the form asking is checked
+	if not doctype:
+		frappe.throw(_("Form DocType is required"), exc=frappe.PermissionError)
+	if not frappe.get_meta(doctype).has_field("items"):
+		frappe.throw(_("{0} has no Items table").format(_(doctype)), exc=frappe.PermissionError)
+
+	check_form_permission(doctype)
 
 
 def get_batch_qty(batch_no, warehouse, item_code):
@@ -1691,7 +1721,17 @@ def get_valuation_rate(item_code, warehouse):
 
 
 @frappe.whitelist()
-def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: str | None = None):
+def get_serial_no_for_form(item_code: str, warehouse: str | None, stock_qty: float | None):
+	check_form_permission("Stock Entry")
+	return get_serial_no(frappe._dict({"item_code": item_code, "warehouse": warehouse, "stock_qty": stock_qty}))
+
+
+def get_serial_no(
+	args: str | dict,
+	serial_nos: str | None = None,
+	sales_order: str | None = None,
+	customer: str | None = None,
+):
 	serial_no = None
 	if isinstance(args, str):
 		args = json.loads(args)
@@ -1701,11 +1741,11 @@ def get_serial_no(args: str | dict, serial_nos: str | None = None, sales_order: 
 	if args.get("warehouse") and args.get("stock_qty") and args.get("item_code"):
 		has_serial_no = frappe.get_value("Item", {"item_code": args.item_code}, "has_serial_no")
 		if args.get("batch_no") and has_serial_no == 1:
-			return get_serial_no_batchwise(args, sales_order)
+			return get_serial_nos_by_fifo(args, sales_order, customer)
 		elif has_serial_no == 1:
 			args = json.dumps({"item_code": args.get("item_code"), "warehouse": args.get("warehouse"), "stock_qty": args.get("stock_qty")})
 			args = process_args(args)
-			serial_no = get_serial_nos_by_fifo(args, sales_order)
+			serial_no = get_serial_nos_by_fifo(args, sales_order, customer)
 
 	if not serial_no and serial_nos:
 		# For POS
@@ -1814,30 +1854,6 @@ def item_is_product_bundle_with_stock_item(item_code):
 		return False
 
 	return frappe.local_cache("is_product_bundle_with_stock_item", item_code, generator)
-
-
-def get_so_reservation_for_item(args):
-	reserved_so = None
-	if args.get("sales_order"):
-		if get_reserved_qty_for_so(args.get("sales_order"), args.get("item_code")):
-			reserved_so = args.get("sales_order")
-	elif args.get("sales_invoice"):
-		sales_order = frappe.db.sql("""select sales_order from `tabSales Invoice Item` where
-		parent=%s and item_code=%s""", (args.get("sales_invoice"), args.get("item_code")))
-		if sales_order and sales_order[0]:
-			if get_reserved_qty_for_so(sales_order[0][0], args.get("item_code")):
-				reserved_so = sales_order[0][0]
-	return reserved_so
-
-
-def get_reserved_qty_for_so(sales_order, item_code):
-	reserved_qty = frappe.db.sql("""select sum(qty) from `tabSales Order Item`
-	where parent=%s and item_code=%s and ensure_delivery_based_on_produced_serial_no=1
-	""", (sales_order, item_code))
-	if reserved_qty and reserved_qty[0][0]:
-		return reserved_qty[0][0]
-	else:
-		return 0
 
 
 @frappe.whitelist()

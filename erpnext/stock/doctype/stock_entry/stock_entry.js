@@ -160,14 +160,13 @@ frappe.ui.form.on("Stock Entry", {
 	set_serial_no: function(frm, cdt, cdn, callback) {
 		var d = frappe.model.get_doc(cdt, cdn);
 		if (!d.item_code && !d.s_warehouse && !d.qty) return;
-		var	args = {
-			"item_code": d.item_code,
-			"warehouse": cstr(d.s_warehouse),
-			"stock_qty": d.stock_qty,
-		};
 		frappe.call({
-			method: "erpnext.stock.get_item_details.get_serial_no",
-			args: {"args": args},
+			method: "erpnext.stock.get_item_details.get_serial_no_for_form",
+			args: {
+				"item_code": d.item_code,
+				"warehouse": cstr(d.s_warehouse),
+				"stock_qty": d.stock_qty,
+			},
 			callback: function(r) {
 				if (!r.exe && r.message) {
 					frappe.model.set_value(cdt, cdn, "serial_no", r.message);
