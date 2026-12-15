@@ -1097,7 +1097,8 @@
    "no_copy": 1,
    "options": "To Deliver\nDelivered\nNot Applicable",
    "print_hide": 1,
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "depends_on": "eval:!doc.__islocal && !doc.skip_delivery_note",
@@ -1863,7 +1864,7 @@
  "is_calendar_and_gantt": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-10 06:33:27.164556",
+ "modified": "2026-12-15 02:30:03.818199",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Sales Order",
