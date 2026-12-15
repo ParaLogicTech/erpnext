@@ -264,16 +264,18 @@ class Asset(AccountsController):
 		if "Manual" not in [d.depreciation_method for d in self.finance_books]:
 			self.schedules = []
 
+		# Set before returning for an existing Manual schedule too, otherwise it stays 0 and
+		# depreciation entries make it negative
+		for d in self.get("finance_books"):
+			d.value_after_depreciation = flt(self.gross_purchase_amount) - flt(self.opening_accumulated_depreciation)
+
 		if self.get("schedules") or not self.available_for_use_date:
 			return
 
 		for d in self.get("finance_books"):
 			self.validate_asset_finance_books(d)
 
-			value_after_depreciation = (flt(self.gross_purchase_amount) -
-				flt(self.opening_accumulated_depreciation))
-
-			d.value_after_depreciation = value_after_depreciation
+			value_after_depreciation = d.value_after_depreciation
 
 			number_of_pending_depreciations = cint(d.total_number_of_depreciations) - \
 				cint(self.number_of_depreciations_booked)
