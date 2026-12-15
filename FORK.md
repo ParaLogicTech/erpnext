@@ -71,6 +71,8 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Projected qty follows transfers between warehouses: a transfer request is outgoing at its source warehouse, and
   stock sent with Send to Warehouse counts at its target until received (Bin In Transit Qty, negative in the transit
   warehouse), so totals across warehouses don't count it twice.
+- Packages for external customers with no open Sales Order (packed without one, or for an order that is Closed or
+  delivered) are taken out of projected qty (Bin Packed for Customers), like stock reserved by an open order.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.

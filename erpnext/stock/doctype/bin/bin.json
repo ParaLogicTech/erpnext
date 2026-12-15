@@ -9,6 +9,7 @@
   "warehouse",
   "company",
   "reserved_qty",
+  "packed_qty_for_customers",
   "actual_qty",
   "ordered_qty",
   "indented_qty",
@@ -178,6 +179,13 @@
    "fieldtype": "Float",
    "label": "In Transit Qty",
    "read_only": 1
+  },
+  {
+   "description": "In packages for external customers with no open Sales Order (none, Closed or delivered). Subtracted from Projected Qty.",
+   "fieldname": "packed_qty_for_customers",
+   "fieldtype": "Float",
+   "label": "Packed for Customers",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
@@ -185,7 +193,7 @@
  "idx": 1,
  "in_create": 1,
  "links": [],
- "modified": "2026-12-12 09:10:14.789801",
+ "modified": "2026-12-15 04:12:08.438940",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Bin",

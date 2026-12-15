@@ -591,11 +591,18 @@ class StockController(AccountsController):
 					))
 
 	def update_packing_slips(self):
+		from erpnext.stock.stock_balance import update_bin_packed_qty_for_customers
+
 		packing_slips = list(set([d.packing_slip for d in self.get("items") if d.get("packing_slip")]))
+		item_warehouses = set()
 		for name in packing_slips:
 			doc = frappe.get_doc("Packing Slip", name)
+			previous_warehouse = doc.warehouse
 			doc.set_status(update=True)
 			doc.notify_update()
+			item_warehouses |= doc.get_item_warehouses(previous_warehouse, doc.warehouse)
+
+		update_bin_packed_qty_for_customers(item_warehouses)
 
 
 def update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers=None, only_if_value_changed=True, verbose=False):

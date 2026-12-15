@@ -29,6 +29,7 @@ from erpnext.stock.get_item_details import (
 	get_item_default_values,
 	get_weight_per_unit,
 )
+from erpnext.stock.stock_balance import update_bin_packed_qty_for_customers
 from erpnext.stock.utils import get_incoming_rate
 
 
@@ -942,10 +943,16 @@ class PackingSlip(TransactionController):
 		if self.is_unpack and self.unpack_against:
 			packing_slips.add(self.unpack_against)
 
+		# A package can only be cancelled while it's still in its target warehouse
+		item_warehouses = self.get_item_warehouses(self.target_warehouse)
 		for name in packing_slips:
 			doc = frappe.get_doc("Packing Slip", name)
+			previous_warehouse = doc.warehouse
 			doc.set_status(update=True)
 			doc.notify_update()
+			item_warehouses |= doc.get_item_warehouses(previous_warehouse, doc.warehouse)
+
+		update_bin_packed_qty_for_customers(item_warehouses)
 
 		if self.purchase_order:
 			doc = frappe.get_doc("Purchase Order", self.purchase_order)
@@ -1181,6 +1188,10 @@ class PackingSlip(TransactionController):
 
 		if update:
 			self.db_set("can_reassign", self.can_reassign, update_modified=False)
+
+	def get_item_warehouses(self, *warehouses):
+		"""(item_code, warehouse) pairs of the package's contents in each of the given warehouses"""
+		return {(d.item_code, warehouse) for d in self.items for warehouse in warehouses if d.item_code and warehouse}
 
 	def get_open_sales_orders(self):
 		# Closed orders' delivery status is no longer To Deliver either
@@ -1620,6 +1631,8 @@ class PackingSlip(TransactionController):
 			so.set_production_packing_status(update=True)
 			so.validate_packed_qty(from_doctype=self.doctype)
 			so.notify_update()
+
+		update_bin_packed_qty_for_customers(self.get_item_warehouses(self.warehouse))
 
 
 @frappe.whitelist()
@@ -2601,6 +2614,18 @@ def update_can_reassign_for_sales_order(sales_order):
 		can_reassign = get_can_reassign(d.status, d.is_nested, d.is_reassigned, d.has_open_sales_order)
 		if can_reassign != d.can_reassign:
 			frappe.db.set_value("Packing Slip", d.name, "can_reassign", can_reassign, update_modified=False, notify=True)
+
+
+def update_bin_packed_qty_for_sales_order(sales_order):
+	"""An order's packages count as packed for the customer while the order isn't open"""
+	item_warehouses = frappe.db.sql("""
+		select distinct i.item_code, p.warehouse
+		from `tabPacking Slip Item` i
+		inner join `tabPacking Slip` p on p.name = i.parent
+		where i.sales_order = %s and p.docstatus = 1 and p.status in ('In Stock', 'Rejected')
+	""", sales_order)
+
+	update_bin_packed_qty_for_customers(item_warehouses)
 
 
 def get_can_reassign(status, is_nested, is_reassigned, has_open_sales_order):

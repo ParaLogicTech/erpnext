@@ -70,7 +70,8 @@ class Warehouse(NestedSet):
 			self.name, as_dict=1)
 		for d in bins:
 			if d["actual_qty"] or d["reserved_qty"] or d["ordered_qty"] or \
-					d["indented_qty"] or d["projected_qty"] or d["planned_qty"] or d["in_transit_qty"]:
+					d["indented_qty"] or d["projected_qty"] or d["planned_qty"] or d["in_transit_qty"] \
+					or d["packed_qty_for_customers"]:
 				frappe.throw(_("Warehouse {0} can not be deleted as quantity exists for Item {1}").format(self.name, d["item_code"]))
 			else:
 				frappe.db.sql("delete from `tabBin` where name = %s", d["name"])

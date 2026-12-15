@@ -55,13 +55,14 @@ def execute(filters=None):
 			"uom": item.alt_uom or item.stock_uom if filters.qty_field == "Contents Qty" else item.stock_uom,
 			"actual_qty": bin.actual_qty * alt_uom_size,
 			"total_ordered_qty": (flt(bin.ordered_qty) + flt(bin.planned_qty)) * alt_uom_size,
-			"total_reserved_qty": (flt(bin.reserved_qty) + flt(bin.reserved_qty_for_production)
-				+ flt(bin.reserved_qty_for_sub_contract)) * alt_uom_size,
+			"total_reserved_qty": (flt(bin.reserved_qty) + flt(bin.packed_qty_for_customers)
+				+ flt(bin.reserved_qty_for_production) + flt(bin.reserved_qty_for_sub_contract)) * alt_uom_size,
 			"planned_qty": bin.planned_qty * alt_uom_size,
 			"indented_qty": bin.indented_qty * alt_uom_size,
 			"in_transit_qty": bin.in_transit_qty * alt_uom_size,
 			"ordered_qty": bin.ordered_qty * alt_uom_size,
 			"reserved_qty": bin.reserved_qty * alt_uom_size,
+			"packed_qty_for_customers": bin.packed_qty_for_customers * alt_uom_size,
 			"reserved_qty_for_production": bin.reserved_qty_for_production * alt_uom_size,
 			"reserved_qty_for_sub_contract": bin.reserved_qty_for_sub_contract * alt_uom_size,
 			"projected_qty": bin.projected_qty * alt_uom_size,
@@ -140,6 +141,8 @@ def get_columns(filters, show_item_name=True):
 		{"label": _("Ordered (PO)"), "fieldname": "ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Planned (WO)"), "fieldname": "planned_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Reserved (SO)"), "fieldname": "reserved_qty", "fieldtype": "Float", "width": 95, "convertible": "qty"},
+		{"label": _("Packed for Customers"), "fieldname": "packed_qty_for_customers", "fieldtype": "Float",
+			"width": 100, "convertible": "qty"},
 		{"label": _("Reserved (WO)"), "fieldname": "reserved_qty_for_production", "fieldtype": "Float",
 			"width": 100, "convertible": "qty"},
 		{"label": _("Reserved (Subcontracting)"), "fieldname": "reserved_qty_for_sub_contract", "fieldtype": "Float",
@@ -182,7 +185,7 @@ def get_bin_list(filters, items):
 	bin_list = frappe.db.sql("""
 		select item_code, warehouse,
 			actual_qty, projected_qty,
-			ordered_qty, reserved_qty,
+			ordered_qty, reserved_qty, packed_qty_for_customers,
 			planned_qty, indented_qty, in_transit_qty,
 			reserved_qty_for_production,
 			reserved_qty_for_sub_contract

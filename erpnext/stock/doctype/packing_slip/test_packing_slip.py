@@ -753,6 +753,100 @@ class TestPackingSlip(FrappeTestCase):
 			self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "To Deliver")
 			self.assertEqual(frappe.db.get_value("Packing Slip", leftover_ps.name, "can_reassign"), 0)
 
+	def test_packed_qty_for_customers(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+		if not frappe.db.exists("Warehouse Type", "_Test Rejected"):
+			frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test Rejected", "stock_type": "Rejected"}).insert()
+		rejected_warehouse = create_warehouse("_Test Packing Slip Rejected Warehouse", {"warehouse_type": "_Test Rejected"})
+
+		packed_qty = get_bin_packed_qty_for_customers(PACKED_WAREHOUSE)
+		projected_qty = get_bin_projected_qty(PACKED_WAREHOUSE)
+
+		# Unreserved and internal customers' packages stay available
+		create_packing_slip(qty=1)
+		create_packing_slip(qty=2, customer=get_internal_customer())
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+		self.assertEqual(get_bin_projected_qty(PACKED_WAREHOUSE), projected_qty + 3)
+
+		# A package for a customer without an order is taken
+		ps = create_packing_slip(qty=4, customer="_Test Customer")
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+		self.assertEqual(get_bin_projected_qty(PACKED_WAREHOUSE), projected_qty + 3)
+
+		# It moves with the package, also into a rejected warehouse
+		other_packed_qty = get_bin_packed_qty_for_customers(rejected_warehouse)
+		ste = make_stock_entry_from_packing_slip(ps.name, frappe.get_doc({
+			"doctype": "Stock Entry",
+			"company": COMPANY,
+			"purpose": "Material Transfer",
+			"stock_entry_type": "Material Transfer",
+			"to_warehouse": rejected_warehouse,
+		}))
+		ste.insert()
+		ste.submit()
+		self.assertEqual(frappe.db.get_value("Packing Slip", ps.name, "status"), "Rejected")
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+		self.assertEqual(get_bin_packed_qty_for_customers(rejected_warehouse), other_packed_qty + 4)
+
+		ste.cancel()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+		self.assertEqual(get_bin_packed_qty_for_customers(rejected_warehouse), other_packed_qty)
+
+		# Reassigned to an open order, it's reserved by the order instead
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		reassign_sales_order([ps.name], so.name)
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
+		# Unassigned, it's the original customer's again
+		reassign_sales_order([ps.name])
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+
+		# Unpacked contents are loose stock
+		unpack = make_unpack_packing_slip(ps.name)
+		unpack.insert()
+		unpack.submit()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
+		unpack.cancel()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+
+		# Cancelling the package
+		frappe.get_doc("Packing Slip", ps.name).cancel()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
+	def test_packed_qty_for_customers_of_closed_and_delivered_orders(self):
+		packed_qty = get_bin_packed_qty_for_customers(PACKED_WAREHOUSE)
+
+		so = make_sales_order(item_code=PACKED_ITEM, qty=4, warehouse=SOURCE_WAREHOUSE)
+		create_packing_slip_from_sales_order(so)
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+		projected_qty = get_bin_projected_qty(SOURCE_WAREHOUSE) + get_bin_projected_qty(PACKED_WAREHOUSE)
+
+		# Closing the order moves its package from the order's reservation to the customer
+		so.reload()
+		so.update_status("Closed")
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+		self.assertEqual(get_bin_projected_qty(SOURCE_WAREHOUSE) + get_bin_projected_qty(PACKED_WAREHOUSE), projected_qty)
+
+		so.reload()
+		so.update_status("Draft")
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
+		# Delivered within the under-delivery allowance: the leftover package is the customer's
+		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
+		delivered_ps = create_packing_slip_from_sales_order(so, qty=9)
+		create_packing_slip_from_sales_order(so, qty=1)
+
+		with change_settings("Stock Settings", {"under_delivery_allowance": 20}):
+			dn = make_delivery_note(delivered_ps.name)
+			dn.insert()
+			dn.submit()
+			self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 1)
+
+			dn.cancel()
+			self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
 	def test_pallet_packing_from_sales_order(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
 		cartons = [create_packing_slip_from_sales_order(so, qty=2) for i in range(3)]
@@ -873,6 +967,14 @@ def make_pallet(packing_slips):
 
 def get_bin_qty(item_code, warehouse):
 	return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty"))
+
+
+def get_bin_packed_qty_for_customers(warehouse):
+	return flt(frappe.db.get_value("Bin", {"item_code": PACKED_ITEM, "warehouse": warehouse}, "packed_qty_for_customers"))
+
+
+def get_bin_projected_qty(warehouse):
+	return flt(frappe.db.get_value("Bin", {"item_code": PACKED_ITEM, "warehouse": warehouse}, "projected_qty"))
 
 
 def get_packed_qty_in_warehouse(packing_slip, warehouse):

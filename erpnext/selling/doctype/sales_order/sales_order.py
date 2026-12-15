@@ -262,6 +262,7 @@ class SalesOrder(SellingController):
 			if self.delivery_status != previous_delivery_status:
 				self.update_reserved_qty()
 				self.update_packing_slips_can_reassign()
+				self.update_packed_qty_for_customers()
 
 	def set_production_packing_status(self, update=False, update_modified=True):
 		data = self.get_production_packing_status_data()
@@ -796,6 +797,11 @@ class SalesOrder(SellingController):
 		from erpnext.stock.doctype.packing_slip.packing_slip import update_can_reassign_for_sales_order
 
 		update_can_reassign_for_sales_order(self.name)
+
+	def update_packed_qty_for_customers(self):
+		from erpnext.stock.doctype.packing_slip.packing_slip import update_bin_packed_qty_for_sales_order
+
+		update_bin_packed_qty_for_sales_order(self.name)
 
 	def validate_supplier_after_submit(self):
 		"""Check that supplier is the same after submit if PO is already made"""

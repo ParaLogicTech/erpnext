@@ -105,7 +105,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		if (["total_reserved_qty", "reserved_qty", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
+		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
 			if (flt(value) > 0) {
 				options.css["color"] = "var(--red-500)";
 			} else if (flt(value) < 0) {
