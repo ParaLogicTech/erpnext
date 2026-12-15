@@ -81,6 +81,7 @@ def get_balance_qty_from_sle(item_code, warehouse):
 
 
 def get_reserved_qty(item_code, warehouse):
+	# Only orders still To Deliver: Closed ones and ones delivered within the under-delivery allowance aren't
 	reserved_qty = frappe.db.sql("""
 		select
 			sum(dnpi_qty * ((so_item_qty - so_item_delivered_qty) / so_item_qty))
@@ -107,7 +108,7 @@ def get_reserved_qty(item_code, warehouse):
 					and parenttype="Sales Order"
 					and item_code != parent_item
 					and exists (select * from `tabSales Order` so
-					where name = dnpi_in.parent and docstatus = 1 and status != 'Closed')
+					where name = dnpi_in.parent and docstatus = 1 and delivery_status = 'To Deliver')
 				) dnpi)
 			union
 				(select stock_qty as dnpi_qty, qty as so_item_qty,
@@ -117,7 +118,7 @@ def get_reserved_qty(item_code, warehouse):
 				and so_item.skip_delivery_note = 0
 				and exists(select * from `tabSales Order` so
 					where so.name = so_item.parent and so.docstatus = 1
-					and so.status != 'Closed' and so.skip_delivery_note = 0))
+					and so.delivery_status = 'To Deliver' and so.skip_delivery_note = 0))
 			) tab
 		where
 			so_item_qty >= so_item_delivered_qty

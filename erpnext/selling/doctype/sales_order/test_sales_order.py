@@ -235,6 +235,41 @@ class TestSalesOrder(FrappeTestCase):
 		dn.cancel()
 		self.assertEqual(get_reserved_qty(), existing_reserved_qty + 10)
 
+	@change_settings("Stock Settings", {"under_delivery_allowance": 10})
+	def test_reserved_qty_for_delivery_within_under_delivery_allowance(self):
+		item_2 = "_Test Item Home Desktop 100"
+		existing_reserved_qty = get_reserved_qty()
+		existing_reserved_qty_item_2 = get_reserved_qty(item_2)
+
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test Item", "qty": 10, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": item_2, "qty": 10, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
+		])
+
+		# The first row's remainder stays reserved while the order is To Deliver
+		self.make_delivery_note_for_row(so, so.items[0], 9)
+		self.assertEqual(get_reserved_qty(), existing_reserved_qty + 1)
+
+		# Delivering the second row completes the order within the allowance, releasing the first row too
+		dn = self.make_delivery_note_for_row(so, so.items[1], 10)
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "delivery_status"), "Delivered")
+		self.assertEqual(get_reserved_qty(), existing_reserved_qty)
+		self.assertEqual(get_reserved_qty(item_2), existing_reserved_qty_item_2)
+
+		dn.cancel()
+		self.assertEqual(get_reserved_qty(), existing_reserved_qty + 1)
+		self.assertEqual(get_reserved_qty(item_2), existing_reserved_qty_item_2 + 10)
+
+	def make_delivery_note_for_row(self, so, so_row, qty):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+
+		dn = make_delivery_note(so.name)
+		dn.items = [d for d in dn.items if d.sales_order_item == so_row.name]
+		dn.items[0].qty = qty
+		dn.insert()
+		dn.submit()
+		return dn
+
 	def test_reserved_qty_for_over_delivery_via_sales_invoice(self):
 		make_stock_entry(target="_Test Warehouse - _TC", qty=10, rate=100)
 

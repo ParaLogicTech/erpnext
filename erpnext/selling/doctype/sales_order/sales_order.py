@@ -144,7 +144,6 @@ class SalesOrder(SellingController):
 		self.set_billing_status(update=True)
 		self.set_status(update=True, status=status)
 		self.update_project_billing_and_sales()
-		self.update_reserved_qty()
 		self.notify_update()
 		clear_doctype_notifications(self)
 
@@ -259,7 +258,9 @@ class SalesOrder(SellingController):
 				"delivery_status": self.delivery_status,
 			}, update_modified=update_modified)
 
+			# Only orders still To Deliver reserve stock and hold their packages
 			if self.delivery_status != previous_delivery_status:
+				self.update_reserved_qty()
 				self.update_packing_slips_can_reassign()
 
 	def set_production_packing_status(self, update=False, update_modified=True):
