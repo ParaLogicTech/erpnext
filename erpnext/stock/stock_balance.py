@@ -104,7 +104,10 @@ def get_reserved_qty(item_code, warehouse):
 			and so.docstatus = 1 and so.delivery_status = 'To Deliver'
 	""", args)
 
-	return flt(reserved_qty[0][0]) + flt(bundled_reserved_qty[0][0])
+	reserved_qty = flt(reserved_qty[0][0]) if reserved_qty else 0
+	bundled_reserved_qty = flt(bundled_reserved_qty[0][0]) if bundled_reserved_qty else 0
+
+	return reserved_qty + bundled_reserved_qty
 
 
 def get_indented_qty(item_code, warehouse):
