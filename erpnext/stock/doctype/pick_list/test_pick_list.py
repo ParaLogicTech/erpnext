@@ -788,6 +788,20 @@ class TestPickList(FrappeTestCase):
 			(mr.items[1].name, WAREHOUSE_1, 3),
 		])
 
+	def test_serialized_transfer_is_not_picked_short_by_its_target_warehouse(self):
+		item_code = make_item("_Test Pick List Transfer Serialized Item", {"is_stock_item": 1, "has_serial_no": 1}).name
+		# the oldest serial nos are in the target warehouse
+		make_stock_entry(item_code=item_code, target=WAREHOUSE_1, qty=2, basic_rate=100,
+			serial_no="_TPL-TGT-SN-001\n_TPL-TGT-SN-002", posting_date=add_days(today(), -3))
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=2, basic_rate=100,
+			serial_no="_TPL-TGT-SN-003\n_TPL-TGT-SN-004")
+
+		mr = make_material_request(material_request_type="Material Transfer", item_code=item_code, qty=2,
+			warehouse=WAREHOUSE_1)
+
+		pick_list = create_pick_list_from_material_request(mr.name)
+		self.assertEqual([(d.warehouse, d.picked_qty) for d in pick_list.locations], [(WAREHOUSE, 2)])
+
 	def test_transfer_for_manufacture_is_not_picked_from_the_wip_warehouse(self):
 		item_code = make_item("_Test Pick List WIP Item", {"is_stock_item": 1}).name
 		set_stock(item_code, WAREHOUSE_1, 5)
