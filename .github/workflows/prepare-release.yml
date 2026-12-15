@@ -24,7 +24,7 @@ jobs:
     if: github.repository_owner == 'ParaLogicTech'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: version-15
           fetch-depth: 0
@@ -70,7 +70,7 @@ jobs:
 
           echo "release=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.check.outputs.release == 'true'
         with:
           python-version: '3.11'
