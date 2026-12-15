@@ -238,14 +238,13 @@ class PickList(Document):
 		return frappe.get_all("Warehouse", filters=filters, pluck="name")
 
 	def get_location_check(self, row):
-		"""A check of whether the row can take an available location's stock"""
 		target_warehouse = self.get_target_warehouse(row)
 
 		def can_pick(location):
 			if location.warehouse == target_warehouse:
 				return False
 
-			# a delivery takes reserved serial nos only for their customer, and their Sales Order if they have one
+			# reserved serial nos are delivered only to their customer and Sales Order
 			if location.is_reserved and self.purpose == "Delivery":
 				if not location.reserved_customer or location.reserved_customer != self.customer:
 					return False
@@ -257,7 +256,7 @@ class PickList(Document):
 		return can_pick
 
 	def get_location_priority(self, row):
-		"""Reserved serial nos come first in a delivery, its own Sales Order's first, and last in anything else"""
+		"""Delivery: the order's reserved serial nos, then the customer's, then the rest. Others: reserved last"""
 		def priority(location):
 			if self.purpose != "Delivery":
 				return cint(location.is_reserved)
@@ -434,13 +433,12 @@ def get_available_item_locations_for_serialized_item(item_code, from_warehouses,
 		"warehouse": ["in", from_warehouses],
 	}
 
-	# all of them: a row skips those in its target warehouse or reserved for others
+	# all of them, since rows can skip some
 	serial_nos = frappe.get_all("Serial No",
 		fields=["name", "warehouse", "is_reserved", "reserved_customer", "sales_order"],
 		filters=filters,
 		order_by="purchase_date")
 
-	# serial nos reserved alike are picked together
 	locations = {}
 	for d in serial_nos:
 		reserved_customer = d.reserved_customer if d.is_reserved else None

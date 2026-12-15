@@ -733,7 +733,7 @@ class TestPickList(FrappeTestCase):
 			pick_list = create_pick_list_from_sales_order(other_so.name).insert()
 			self.assertEqual(sorted(get_picked(pick_list)), [serial_nos[1], serial_nos[2], serial_nos[3]])
 
-			# a transfer takes reserved serial nos too, after the others
+			# a transfer takes reserved ones last
 			pick_list = make_pick_list([{"item_code": item_code, "qty": 5}], purpose="Material Transfer")
 			picked = get_picked(pick_list)
 			self.assertEqual(sorted(picked[:2]), [serial_nos[2], serial_nos[3]])

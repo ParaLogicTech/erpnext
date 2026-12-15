@@ -360,7 +360,7 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual((out.actual_qty, out.serial_no), (3, serial_nos[0]))
 		self.assertEqual(get_multilple_bin_details(json.dumps([item, item]), WAREHOUSE)[item].actual_qty, 3)
 
-		# a reserved serial no comes first for its customer and order, never for others, and last without a customer
+		# reserved: first for its customer and order, never for others, last without a customer
 		frappe.db.set_value("Serial No", serial_nos[0], {
 			"is_reserved": 1, "reserved_customer": "_Test Customer 1", "sales_order": "_Test Reserved Order",
 		})
@@ -372,7 +372,7 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Reserved Order", customer="_Test Customer 1"),
 			"\n".join(serial_nos))
 
-		# the order's own come before the customer's other reservations, even older ones
+		# the order's own before the customer's older ones
 		frappe.db.set_value("Serial No", serial_nos[0], "sales_order", None)
 		frappe.db.set_value("Serial No", serial_nos[1], {
 			"is_reserved": 1, "reserved_customer": "_Test Customer 1", "sales_order": "_Test Reserved Order",

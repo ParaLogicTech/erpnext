@@ -162,7 +162,7 @@ class TestSerialNoForkCode(FrappeTestCase):
 		with self.raises_and_rollback(frappe.ValidationError, "reserved for Customer"):
 			dn.submit()
 
-		# only deliveries are checked: it moves like any other
+		# transfers aren't checked
 		other_warehouse = create_warehouse("_Test Serial No Fork Warehouse")
 		transfer = make_stock_entry(item_code=self.ITEM, source=self.WAREHOUSE, target=other_warehouse, qty=1,
 			serial_no=sr.name)

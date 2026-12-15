@@ -379,7 +379,7 @@ def validate_serial_no(sle, item_details):
 					frappe.throw(_("{0} {1} does not belong to Batch {2}").format(label_serial_no, serial_no,
 						sle.batch_no), SerialNoBatchError)
 
-				# reserved serial nos can move between warehouses, only what goes out to a customer is checked
+				# only deliveries are checked: reserved serial nos can be transferred
 				if sle.party_type == "Customer" and cint(sle.actual_qty) < 0:
 					validate_serial_no_reservation(sle, sr)
 
@@ -693,9 +693,8 @@ def update_serial_nos_after_submit(controller, parentfield):
 
 
 def reserve_serial_nos_for_sales_orders(doc):
-	"""Reserves the serial nos received from a back-to-back Purchase Order, or produced for a Sales Order, for its
-	customer and Sales Order, as many as it has yet to deliver, or releases them on cancel. Closing or reducing the
-	order doesn't release them: that's done by hand."""
+	"""Reserves serial nos bought back-to-back or produced for a Sales Order, up to its undelivered qty.
+	Cancelling releases them; closing the order doesn't."""
 	if doc.get("is_return"):
 		return
 
@@ -729,7 +728,6 @@ def reserve_serial_nos_for_sales_orders(doc):
 				serial_nos_by_order_item.setdefault((sales_order, d.item_code), []).extend(get_serial_nos(d.serial_no))
 
 	for (sales_order, item_code), serial_nos in serial_nos_by_order_item.items():
-		# cancelling the receipt or production takes its reservation back
 		if doc.docstatus == 2:
 			frappe.db.set_value("Serial No", {"name": ["in", serial_nos], "sales_order": sales_order}, {
 				"is_reserved": 0,
@@ -739,7 +737,6 @@ def reserve_serial_nos_for_sales_orders(doc):
 			})
 			continue
 
-		# what's received or produced beyond the order stays free for others
 		serial_nos = serial_nos[:get_qty_to_reserve(sales_order, item_code, serial_nos)]
 		if not serial_nos:
 			continue
@@ -754,7 +751,7 @@ def reserve_serial_nos_for_sales_orders(doc):
 
 
 def get_qty_to_reserve(sales_order, item_code, serial_nos):
-	"""The item's stock qty the Sales Order has yet to deliver, less the other serial nos in stock reserved for it"""
+	"""Undelivered stock qty, less serial nos in stock already reserved for the order"""
 	order_items = frappe.get_all("Sales Order Item",
 		filters={"parent": sales_order, "item_code": item_code},
 		fields=["qty", "delivered_qty", "conversion_factor"])

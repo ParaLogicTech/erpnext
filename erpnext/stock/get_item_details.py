@@ -1202,8 +1202,8 @@ def get_pos_profile_item_details(args, pos_profile=None):
 
 
 def get_serial_nos_by_fifo(args, sales_order=None, customer=None):
-	"""Serial nos in stock, oldest first. A customer gets those reserved for the Sales Order first, then those reserved
-	for them, and none reserved for others. Without a customer, reserved serial nos come last."""
+	"""Oldest first. For a customer: reserved for the order, then for the customer, never others'.
+	Without a customer: reserved last."""
 	if not frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
 		return
 
