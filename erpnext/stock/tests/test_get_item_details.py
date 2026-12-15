@@ -372,6 +372,14 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Reserved Order", customer="_Test Customer 1"),
 			"\n".join(serial_nos))
 
+		# the order's own come before the customer's other reservations, even older ones
+		frappe.db.set_value("Serial No", serial_nos[0], "sales_order", None)
+		frappe.db.set_value("Serial No", serial_nos[1], {
+			"is_reserved": 1, "reserved_customer": "_Test Customer 1", "sales_order": "_Test Reserved Order",
+		})
+		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Reserved Order", customer="_Test Customer 1"),
+			"\n".join([serial_nos[1], serial_nos[0], serial_nos[2]]))
+
 	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
 	def test_serial_nos_by_batch(self):
 		item = make_item("_Test Item Details Batch Serial Item", {

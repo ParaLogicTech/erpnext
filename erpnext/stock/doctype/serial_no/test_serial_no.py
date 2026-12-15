@@ -183,14 +183,18 @@ class TestSerialNoForkCode(FrappeTestCase):
 		po = make_purchase_order(so.name)
 		po.supplier = "_Test Supplier"
 		po.items[0].warehouse = self.WAREHOUSE
+		po.items[0].qty = 3
 		po.submit()
 
 		pr = make_receipt_from_order(po.name)
-		pr.items[0].serial_no = "_TSNF-B2B1\n_TSNF-B2B2"
+		pr.items[0].serial_no = "_TSNF-B2B1\n_TSNF-B2B2\n_TSNF-B2B4"
 		pr.submit()
 		for serial_no in ("_TSNF-B2B1", "_TSNF-B2B2"):
 			self.assertEqual(frappe.db.get_value("Serial No", serial_no, ["is_reserved", "reserved_customer", "sales_order"]),
 				(1, "_Test Customer 1", so.name))
+
+		# one more than the order needs stays free
+		self.assertEqual(frappe.db.get_value("Serial No", "_TSNF-B2B4", ["is_reserved", "sales_order"]), (0, None))
 
 		# a receipt that isn't for an order reserves nothing
 		self.receive("_TSNF-B2B3")

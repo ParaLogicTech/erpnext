@@ -1202,15 +1202,16 @@ def get_pos_profile_item_details(args, pos_profile=None):
 
 
 def get_serial_nos_by_fifo(args, sales_order=None, customer=None):
-	"""Serial nos in stock, oldest first. A customer gets those reserved for them (and the Sales Order) first and none
-	reserved for others. Without a customer, reserved serial nos come last."""
+	"""Serial nos in stock, oldest first. A customer gets those reserved for the Sales Order first, then those reserved
+	for them, and none reserved for others. Without a customer, reserved serial nos come last."""
 	if not frappe.db.get_single_value("Stock Settings", "automatically_set_serial_nos_based_on_fifo"):
 		return
 
 	if customer:
 		reservation_condition = """and (is_reserved = 0
 			or (reserved_customer = %(customer)s and ifnull(sales_order, '') in ('', %(sales_order)s)))"""
-		reserved_order = "is_reserved desc"
+		reserved_order = """(is_reserved = 1 and ifnull(sales_order, '') != '' and sales_order = %(sales_order)s) desc,
+			is_reserved desc"""
 	else:
 		reservation_condition = ""
 		reserved_order = "is_reserved"

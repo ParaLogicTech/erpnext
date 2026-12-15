@@ -694,11 +694,12 @@ def update_serial_nos_after_submit(controller, parentfield):
 
 def reserve_serial_nos_for_sales_orders(doc):
 	"""Reserves the serial nos received from a back-to-back Purchase Order, or produced for a Sales Order, for its
-	customer and Sales Order, or releases them on cancel. Closing or reducing the order doesn't: that's done by hand."""
+	customer and Sales Order, as many as it has yet to deliver, or releases them on cancel. Closing or reducing the
+	order doesn't release them: that's done by hand."""
 	if doc.get("is_return"):
 		return
 
-	serial_nos_by_sales_order = {}
+	serial_nos_by_order_item = {}
 	if doc.doctype == "Stock Entry":
 		if doc.purpose != "Manufacture" or not doc.work_order:
 			return
@@ -710,7 +711,7 @@ def reserve_serial_nos_for_sales_orders(doc):
 
 		for d in doc.get("items"):
 			if d.item_code == production_item and d.t_warehouse and not d.s_warehouse and d.serial_no:
-				serial_nos_by_sales_order.setdefault(sales_order, []).extend(get_serial_nos(d.serial_no))
+				serial_nos_by_order_item.setdefault((sales_order, d.item_code), []).extend(get_serial_nos(d.serial_no))
 	else:
 		purchase_order_items = [d.purchase_order_item for d in doc.get("items")
 			if d.get("purchase_order_item") and d.serial_no]
@@ -725,9 +726,9 @@ def reserve_serial_nos_for_sales_orders(doc):
 		for d in doc.get("items"):
 			sales_order = sales_order_by_purchase_order_item.get(d.get("purchase_order_item"))
 			if sales_order and d.serial_no:
-				serial_nos_by_sales_order.setdefault(sales_order, []).extend(get_serial_nos(d.serial_no))
+				serial_nos_by_order_item.setdefault((sales_order, d.item_code), []).extend(get_serial_nos(d.serial_no))
 
-	for sales_order, serial_nos in serial_nos_by_sales_order.items():
+	for (sales_order, item_code), serial_nos in serial_nos_by_order_item.items():
 		# cancelling the receipt or production takes its reservation back
 		if doc.docstatus == 2:
 			frappe.db.set_value("Serial No", {"name": ["in", serial_nos], "sales_order": sales_order}, {
@@ -738,6 +739,11 @@ def reserve_serial_nos_for_sales_orders(doc):
 			})
 			continue
 
+		# what's received or produced beyond the order stays free for others
+		serial_nos = serial_nos[:get_qty_to_reserve(sales_order, item_code, serial_nos)]
+		if not serial_nos:
+			continue
+
 		customer, customer_name = frappe.db.get_value("Sales Order", sales_order, ["customer", "customer_name"])
 		frappe.db.set_value("Serial No", {"name": ["in", serial_nos]}, {
 			"is_reserved": 1,
@@ -745,6 +751,24 @@ def reserve_serial_nos_for_sales_orders(doc):
 			"reserved_customer_name": customer_name,
 			"sales_order": sales_order,
 		})
+
+
+def get_qty_to_reserve(sales_order, item_code, serial_nos):
+	"""The item's stock qty the Sales Order has yet to deliver, less the other serial nos in stock reserved for it"""
+	order_items = frappe.get_all("Sales Order Item",
+		filters={"parent": sales_order, "item_code": item_code},
+		fields=["qty", "delivered_qty", "conversion_factor"])
+	undelivered_qty = sum((flt(d.qty) - flt(d.delivered_qty)) * flt(d.conversion_factor) for d in order_items)
+
+	reserved_qty = frappe.db.count("Serial No", {
+		"sales_order": sales_order,
+		"item_code": item_code,
+		"is_reserved": 1,
+		"warehouse": ["is", "set"],
+		"name": ["not in", serial_nos],
+	})
+
+	return max(cint(flt(undelivered_qty, 6)) - reserved_qty, 0)
 
 
 def update_warranty_status():
