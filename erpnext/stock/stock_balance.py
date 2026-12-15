@@ -82,7 +82,6 @@ def get_balance_qty_from_sle(item_code, warehouse):
 
 def get_reserved_qty(item_code, warehouse):
 	# Only orders still To Deliver: Closed ones and ones delivered within the under-delivery allowance aren't.
-	# Plain joins let the database start from the few open orders (delivery_status index) for items with many rows.
 	args = {"item_code": item_code, "warehouse": warehouse}
 
 	reserved_qty = frappe.db.sql("""

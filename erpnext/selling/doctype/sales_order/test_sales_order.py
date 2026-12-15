@@ -246,7 +246,6 @@ class TestSalesOrder(FrappeTestCase):
 			{"item_code": item_2, "qty": 10, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
 		])
 
-		# The first row's remainder stays reserved while the order is To Deliver
 		self.make_delivery_note_for_row(so, so.items[0], 9)
 		self.assertEqual(get_reserved_qty(), existing_reserved_qty + 1)
 

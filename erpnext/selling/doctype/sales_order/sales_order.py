@@ -216,7 +216,6 @@ class SalesOrder(SellingController):
 		self.update_project_billing_and_sales()
 
 	def set_delivery_status(self, update=False, update_modified=True):
-		# The stored value, in case this document's delivery status was already changed in memory
 		previous_delivery_status = self.db_get("delivery_status") if update else None
 		data = self.get_delivery_status_data()
 
