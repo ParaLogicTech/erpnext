@@ -2600,7 +2600,7 @@ def update_can_reassign_for_sales_order(sales_order):
 	for d in packing_slips:
 		can_reassign = get_can_reassign(d.status, d.is_nested, d.is_reassigned, d.has_open_sales_order)
 		if can_reassign != d.can_reassign:
-			frappe.db.set_value("Packing Slip", d.name, "can_reassign", can_reassign, update_modified=False)
+			frappe.db.set_value("Packing Slip", d.name, "can_reassign", can_reassign, update_modified=False, notify=True)
 
 
 def get_can_reassign(status, is_nested, is_reassigned, has_open_sales_order):
