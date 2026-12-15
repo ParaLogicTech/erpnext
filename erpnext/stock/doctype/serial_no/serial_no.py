@@ -717,10 +717,11 @@ def reserve_serial_nos_for_sales_orders(doc):
 		if not purchase_order_items:
 			return
 
-		sales_order_by_purchase_order_item = dict(frappe.get_all("Purchase Order Item",
+		back_to_back_items = frappe.get_all("Purchase Order Item",
 			filters={"name": ["in", purchase_order_items], "sales_order": ["is", "set"]},
 			fields=["name", "sales_order"],
-			as_list=1))
+			as_list=1)
+		sales_order_by_purchase_order_item = dict(back_to_back_items)
 
 		for d in doc.get("items"):
 			sales_order = sales_order_by_purchase_order_item.get(d.get("purchase_order_item"))
@@ -729,12 +730,18 @@ def reserve_serial_nos_for_sales_orders(doc):
 
 	for (sales_order, item_code), serial_nos in serial_nos_by_order_item.items():
 		if doc.docstatus == 2:
-			frappe.db.set_value("Serial No", {"name": ["in", serial_nos], "sales_order": sales_order}, {
-				"is_reserved": 0,
-				"reserved_customer": None,
-				"reserved_customer_name": None,
-				"sales_order": None,
-			})
+			reserved_serial_nos = frappe.get_all("Serial No",
+				filters={"name": ["in", serial_nos], "sales_order": sales_order},
+				pluck="name")
+
+			for serial_no in reserved_serial_nos:
+				frappe.db.set_value("Serial No", serial_no, {
+					"is_reserved": 0,
+					"reserved_customer": None,
+					"reserved_customer_name": None,
+					"sales_order": None,
+				}, notify=True)
+
 			continue
 
 		serial_nos = serial_nos[:get_qty_to_reserve(sales_order, item_code, serial_nos)]
@@ -742,12 +749,13 @@ def reserve_serial_nos_for_sales_orders(doc):
 			continue
 
 		customer, customer_name = frappe.db.get_value("Sales Order", sales_order, ["customer", "customer_name"])
-		frappe.db.set_value("Serial No", {"name": ["in", serial_nos]}, {
-			"is_reserved": 1,
-			"reserved_customer": customer,
-			"reserved_customer_name": customer_name,
-			"sales_order": sales_order,
-		})
+		for serial_no in serial_nos:
+			frappe.db.set_value("Serial No", serial_no, {
+				"is_reserved": 1,
+				"reserved_customer": customer,
+				"reserved_customer_name": customer_name,
+				"sales_order": sales_order,
+			}, notify=True)
 
 
 def get_qty_to_reserve(sales_order, item_code, serial_nos):

@@ -1216,7 +1216,7 @@ def get_serial_nos_by_fifo(args, sales_order=None, customer=None):
 		reservation_condition = ""
 		reserved_order = "is_reserved"
 
-	return "\n".join(frappe.db.sql_list(f"""
+	serial_nos = frappe.db.sql_list(f"""
 		select name
 		from `tabSerial No`
 		where item_code = %(item_code)s and warehouse = %(warehouse)s
@@ -1231,7 +1231,9 @@ def get_serial_nos_by_fifo(args, sales_order=None, customer=None):
 		"qty": abs(cint(args.stock_qty)),
 		"sales_order": sales_order or "",
 		"customer": customer,
-	}))
+	})
+
+	return "\n".join(serial_nos)
 
 
 @frappe.whitelist()
