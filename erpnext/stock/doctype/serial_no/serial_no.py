@@ -10,7 +10,6 @@ from erpnext.controllers.stock_controller import StockController
 from erpnext.maintenance.doctype.maintenance_schedule.maintenance_schedule import (
 	get_maintenance_schedule_from_serial_no,
 )
-from erpnext.stock.get_item_details import get_reserved_qty_for_so
 from erpnext.vehicles.doctype.vehicle_log.vehicle_log import get_last_customer_log
 
 
@@ -380,7 +379,9 @@ def validate_serial_no(sle, item_details):
 					frappe.throw(_("{0} {1} does not belong to Batch {2}").format(label_serial_no, serial_no,
 						sle.batch_no), SerialNoBatchError)
 
-				validate_serial_no_reservation(sle, sr)
+				# reserved serial nos can move between warehouses, only what goes out to a customer is checked
+				if sle.party_type == "Customer" and cint(sle.actual_qty) < 0:
+					validate_serial_no_reservation(sle, sr)
 
 
 def validate_serial_no_qty(sle, serial_nos, item_details):
@@ -429,34 +430,6 @@ def validate_serial_no_reservation(sle, sr):
 								"sales_order": sr.sales_order}):
 						frappe.throw(_("Cannot deliver {0} {1} of Item {2} as it is reserved "
 							"to fulfill Sales Order {3}").format(label_serial_no, sr.name, sle.item_code, sr.sales_order))
-
-	# if Sales Order reference in Delivery Note or Invoice validate SO reservations for item
-	if sle.voucher_type == "Sales Invoice":
-		sales_order = frappe.db.get_value("Sales Invoice Item", {"parent": sle.voucher_no,
-			"item_code": sle.item_code}, "sales_order")
-		if sales_order and get_reserved_qty_for_so(sales_order, sle.item_code):
-			validate_so_serial_no(sr, sales_order)
-	elif sle.voucher_type == "Delivery Note":
-		sales_order = frappe.get_value("Delivery Note Item", {"parent": sle.voucher_no,
-			"item_code": sle.item_code}, "sales_order")
-		if sales_order and get_reserved_qty_for_so(sales_order, sle.item_code):
-			validate_so_serial_no(sr, sales_order)
-		else:
-			sales_invoice = frappe.get_value("Delivery Note Item", {"parent": sle.voucher_no,
-				"item_code": sle.item_code}, "sales_invoice")
-			if sales_invoice:
-				sales_order = frappe.db.get_value("Sales Invoice Item", {
-					"parent": sales_invoice, "item_code": sle.item_code}, "sales_order")
-				if sales_order and get_reserved_qty_for_so(sales_order, sle.item_code):
-					validate_so_serial_no(sr, sales_order)
-
-
-def validate_so_serial_no(sr, sales_order):
-	if not sr.sales_order or sr.sales_order != sales_order:
-		label_serial_no = _("Vehicle") if sr.is_vehicle else _("Serial No")
-		frappe.throw(_("""Sales Order {0} has reservation for item {1}, you can
-		only deliver reserved {1} against {0}. {2} {3} cannot
-		be delivered""").format(sales_order, sr.item_code, label_serial_no, sr.name))
 
 
 def validate_serial_no_ledger(serial_nos, item_code, voucher_type, voucher_no, company):
@@ -641,9 +614,6 @@ def update_args_for_serial_no(serial_no_doc, serial_no, args, is_new=False):
 	if is_new:
 		serial_no_doc.serial_no = serial_no
 
-	if serial_no_doc.sales_order and args.get("voucher_type") == "Stock Entry" and cint(args.get("actual_qty")) < 0:
-		serial_no_doc.sales_order = None
-
 	serial_no_doc.validate_item()
 
 	if not is_new:
@@ -720,6 +690,61 @@ def update_serial_nos_after_submit(controller, parentfield):
 						update_rejected_serial_nos = False
 						if accepted_serial_nos_updated:
 							break
+
+
+def reserve_serial_nos_for_sales_orders(doc):
+	"""Reserves the serial nos received from a back-to-back Purchase Order, or produced for a Sales Order, for its
+	customer and Sales Order, or releases them on cancel. Closing or reducing the order doesn't: that's done by hand."""
+	if doc.get("is_return"):
+		return
+
+	serial_nos_by_sales_order = {}
+	if doc.doctype == "Stock Entry":
+		if doc.purpose != "Manufacture" or not doc.work_order:
+			return
+
+		sales_order, production_item = frappe.db.get_value("Work Order", doc.work_order,
+			["sales_order", "production_item"])
+		if not sales_order:
+			return
+
+		for d in doc.get("items"):
+			if d.item_code == production_item and d.t_warehouse and not d.s_warehouse and d.serial_no:
+				serial_nos_by_sales_order.setdefault(sales_order, []).extend(get_serial_nos(d.serial_no))
+	else:
+		purchase_order_items = [d.purchase_order_item for d in doc.get("items")
+			if d.get("purchase_order_item") and d.serial_no]
+		if not purchase_order_items:
+			return
+
+		sales_order_by_purchase_order_item = dict(frappe.get_all("Purchase Order Item",
+			filters={"name": ["in", purchase_order_items], "sales_order": ["is", "set"]},
+			fields=["name", "sales_order"],
+			as_list=1))
+
+		for d in doc.get("items"):
+			sales_order = sales_order_by_purchase_order_item.get(d.get("purchase_order_item"))
+			if sales_order and d.serial_no:
+				serial_nos_by_sales_order.setdefault(sales_order, []).extend(get_serial_nos(d.serial_no))
+
+	for sales_order, serial_nos in serial_nos_by_sales_order.items():
+		# cancelling the receipt or production takes its reservation back
+		if doc.docstatus == 2:
+			frappe.db.set_value("Serial No", {"name": ["in", serial_nos], "sales_order": sales_order}, {
+				"is_reserved": 0,
+				"reserved_customer": None,
+				"reserved_customer_name": None,
+				"sales_order": None,
+			})
+			continue
+
+		customer, customer_name = frappe.db.get_value("Sales Order", sales_order, ["customer", "customer_name"])
+		frappe.db.set_value("Serial No", {"name": ["in", serial_nos]}, {
+			"is_reserved": 1,
+			"reserved_customer": customer,
+			"reserved_customer_name": customer_name,
+			"sales_order": sales_order,
+		})
 
 
 def update_warranty_status():

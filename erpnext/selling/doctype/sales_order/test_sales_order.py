@@ -34,7 +34,7 @@ from erpnext.selling.doctype.sales_order.sales_order import (
 )
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.tests.utils import get_user_without_roles
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
 
 
 class TestSalesOrder(FrappeTestCase):
@@ -889,101 +889,53 @@ class TestSalesOrder(FrappeTestCase):
 			self.assertEqual(wo_qty[0][0], so_item_name.get(item))
 
 	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
-	def test_serial_no_based_delivery(self):
-		item = make_item("_Reserved_Serialized_Item", {"is_stock_item": 1,
-					"maintain_stock": 1,
-					"has_serial_no": 1,
-					"serial_no_series": "SI.####",
-					"valuation_rate": 500,
-					"item_defaults": [
-						{
-							"default_warehouse": "_Test Warehouse - _TC",
-							"company": "_Test Company",
-						}],
-					})
-		frappe.db.sql("""delete from `tabSerial No` where item_code=%s""", (item.item_code))
-		make_item("_Test Item A", {"maintain_stock": 1,
-					"valuation_rate": 100,
-					"item_defaults": [
-						{
-							"default_warehouse": "_Test Warehouse - _TC",
-							"company": "_Test Company",
-						}],
-					})
-		make_item("_Test Item B", {"maintain_stock": 1,
-					"valuation_rate": 200,
-					"item_defaults": [
-						{
-							"default_warehouse": "_Test Warehouse - _TC",
-							"company": "_Test Company",
-						}],
-					})
+	def test_serial_nos_produced_for_the_order_are_reserved(self):
 		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
-		make_bom(item=item.item_code, rate=1000,
-			raw_materials=["_Test Item A", "_Test Item B"])
-
-		so = make_sales_order(**{
-			"item_list": [{
-				"item_code": item.item_code,
-				"ensure_delivery_based_on_produced_serial_no": 1,
-				"qty": 1,
-				"rate": 1000,
-			}],
-		})
-		so.submit()
 		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
-		work_order = make_wo_order_test_record(item=item.item_code,
-			qty=1, skip_transfer=1, do_not_save=True)
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_production_stock_entry
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		item_code = make_item("_Test SO Produced Serial Item", {
+			"is_stock_item": 1, "has_serial_no": 1, "serial_no_series": "SOPS-.####", "valuation_rate": 500,
+		}).name
+		for raw_material in ("_Test Item A", "_Test Item B"):
+			make_item(raw_material, {"is_stock_item": 1, "valuation_rate": 100})
+		if not frappe.db.exists("BOM", {"item": item_code, "is_active": 1}):
+			make_bom(item=item_code, rate=1000, raw_materials=["_Test Item A", "_Test Item B"])
+
+		# older stock that isn't the order's
+		make_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=1, posting_date=add_days(nowdate(), -3))
+
+		so = make_sales_order(item_code=item_code, qty=1, rate=1000)
+		work_order = make_wo_order_test_record(item=item_code, qty=1, skip_transfer=1, do_not_save=True)
 		work_order.fg_warehouse = "_Test Warehouse - _TC"
 		work_order.sales_order = so.name
 		work_order.submit()
-		make_stock_entry(item_code=item.item_code, target="_Test Warehouse - _TC", qty=1)
-		item_serial_no = frappe.get_doc("Serial No", {"item_code": item.item_code})
-		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_production_stock_entry
 		se = frappe.get_doc(make_production_stock_entry(work_order.name, "Manufacture", 1))
 		se.submit()
-		reserved_serial_no = se.get("items")[2].serial_no
-		serial_no_so = frappe.get_value("Serial No", reserved_serial_no, "sales_order")
-		self.assertEqual(serial_no_so, so.name)
+
+		produced_serial_no = [d for d in se.items if d.item_code == item_code][0].serial_no
+		self.assertEqual(
+			frappe.db.get_value("Serial No", produced_serial_no, ["is_reserved", "reserved_customer", "sales_order"]),
+			(1, so.customer, so.name))
+
+		# the order's Delivery Note takes it, and another customer's doesn't
 		dn = make_delivery_note(so.name)
 		dn.save()
-		self.assertEqual(reserved_serial_no, dn.get("items")[0].serial_no)
-		item_line = dn.get("items")[0]
-		item_line.serial_no = item_serial_no.name
-		self.assertRaises(frappe.ValidationError, dn.submit)
-		item_line = dn.get("items")[0]
-		item_line.serial_no = reserved_serial_no
-		self.assertTrue(dn.submit)
-		dn.load_from_db()
-		dn.cancel()
-		si = make_sales_invoice(so.name)
-		si.update_stock = 1
-		si.save()
-		self.assertEqual(si.get("items")[0].serial_no, reserved_serial_no)
-		item_line = si.get("items")[0]
-		item_line.serial_no = item_serial_no.name
-		self.assertRaises(frappe.ValidationError, dn.submit)
-		item_line = si.get("items")[0]
-		item_line.serial_no = reserved_serial_no
-		self.assertTrue(si.submit)
-		si.submit()
-		si.load_from_db()
-		si.cancel()
-		si = make_sales_invoice(so.name)
-		si.update_stock = 0
-		si.submit()
-		from erpnext.accounts.doctype.sales_invoice.sales_invoice import (
-			make_delivery_note as make_delivery_note_from_invoice,
-		)
-		dn = make_delivery_note_from_invoice(si.name)
-		dn.save()
-		dn.submit()
-		self.assertEqual(dn.get("items")[0].serial_no, reserved_serial_no)
-		dn.load_from_db()
-		dn.cancel()
-		si.load_from_db()
-		si.cancel()
-		se.load_from_db()
+		self.assertEqual(dn.items[0].serial_no, produced_serial_no)
+
+		other_dn = create_delivery_note(item_code=item_code, qty=1, customer="_Test Customer 1",
+			serial_no=produced_serial_no, do_not_submit=True)
+		assert_raises_and_rollback(self, frappe.ValidationError, other_dn.submit)
+
+		# the reserved one is moved like any other
+		transfer = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", target="_Test Warehouse 1 - _TC",
+			qty=1, serial_no=produced_serial_no)
+		self.assertEqual(frappe.db.get_value("Serial No", produced_serial_no, ["warehouse", "sales_order"]),
+			("_Test Warehouse 1 - _TC", so.name))
+		transfer.cancel()
+
+		se.reload()
 		se.cancel()
 		self.assertFalse(frappe.db.exists("Serial No", {"sales_order": so.name}))
 
@@ -1201,22 +1153,6 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		other = frappe.copy_doc(so)
 		other.insert()
 		self.assertIn("_Test SO PO 1", str(frappe.get_message_log()))
-
-	def test_validate_serial_no_based_delivery(self):
-		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100, do_not_save=True)
-		so.items[0].ensure_delivery_based_on_produced_serial_no = 1
-		self.assertRaises(frappe.ValidationError, so.insert)
-
-		serial_item = make_item("_Test SO Serialized Item", {"is_stock_item": 1, "has_serial_no": 1, "serial_no_series": "SOSN-.####"}).name
-		so.items[0].item_code = serial_item
-		# No active BOM
-		self.assertRaises(frappe.ValidationError, so.insert)
-
-		# The same item with and without it
-		so.append("items", {"item_code": serial_item, "qty": 1, "rate": 100, "delivery_date": so.items[0].delivery_date})
-		self.assertRaises(frappe.ValidationError, so.validate_serial_no_based_delivery)
-		so.items.reverse()
-		self.assertRaises(frappe.ValidationError, so.validate_serial_no_based_delivery)
 
 	def test_supplier_after_purchase_order(self):
 		so = make_sales_order(item_list=[

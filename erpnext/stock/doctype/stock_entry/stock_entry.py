@@ -23,7 +23,11 @@ from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
 	has_alternative_item,
 )
-from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos, update_serial_nos_after_submit
+from erpnext.stock.doctype.serial_no.serial_no import (
+	get_serial_nos,
+	reserve_serial_nos_for_sales_orders,
+	update_serial_nos_after_submit,
+)
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import OpeningEntryAccountError
 from erpnext.stock.get_item_details import (
 	get_bin_details,
@@ -31,7 +35,6 @@ from erpnext.stock.get_item_details import (
 	get_default_cost_center,
 	get_default_warehouse,
 	get_hide_item_code,
-	get_reserved_qty_for_so,
 )
 from erpnext.stock.stock_balance import update_bin_in_transit_qty
 from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
@@ -151,19 +154,19 @@ class StockEntry(TransactionController):
 		self.update_stock_ledger()
 		self.update_packing_slips()
 		update_serial_nos_after_submit(self, "items")
+		reserve_serial_nos_for_sales_orders(self)
 		self.update_work_order()
 		self.update_purchase_order_supplied_items()
 		self.make_gl_entries()
-		self.validate_reserved_serial_no_consumption()
 		self.update_previous_doc_status()
 		self.update_in_transit_qty()
 		self.update_quality_inspection()
-		self.update_sales_order_in_serial_nos()
 
 	def on_cancel(self):
 		self.db_set("transfer_status", "Not Applicable")
 		self.update_purchase_order_supplied_items()
 		self.update_stock_ledger()
+		reserve_serial_nos_for_sales_orders(self)
 		self.update_packing_slips()
 		self.make_gl_entries_on_cancel()
 		self.update_work_order()
@@ -1874,36 +1877,6 @@ class StockEntry(TransactionController):
 		po.set_raw_materials_supplied_qty(update=True)
 		po.update_reserved_qty_for_subcontract()
 		po.notify_update()
-
-	def update_sales_order_in_serial_nos(self):
-		if not self.work_order or self.purpose != "Manufacture":
-			return
-
-		so_name, item_code = frappe.db.get_value("Work Order", self.work_order, ["sales_order", "production_item"])
-		if so_name and item_code:
-			qty_to_reserve = get_reserved_qty_for_so(so_name, item_code)
-			if qty_to_reserve:
-				reserved_qty = frappe.db.sql("""select count(name) from `tabSerial No` where item_code=%s and
-					sales_order=%s""", (item_code, so_name))
-				if reserved_qty and reserved_qty[0][0]:
-					qty_to_reserve -= reserved_qty[0][0]
-				if qty_to_reserve > 0:
-					for item in self.items:
-						if item.item_code == item_code:
-							serial_nos = (item.serial_no).split("\n")
-							for serial_no in serial_nos:
-								if qty_to_reserve > 0:
-									frappe.db.set_value("Serial No", serial_no, "sales_order", so_name)
-									qty_to_reserve -= 1
-
-	def validate_reserved_serial_no_consumption(self):
-		for item in self.items:
-			if item.s_warehouse and not item.t_warehouse and item.serial_no:
-				for sr in get_serial_nos(item.serial_no):
-					sales_order = frappe.db.get_value("Serial No", sr, "sales_order")
-					if sales_order:
-						frappe.throw(_("Item {0} (Serial No: {1}) cannot be consumed as it is reserved "
-							"to fulfill Sales Order {2}.").format(item.item_code, sr, sales_order))
 
 	def update_quality_inspection(self):
 		if self.inspection_required:

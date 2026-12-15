@@ -14,6 +14,7 @@ from frappe.utils import add_days, nowdate
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt, set_perpetual_inventory
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_entry.test_stock_entry import make_serialized_item
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.tests.utils import rollback_to_savepoint
@@ -161,8 +162,42 @@ class TestSerialNoForkCode(FrappeTestCase):
 		with self.raises_and_rollback(frappe.ValidationError, "reserved for Customer"):
 			dn.submit()
 
+		# only deliveries are checked: it moves like any other
+		other_warehouse = create_warehouse("_Test Serial No Fork Warehouse")
+		transfer = make_stock_entry(item_code=self.ITEM, source=self.WAREHOUSE, target=other_warehouse, qty=1,
+			serial_no=sr.name)
+		self.assertEqual(frappe.db.get_value("Serial No", sr.name, ["warehouse", "is_reserved"]), (other_warehouse, 1))
+		transfer.cancel()
+
 		dn = create_delivery_note(item_code=self.ITEM, qty=1, serial_no=sr.name, customer="_Test Customer 1")
 		self.assertEqual(frappe.db.get_value("Serial No", sr.name, ["is_reserved", "customer"]), (0, "_Test Customer 1"))
+
+	def test_serial_nos_bought_back_to_back_are_reserved(self):
+		from erpnext.buying.doctype.purchase_order.purchase_order import (
+			make_purchase_receipt as make_receipt_from_order,
+		)
+		from erpnext.selling.doctype.sales_order.sales_order import make_purchase_order
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		so = make_sales_order(item_code=self.ITEM, qty=2, customer="_Test Customer 1", warehouse=self.WAREHOUSE)
+		po = make_purchase_order(so.name)
+		po.supplier = "_Test Supplier"
+		po.items[0].warehouse = self.WAREHOUSE
+		po.submit()
+
+		pr = make_receipt_from_order(po.name)
+		pr.items[0].serial_no = "_TSNF-B2B1\n_TSNF-B2B2"
+		pr.submit()
+		for serial_no in ("_TSNF-B2B1", "_TSNF-B2B2"):
+			self.assertEqual(frappe.db.get_value("Serial No", serial_no, ["is_reserved", "reserved_customer", "sales_order"]),
+				(1, "_Test Customer 1", so.name))
+
+		# a receipt that isn't for an order reserves nothing
+		self.receive("_TSNF-B2B3")
+		self.assertEqual(frappe.db.get_value("Serial No", "_TSNF-B2B3", "is_reserved"), 0)
+
+		pr.cancel()
+		self.assertEqual(frappe.db.get_value("Serial No", "_TSNF-B2B1", ["is_reserved", "sales_order"]), (0, None))
 
 	def test_qty_validations(self):
 		# Extra serial nos for the qty are dropped before this, so not tested here

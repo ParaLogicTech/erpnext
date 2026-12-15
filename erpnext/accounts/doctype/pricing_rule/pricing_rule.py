@@ -228,7 +228,7 @@ def get_serial_no_for_item(args):
 		"serial_no": args.serial_no,
 	})
 	if args.get("parenttype") in ("Sales Invoice", "Delivery Note") and flt(args.stock_qty) > 0:
-		item_details.serial_no = get_serial_no(args)
+		item_details.serial_no = get_serial_no(args, sales_order=args.get("sales_order"), customer=args.get("customer"))
 	return item_details
 
 

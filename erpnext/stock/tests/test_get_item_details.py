@@ -360,11 +360,17 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual((out.actual_qty, out.serial_no), (3, serial_nos[0]))
 		self.assertEqual(get_multilple_bin_details(json.dumps([item, item]), WAREHOUSE)[item].actual_qty, 3)
 
-		# A Serial No reserved for a Sales Order is only picked for that order
-		frappe.db.set_value("Serial No", serial_nos[0], "sales_order", "_Test Reserved Order")
+		# a reserved serial no comes first for its customer and order, never for others, and last without a customer
+		frappe.db.set_value("Serial No", serial_nos[0], {
+			"is_reserved": 1, "reserved_customer": "_Test Customer 1", "sales_order": "_Test Reserved Order",
+		})
 		args = frappe._dict({"item_code": item, "warehouse": WAREHOUSE, "stock_qty": 3})
-		self.assertEqual(get_serial_nos_by_fifo(args), "\n".join(serial_nos[1:]))
-		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Reserved Order"), serial_nos[0])
+		self.assertEqual(get_serial_nos_by_fifo(args), "\n".join(serial_nos[1:] + serial_nos[:1]))
+		self.assertEqual(get_serial_nos_by_fifo(args, customer="_Test Customer"), "\n".join(serial_nos[1:]))
+		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Other Order", customer="_Test Customer 1"),
+			"\n".join(serial_nos[1:]))
+		self.assertEqual(get_serial_nos_by_fifo(args, sales_order="_Test Reserved Order", customer="_Test Customer 1"),
+			"\n".join(serial_nos))
 
 	@change_settings("Stock Settings", {"automatically_set_serial_nos_based_on_fifo": 1})
 	def test_serial_nos_by_batch(self):

@@ -33,6 +33,10 @@ from erpnext.buying.utils import check_on_hold_or_closed_status
 from erpnext.controllers.buying_controller import BuyingController
 from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
 from erpnext.stock import get_warehouse_account_map
+from erpnext.stock.doctype.serial_no.serial_no import (
+	reserve_serial_nos_for_sales_orders,
+	update_serial_nos_after_submit,
+)
 
 form_grid_templates = {
 	"items": "templates/form_grid/item_grid.html",
@@ -121,8 +125,8 @@ class PurchaseInvoice(BuyingController):
 		# because updating ordered qty in bin depends upon updated ordered qty in PO
 		if self.update_stock == 1:
 			self.update_stock_ledger()
-			from erpnext.stock.doctype.serial_no.serial_no import update_serial_nos_after_submit
 			update_serial_nos_after_submit(self, "items")
+			reserve_serial_nos_for_sales_orders(self)
 
 		self.update_receipts_valuation()
 
@@ -151,6 +155,7 @@ class PurchaseInvoice(BuyingController):
 		# because updating ordered qty in bin depends upon updated ordered qty in PO
 		if self.update_stock == 1:
 			self.update_stock_ledger()
+			reserve_serial_nos_for_sales_orders(self)
 			self.unlink_auto_created_batches()
 
 		self.update_receipts_valuation()
