@@ -82,7 +82,6 @@ class WorkOrder(StatusUpdaterERP):
 
 	def validate(self):
 		self.set_missing_values()
-		self.set_missing_operations()
 		self.validate_qty()
 		self.validate_settings()
 		self.validate_operation_time()
@@ -131,6 +130,7 @@ class WorkOrder(StatusUpdaterERP):
 
 	def set_missing_values(self, with_settings=False):
 		self.set_item_details(with_settings=with_settings)
+		self.set_missing_operations()
 
 	def set_item_details(self, with_settings=False):
 		item_details = get_item_details(self.as_dict(), with_settings=with_settings)
