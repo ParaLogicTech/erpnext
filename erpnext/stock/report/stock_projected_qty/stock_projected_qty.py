@@ -54,6 +54,7 @@ def execute(filters=None):
 			"warehouse": bin.warehouse,
 			"uom": item.alt_uom or item.stock_uom if filters.qty_field == "Contents Qty" else item.stock_uom,
 			"actual_qty": bin.actual_qty * alt_uom_size,
+			"packed_qty": bin.packed_qty * alt_uom_size,
 			"total_ordered_qty": (flt(bin.ordered_qty) + flt(bin.planned_qty)) * alt_uom_size,
 			"total_reserved_qty": (flt(bin.reserved_qty) + flt(bin.packed_qty_for_customers)
 				+ flt(bin.reserved_qty_for_production) + flt(bin.reserved_qty_for_sub_contract)) * alt_uom_size,
@@ -75,6 +76,8 @@ def execute(filters=None):
 			conversion_factors.append(flt(item.conversion_factor) * alt_uom_size)
 
 	columns = get_columns(filters, show_item_name)
+	if not any(flt(d["packed_qty"]) for d in data):
+		columns = [c for c in columns if c["fieldname"] != "packed_qty"]
 
 	update_included_uom_in_dict_report(columns, data, include_uom, conversion_factors)
 
@@ -132,6 +135,7 @@ def get_columns(filters, show_item_name=True):
 		{"label": _("Warehouse"), "fieldname": "warehouse", "fieldtype": "Link", "options": "Warehouse", "width": 120},
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 50},
 		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
+		{"label": _("Packed Qty"), "fieldname": "packed_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Projected Qty"), "fieldname": "projected_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		# totals first, then what they are made of
 		{"label": _("Ordered Qty"), "fieldname": "total_ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
@@ -184,7 +188,7 @@ def get_bin_list(filters, items):
 
 	bin_list = frappe.db.sql("""
 		select item_code, warehouse,
-			actual_qty, projected_qty,
+			actual_qty, packed_qty, projected_qty,
 			ordered_qty, reserved_qty, packed_qty_for_customers,
 			planned_qty, indented_qty, in_transit_qty,
 			reserved_qty_for_production,
