@@ -99,7 +99,38 @@ class TestAssetDepreciationsAndBalances(FrappeTestCase):
 		self.assertEqual(get_totals("Asset Category"), asset_totals)
 		self.assertEqual(get_totals("Asset Category Group"), asset_totals)
 
-	def make_depreciated_asset(self, **finance_book):
+	def test_depreciation_reversed_before_period(self):
+		asset = self.make_depreciated_asset()
+		make_depreciation_reversal(asset, "2030-02-15", 5000)
+
+		row = self.run_report(from_date="2030-03-01", to_date="2030-12-31")[asset.name]
+		self.assertEqual(row.accumulated_depreciation_as_on_from_date, 15000)
+		self.assertEqual(row.depreciation_amount_during_the_period, 10000)
+		self.assertEqual(row.depreciation_eliminated_via_reversal, 0)
+		self.assertEqual(row.accumulated_depreciation_as_on_to_date, 25000)
+
+		row = self.run_report(from_date="2030-01-01", to_date="2030-12-31")[asset.name]
+		self.assertEqual(row.depreciation_eliminated_via_reversal, 5000)
+		self.assertEqual(row.accumulated_depreciation_as_on_to_date, 25000)
+
+		# disposal eliminates the depreciation net of the reversal
+		with patch("erpnext.assets.doctype.asset.depreciation.today", return_value="2030-03-31"):
+			scrap_asset(asset.name)
+
+		row = self.run_report(from_date="2030-03-01", to_date="2030-12-31")[asset.name]
+		self.assertEqual(row.depreciation_eliminated_during_the_period, 25000)
+		self.assertEqual(row.accumulated_depreciation_as_on_to_date, 0)
+
+	def test_gl_and_opening_depreciation_both_counted(self):
+		# 30000 opening accumulated depreciation, then 30000 booked in GL: both parts of the depreciation
+		# query give the same figures for April
+		asset = self.make_depreciated_asset(opening_accumulated_depreciation=30000, number_of_depreciations_booked=3)
+
+		row = self.run_report(from_date="2030-04-01", to_date="2030-04-15")[asset.name]
+		self.assertEqual(row.accumulated_depreciation_as_on_from_date, 60000)
+		self.assertEqual(row.net_asset_value_as_on_to_date, 60000)
+
+	def make_depreciated_asset(self, opening_accumulated_depreciation=0, number_of_depreciations_booked=0, **finance_book):
 		asset = frappe.get_doc({
 			"doctype": "Asset",
 			"asset_name": "_Test Report Depreciating Asset",
@@ -112,6 +143,8 @@ class TestAssetDepreciationsAndBalances(FrappeTestCase):
 			"is_existing_asset": 1,
 			"gross_purchase_amount": 120000,
 			"purchase_receipt_amount": 120000,
+			"opening_accumulated_depreciation": opening_accumulated_depreciation,
+			"number_of_depreciations_booked": number_of_depreciations_booked,
 			"location": "Test Location",
 			"asset_owner": "Company",
 			"finance_books": [{
@@ -127,3 +160,16 @@ class TestAssetDepreciationsAndBalances(FrappeTestCase):
 		make_depreciation_entry(asset.name, "2030-03-31")
 
 		return asset
+
+
+def make_depreciation_reversal(asset, posting_date, amount):
+	reference = {"reference_type": "Asset", "reference_name": asset.name, "cost_center": "_Test Cost Center - _TC"}
+	frappe.get_doc({
+		"doctype": "Journal Entry",
+		"company": asset.company,
+		"posting_date": posting_date,
+		"accounts": [
+			{"account": "_Test Accumulated Depreciations - _TC", "debit_in_account_currency": amount, **reference},
+			{"account": "_Test Depreciations - _TC", "credit_in_account_currency": amount, **reference},
+		],
+	}).submit()

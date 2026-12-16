@@ -115,7 +115,8 @@ class AssetDepreciationsAndBalances:
 		gl_conditions_str = self.get_conditions_str(self.get_gl_conditions())
 
 		# Depreciation booked in GL during and before the period, plus the opening accumulated depreciation of
-		# existing assets
+		# existing assets. Credits to the depreciation expense account reverse depreciation: before the period
+		# they reduce the opening balance, in the period they're shown as reversals.
 		depreciation_data = frappe.db.sql(f"""
 			select results.group_value,
 				sum(results.accumulated_depreciation_as_on_from_date) as accumulated_depreciation_as_on_from_date,
@@ -126,13 +127,14 @@ class AssetDepreciationsAndBalances:
 				select a.{self.group_by_field} as group_value,
 					ifnull(sum(case when gle.posting_date < %(from_date)s
 						and (ifnull(a.disposal_date, 0) = 0 or a.disposal_date >= %(from_date)s)
-						then gle.debit else 0 end), 0) as accumulated_depreciation_as_on_from_date,
-					ifnull(sum(case when gle.posting_date <= %(to_date)s and ifnull(a.disposal_date, 0) = 0
+						then gle.debit - gle.credit else 0 end), 0) as accumulated_depreciation_as_on_from_date,
+					ifnull(sum(case when gle.posting_date >= %(from_date)s and gle.posting_date <= %(to_date)s
+						and (ifnull(a.disposal_date, 0) = 0 or gle.posting_date <= a.disposal_date)
 						then gle.credit else 0 end), 0) as depreciation_eliminated_via_reversal,
 					ifnull(sum(case when ifnull(a.disposal_date, 0) != 0
 						and a.disposal_date >= %(from_date)s and a.disposal_date <= %(to_date)s
 						and gle.posting_date <= a.disposal_date
-						then gle.debit else 0 end), 0) as depreciation_eliminated_during_the_period,
+						then gle.debit - gle.credit else 0 end), 0) as depreciation_eliminated_during_the_period,
 					ifnull(sum(case when gle.posting_date >= %(from_date)s and gle.posting_date <= %(to_date)s
 						and (ifnull(a.disposal_date, 0) = 0 or gle.posting_date <= a.disposal_date)
 						then gle.debit else 0 end), 0) as depreciation_amount_during_the_period
@@ -147,7 +149,7 @@ class AssetDepreciationsAndBalances:
 					{conditions_str} {gl_conditions_str}
 				group by a.{self.group_by_field}
 
-				union
+				union all
 
 				select a.{self.group_by_field} as group_value,
 					ifnull(sum(case when ifnull(a.disposal_date, 0) != 0 and a.disposal_date < %(from_date)s
