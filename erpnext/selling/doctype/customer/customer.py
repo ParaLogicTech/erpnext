@@ -246,19 +246,20 @@ class Customer(TransactionBase):
 	def update_primary_contact(self):
 		push_or_pull = None
 
-		if not self.customer_primary_contact:
-			self.customer_primary_contact = get_default_contact("Customer", self.name)
+		primary_contact = self.customer_primary_contact
+		if not primary_contact:
+			primary_contact = get_default_contact("Customer", self.name)
 			push_or_pull = "pull"
 
 		contact = None
 		data_provided = any([self.get(d["customer_field"]) for d in primary_contact_fields])
 
-		if not self.customer_primary_contact and data_provided:
+		if not primary_contact and data_provided:
 			contact = make_contact(self)
 			push_or_pull = "pull"
 
-		elif self.customer_primary_contact:
-			contact = frappe.get_doc("Contact", self.customer_primary_contact)
+		elif primary_contact:
+			contact = frappe.get_doc("Contact", primary_contact)
 			if not push_or_pull:
 				push_or_pull = "push" if data_provided else "pull"
 
@@ -301,19 +302,20 @@ class Customer(TransactionBase):
 	def update_primary_address(self):
 		push_or_pull = None
 
-		if not self.customer_primary_address:
-			self.customer_primary_address = get_default_address("Customer", self.name)
+		primary_address = self.customer_primary_address
+		if not primary_address:
+			primary_address = get_default_address("Customer", self.name)
 			push_or_pull = "pull"
 
 		address = None
 		data_provided = any([self.get(d["customer_field"]) for d in primary_address_fields])
 
-		if not self.customer_primary_address and data_provided and self.address_line1:
+		if not primary_address and data_provided and self.address_line1:
 			address = make_address(self)
 			push_or_pull = "pull"
 
-		elif self.customer_primary_address:
-			address = frappe.get_doc("Address", self.customer_primary_address)
+		elif primary_address:
+			address = frappe.get_doc("Address", primary_address)
 			if not push_or_pull:
 				push_or_pull = "push" if data_provided else "pull"
 
