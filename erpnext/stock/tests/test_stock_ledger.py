@@ -16,6 +16,8 @@ from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import submit_landed_cost_voucher
+from erpnext.stock.doctype.packing_slip.packing_slip import make_stock_entry as make_stock_entry_from_packing_slip
+from erpnext.stock.doctype.packing_slip.packing_slip import make_unpack_packing_slip
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	PACKED_ITEM,
 	PACKED_WAREHOUSE,
@@ -28,6 +30,7 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
+from erpnext.stock.stock_balance import get_last_sle, repost_stock
 from erpnext.stock.stock_ledger import (
 	NegativeStockError,
 	get_allow_negative_stock,
@@ -143,6 +146,18 @@ class TestStockLedger(FrappeTestCase):
 		actual_qty = frappe.db.get_value("Bin", {"item_code": item_code or self.item_code, "warehouse": warehouse},
 			"actual_qty")
 		self.assertEqual(flt(actual_qty), qty)
+
+	def assert_bin_packed_qty(self, qty, item_code=None, warehouse=WAREHOUSE):
+		item_code = item_code or self.item_code
+		packed_qty = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "packed_qty")
+		ledger_packed_qty = frappe.db.sql("""
+			select sum(actual_qty) from `tabStock Ledger Entry`
+			where item_code = %s and warehouse = %s and ifnull(packing_slip, '') != '' and is_cancelled = 'No'
+		""", (item_code, warehouse))[0][0]
+
+		self.assertEqual(flt(ledger_packed_qty), qty)
+		self.assertEqual(flt(packed_qty), qty)
+		self.assertEqual(flt(get_last_sle(item_code, warehouse).total_packed_qty_after_transaction), qty)
 
 	def get_gl_balances(self, voucher):
 		gl_entries = frappe.get_all("GL Entry", filters={
@@ -363,6 +378,53 @@ class TestStockLedger(FrappeTestCase):
 		self.assertEqual(flt(self.get_ledger(ps2, warehouse=PACKED_WAREHOUSE).packed_qty_after_transaction), 4)
 		self.assertEqual(get_unpacked_balance_qty(PACKED_ITEM, PACKED_WAREHOUSE), unpacked_qty)
 
+	def test_bin_packed_qty_follows_ledger(self):
+		make_test_packing_items()
+		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=2, basic_rate=10)
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+
+		ps1 = create_packing_slip(items=[{"item_code": self.item_code, "qty": 3}])
+		ps2 = create_packing_slip(items=[{"item_code": self.item_code, "qty": 4}])
+		self.assert_bin_packed_qty(0, warehouse=SOURCE_WAREHOUSE)
+		self.assert_bin_packed_qty(7, warehouse=PACKED_WAREHOUSE)
+
+		# Loose stock received before the packing replays the packages' entries
+		self.receive(5, 100, self.day2, "10:00:00", warehouse=PACKED_WAREHOUSE)
+		self.assert_bin_qty(12, warehouse=PACKED_WAREHOUSE)
+		self.assert_bin_packed_qty(7, warehouse=PACKED_WAREHOUSE)
+
+		# Moving a package touches only packed stock, at both warehouses
+		ste = make_stock_entry_from_packing_slip(ps2.name, frappe.get_doc({
+			"doctype": "Stock Entry",
+			"company": "_Test Company",
+			"purpose": "Material Transfer",
+			"stock_entry_type": "Material Transfer",
+			"to_warehouse": SOURCE_WAREHOUSE,
+		}))
+		ste.insert()
+		ste.submit()
+		self.assert_bin_packed_qty(4, warehouse=SOURCE_WAREHOUSE)
+		self.assert_bin_packed_qty(3, warehouse=PACKED_WAREHOUSE)
+
+		unpack = make_unpack_packing_slip(ps1.name)
+		unpack.insert()
+		unpack.submit()
+		self.assert_bin_packed_qty(0, warehouse=PACKED_WAREHOUSE)
+
+		unpack.cancel()
+		ste.cancel()
+		self.assert_bin_packed_qty(0, warehouse=SOURCE_WAREHOUSE)
+		self.assert_bin_packed_qty(7, warehouse=PACKED_WAREHOUSE)
+
+		frappe.get_doc("Packing Slip", ps1.name).cancel()
+		self.assert_bin_packed_qty(4, warehouse=PACKED_WAREHOUSE)
+
+		# Reposts recalculate it
+		for only_bin in (True, False):
+			frappe.db.set_value("Bin", {"item_code": self.item_code, "warehouse": PACKED_WAREHOUSE}, "packed_qty", 99)
+			repost_stock(self.item_code, PACKED_WAREHOUSE, only_bin=only_bin)
+			self.assert_bin_packed_qty(4, warehouse=PACKED_WAREHOUSE)
+
 	def test_repack_rates_follow_backdated_change_in_raw_material(self):
 		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
 			for item_code in ("_Test Stock Ledger FG 1", "_Test Stock Ledger FG 2", "_Test Stock Ledger FG 3",
@@ -414,6 +476,9 @@ class TestStockLedger(FrappeTestCase):
 			warehouse=SOURCE_WAREHOUSE).items[0].batch_no
 		batch2 = self.receive(10, 200, self.day1, "10:00:00", item_code=self.batch_item_code,
 			warehouse=SOURCE_WAREHOUSE).items[0].batch_no
+		# Loose stock in other batches where the package goes
+		for qty in (5, 6):
+			self.receive(qty, 100, self.day1, "10:00:00", item_code=self.batch_item_code, warehouse=PACKED_WAREHOUSE)
 
 		ps = create_packing_slip(items=[
 			{"item_code": self.batch_item_code, "qty": 3, "batch_no": batch1},
@@ -426,6 +491,10 @@ class TestStockLedger(FrappeTestCase):
 			self.assertEqual(flt(sle.batch_qty_after_transaction), packed_qty)
 
 		self.assertEqual(get_unpacked_balance_qty(self.batch_item_code, PACKED_WAREHOUSE, batch_no=batch1), 0)
+		self.assert_bin_packed_qty(7, item_code=self.batch_item_code, warehouse=PACKED_WAREHOUSE)
+
+		ps.cancel()
+		self.assert_bin_packed_qty(0, item_code=self.batch_item_code, warehouse=PACKED_WAREHOUSE)
 
 	def test_previous_sle_at_same_timestamp(self):
 		_in1, in2, out = self.make_same_timestamp_entries()

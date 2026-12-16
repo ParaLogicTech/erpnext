@@ -60,8 +60,10 @@ def repost_stock(item_code, warehouse, allow_zero_rate=False,
 			"packed_qty_for_customers": get_packed_qty_for_customers(item_code, warehouse),
 		}
 		if only_bin:
+			last_sle = get_last_sle(item_code, warehouse)
 			qty_dict.update({
-				"actual_qty": get_balance_qty_from_sle(item_code, warehouse),
+				"actual_qty": flt(last_sle.qty_after_transaction),
+				"packed_qty": flt(last_sle.total_packed_qty_after_transaction),
 			})
 
 		update_bin_qty(item_code, warehouse, qty_dict)
@@ -72,13 +74,17 @@ def repost_actual_qty(item_code, warehouse, allow_zero_rate=False, allow_negativ
 		allow_zero_rate=allow_zero_rate, allow_negative_stock=allow_negative_stock)
 
 
-def get_balance_qty_from_sle(item_code, warehouse):
-	balance_qty = frappe.db.sql("""select qty_after_transaction from `tabStock Ledger Entry`
-		where item_code=%s and warehouse=%s and is_cancelled='No'
-		order by posting_date desc, posting_time desc, creation desc
-		limit 1""", (item_code, warehouse))
+def get_last_sle(item_code, warehouse):
+	"""Latest entry, future-dated ones included, as Bin quantities include them"""
+	last_sle = frappe.db.get_value(
+		"Stock Ledger Entry",
+		{"item_code": item_code, "warehouse": warehouse, "is_cancelled": "No"},
+		["qty_after_transaction", "total_packed_qty_after_transaction"],
+		order_by="posting_date desc, posting_time desc, creation desc",
+		as_dict=True,
+	)
 
-	return flt(balance_qty[0][0]) if balance_qty else 0.0
+	return last_sle or frappe._dict()
 
 
 def get_reserved_qty(item_code, warehouse):

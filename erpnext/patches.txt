@@ -463,3 +463,4 @@ erpnext.patches.v15_0.recalculate_bin_reserved_ordered_requested_qty
 erpnext.patches.v15_0.set_can_reassign_for_delivered_order_packing_slips
 erpnext.patches.v15_0.release_reserved_qty_of_delivered_sales_orders
 erpnext.patches.v15_0.set_bin_packed_qty_for_customers
+erpnext.patches.v15_0.set_bin_packed_qty

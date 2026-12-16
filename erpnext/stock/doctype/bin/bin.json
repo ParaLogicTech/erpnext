@@ -11,6 +11,7 @@
   "reserved_qty",
   "packed_qty_for_customers",
   "actual_qty",
+  "packed_qty",
   "ordered_qty",
   "indented_qty",
   "planned_qty",
@@ -186,6 +187,13 @@
    "fieldtype": "Float",
    "label": "Packed for Customers",
    "read_only": 1
+  },
+  {
+   "description": "Stock in packages (Packing Slips). Actual Qty less this is loose stock.",
+   "fieldname": "packed_qty",
+   "fieldtype": "Float",
+   "label": "Packed Qty",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
@@ -193,7 +201,7 @@
  "idx": 1,
  "in_create": 1,
  "links": [],
- "modified": "2026-12-15 04:12:08.438940",
+ "modified": "2026-12-16 03:43:53.934675",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Bin",
