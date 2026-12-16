@@ -113,7 +113,6 @@ class AssetDepreciationsAndBalances:
 	def get_depreciation_map(self):
 		conditions_str = self.get_conditions_str(self.get_conditions())
 		gl_conditions_str = self.get_conditions_str(self.get_gl_conditions())
-		category_field = "asset_category_group" if self.filters.group_by == "Asset Category Group" else "asset_category"
 
 		# Depreciation booked in GL during and before the period, plus the opening accumulated depreciation of
 		# existing assets
@@ -139,7 +138,7 @@ class AssetDepreciationsAndBalances:
 						then gle.debit else 0 end), 0) as depreciation_amount_during_the_period
 				from `tabGL Entry` gle
 				join `tabAsset` a on gle.against_voucher = a.name
-				join `tabAsset Category Account` aca on aca.parent = a.{category_field} and aca.company_name = %(company)s
+				join `tabAsset Category Account` aca on aca.parent = a.asset_category and aca.company_name = %(company)s
 				join `tabCompany` company on company.name = %(company)s
 				where a.docstatus = 1
 					and a.company = %(company)s

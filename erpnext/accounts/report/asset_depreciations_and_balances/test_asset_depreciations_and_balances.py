@@ -46,3 +46,48 @@ class TestAssetDepreciationsAndBalances(FrappeTestCase):
 			"group_by": "Asset Category", "cost_center": "_Test Cost Center - _TC"}))[1]
 		row = next(d for d in rows if d.get("asset_category") == "Computers")
 		self.assertEqual(row.value_of_new_purchase, 100000)
+
+	def test_depreciation_for_each_group_by(self):
+		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
+
+		asset = frappe.get_doc({
+			"doctype": "Asset",
+			"asset_name": "_Test Report Depreciating Asset",
+			"asset_category": "Computers",
+			"item_code": "Macbook Pro",
+			"company": "_Test Company",
+			"purchase_date": "2030-01-01",
+			"available_for_use_date": "2030-01-01",
+			"calculate_depreciation": 1,
+			"is_existing_asset": 1,
+			"gross_purchase_amount": 120000,
+			"purchase_receipt_amount": 120000,
+			"location": "Test Location",
+			"asset_owner": "Company",
+			"finance_books": [{
+				"depreciation_method": "Straight Line",
+				"total_number_of_depreciations": 12,
+				"frequency_of_depreciation": 1,
+				"depreciation_start_date": "2030-01-31",
+				"expected_value_after_useful_life": 0,
+			}],
+		}).insert()
+		asset.submit()
+		make_depreciation_entry(asset.name, "2030-03-31")
+
+		period = {"from_date": "2030-01-01", "to_date": "2030-12-31"}
+		row = self.run_report(**period)[asset.name]
+		self.assertEqual(row.depreciation_amount_during_the_period, 30000)
+		self.assertEqual(row.net_asset_value_as_on_to_date, 90000)
+
+		def get_totals(group_by):
+			rows = execute(frappe._dict({"company": "_Test Company", "group_by": group_by, **period}))[1]
+			return [
+				sum(d.depreciation_amount_during_the_period for d in rows),
+				sum(d.net_asset_value_as_on_to_date for d in rows),
+			]
+
+		# depreciation accounts come from the Asset Category, whatever the report is grouped by
+		asset_totals = get_totals("Asset")
+		self.assertEqual(get_totals("Asset Category"), asset_totals)
+		self.assertEqual(get_totals("Asset Category Group"), asset_totals)
