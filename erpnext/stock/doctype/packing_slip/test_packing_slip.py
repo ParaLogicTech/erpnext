@@ -846,6 +846,22 @@ class TestPackingSlip(FrappeTestCase):
 			dn.cancel()
 			self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
 
+	def test_packed_qty_for_customers_on_internal_customer_change(self):
+		from erpnext.selling.doctype.customer.test_customer import make_customer
+
+		customer = make_customer()
+		packed_qty = get_bin_packed_qty_for_customers(PACKED_WAREHOUSE)
+		create_packing_slip(qty=4, customer=customer.name)
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+
+		customer.is_internal_customer = 1
+		customer.save()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty)
+
+		customer.is_internal_customer = 0
+		customer.save()
+		self.assertEqual(get_bin_packed_qty_for_customers(PACKED_WAREHOUSE), packed_qty + 4)
+
 	def test_pallet_packing_from_sales_order(self):
 		so = make_sales_order(item_code=PACKED_ITEM, qty=10, warehouse=SOURCE_WAREHOUSE)
 		cartons = [create_packing_slip_from_sales_order(so, qty=2) for i in range(3)]

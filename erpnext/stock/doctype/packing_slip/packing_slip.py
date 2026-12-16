@@ -2626,6 +2626,17 @@ def update_bin_packed_qty_for_sales_order(sales_order):
 	update_bin_packed_qty_for_customers(item_warehouses)
 
 
+def update_bin_packed_qty_for_customer(customer):
+	item_warehouses = frappe.db.sql("""
+		select distinct i.item_code, p.warehouse
+		from `tabPacking Slip Item` i
+		inner join `tabPacking Slip` p on p.name = i.parent
+		where p.customer = %s and p.docstatus = 1 and p.status in ('In Stock', 'Rejected')
+	""", customer)
+
+	update_bin_packed_qty_for_customers(item_warehouses)
+
+
 def get_can_reassign(status, is_nested, is_reassigned, has_open_sales_order):
 	if status != "In Stock" or is_nested:
 		return 0

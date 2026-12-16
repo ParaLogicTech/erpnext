@@ -111,6 +111,9 @@ class Customer(TransactionBase):
 		self.validate_duplicate_mobile_no()
 		self.validate_duplicate_email_id()
 
+		if not self.flags.in_insert and self.has_value_changed("is_internal_customer"):
+			self.update_packed_qty_for_customers()
+
 	def check_customer_group_change(self):
 		self.flags.customer_group_changed = False
 		if not self.is_new() and self.customer_group != self.db_get("customer_group"):
@@ -234,6 +237,11 @@ class Customer(TransactionBase):
 			throw=throw,
 			ignore_permissions=self.flags.ignore_permissions,
 		)
+
+	def update_packed_qty_for_customers(self):
+		from erpnext.stock.doctype.packing_slip.packing_slip import update_bin_packed_qty_for_customer
+
+		update_bin_packed_qty_for_customer(self.name)
 
 	def update_primary_contact(self):
 		push_or_pull = None
