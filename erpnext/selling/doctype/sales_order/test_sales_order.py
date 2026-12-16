@@ -1068,6 +1068,23 @@ class TestSalesOrder(FrappeTestCase):
 
 		self.assertEqual(so.total_alt_uom_qty, 60)
 
+	def test_available_qty(self):
+		from erpnext.stock.get_item_details import get_bin_details_and_serial_nos
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+
+		so = make_sales_order(customer=example.customer_y, item_code=example.item_code, qty=5, warehouse=WAREHOUSE,
+			do_not_submit=True)
+		self.assertEqual(so.items[0].available_qty, 45)
+
+		# Once submitted, its own reservation counts for it
+		so.submit()
+		self.assertEqual(get_bin_details_and_serial_nos(example.item_code, WAREHOUSE, customer=example.customer_y,
+			doctype="Sales Order", docname=so.name).available_qty, 45)
+		self.assertEqual(get_bin_details_and_serial_nos(example.item_code, WAREHOUSE, customer=example.customer_y,
+			doctype="Sales Order").available_qty, 40)
+
 
 class TestSalesOrderStatusAndMappers(FrappeTestCase):
 	@classmethod

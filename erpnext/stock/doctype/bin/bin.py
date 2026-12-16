@@ -6,6 +6,16 @@ import frappe.defaults
 from frappe.model.document import Document
 from frappe.utils import flt, nowdate
 
+bin_qty_fields = [
+	"actual_qty",
+	"projected_qty",
+	"reserved_qty",
+	"packed_qty",
+	"packed_qty_for_customers",
+	"reserved_qty_for_production",
+	"reserved_qty_for_sub_contract",
+]
+
 
 class Bin(Document):
 	def before_save(self):
@@ -13,6 +23,13 @@ class Bin(Document):
 			self.stock_uom = frappe.get_cached_value("Item", self.item_code, "stock_uom")
 		self.company = frappe.get_cached_value("Warehouse", self.warehouse, "company")
 		self.set_projected_qty()
+
+	def on_change(self):
+		clear_bin_qty_cache(self.item_code, self.warehouse)
+
+	def clear_cache(self):
+		super().clear_cache()
+		clear_bin_qty_cache(self.item_code, self.warehouse)
 
 	def update_stock(self, args, allow_negative_stock=False, via_landed_cost_voucher=False):
 		if args.get("actual_qty") or args.get("voucher_type") == "Stock Reconciliation":
@@ -164,6 +181,19 @@ def get_finished_goods_reserved_at_wip_warehouse(args, work_order_condition):
 			and wo.status not in ('Stopped', 'Completed')
 			{0}
 	""".format(work_order_condition), args)[0][0])
+
+
+def get_cached_bin_qty(item_code, warehouse):
+	"""Cleared when the Bin changes"""
+	def generator():
+		return frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, bin_qty_fields,
+			as_dict=True)
+
+	return frappe.local_cache("bin_qty", (item_code, warehouse), generator)
+
+
+def clear_bin_qty_cache(item_code, warehouse):
+	frappe.local.cache.get("bin_qty", {}).pop((item_code, warehouse), None)
 
 
 def on_doctype_update():

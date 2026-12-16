@@ -66,6 +66,48 @@ class TestStockProjectedQty(FrappeTestCase):
 		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": WAREHOUSE}, "packed_qty", 2)
 		self.assertIn("packed_qty", get_report_fieldnames())
 
+	def test_availability(self):
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE as EXAMPLE_WAREHOUSE
+		from erpnext.stock.tests.test_stock_availability import make_availability_example
+
+		example = make_availability_example()
+
+		def get_row(**filters):
+			columns, data = execute(frappe._dict({
+				"company": "_Test Company",
+				"item_code": example.item_code,
+				"warehouse": EXAMPLE_WAREHOUSE,
+				**filters,
+			}))
+			self.assertEqual(len(data), 1)
+			return [c["fieldname"] for c in columns], frappe._dict(data[0])
+
+		def get_figures(row):
+			return (row.pickable_qty, row.available_qty, row.packed_qty_for_open_orders, row.own_packed_qty,
+				row.own_reserved_qty)
+
+		# Without a customer or document: Available only
+		fieldnames, row = get_row()
+		self.assertEqual(row.available_qty, 25)
+		self.assertNotIn("pickable_qty", fieldnames)
+
+		_fieldnames, row = get_row(for_customer=example.customer_y)
+		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+
+		_fieldnames, row = get_row(reference_doctype="Sales Order", reference_name=example.order_a.name)
+		self.assertEqual(get_figures(row), (80, 55, 30, 30, 30))
+
+		# A Delivery Note delivering the order's package
+		from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
+
+		dn = make_delivery_note(example.order_a_package.name)
+		dn.insert()
+		_fieldnames, row = get_row(reference_doctype="Delivery Note", reference_name=dn.name)
+		self.assertEqual(get_figures(row), (80, 55, 30, 30, 30))
+
+		self.assertRaises(frappe.ValidationError, get_row, reference_doctype="Material Request",
+			reference_name="MAT-MR-1")
+
 
 def run_report(**filters):
 	return execute(frappe._dict({"company": "_Test Company", "item_code": ITEM, **filters}))[1]

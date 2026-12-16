@@ -70,6 +70,29 @@ frappe.query_reports["Stock Projected Qty"] = {
 			options: "Customer",
 		},
 		{
+			fieldname: "for_customer",
+			label: __("Available for Customer"),
+			fieldtype: "Link",
+			options: "Customer",
+		},
+		{
+			fieldname: "reference_doctype",
+			label: __("Available for Document Type"),
+			fieldtype: "Link",
+			options: "DocType",
+			get_query: () => {
+				return {
+					filters: {name: ["in", ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"]]},
+				};
+			},
+		},
+		{
+			fieldname: "reference_name",
+			label: __("Available for Document"),
+			fieldtype: "Dynamic Link",
+			options: "reference_doctype",
+		},
+		{
 			fieldname: "group_by_1",
 			label: __("Group By Level 1"),
 			fieldtype: "Select",
@@ -90,7 +113,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			link_target: "_blank",
 		};
 
-		if (["actual_qty", "projected_qty", "shortage_qty"].includes(column.fieldname)) {
+		if (["actual_qty", "projected_qty", "available_qty", "pickable_qty", "shortage_qty"].includes(column.fieldname)) {
 			if (flt(value) < 0) {
 				options.css["background-color"] = "pink";
 				options.css["font-weight"] = "bold";
@@ -105,7 +128,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
+		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract", "packed_qty_for_open_orders"].includes(column.fieldname)) {
 			if (flt(value) > 0) {
 				options.css["color"] = "var(--red-500)";
 			} else if (flt(value) < 0) {

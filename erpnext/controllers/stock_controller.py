@@ -762,29 +762,34 @@ def update_item_qty_from_availability(items: str | list):
 	if isinstance(items, str):
 		items = json.loads(items)
 
+	# Rows delivering a package keep their qty, the others share loose stock
 	out = {}
-	actual_qty_map = {}
+	bin_qty_map = {}
+	loose_qty_map = {}
 	for d in items:
 		d = frappe._dict(d)
-		if d.item_code and d.warehouse:
-			if (d.item_code, d.warehouse) not in actual_qty_map:
-				actual_qty = frappe.db.sql("""select actual_qty from `tabBin`
-					where item_code = %s and warehouse = %s""", (d.item_code, d.warehouse))
-				actual_qty = (actual_qty and flt(actual_qty[0][0])) or 0
-				actual_qty_map[d.item_code, d.warehouse] = actual_qty
-				out.setdefault(d.name, frappe._dict()).actual_qty = actual_qty
-			else:
-				out.setdefault(d.name, frappe._dict()).actual_qty = actual_qty_map[d.item_code, d.warehouse]
+		if not d.item_code or not d.warehouse:
+			continue
 
-	for d in items:
-		d = frappe._dict(d)
-		if d.item_code and d.warehouse:
-			remaining_qty = actual_qty_map[d.item_code, d.warehouse]
-			if flt(d.stock_qty) > remaining_qty:
-				out[d.name].qty = flt(remaining_qty / (flt(d.conversion_factor) or 1),
-					get_field_precision(frappe.get_meta("Delivery Note Item").get_field("qty")))
-				actual_qty_map[d.item_code, d.warehouse] = 0
-			else:
-				actual_qty_map[d.item_code, d.warehouse] -= flt(d.stock_qty)
+		key = (d.item_code, d.warehouse)
+		if key not in bin_qty_map:
+			bin_qty = frappe.db.get_value("Bin", {"item_code": d.item_code, "warehouse": d.warehouse},
+				["actual_qty", "packed_qty"], as_dict=True) or frappe._dict()
+			bin_qty_map[key] = bin_qty
+			loose_qty_map[key] = max(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty), 0)
+
+		row = out.setdefault(d.name, frappe._dict())
+		row.actual_qty = flt(bin_qty_map[key].actual_qty)
+
+		if d.packing_slip:
+			continue
+
+		remaining_qty = loose_qty_map[key]
+		if flt(d.stock_qty) > remaining_qty:
+			row.qty = flt(remaining_qty / (flt(d.conversion_factor) or 1),
+				get_field_precision(frappe.get_meta("Delivery Note Item").get_field("qty")))
+			loose_qty_map[key] = 0
+		else:
+			loose_qty_map[key] -= flt(d.stock_qty)
 
 	return out

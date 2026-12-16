@@ -13,9 +13,11 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 
 		erpnext.utils.setup_projected_qty_formatter(this.frm.doc.doctype + " Item", "actual_qty");
 		erpnext.utils.setup_projected_qty_formatter(this.frm.doc.doctype + " Item", "projected_qty");
+		erpnext.utils.setup_available_qty_formatter(this.frm.doc.doctype + " Item", "available_qty");
 
 		erpnext.utils.setup_projected_qty_formatter("Bundled Item", "actual_qty");
 		erpnext.utils.setup_projected_qty_formatter("Bundled Item", "projected_qty");
+		erpnext.utils.setup_available_qty_formatter("Bundled Item", "available_qty");
 
 		erpnext.utils.setup_last_billed_rate_formatter(this.frm.doc.doctype + " Item", "last_billed_rate");
 	}
@@ -438,8 +440,10 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 					stock_qty: flt(item.stock_qty),
 					serial_no: item.serial_no || "",
 					sales_order: item.sales_order,
-					customer: this.frm.doc.customer,
+					packing_slip: item.packing_slip,
+					customer: this.frm.doc.quotation_to === "Customer" ? this.frm.doc.party_name : this.frm.doc.customer,
 					doctype: this.frm.doctype,
+					docname: this.frm.doc.name,
 				},
 			});
 		}

@@ -1,0 +1,156 @@
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from erpnext.selling.doctype.customer.test_customer import make_customer
+from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+	PACKAGE_TYPE,
+	PACKING_MATERIAL,
+	SOURCE_WAREHOUSE,
+	create_packing_slip,
+	get_internal_customer,
+	make_test_packing_items,
+)
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.stock_availability import get_availability_context, get_stock_availability
+
+WAREHOUSE = "_Test Warehouse 1 - _TC"
+
+
+class TestStockAvailability(FrappeTestCase):
+	def setUp(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
+		for key, value in make_availability_example().items():
+			setattr(self, key, value)
+
+	def assert_availability(self, pickable_qty, available_qty, **context):
+		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True, **context)
+		self.assertEqual((availability.pickable_qty, availability.available_qty), (pickable_qty, available_qty))
+
+	def test_availability(self):
+		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True)
+		self.assertEqual(availability.actual_qty, 100)
+		self.assertEqual(availability.packed_qty, 60)
+		self.assertEqual(availability.reserved_qty, 55)
+		self.assertEqual(availability.packed_qty_for_customers, 20)
+		self.assertEqual(availability.packed_qty_for_open_orders, 30)
+
+		# Anyone else
+		self.assert_availability(50, 25)
+		self.assert_availability(50, 25, customer=self.customer_w)
+
+		# Customer Y
+		self.assert_availability(70, 45, customer=self.customer_y)
+
+		# Order A
+		self.assert_availability(80, 55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
+
+		# Order B, nothing packed
+		self.assert_availability(50, 50, sales_orders=[self.order_b.name])
+
+	def test_packages_on_rows(self):
+		# Delivering Y's package
+		self.assert_availability(70, 25, customer=self.customer_w, packing_slips=[self.customer_y_package.name])
+
+		# Packages already pickable aren't added again
+		self.assert_availability(70, 45, customer=self.customer_y, packing_slips=[
+			self.internal_package.name,
+			self.customer_y_package.name,
+		])
+
+	def test_closed_order(self):
+		self.order_a.reload()
+		self.order_a.update_status("Closed")
+
+		# A closed order's packages are its customer's
+		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True)
+		self.assertEqual(availability.reserved_qty, 25)
+		self.assertEqual(availability.packed_qty_for_customers, 50)
+		self.assertEqual(availability.packed_qty_for_open_orders, 0)
+
+		self.assert_availability(50, 25, customer=self.customer_w)
+		self.assert_availability(80, 55, customer=self.order_a.customer)
+		self.assert_availability(80, 55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
+
+	def test_reserved_for_production(self):
+		self.assert_availability(50, 25, customer=self.customer_w)
+
+		# Bin quantities are cached for the request until the Bin changes
+		frappe.get_doc("Bin", {"item_code": self.item_code, "warehouse": WAREHOUSE}).db_set({
+			"reserved_qty_for_production": 5,
+			"reserved_qty_for_sub_contract": 3,
+		})
+		self.assert_availability(50, 17, customer=self.customer_w)
+
+	def test_availability_context(self):
+		self.assertEqual(get_availability_context({
+			"doctype": "Quotation",
+			"customer": self.customer_y,
+			"name": "QTN-1",
+		}), {"customer": self.customer_y, "sales_orders": [], "packing_slips": []})
+
+		self.assertEqual(get_availability_context({
+			"doctype": "Sales Order",
+			"customer": self.customer_y,
+			"name": self.order_a.name,
+		}), {"customer": self.customer_y, "sales_orders": [self.order_a.name], "packing_slips": []})
+
+		self.assertEqual(get_availability_context({
+			"doctype": "Delivery Note",
+			"customer": self.customer_y,
+			"name": "DN-1",
+			"sales_order": self.order_a.name,
+			"packing_slip": self.order_a_package.name,
+		}), {
+			"customer": self.customer_y,
+			"sales_orders": [self.order_a.name],
+			"packing_slips": [self.order_a_package.name],
+		})
+
+		# Material Requests have a customer (customer-provided items) but no claim on stock
+		context = get_availability_context({"doctype": "Material Request", "customer": self.customer_y})
+		self.assertEqual(context, {})
+		self.assertEqual(get_stock_availability(self.item_code, WAREHOUSE, **context).available_qty, 25)
+
+	def test_no_bin(self):
+		availability = get_stock_availability(self.item_code, SOURCE_WAREHOUSE, customer=self.customer_y,
+			include_pickable=True)
+		self.assertEqual((availability.actual_qty, availability.available_qty, availability.pickable_qty), (0, 0, 0))
+
+
+def make_availability_example():
+	"""100 in stock: 30 packed for open order A, 20 packed for customer Y with no order,
+	10 in internal packages, 40 loose of which open order B needs 25"""
+	make_test_packing_items()
+	make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=100, basic_rate=10)
+
+	# A new item, so earlier runs don't count
+	example = frappe._dict()
+	example.item_code = make_item(f"_Test Availability Item {frappe.generate_hash(length=8)}", {
+		"is_stock_item": 1,
+		"stock_uom": "Nos",
+	}).name
+	make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=100, basic_rate=100)
+
+	def pack(qty, customer=None, sales_order=None):
+		row = {"item_code": example.item_code, "qty": qty, "source_warehouse": WAREHOUSE}
+		if sales_order:
+			row.update({"sales_order": sales_order.name, "sales_order_item": sales_order.items[0].name})
+			customer = sales_order.customer
+
+		return create_packing_slip(items=[row], customer=customer, target_warehouse=WAREHOUSE,
+			package_type=PACKAGE_TYPE)
+
+	example.order_a = make_sales_order(item_code=example.item_code, qty=30, warehouse=WAREHOUSE)
+	example.order_a_package = pack(30, sales_order=example.order_a)
+
+	example.customer_y = make_customer().name
+	example.customer_y_package = pack(20, customer=example.customer_y)
+
+	example.internal_package = pack(10, customer=get_internal_customer())
+
+	example.order_b = make_sales_order(item_code=example.item_code, qty=25, warehouse=WAREHOUSE)
+
+	example.customer_w = make_customer().name
+	return example

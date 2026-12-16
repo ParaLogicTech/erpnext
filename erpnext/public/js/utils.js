@@ -786,7 +786,14 @@ $.extend(erpnext.utils, {
 		}
 	},
 
-	set_projected_qty_link_formatter(df, item_code_field = null, qty_field = null) {
+	setup_available_qty_formatter(doctype, fieldname) {
+		let df = frappe.meta.get_docfield(doctype, fieldname);
+		if (df) {
+			erpnext.utils.set_projected_qty_link_formatter(df, null, null, true);
+		}
+	},
+
+	set_projected_qty_link_formatter(df, item_code_field = null, qty_field = null, with_document = false) {
 		item_code_field = item_code_field || "item_code";
 		qty_field = qty_field || "stock_qty";
 
@@ -798,7 +805,15 @@ $.extend(erpnext.utils, {
 			let qty = flt(doc?.[qty_field]);
 
 			if (item_code) {
-				options.link_href = `/app/query-report/Stock Projected Qty?item_code=${encodeURIComponent(item_code)}`;
+				let filters = {item_code: item_code};
+				if (with_document) {
+					Object.assign(filters, erpnext.utils.get_availability_report_filters(doc));
+				}
+
+				let query_string = Object.entries(filters)
+					.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+					.join("&");
+				options.link_href = `/app/query-report/Stock Projected Qty?${query_string}`;
 				options.link_target = "_blank";
 
 				let is_stock_item = frappe.meta.has_field(df.parent, "is_stock_item") ? cint(doc.is_stock_item) : true;
@@ -808,6 +823,29 @@ $.extend(erpnext.utils, {
 			}
 			return frappe.format(value, df, options, doc, true);
 		};
+	},
+
+	get_availability_report_filters(row) {
+		let filters = {};
+		if (row.warehouse) {
+			filters.warehouse = row.warehouse;
+		}
+
+		let parent_doc = erpnext.utils.get_parent_doc(row);
+		if (!parent_doc) {
+			return filters;
+		}
+
+		if (!parent_doc.__islocal) {
+			filters.reference_doctype = parent_doc.doctype;
+			filters.reference_name = parent_doc.name;
+		} else {
+			let customer = parent_doc.quotation_to === "Customer" ? parent_doc.party_name : parent_doc.customer;
+			if (customer) {
+				filters.for_customer = customer;
+			}
+		}
+		return filters;
 	},
 
 	setup_last_billed_rate_formatter(doctype, fieldname) {

@@ -68,7 +68,7 @@ class TransactionController(StockController):
 			"pallet_type", "qty_per_carton", "carton_per_pallet",
 			"tare_weight_per_carton", "tare_weight_per_pallet",
 
-			"actual_qty", "actual_batch_qty", "projected_qty", "reserved_qty",
+			"actual_qty", "actual_batch_qty", "projected_qty", "reserved_qty", "available_qty",
 			"in_transit_qty", "avg_monthly_sales", "last_billed_rate",
 		]
 

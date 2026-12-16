@@ -61,8 +61,6 @@ class DeliveryNote(SellingController):
 		self.set_status()
 		self.set_title()
 
-		self.update_current_stock()
-
 	def before_submit(self):
 		super().before_submit()
 		self.remove_partial_packing_slip_for_return()
@@ -589,19 +587,6 @@ class DeliveryNote(SellingController):
 	def validate_warehouse(self):
 		self.validate_warehouse_mandatory()
 		super().validate_warehouse()
-
-	def update_current_stock(self):
-		if self.get("_action") and self._action != "update_after_submit":
-			for d in self.get("items"):
-				d.actual_qty = frappe.db.get_value("Bin", {"item_code": d.item_code,
-					"warehouse": d.warehouse}, "actual_qty")
-
-			for d in self.get("bundled_items"):
-				bin_qty = frappe.db.get_value("Bin", {"item_code": d.item_code,
-					"warehouse": d.warehouse}, ["actual_qty", "projected_qty"], as_dict=True)
-				if bin_qty:
-					d.actual_qty = flt(bin_qty.actual_qty)
-					d.projected_qty = flt(bin_qty.projected_qty)
 
 	def check_credit_limit(self):
 		from erpnext.selling.doctype.customer.customer import check_credit_limit
