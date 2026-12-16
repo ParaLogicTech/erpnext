@@ -10,11 +10,31 @@ from erpnext.permissions import check_gl_report_permission, get_report_match_con
 
 
 def execute(filters=None):
-	check_gl_report_permission()
+	ReportClass = AssetDepreciationsAndBalances
 
-	filters.day_before_from_date = add_days(filters.from_date, -1)
-	columns, data = get_columns(filters), get_data(filters)
-	return columns, data
+	hooks = frappe.get_hooks("override_asset_depreciations_and_balances")
+	if hooks:
+		ReportClass = frappe.get_attr(hooks[-1])
+
+	return ReportClass(filters).run()
+
+
+class AssetDepreciationsAndBalances:
+	def __init__(self, filters=None):
+		self.filters = frappe._dict(filters or {})
+
+	def run(self):
+		check_gl_report_permission()
+
+		self.filters.day_before_from_date = add_days(self.filters.from_date, -1)
+		columns, data = self.get_columns(), self.get_data()
+		return columns, data
+
+	def get_columns(self):
+		return get_columns(self.filters)
+
+	def get_data(self):
+		return get_data(self.filters)
 
 
 def get_data(filters):
