@@ -397,6 +397,45 @@ class TestPickList(FrappeTestCase):
 		})
 		self.assertRaisesRegex(frappe.ValidationError, "is more than the", pick_list.insert)
 
+	def test_packed_stock_is_not_picked(self):
+		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
+			PACKING_MATERIAL,
+			create_packing_slip,
+			make_test_packing_items,
+		)
+
+		make_test_packing_items()
+		item_code = make_item("_Test Pick List Packed Item", {"is_stock_item": 1}).name
+		batch_item_code = make_item("_Test Pick List Packed Batch Item", {
+			"is_stock_item": 1,
+			"has_batch_no": 1,
+			"create_new_batch": 1,
+		}).name
+
+		make_stock_entry(item_code=PACKING_MATERIAL, target=WAREHOUSE, qty=1, basic_rate=10)
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=10, basic_rate=100)
+		batch_no = make_stock_entry(item_code=batch_item_code, target=WAREHOUSE, qty=5, basic_rate=100).items[0].batch_no
+		create_packing_slip(items=[
+			{"item_code": item_code, "qty": 6},
+			{"item_code": batch_item_code, "qty": 3, "batch_no": batch_no},
+		], target_warehouse=WAREHOUSE_1)
+
+		pick_list = make_pick_list([{"item_code": item_code, "qty": 10}])
+		self.assertEqual([(d.warehouse, d.qty) for d in pick_list.locations], [(WAREHOUSE, 4), (None, 6)])
+
+		for row in (
+			{"item_code": item_code, "picked_qty": 1, "warehouse": WAREHOUSE_1},
+			{"item_code": batch_item_code, "picked_qty": 1, "warehouse": WAREHOUSE_1, "batch_no": batch_no},
+		):
+			pick_list = make_pick_list([{"item_code": row["item_code"], "qty": 1}], pick_manually=1)
+			pick_list.locations[0].update(row)
+			self.assertRaisesRegex(frappe.ValidationError, "is more than the", pick_list.insert)
+
+		# loose stock is still picked
+		pick_list = make_pick_list([{"item_code": batch_item_code, "qty": 2}], pick_manually=1)
+		pick_list.locations[0].update({"picked_qty": 2, "warehouse": WAREHOUSE, "batch_no": batch_no})
+		pick_list.insert()
+
 	def test_get_items_keeps_manual_picks(self):
 		make_stock_entry(item_code=PICK_ITEM, target="_Test Warehouse 1 - _TC", qty=1, basic_rate=100)
 		orders = [frappe.get_doc({

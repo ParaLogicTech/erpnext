@@ -105,8 +105,6 @@ class PickList(Document):
 		return frappe.get_cached_value("Warehouse", self.parent_warehouse, "stock_type") == "Rejected"
 
 	def validate_picked_stock(self):
-		from erpnext.stock.doctype.batch.batch import get_batch_qty
-
 		picked_stock_qty = {}
 		for row in self.get("locations"):
 			if not row.stock_picked_qty:
@@ -120,9 +118,11 @@ class PickList(Document):
 
 		for (item_code, warehouse, batch_no), stock_qty in picked_stock_qty.items():
 			if batch_no:
-				available_qty = flt(get_batch_qty(batch_no, warehouse))
+				available_qty = get_unpacked_batch_qty(batch_no, warehouse)
 			else:
-				available_qty = flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "actual_qty"))
+				bin_qty = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse},
+					["actual_qty", "packed_qty"], as_dict=True)
+				available_qty = flt(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty), 6) if bin_qty else 0
 
 			if stock_qty > available_qty:
 				frappe.throw(_("Picked qty {0} of {1} is more than the {2} available in {3}").format(
@@ -474,12 +474,30 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses):
 		"actual_qty": [">", 0],
 	}
 
-	item_locations = frappe.get_all("Bin",
-		fields=["warehouse", "actual_qty as qty"],
+	bins = frappe.get_all("Bin",
+		fields=["warehouse", "actual_qty", "packed_qty"],
 		filters=filters,
 		order_by="creation")
 
+	# packed stock is delivered with its package, not picked
+	item_locations = []
+	for d in bins:
+		loose_qty = flt(d.actual_qty - d.packed_qty, 6)
+		if loose_qty > 0:
+			item_locations.append(frappe._dict({"warehouse": d.warehouse, "qty": loose_qty}))
+
 	return item_locations
+
+
+def get_unpacked_batch_qty(batch_no, warehouse):
+	"""Stock outside packages, future-dated entries included like get_available_batches"""
+	qty = frappe.db.sql("""
+		select sum(actual_qty)
+		from `tabStock Ledger Entry`
+		where batch_no = %s and warehouse = %s and ifnull(packing_slip, '') = ''
+	""", (batch_no, warehouse))
+
+	return flt(qty[0][0]) if qty else 0
 
 
 @frappe.whitelist()
