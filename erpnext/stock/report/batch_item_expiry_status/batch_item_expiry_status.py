@@ -86,7 +86,7 @@ def get_item_warehouse_batch_map(filters, float_precision):
 		exp_date = frappe.utils.data.getdate(expiry_date_unicode)
 		qty_dict.expires_on = exp_date
 
-		expires_in_days = (exp_date - frappe.utils.datetime.date.today()).days
+		expires_in_days = (exp_date - getdate()).days
 
 		if expires_in_days > 0:
 			qty_dict.expiry_status = expires_in_days

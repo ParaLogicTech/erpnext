@@ -30,6 +30,43 @@ class TrainingEvent(Document):
 				self.precision("training_hours"),
 			)
 
+	def set_status(self, update=False, update_modified=True):
+		result_employees = frappe.db.sql_list("""
+			select tre.employee
+			from `tabTraining Result Employee` tre
+			inner join `tabTraining Result` tr on tr.name = tre.parent
+			where tr.docstatus = 1 and tr.training_event = %s
+		""", self.name)
+
+		feedback_employees = frappe.get_all("Training Feedback", filters={
+			"training_event": self.name,
+			"docstatus": 1,
+		}, pluck="employee")
+
+		for d in self.employees:
+			if d.employee in feedback_employees:
+				d.status = "Feedback Submitted"
+			elif d.employee in result_employees:
+				d.status = "Completed"
+			elif d.status in ("Completed", "Feedback Submitted"):
+				d.status = "Open"
+
+			if update:
+				d.db_set("status", d.status, update_modified=update_modified)
+
+		# Cancelled is set by the user
+		if self.event_status != "Cancelled":
+			attendee_statuses = [d.status for d in self.employees]
+			if "Feedback Submitted" in attendee_statuses:
+				self.event_status = "Feedback Submitted"
+			elif "Completed" in attendee_statuses:
+				self.event_status = "Completed"
+			else:
+				self.event_status = "Scheduled"
+
+			if update:
+				self.db_set("event_status", self.event_status, update_modified=update_modified)
+
 
 @frappe.whitelist()
 def make_training_result(source_name: str, target_doc: str | Document | None = None):
