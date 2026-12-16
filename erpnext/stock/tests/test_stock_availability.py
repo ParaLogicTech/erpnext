@@ -43,15 +43,19 @@ class TestStockAvailability(FrappeTestCase):
 		# Customer Y
 		self.assert_availability(70, 45, customer=self.customer_y)
 
-		# Order A
+		# Order A: its reservation is all packed, so its own share is its package
 		self.assert_availability(80, 55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
+		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_a.name])
+		self.assertEqual((availability.own_reserved_qty, availability.own_packed_qty), (0, 30))
 
 		# Order B, nothing packed
 		self.assert_availability(50, 50, sales_orders=[self.order_b.name])
+		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name])
+		self.assertEqual((availability.own_reserved_qty, availability.own_packed_qty), (25, 0))
 
 	def test_packages_on_rows(self):
 		# Delivering Y's package
-		self.assert_availability(70, 25, customer=self.customer_w, packing_slips=[self.customer_y_package.name])
+		self.assert_availability(70, 45, customer=self.customer_w, packing_slips=[self.customer_y_package.name])
 
 		# Packages already pickable aren't added again
 		self.assert_availability(70, 45, customer=self.customer_y, packing_slips=[

@@ -95,7 +95,7 @@ class TestStockProjectedQty(FrappeTestCase):
 		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
 
 		_fieldnames, row = get_row(reference_doctype="Sales Order", reference_name=example.order_a.name)
-		self.assertEqual(get_figures(row), (80, 55, 30, 30, 30))
+		self.assertEqual(get_figures(row), (80, 55, 30, 30, 0))
 
 		# A Delivery Note delivering the order's package
 		from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
@@ -103,7 +103,7 @@ class TestStockProjectedQty(FrappeTestCase):
 		dn = make_delivery_note(example.order_a_package.name)
 		dn.insert()
 		_fieldnames, row = get_row(reference_doctype="Delivery Note", reference_name=dn.name)
-		self.assertEqual(get_figures(row), (80, 55, 30, 30, 30))
+		self.assertEqual(get_figures(row), (80, 55, 30, 30, 0))
 
 		# A Quotation's customer is its party
 		from erpnext.selling.doctype.quotation.test_quotation import make_quotation

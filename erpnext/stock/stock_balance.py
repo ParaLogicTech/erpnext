@@ -185,9 +185,8 @@ def update_bin_in_transit_qty(item_warehouses):
 		update_bin_qty(item_code, warehouse, {"in_transit_qty": get_in_transit_qty(item_code, warehouse)})
 
 
-def get_packed_qty_for_customers(item_code, warehouse, customer=None):
+def get_packed_qty_for_customers(item_code, warehouse):
 	"""Packages for external customers with no open order. Open orders' rows count in reserved qty instead."""
-	customer_condition = "and p.customer = %(customer)s" if customer else ""
 	packed_qty = frappe.db.sql("""
 		select sum(i.stock_qty)
 		from `tabPacking Slip Item` i
@@ -198,12 +197,7 @@ def get_packed_qty_for_customers(item_code, warehouse, customer=None):
 			and p.docstatus = 1 and p.status in ('In Stock', 'Rejected')
 			and c.is_internal_customer = 0
 			and (so.name is null or so.docstatus != 1 or so.delivery_status != 'To Deliver')
-			{customer_condition}
-	""".format(customer_condition=customer_condition), {
-		"item_code": item_code,
-		"warehouse": warehouse,
-		"customer": customer,
-	})
+	""", {"item_code": item_code, "warehouse": warehouse})
 
 	return flt(packed_qty[0][0]) if packed_qty else 0
 
