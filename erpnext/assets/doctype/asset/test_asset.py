@@ -890,6 +890,21 @@ class TestAssetDepreciationAndDisposal(FrappeTestCase):
 		self.assertEqual(len(asset.schedules), 12)
 		self.assertEqual(asset.schedules[0].depreciation_amount, 8333.33)
 
+	def test_manual_schedule_depreciation(self):
+		asset = self.make_depreciating_asset(depreciation_method="Manual", expected_value_after_useful_life=20000)
+		asset.set("schedules", [])
+		asset.append("schedules", {"schedule_date": "2030-01-31", "depreciation_amount": 70000, "finance_book_id": 1})
+		asset.append("schedules", {"schedule_date": "2030-06-30", "depreciation_amount": 30000, "finance_book_id": 1})
+		# a value copied from an amended or imported asset is replaced
+		asset.finance_books[0].value_after_depreciation = 5000
+		asset.save()
+		asset.submit()
+
+		make_depreciation_entry(asset.name, "2030-01-31")
+		asset.load_from_db()
+		self.assertEqual(asset.finance_books[0].value_after_depreciation, 50000)
+		self.assertEqual(asset.status, "Partially Depreciated")
+
 	def test_existing_asset_opening_depreciation(self):
 		asset = self.make_depreciating_asset()
 		asset.opening_accumulated_depreciation = 130000
