@@ -194,6 +194,10 @@ patching it. The main ones:
   `update_stock_entry_from_work_order`.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
   `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
+- **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales
+  orders, packing slips) for Stock Projected Qty to add back what is the document's own; `SellingController` has
+  one. Add the doctype to `erpnext.utils.stock_availability_doctypes` (JS) to offer it in the report's document
+  filter.
 
 Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
 

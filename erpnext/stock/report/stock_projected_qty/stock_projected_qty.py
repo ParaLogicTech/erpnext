@@ -9,10 +9,9 @@ from frappe.utils import cint, flt
 
 from erpnext.stock.report.stock_balance.stock_balance import get_items_for_stock_report
 from erpnext.stock.stock_availability import (
-	availability_context_doctypes,
 	get_context_qty_map,
-	get_document_availability_context,
 	set_availability,
+	supports_stock_availability_context,
 )
 from erpnext.stock.utils import update_included_uom_in_dict_report
 
@@ -158,14 +157,15 @@ def get_grouped_data(columns, data, filters, item_map):
 
 
 def get_availability_context(filters):
+	# A document without one is shown like no document, also before it's saved with only its customer
+	if filters.reference_doctype and not supports_stock_availability_context(filters.reference_doctype):
+		return frappe._dict()
+
 	context = frappe._dict()
 	if filters.reference_doctype and filters.reference_name:
-		if filters.reference_doctype not in availability_context_doctypes:
-			frappe.throw(_("Stock availability can't be shown for a {0}").format(_(filters.reference_doctype)))
-
 		doc = frappe.get_doc(filters.reference_doctype, filters.reference_name)
 		doc.check_permission("read")
-		context = get_document_availability_context(doc)
+		context = doc.get_stock_availability_context()
 
 	if filters.for_customer:
 		context.customer = filters.for_customer

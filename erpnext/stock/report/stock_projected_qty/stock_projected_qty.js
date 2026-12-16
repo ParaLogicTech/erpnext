@@ -66,7 +66,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			options: "DocType",
 			get_query: () => {
 				return {
-					filters: {name: ["in", erpnext.utils.availability_context_doctypes]},
+					filters: {name: ["in", erpnext.utils.stock_availability_doctypes]},
 				};
 			},
 		},

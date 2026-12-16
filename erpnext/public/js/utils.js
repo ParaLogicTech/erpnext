@@ -815,7 +815,9 @@ $.extend(erpnext.utils, {
 		};
 	},
 
-	availability_context_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"],
+	// Offered by Stock Projected Qty's document filter: their controllers define get_stock_availability_context.
+	// Other apps add theirs from their own scripts.
+	stock_availability_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"],
 
 	get_availability_report_filters(row) {
 		let filters = {};
@@ -823,12 +825,9 @@ $.extend(erpnext.utils, {
 		if (!parent_doc) {
 			return filters;
 		}
-		if (!erpnext.utils.availability_context_doctypes.includes(parent_doc.doctype)) {
-			return filters;
-		}
 
+		filters.reference_doctype = parent_doc.doctype;
 		if (!parent_doc.__islocal) {
-			filters.reference_doctype = parent_doc.doctype;
 			filters.reference_name = parent_doc.name;
 		} else {
 			let customer = parent_doc.quotation_to === "Customer" ? parent_doc.party_name : parent_doc.customer;

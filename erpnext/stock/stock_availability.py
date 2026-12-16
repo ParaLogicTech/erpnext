@@ -1,10 +1,9 @@
 import frappe
+from frappe.model.document import get_controller
 from frappe.utils import flt
 
 from erpnext.stock.doctype.bin.bin import bin_qty_fields, get_cached_bin_qty
 from erpnext.stock.stock_balance import get_packed_qty_for_customers, get_reserved_qty
-
-availability_context_doctypes = ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"]
 
 package_qty_fields = ["packed_qty_for_open_orders", "own_packed_qty"]
 
@@ -178,7 +177,9 @@ def get_package_qty_map(item_codes=None, warehouses=None, customer=None, sales_o
 
 
 def get_availability_context(item_args):
-	if item_args.get("doctype") not in availability_context_doctypes:
+	if not item_args.get("doctype"):
+		return frappe._dict()
+	if not supports_stock_availability_context(item_args.get("doctype")):
 		return frappe._dict()
 
 	sales_order = item_args.get("name") if item_args.get("doctype") == "Sales Order" else item_args.get("sales_order")
@@ -189,22 +190,5 @@ def get_availability_context(item_args):
 	})
 
 
-def get_document_availability_context(doc):
-	if doc.doctype not in availability_context_doctypes:
-		return frappe._dict()
-
-	if doc.doctype == "Quotation":
-		customer = doc.party_name if doc.quotation_to == "Customer" else None
-	else:
-		customer = doc.customer
-
-	if doc.doctype == "Sales Order":
-		sales_orders = [doc.name]
-	else:
-		sales_orders = list({d.sales_order for d in doc.items if d.get("sales_order")})
-
-	return frappe._dict({
-		"customer": customer,
-		"sales_orders": sales_orders,
-		"packing_slips": list({d.packing_slip for d in doc.items if d.get("packing_slip")}),
-	})
+def supports_stock_availability_context(doctype):
+	return hasattr(get_controller(doctype), "get_stock_availability_context")

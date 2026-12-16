@@ -105,8 +105,22 @@ class TestStockProjectedQty(FrappeTestCase):
 		_fieldnames, row = get_row(reference_doctype="Delivery Note", reference_name=dn.name)
 		self.assertEqual(get_figures(row), (80, 55, 30, 30, 30))
 
-		self.assertRaises(frappe.ValidationError, get_row, reference_doctype="Material Request",
-			reference_name="MAT-MR-1")
+		# A Quotation's customer is its party
+		from erpnext.selling.doctype.quotation.test_quotation import make_quotation
+
+		quotation = make_quotation(party_name=example.customer_y, item_code=example.item_code,
+			warehouse=EXAMPLE_WAREHOUSE, do_not_submit=True)
+		_fieldnames, row = get_row(reference_doctype="Quotation", reference_name=quotation.name)
+		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+
+		# Before it's saved, a document gives only its customer
+		_fieldnames, row = get_row(reference_doctype="Quotation", for_customer=example.customer_y)
+		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+
+		# A document with no availability context is shown like no document
+		fieldnames, row = get_row(reference_doctype="Material Request", for_customer=example.customer_y)
+		self.assertEqual(row.available_qty, 25)
+		self.assertNotIn("pickable_qty", fieldnames)
 
 
 def run_report(**filters):

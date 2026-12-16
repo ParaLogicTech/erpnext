@@ -1753,31 +1753,31 @@ def get_source_stock_qty_for_form(item_args: str | dict):
 	return get_source_stock_qty(frappe.parse_json(item_args))
 
 
-def get_source_stock_qty(args):
+def get_source_stock_qty(item_args):
 	"""Unpacked stock for the items packed, all stock for packaging materials"""
-	warehouse = args.get("source_warehouse")
+	warehouse = item_args.get("source_warehouse")
 
-	if args.get("child_doctype") == "Packing Slip Packaging Material":
+	if item_args.get("child_doctype") == "Packing Slip Packaging Material":
 		out = frappe._dict({"actual_qty": 0, "actual_batch_qty": 0})
 		if not warehouse:
 			return out
 
-		out.actual_qty = flt((get_cached_bin_qty(args.item_code, warehouse) or {}).get("actual_qty"))
-		if args.get("batch_no"):
-			out.actual_batch_qty = get_batch_qty(args.batch_no, warehouse, args.item_code)
+		out.actual_qty = flt((get_cached_bin_qty(item_args.item_code, warehouse) or {}).get("actual_qty"))
+		if item_args.get("batch_no"):
+			out.actual_batch_qty = get_batch_qty(item_args.batch_no, warehouse, item_args.item_code)
 		return out
 
-	if args.get("child_doctype") != "Packing Slip Item":
+	if item_args.get("child_doctype") != "Packing Slip Item":
 		return frappe._dict()
 
 	# Unpacking rows and rows taken from another package take no unpacked stock
-	if not warehouse or cint(args.get("is_unpack")) or args.get("source_packing_slip"):
+	if not warehouse or cint(item_args.get("is_unpack")) or item_args.get("source_packing_slip"):
 		return frappe._dict({"unpacked_qty": 0})
 
-	if args.get("batch_no"):
-		unpacked_qty = get_unpacked_balance_qty(args.item_code, warehouse, batch_no=args.batch_no)
+	if item_args.get("batch_no"):
+		unpacked_qty = get_unpacked_balance_qty(item_args.item_code, warehouse, batch_no=item_args.batch_no)
 	else:
-		bin_qty = get_cached_bin_qty(args.item_code, warehouse) or frappe._dict()
+		bin_qty = get_cached_bin_qty(item_args.item_code, warehouse) or frappe._dict()
 		unpacked_qty = flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty)
 
 	return frappe._dict({"unpacked_qty": unpacked_qty})
