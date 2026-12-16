@@ -82,7 +82,7 @@ frappe.query_reports["Summarized Profit and Loss"] = {
 		},
 		{
 			fieldname: "period_closing_entry",
-			label: __("Period Closing Entry"),
+			label: __("Include Period Closing Entry"),
 			fieldtype: "Check",
 			default: 1,
 		},
