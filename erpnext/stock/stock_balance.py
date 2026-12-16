@@ -57,6 +57,7 @@ def repost_stock(item_code, warehouse, allow_zero_rate=False,
 			"ordered_qty": get_ordered_qty(item_code, warehouse),
 			"planned_qty": get_planned_qty(item_code, warehouse),
 			"in_transit_qty": get_in_transit_qty(item_code, warehouse),
+			"packed_qty_for_customers": get_packed_qty_for_customers(item_code, warehouse),
 		}
 		if only_bin:
 			qty_dict.update({
@@ -173,6 +174,30 @@ def update_bin_in_transit_qty(item_warehouses):
 	"""Recalculates the qty in transit in the Bins of the given (item_code, warehouse) pairs"""
 	for item_code, warehouse in item_warehouses:
 		update_bin_qty(item_code, warehouse, {"in_transit_qty": get_in_transit_qty(item_code, warehouse)})
+
+
+def get_packed_qty_for_customers(item_code, warehouse):
+	"""Packages for external customers with no open order. Open orders' rows count in reserved qty instead."""
+	packed_qty = frappe.db.sql("""
+		select sum(i.stock_qty)
+		from `tabPacking Slip Item` i
+		inner join `tabPacking Slip` p on p.name = i.parent
+		inner join `tabCustomer` c on c.name = p.customer
+		left join `tabSales Order` so on so.name = i.sales_order
+		where i.item_code = %(item_code)s and p.warehouse = %(warehouse)s
+			and p.docstatus = 1 and p.status in ('In Stock', 'Rejected')
+			and c.is_internal_customer = 0
+			and (so.name is null or so.docstatus != 1 or so.delivery_status != 'To Deliver')
+	""", {"item_code": item_code, "warehouse": warehouse})
+
+	return flt(packed_qty[0][0]) if packed_qty else 0
+
+
+def update_bin_packed_qty_for_customers(item_warehouses):
+	for item_code, warehouse in item_warehouses:
+		update_bin_qty(item_code, warehouse, {
+			"packed_qty_for_customers": get_packed_qty_for_customers(item_code, warehouse),
+		})
 
 
 def get_ordered_qty(item_code, warehouse):

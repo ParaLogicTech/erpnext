@@ -111,6 +111,9 @@ class Customer(TransactionBase):
 		self.validate_duplicate_mobile_no()
 		self.validate_duplicate_email_id()
 
+		if not self.flags.in_insert and self.has_value_changed("is_internal_customer"):
+			self.update_packed_qty_for_customers()
+
 	def check_customer_group_change(self):
 		self.flags.customer_group_changed = False
 		if not self.is_new() and self.customer_group != self.db_get("customer_group"):
@@ -235,22 +238,28 @@ class Customer(TransactionBase):
 			ignore_permissions=self.flags.ignore_permissions,
 		)
 
+	def update_packed_qty_for_customers(self):
+		from erpnext.stock.doctype.packing_slip.packing_slip import update_bin_packed_qty_for_customer
+
+		update_bin_packed_qty_for_customer(self.name)
+
 	def update_primary_contact(self):
 		push_or_pull = None
 
-		if not self.customer_primary_contact:
-			self.customer_primary_contact = get_default_contact("Customer", self.name)
+		primary_contact = self.customer_primary_contact
+		if not primary_contact:
+			primary_contact = get_default_contact("Customer", self.name)
 			push_or_pull = "pull"
 
 		contact = None
 		data_provided = any([self.get(d["customer_field"]) for d in primary_contact_fields])
 
-		if not self.customer_primary_contact and data_provided:
+		if not primary_contact and data_provided:
 			contact = make_contact(self)
 			push_or_pull = "pull"
 
-		elif self.customer_primary_contact:
-			contact = frappe.get_doc("Contact", self.customer_primary_contact)
+		elif primary_contact:
+			contact = frappe.get_doc("Contact", primary_contact)
 			if not push_or_pull:
 				push_or_pull = "push" if data_provided else "pull"
 
@@ -293,19 +302,20 @@ class Customer(TransactionBase):
 	def update_primary_address(self):
 		push_or_pull = None
 
-		if not self.customer_primary_address:
-			self.customer_primary_address = get_default_address("Customer", self.name)
+		primary_address = self.customer_primary_address
+		if not primary_address:
+			primary_address = get_default_address("Customer", self.name)
 			push_or_pull = "pull"
 
 		address = None
 		data_provided = any([self.get(d["customer_field"]) for d in primary_address_fields])
 
-		if not self.customer_primary_address and data_provided and self.address_line1:
+		if not primary_address and data_provided and self.address_line1:
 			address = make_address(self)
 			push_or_pull = "pull"
 
-		elif self.customer_primary_address:
-			address = frappe.get_doc("Address", self.customer_primary_address)
+		elif primary_address:
+			address = frappe.get_doc("Address", primary_address)
 			if not push_or_pull:
 				push_or_pull = "push" if data_provided else "pull"
 
