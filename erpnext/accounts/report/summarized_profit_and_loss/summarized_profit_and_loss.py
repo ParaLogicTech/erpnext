@@ -55,7 +55,7 @@ class SummarizedProfitAndLossReport(SummarizedFinancialReport):
 		if self.filters.hide_budget:
 			self.value_fields = frappe._dict({f: field_info for f, field_info in self.value_fields.items() if not field_info.is_budget_value})
 
-		self.exclude_period_closing = not cint(self.filters.include_period_closing_entry)
+		self.exclude_period_closing = not cint(self.filters.period_closing_entry)
 
 	def setup_mtd_ytd_fields(self):
 		self.value_fields = frappe._dict({

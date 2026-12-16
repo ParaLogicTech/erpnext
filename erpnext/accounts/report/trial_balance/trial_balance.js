@@ -74,7 +74,7 @@ frappe.query_reports["Trial Balance"] = {
 			"options": "Finance Book",
 		},
 		{
-			"fieldname": "include_period_closing_entry",
+			"fieldname": "period_closing_entry",
 			"label": __("Include Period Closing Entry"),
 			"fieldtype": "Check",
 			"default": 1,
