@@ -142,7 +142,7 @@ class update_entries_after:
 		self.previous_packing_slip_sle_dict = {}
 		self.previous_batch_sle_dict = {}
 
-		for key in ("qty_after_transaction", "valuation_rate", "stock_value"):
+		for key in ("qty_after_transaction", "valuation_rate", "stock_value", "total_packed_qty_after_transaction"):
 			setattr(self, key, flt(self.previous_sle.get(key)))
 
 		self.company = frappe.db.get_value("Warehouse", self.warehouse, "company", cache=1)
@@ -192,6 +192,7 @@ class update_entries_after:
 		bin_doc.update({
 			"valuation_rate": self.valuation_rate,
 			"actual_qty": self.qty_after_transaction,
+			"packed_qty": self.total_packed_qty_after_transaction,
 			"stock_value": self.stock_value,
 		})
 		bin_doc.flags.via_stock_ledger_entry = True
@@ -261,6 +262,10 @@ class update_entries_after:
 		self.packing_slip_data.packed_qty_after_transaction += sle.actual_qty
 		self.packing_slip_data.packed_qty_after_transaction = flt(self.packing_slip_data.packed_qty_after_transaction, 9)
 		sle.packed_qty_after_transaction = self.packing_slip_data.packed_qty_after_transaction
+
+		if sle.packing_slip:
+			self.total_packed_qty_after_transaction = flt(self.total_packed_qty_after_transaction + flt(sle.actual_qty), 9)
+		sle.total_packed_qty_after_transaction = self.total_packed_qty_after_transaction
 
 		# validate negative stock
 		if not cint(self.allow_negative_stock):

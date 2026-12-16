@@ -71,6 +71,7 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Projected qty follows transfers between warehouses: a transfer request is outgoing at its source warehouse, and
   stock sent with Send to Warehouse counts at its target until received (Bin In Transit Qty, negative in the transit
   warehouse), so totals across warehouses don't count it twice.
+- Bin Packed Qty: how much of the stock in a warehouse is in packages, shown in Stock Projected Qty.
 - Packages for external customers with no open Sales Order (packed without one, or for an order that is Closed or
   delivered) are taken out of projected qty (Bin Packed for Customers), like stock reserved by an open order.
 
@@ -188,7 +189,7 @@ patching it. The main ones:
 - **Manufacturing**: `update_work_order_default_settings`, `update_work_order_on_create`, `update_job_card_on_create`,
   `update_stock_entry_from_work_order`.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
-  `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`.
+  `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
 
 Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
 
