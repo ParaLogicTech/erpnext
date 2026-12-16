@@ -18,15 +18,15 @@ class TrainingResult(Document):
 			for d in self.employees]))
 
 	def on_submit(self):
-		training_event = frappe.get_doc("Training Event", self.training_event)
-		training_event.status = "Completed"
-		for e in self.employees:
-			for e1 in training_event.employees:
-				if e1.employee == e.employee:
-					e1.status = "Completed"
-					break
+		self.update_training_event_status()
 
-		training_event.save()
+	def on_cancel(self):
+		self.update_training_event_status()
+
+	def update_training_event_status(self):
+		training_event = frappe.get_doc("Training Event", self.training_event)
+		training_event.set_status(update=True)
+		training_event.notify_update()
 
 
 @frappe.whitelist()

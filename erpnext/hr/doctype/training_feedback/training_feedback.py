@@ -15,15 +15,15 @@ class TrainingFeedback(Document):
 		self.set_employee_email()
 
 	def on_submit(self):
-		training_event = frappe.get_doc("Training Event", self.training_event)
-		event_status = None
-		for e in training_event.employees:
-			if e.employee == self.employee:
-				event_status = "Feedback Submitted"
-				break
+		self.update_training_event_status()
 
-		if event_status:
-			frappe.db.set_value("Training Event", self.training_event, "event_status", event_status)
+	def on_cancel(self):
+		self.update_training_event_status()
+
+	def update_training_event_status(self):
+		training_event = frappe.get_doc("Training Event", self.training_event)
+		training_event.set_status(update=True)
+		training_event.notify_update()
 
 	def after_insert(self):
 		if hasattr(super(), "after_insert"):
