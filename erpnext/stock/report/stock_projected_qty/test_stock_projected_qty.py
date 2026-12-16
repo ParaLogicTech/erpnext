@@ -59,6 +59,18 @@ class TestStockProjectedQty(FrappeTestCase):
 		total = frappe._dict(run_report(group_by_1="Group by Item")[0].totals)
 		self.assertEqual((total.total_ordered_qty, total.total_reserved_qty), (7, 6.5))
 
+	def test_packed_qty_column_only_with_packed_stock(self):
+		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=10, company="_Test Company")
+		self.assertNotIn("packed_qty", get_report_fieldnames())
+
+		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": WAREHOUSE}, "packed_qty", 2)
+		self.assertIn("packed_qty", get_report_fieldnames())
+
 
 def run_report(**filters):
 	return execute(frappe._dict({"company": "_Test Company", "item_code": ITEM, **filters}))[1]
+
+
+def get_report_fieldnames(**filters):
+	columns = execute(frappe._dict({"company": "_Test Company", "item_code": ITEM, **filters}))[0]
+	return [c["fieldname"] for c in columns]
