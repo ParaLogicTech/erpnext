@@ -118,7 +118,7 @@ class PickList(Document):
 
 		for (item_code, warehouse, batch_no), stock_qty in picked_stock_qty.items():
 			if batch_no:
-				available_qty = get_unpacked_batch_qty(batch_no, warehouse)
+				available_qty = get_unpacked_batch_qty(item_code, batch_no, warehouse)
 			else:
 				bin_qty = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse},
 					["actual_qty", "packed_qty"], as_dict=True)
@@ -489,13 +489,13 @@ def get_available_item_locations_for_other_item(item_code, from_warehouses):
 	return item_locations
 
 
-def get_unpacked_batch_qty(batch_no, warehouse):
+def get_unpacked_batch_qty(item_code, batch_no, warehouse):
 	"""Stock outside packages, future-dated entries included like get_available_batches"""
 	qty = frappe.db.sql("""
 		select sum(actual_qty)
 		from `tabStock Ledger Entry`
-		where batch_no = %s and warehouse = %s and ifnull(packing_slip, '') = ''
-	""", (batch_no, warehouse))
+		where batch_no = %s and item_code = %s and warehouse = %s and ifnull(packing_slip, '') = ''
+	""", (batch_no, item_code, warehouse))
 
 	return flt(qty[0][0]) if qty else 0
 
