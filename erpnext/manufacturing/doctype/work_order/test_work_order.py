@@ -1044,7 +1044,7 @@ class TestWorkOrderActions(FrappeTestCase):
 		wo.remove(wo.operations[1])
 		self.assertRaisesRegex(frappe.ValidationError, "is required by BOM", wo.insert)
 
-		# Getting the BOM's operations again brings back removed ones
+		# Re-fetching restores removed operations
 		wo.get_items_and_operations_from_bom()
 		wo.remove(wo.operations[2])
 		wo.insert()
@@ -1053,7 +1053,7 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "not in Work Order", make_job_card, wo.name,
 			OPTIONAL_OPERATION, workstation, 1)
 
-		# A Work Order saved without operations gets the BOM's
+		# Saved without operations: filled in from the BOM
 		wo = make_wo_order_test_record(production_item=ASSEMBLY_ITEM, bom_no=bom.name, qty=1, stock_uom="Nos",
 			do_not_save=True)
 		wo.set("operations", [])

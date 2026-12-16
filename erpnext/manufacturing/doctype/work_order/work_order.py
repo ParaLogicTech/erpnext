@@ -172,7 +172,6 @@ class WorkOrder(StatusUpdaterERP):
 				frappe.throw(_("Operation Time cannot be a negative number for Operation {0}".format(d.operation)))
 
 	def validate_required_operations(self):
-		# Rows can be deleted from a draft Work Order, but only the BOM's optional operations
 		if not self.bom_no:
 			return
 
@@ -428,7 +427,7 @@ class WorkOrder(StatusUpdaterERP):
 				}, update_modified=update_modified)
 
 	def set_missing_operations(self):
-		# Work Orders created without operations (e.g. through the API or Data Import) get the BOM's
+		# Work Orders created through the API or Data Import
 		if self.operations or not self.bom_no:
 			return
 
