@@ -136,31 +136,72 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		// URLS
-		let params = {};
 		if (data?.item_code) {
-			params["item_code"] = data.item_code;
-			if (data.warehouse) {
-				params["warehouse"] = data.warehouse;
-			}
-			const query_string = Object.entries(params)
-				.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
-				.join("&");
-
-			if (column.fieldname == "actual_qty") {
-				options.link_href = `/app/query-report/Stock Balance?${query_string}`;
-			}
-
-			if (column.fieldname == "reserved_qty") {
-				options.link_href = `/app/query-report/Sales Items To Be Delivered?${query_string}`;
-			}
-
-			if (column.fieldname == "ordered_qty") {
-				options.link_href = `/app/query-report/Purchase Items To Be Received?${query_string}`;
-			}
+			options.link_href = frappe.query_reports["Stock Projected Qty"].get_link(column.fieldname, data);
 		}
 
 		return default_formatter(value, row, column, data, options);
+	},
+	get_link: function(fieldname, data) {
+		let item_code = data.item_code;
+		let warehouse = data.warehouse;
+		let open_work_order = ["not in", ["Completed", "Stopped"]];
+		let packages = {
+			"Packing Slip Item.item_code": item_code,
+			warehouse: warehouse,
+			docstatus: 1,
+			status: ["in", ["In Stock", "Rejected"]],
+		};
+
+		let links = {
+			actual_qty: ["query-report/Stock Balance", {item_code: item_code, warehouse: warehouse}],
+			reserved_qty: ["query-report/Sales Items To Be Delivered", {item_code: item_code, warehouse: warehouse}],
+			ordered_qty: ["query-report/Purchase Items To Be Received", {item_code: item_code, warehouse: warehouse}],
+			in_transit_qty: ["query-report/Transit Items To Be Received", {item_code: item_code, to_warehouse: warehouse}],
+			planned_qty: ["work-order", {
+				production_item: item_code,
+				fg_warehouse: warehouse,
+				docstatus: 1,
+				status: open_work_order,
+			}],
+			reserved_qty_for_production: ["work-order", {
+				"Work Order Item.item_code": item_code,
+				docstatus: 1,
+				status: open_work_order,
+			}],
+			indented_qty: ["material-request", {
+				"Material Request Item.item_code": item_code,
+				"Material Request Item.warehouse": warehouse,
+				docstatus: 1,
+				status: ["!=", "Stopped"],
+				per_ordered: ["<", 100],
+			}],
+			reserved_qty_for_sub_contract: ["purchase-order", {
+				"Purchase Order Item Supplied.rm_item_code": item_code,
+				"Purchase Order Item Supplied.reserve_warehouse": warehouse,
+				docstatus: 1,
+				status: ["!=", "Closed"],
+				receipt_status: "To Receive",
+			}],
+			packed_qty: ["packing-slip", packages],
+			packed_qty_for_customers: ["packing-slip", packages],
+			packed_qty_for_open_orders: ["packing-slip", packages],
+		};
+
+		let link = links[fieldname];
+		if (!link) {
+			return null;
+		}
+
+		let [route, filters] = link;
+		let query_string = Object.entries(filters)
+			.filter(([, value]) => value)
+			.map(([key, value]) => {
+				value = typeof value === "string" ? value : JSON.stringify(value);
+				return `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+			})
+			.join("&");
+		return `/app/${route}?${query_string}`;
 	},
 	"initial_depth": 0,
 };
