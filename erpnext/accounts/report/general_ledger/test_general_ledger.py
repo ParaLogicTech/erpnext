@@ -21,6 +21,7 @@ INCOME = "_Test GL Income - _TC"
 CUSTOMER = "_Test GL Customer"
 SUPPLIER = "_Test GL Supplier"
 OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
+RESERVES = "_Test Account Reserves and Surplus - _TC"
 
 
 class TestGeneralLedger(FrappeTestCase):
@@ -296,6 +297,57 @@ class TestGeneralLedger(FrappeTestCase):
 		self.assertEqual([r.account for r in rows], ["'Opening'", BANK, "'Closing'"])
 		# Opening and closing show their balance, the debits and credits only of the period
 		self.assertEqual([(r.debit, r.balance) for r in rows], [(0, 500), (100, 600), (100, 600)])
+
+	def test_period_closing_entries(self):
+		post(BANK, INCOME, 500, "2032-06-15")
+		post(BANK, INCOME, 100, "2033-01-10")
+		pcv = frappe.get_doc({
+			"doctype": "Period Closing Voucher", "company": "_Test Company", "fiscal_year": "_Test Fiscal Year 2032",
+			"posting_date": "2032-12-31", "closing_account_head": RESERVES, "cost_center": "_Test Cost Center - _TC",
+			"remarks": "test",
+		}).insert()
+		pcv.submit()
+
+		def opening_and_closing(**filters):
+			rows = get_rows(run_report(**filters)[1])
+			return [(r.account, r.debit, r.credit) for r in rows if r.account in ("'Opening'", "'Closing'")]
+
+		# Ticked: earlier years' P&L is closed into reserves
+		self.assertEqual(opening_and_closing(account=INCOME), [("'Opening'", 500, 500), ("'Closing'", 500, 600)])
+		self.assertEqual(opening_and_closing(account=RESERVES), [("'Opening'", 0, 500), ("'Closing'", 0, 500)])
+
+		# Unticked (or not sent): no closing entries, and P&L starts from the fiscal year start
+		for value in [0, None]:
+			with self.subTest(period_closing_entry=value):
+				self.assertEqual(opening_and_closing(account=INCOME, period_closing_entry=value),
+					[("'Opening'", 0, 0), ("'Closing'", 0, 100)])
+				self.assertEqual(opening_and_closing(account=RESERVES, period_closing_entry=value), [])
+				# Balance sheet accounts keep their earlier years
+				self.assertEqual(opening_and_closing(account=BANK, period_closing_entry=value),
+					[("'Opening'", 500, 0), ("'Closing'", 600, 0)])
+
+		# From Date in the closed year: P&L from that year's start, closing entry left out of the period
+		rows = get_rows(run_report(account=INCOME, from_date="2032-12-01", period_closing_entry=0)[1])
+		self.assertEqual([(r.account, r.debit, r.credit) for r in rows if r.account in ("'Opening'", "'Closing'")],
+			[("'Opening'", 0, 500), ("'Closing'", 0, 600)])
+		self.assertNotIn(pcv.name, [r.voucher_no for r in rows])
+		rows = get_rows(run_report(account=INCOME, from_date="2032-12-01")[1])
+		self.assertIn(pcv.name, [r.voucher_no for r in rows])
+
+	def test_period_closing_entries_fiscal_year_start(self):
+		post(BANK, INCOME, 500, "2032-06-15")
+		post(BANK, INCOME, 100, "2032-07-10")
+
+		# Test fiscal years are calendar years: P&L is read from 1 January
+		filters = {"account": INCOME, "from_date": "2032-08-01", "to_date": "2032-08-31", "period_closing_entry": 0}
+		opening = get_rows(run_report(**filters)[1])[0]
+		self.assertEqual((opening.account, opening.credit), ("'Opening'", 600))
+
+		# A July to June fiscal year leaves out the previous year's June
+		fiscal_year = ("_Test Fiscal Year 2032-33", getdate("2032-07-01"), getdate("2033-06-30"))
+		with patch("erpnext.accounts.report.general_ledger.general_ledger.get_fiscal_year", return_value=fiscal_year):
+			opening = get_rows(run_report(**filters)[1])[0]
+		self.assertEqual((opening.account, opening.credit), ("'Opening'", 100))
 
 	def change_ledger_settings(self, **values):
 		from contextlib import contextmanager

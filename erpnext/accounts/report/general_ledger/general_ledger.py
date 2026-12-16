@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.desk.query_report import group_report_data
-from frappe.utils import cint, cstr, flt, get_year_start, getdate
+from frappe.utils import cint, cstr, flt, getdate
 
 from erpnext import get_default_company
 from erpnext.accounts.doctype.account.account import get_accounts_with_children
@@ -13,7 +13,7 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import g
 from erpnext.accounts.party import set_party_name_in_list
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
-from erpnext.accounts.utils import get_account_currency, get_additional_sales_invoice_no_fields
+from erpnext.accounts.utils import get_account_currency, get_additional_sales_invoice_no_fields, get_fiscal_year
 from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
@@ -388,9 +388,9 @@ def get_conditions(filters, accounting_dimensions):
 			conditions.append("gle.is_opening != 'Yes'")
 
 	# An unticked Check filter isn't sent, so a missing value means unticked, as in SummarizedFinancialReport.
-	# Earlier years' P&L is then no longer zeroed by closing entries, so P&L accounts are read from the year start.
+	# Earlier years' P&L is then no longer zeroed by closing entries, so P&L accounts are read from the fiscal year start.
 	if not cint(filters.get("period_closing_entry")):
-		filters["pnl_from_date"] = get_year_start(filters.from_date)
+		filters["pnl_from_date"] = get_fiscal_year(filters.from_date, company=filters.company)[1]
 		conditions.append("""gle.voucher_type != 'Period Closing Voucher'
 			and (gle.posting_date >= %(pnl_from_date)s or gle.account not in (
 				select name from `tabAccount` where report_type = 'Profit and Loss'
