@@ -31,7 +31,7 @@ class SummarizedCashFlow(SummarizedFinancialReport):
 				"is_gl_value": 1,
 			}),
 		})
-		self.exclude_period_closing = not cint(self.filters.period_closing_entry)
+		self.exclude_period_closing = not cint(self.filters.include_period_closing_entry)
 
 	def run(self):
 		self.validate_filters()

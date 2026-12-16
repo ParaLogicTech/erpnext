@@ -137,13 +137,13 @@ def post(debit_account, credit_account, amount, posting_date, cost_center=None, 
 def run_report(**filters):
 	return execute(frappe._dict({
 		"company": "_Test Company", "fiscal_year": YEAR, "from_date": "2033-01-01", "to_date": "2033-03-31",
-		"with_period_closing_entry": 1, **filters,
+		"include_period_closing_entry": 1, **filters,
 	}))
 
 
 def run_trial_balance():
 	return execute_trial_balance(frappe._dict({
-		"company": "_Test Company", "fiscal_year": YEAR, "from_date": "2033-01-01", "to_date": "2033-03-31", "with_period_closing_entry": 1,
+		"company": "_Test Company", "fiscal_year": YEAR, "from_date": "2033-01-01", "to_date": "2033-03-31", "include_period_closing_entry": 1,
 	}))
 
 

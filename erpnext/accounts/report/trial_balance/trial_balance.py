@@ -108,7 +108,7 @@ def get_data(filters):
 	set_gl_entries_by_account(
 		filters.company, filters.from_date, filters.to_date,
 		min_lft, max_rgt, filters, gl_entries_by_account,
-		ignore_closing_entries=not flt(filters.with_period_closing_entry),
+		ignore_closing_entries=not flt(filters.include_period_closing_entry),
 		dimension_fields=filters.dimension_fields,
 	)
 
@@ -140,7 +140,7 @@ def get_rootwise_opening_balances(filters, report_type, dimension_fields=None):
 	if not filters.show_unclosed_fy_pl_balances and report_type == "Profit and Loss":
 		additional_conditions.append("posting_date >= %(year_start_date)s")
 
-	if not flt(filters.with_period_closing_entry):
+	if not flt(filters.include_period_closing_entry):
 		additional_conditions.append("voucher_type != 'Period Closing Voucher'")
 
 	if filters.cost_center:

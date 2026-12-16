@@ -77,7 +77,7 @@ def get_data(filters, period_list):
 	gl_entries_by_account = {}
 	set_gl_entries_by_account(filters.company, filters.from_date, filters.to_date,
 		min_lft, max_rgt, filters, gl_entries_by_account,
-		ignore_closing_entries=not flt(filters.with_period_closing_entry),
+		ignore_closing_entries=not flt(filters.include_period_closing_entry),
 		dimension_fields=filters.dimension_fields,
 	)
 
