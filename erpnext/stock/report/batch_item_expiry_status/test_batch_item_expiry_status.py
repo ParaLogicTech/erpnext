@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.stock.report.batch_item_expiry_status.batch_item_expiry_status import execute
@@ -33,6 +33,15 @@ class TestBatchItemExpiryStatus(FrappeTestCase):
 		self.assertEqual(get_batches("2026-11-09"), [])
 		self.assertEqual(get_batches("2026-11-10"),
 			[[ITEM, ITEM, ITEM, WAREHOUSE, BATCH, getdate(add_days(nowdate(), 10)), 10]])
+
+	@change_settings("System Settings", {"time_zone": "America/New_York"})
+	def test_expiry_days_from_site_date(self):
+		# 22:00 in New York is already the next day in UTC
+		with self.freeze_time("2026-11-20 22:00:00"):
+			data = execute({"from_date": "2026-11-01", "to_date": "2026-11-20"})[1]
+
+		expiry_days = [row[6] for row in data if row[0] == ITEM]
+		self.assertEqual(expiry_days, [(getdate(add_days(nowdate(), 10)) - getdate("2026-11-20")).days])
 
 	def test_user_permissions(self):
 		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
