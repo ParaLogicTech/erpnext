@@ -270,7 +270,7 @@ class TestBOMActions(FrappeTestCase):
 			"operations": [
 				{"operation": OPERATION, "workstation": WORKSTATION, "time_in_mins": 30, "hour_rate": 60,
 					"condition": "bom.quantity > 5 and item.stock_uom == 'Nos'"},
-				{"operation": OPERATION_2, "workstation": WORKSTATION, "time_in_mins": 60, "batch_size": 4},
+				{"operation": OPERATION_2, "workstation": WORKSTATION, "time_in_mins": 60, "batch_size": 4, "optional": 1},
 			],
 		}).insert()
 
@@ -280,6 +280,7 @@ class TestBOMActions(FrappeTestCase):
 		self.assertEqual([d.operation for d in bom.operations], [OPERATION, OPERATION_2])
 		self.assertEqual(bom.operations[0].hour_rate, 60)
 		self.assertEqual(bom.operations[1].batch_size, 4)
+		self.assertEqual([d.optional for d in bom.operations], [0, 1])
 
 		bom.quantity = 1
 		bom.get_routing()

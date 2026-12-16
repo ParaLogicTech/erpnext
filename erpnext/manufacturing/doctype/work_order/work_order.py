@@ -4,6 +4,7 @@
 import copy
 import json
 import math
+from collections import Counter
 from collections.abc import Callable
 
 import frappe
@@ -86,6 +87,7 @@ class WorkOrder(StatusUpdaterERP):
 		self.validate_operation_time()
 		self.validate_production_item()
 		self.validate_bom()
+		self.validate_required_operations()
 		self.validate_sales_order()
 		self.validate_item_carton_type()
 
@@ -167,6 +169,23 @@ class WorkOrder(StatusUpdaterERP):
 		for d in self.operations:
 			if d.time_in_mins < 0:
 				frappe.throw(_("Operation Time cannot be a negative number for Operation {0}".format(d.operation)))
+
+	def validate_required_operations(self):
+		# Rows can be deleted from a draft Work Order, but only the BOM's optional operations
+		if not self.bom_no:
+			return
+
+		work_order_operations = Counter((d.bom, d.operation) for d in self.operations)
+		for d in self.get_work_order_operations(self.get_operation_bom_list()):
+			if d.optional:
+				continue
+
+			if work_order_operations[d.bom, d.operation]:
+				work_order_operations[d.bom, d.operation] -= 1
+			else:
+				frappe.throw(_("Operation {0} is required by BOM {1} and cannot be removed").format(
+					frappe.bold(d.operation), get_link_to_form("BOM", d.bom),
+				))
 
 	def validate_production_item(self):
 		if self.production_item:
@@ -417,12 +436,7 @@ class WorkOrder(StatusUpdaterERP):
 		if not self.bom_no:
 			return
 
-		if self.use_multi_level_bom:
-			bom_list = frappe.get_doc("BOM", self.bom_no).traverse_tree()
-		else:
-			bom_list = [self.bom_no]
-
-		operations = self.get_work_order_operations(bom_list)
+		operations = self.get_work_order_operations(self.get_operation_bom_list())
 		self.set("operations", operations)
 
 		# Additional costs
@@ -430,6 +444,12 @@ class WorkOrder(StatusUpdaterERP):
 		self.set("additional_costs", additional_costs)
 
 		self.calculate_time()
+
+	def get_operation_bom_list(self):
+		if self.use_multi_level_bom:
+			return frappe.get_doc("BOM", self.bom_no).traverse_tree()
+
+		return [self.bom_no]
 
 	@staticmethod
 	def get_work_order_operations(bom_list):
@@ -441,6 +461,7 @@ class WorkOrder(StatusUpdaterERP):
 					operation,
 					description,
 					workstation,
+					optional,
 					base_hour_rate AS hour_rate,
 					time_in_mins,
 					'Pending' AS status,

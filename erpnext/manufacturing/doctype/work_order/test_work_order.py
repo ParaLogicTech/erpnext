@@ -848,6 +848,9 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 
 ASSEMBLY_ITEM = "_Test Work Order Assembly"
 SUB_ASSEMBLY_ITEM = "_Test Work Order Sub Assembly"
+REQUIRED_OPERATION = "_Test Work Order Required Operation"
+OPTIONAL_OPERATION = "_Test Work Order Optional Operation"
+SUB_ASSEMBLY_OPERATION = "_Test Work Order Sub Assembly Operation"
 
 
 class TestWorkOrderActions(FrappeTestCase):
@@ -1018,6 +1021,38 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "can not be greter than pending", create_job_cards, wo.name,
 			[{**row, "qty": 3}])
 
+	def test_optional_operations(self):
+		workstation = make_workstation(workstation_name="_Test Work Order Workstation").name
+		for operation in (REQUIRED_OPERATION, OPTIONAL_OPERATION, SUB_ASSEMBLY_OPERATION):
+			if not frappe.db.exists("Operation", operation):
+				frappe.get_doc({"doctype": "Operation", "name": operation, "workstation": workstation}).insert()
+
+		sub_bom = make_bom_with_operations(SUB_ASSEMBLY_ITEM, [(RM_ITEM, None)], [(SUB_ASSEMBLY_OPERATION, 1)])
+		bom = make_bom_with_operations(ASSEMBLY_ITEM, [(SUB_ASSEMBLY_ITEM, sub_bom.name), (RM_ITEM, None)],
+			[(REQUIRED_OPERATION, 0), (OPTIONAL_OPERATION, 1)])
+
+		wo = make_wo_order_test_record(production_item=ASSEMBLY_ITEM, bom_no=bom.name, qty=1, stock_uom="Nos",
+			skip_transfer=1, do_not_save=True)
+		wo.use_multi_level_bom = 1
+		wo.get_items_and_operations_from_bom()
+		self.assertEqual([(d.operation, d.bom, d.optional) for d in wo.operations], [
+			(SUB_ASSEMBLY_OPERATION, sub_bom.name, 1),
+			(REQUIRED_OPERATION, bom.name, 0),
+			(OPTIONAL_OPERATION, bom.name, 1),
+		])
+
+		wo.remove(wo.operations[1])
+		self.assertRaisesRegex(frappe.ValidationError, "is required by BOM", wo.insert)
+
+		# Getting the BOM's operations again brings back removed ones
+		wo.get_items_and_operations_from_bom()
+		wo.remove(wo.operations[2])
+		wo.insert()
+		wo.submit()
+		self.assertEqual([d.operation for d in wo.operations], [SUB_ASSEMBLY_OPERATION, REQUIRED_OPERATION])
+		self.assertRaisesRegex(frappe.ValidationError, "not in Work Order", make_job_card, wo.name,
+			OPTIONAL_OPERATION, workstation, 1)
+
 	def test_subcontracting_status_and_dates(self):
 		wo = make_packed_test_work_order(10)
 		po = make_subcontract_order(wo, 6)
@@ -1174,6 +1209,24 @@ class TestWorkOrderActions(FrappeTestCase):
 		se.cancel()
 		plan.reload()
 		self.assertEqual((plan.po_items[0].produced_qty, plan.status), (4, "In Process"))
+
+
+def make_bom_with_operations(item, raw_materials, operations):
+	bom = frappe.get_doc({
+		"doctype": "BOM",
+		"item": item,
+		"company": "_Test Company",
+		"currency": "INR",
+		"quantity": 1,
+		"is_default": 1,
+		"with_operations": 1,
+		"items": [{"item_code": item_code, "qty": 1, "rate": 10, "bom_no": bom_no} for item_code, bom_no in raw_materials],
+		"operations": [{"operation": operation, "time_in_mins": 10, "optional": optional}
+			for operation, optional in operations],
+	})
+	bom.insert()
+	bom.submit()
+	return bom
 
 
 def make_packed_test_work_order(qty, produced_qty=0):

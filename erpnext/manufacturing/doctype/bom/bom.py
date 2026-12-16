@@ -125,6 +125,7 @@ class BOM(Document):
 			bom_op = self.append("operations", {
 				"operation": r_op.operation,
 				"workstation": r_op.workstation,
+				"optional": cint(r_op.optional),
 				"description": r_op.description,
 				"time_in_mins": flt(r_op.time_in_mins),
 				"batch_size": cint(r_op.batch_size),
