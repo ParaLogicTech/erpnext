@@ -82,6 +82,7 @@ class WorkOrder(StatusUpdaterERP):
 
 	def validate(self):
 		self.set_missing_values()
+		self.set_missing_operations()
 		self.validate_qty()
 		self.validate_settings()
 		self.validate_operation_time()
@@ -426,6 +427,13 @@ class WorkOrder(StatusUpdaterERP):
 					"transferred_qty": d.transferred_qty,
 				}, update_modified=update_modified)
 
+	def set_missing_operations(self):
+		# Work Orders created without operations (e.g. through the API or Data Import) get the BOM's
+		if self.operations or not self.bom_no:
+			return
+
+		self.set_operations_from_bom()
+
 	def set_work_order_operations(self):
 		"""Fetch operations from BOM and set in 'Work Order'"""
 		from erpnext.manufacturing.doctype.bom.bom import get_bom_additional_costs
@@ -436,13 +444,15 @@ class WorkOrder(StatusUpdaterERP):
 		if not self.bom_no:
 			return
 
-		operations = self.get_work_order_operations(self.get_operation_bom_list())
-		self.set("operations", operations)
+		self.set_operations_from_bom()
 
 		# Additional costs
 		additional_costs = get_bom_additional_costs(self.bom_no, self.use_multi_level_bom)
 		self.set("additional_costs", additional_costs)
 
+	def set_operations_from_bom(self):
+		operations = self.get_work_order_operations(self.get_operation_bom_list())
+		self.set("operations", operations)
 		self.calculate_time()
 
 	def get_operation_bom_list(self):

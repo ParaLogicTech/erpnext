@@ -1053,6 +1053,13 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "not in Work Order", make_job_card, wo.name,
 			OPTIONAL_OPERATION, workstation, 1)
 
+		# A Work Order saved without operations gets the BOM's
+		wo = make_wo_order_test_record(production_item=ASSEMBLY_ITEM, bom_no=bom.name, qty=1, stock_uom="Nos",
+			do_not_save=True)
+		wo.set("operations", [])
+		wo.insert()
+		self.assertEqual([d.operation for d in wo.operations], [REQUIRED_OPERATION, OPTIONAL_OPERATION])
+
 	def test_subcontracting_status_and_dates(self):
 		wo = make_packed_test_work_order(10)
 		po = make_subcontract_order(wo, 6)
