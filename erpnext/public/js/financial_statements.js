@@ -143,6 +143,12 @@ erpnext.financial_statements = {
 			params[dimension_field] = dimension_value;
 		}
 
+		// The General Ledger includes Period Closing Vouchers unless told to exclude them
+		if (params["period_closing_entry"] === 0) {
+			params["exclude_period_closing_entry"] = 1;
+		}
+		delete params["period_closing_entry"];
+
 		const query_string = Object.entries(params)
 			.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
 			.join("&");
@@ -199,6 +205,12 @@ erpnext.financial_statements = {
 		let has_project = frappe.query_report.get_filter_value("has_project");
 		if (has_project) {
 			params["has_project"] = has_project;
+		}
+
+		// passed on ticked or not, as the summarized statements and trial balances tick it by default
+		let period_closing_entry = frappe.query_report.get_filter_value("period_closing_entry", false);
+		if (period_closing_entry !== null && period_closing_entry !== undefined) {
+			params["period_closing_entry"] = cint(period_closing_entry);
 		}
 
 		for (let dimension of erpnext.dimension_filters) {

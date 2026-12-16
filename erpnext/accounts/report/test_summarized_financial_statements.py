@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.financial_ratios.financial_ratios import execute as execute_ratios
@@ -18,6 +18,7 @@ from erpnext.accounts.report.summarized_financial_statements import SummarizedFi
 from erpnext.accounts.report.summarized_profit_and_loss.summarized_profit_and_loss import (
 	execute as execute_profit_and_loss,
 )
+from erpnext.accounts.utils import FiscalYearError
 from erpnext.tests.utils import make_restricted_user
 
 COMPANY = "_Test Company"
@@ -232,6 +233,26 @@ class TestSummarizedFinancialStatements(FrappeTestCase):
 			("Closing Cash", 16600),
 		])
 
+	def test_fiscal_year(self):
+		# Test fiscal years are calendar years: an October to September one is patched in
+		with patch("erpnext.accounts.report.summarized_financial_statements.get_fiscal_year", side_effect=october_fiscal_year):
+			data = execute_profit_and_loss({"company": COMPANY, "report_date": REPORT_DATE, "hide_budget": 1})[1]
+			# November's rent is in the year to date, March 2033's sales in the previous one
+			self.assertIn(("Test SFS Expenses", 100, 300, 0), get_values(data, "mtd_actual", "ytd_actual", "ytd_prev_year"))
+			self.assertIn(("Company Profit", 300, 1100, 500), get_values(data, "mtd_actual", "ytd_actual", "ytd_prev_year"))
+
+			columns = execute_profit_and_loss({"company": COMPANY, "report_date": REPORT_DATE, "hide_budget": 1, "format": "Monthly"})[0]
+			self.assertEqual([c["fieldname"] for c in columns][1:3], ["month_10_2033_actual_display", "month_11_2033_actual_display"])
+
+			# The previous year closed on 30 September 2033, before November's rent
+			data = execute_balance_sheet({"company": COMPANY, "report_date": REPORT_DATE})[1]
+			self.assertIn(("Test SFS P&L", 1600, 500, 500), get_values(data, "actual", "prev_year", "prev_closing"))
+
+		# Without an active fiscal year, the calendar year
+		with patch("erpnext.accounts.report.summarized_financial_statements.get_fiscal_year", side_effect=FiscalYearError):
+			data = execute_profit_and_loss({"company": COMPANY, "report_date": REPORT_DATE, "hide_budget": 1})[1]
+		self.assertIn(("Test SFS Expenses", 100, 100, 0), get_values(data, "mtd_actual", "ytd_actual", "ytd_prev_year"))
+
 	def test_ratios(self):
 		columns, data = execute_ratios({"company": COMPANY, "report_date": REPORT_DATE})
 		self.assertEqual(columns[1]["label"], "M.T.D 20 Mar 2034")
@@ -351,6 +372,12 @@ def group_row(account_group):
 
 def post(debit_account, credit_account, amount, posting_date, cost_center=None):
 	return make_journal_entry(debit_account, credit_account, amount, cost_center=cost_center, posting_date=posting_date, submit=True)
+
+
+def october_fiscal_year(date, **kwargs):
+	date = getdate(date)
+	start_year = date.year if date.month >= 10 else date.year - 1
+	return "Test SFS Fiscal Year", getdate(f"{start_year}-10-01"), getdate(f"{start_year + 1}-09-30")
 
 
 def get_values(data, *fieldnames):
