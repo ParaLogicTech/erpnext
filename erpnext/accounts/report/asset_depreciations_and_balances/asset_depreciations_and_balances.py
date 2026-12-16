@@ -174,7 +174,7 @@ class AssetDepreciationsAndBalances:
 					and (a.disposal_date is null or a.disposal_date >= %(from_date)s)
 					then gle.debit - gle.credit else 0 end), 0) as adjustment_before_from_date,
 				ifnull(sum(case when gle.posting_date <= %(to_date)s
-					and (a.disposal_date is null or a.disposal_date >= %(to_date)s)
+					and (a.disposal_date is null or a.disposal_date > %(to_date)s)
 					then gle.debit - gle.credit else 0 end), 0) as adjustment_till_to_date
 			from `tabGL Entry` gle
 			join `tabAsset` a on gle.against_voucher = a.name
@@ -198,9 +198,12 @@ class AssetDepreciationsAndBalances:
 		if self.filters.asset_category:
 			conditions.append("a.asset_category in %(asset_category)s")
 
+		if self.filters.asset:
+			conditions.append("a.name = %(asset)s")
+
 		if self.filters.finance_book:
-			conditions.append("""exists(select 1 from `tabAsset Depreciation Schedule` ads
-				where ads.asset = a.name and ads.finance_book = %(finance_book)s)""")
+			conditions.append("""exists(select 1 from `tabAsset Finance Book` afb
+				where afb.parent = a.name and afb.parenttype = 'Asset' and afb.finance_book = %(finance_book)s)""")
 
 		if self.filters.document_status:
 			conditions.append("a.docstatus = %(docstatus)s")
@@ -263,9 +266,9 @@ class AssetDepreciationsAndBalances:
 				{"label": _("Asset"), "fieldname": "asset", "fieldtype": "Link", "options": "Asset", "width": 120},
 				{"label": _("Asset Name"), "fieldname": "asset_name", "fieldtype": "Data", "width": 140},
 				{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 140},
-				{"label": _("Asset Categroy"), "fieldname": "asset_category", "fieldtype": "Link", "options": "Asset Category",
+				{"label": _("Asset Category"), "fieldname": "asset_category", "fieldtype": "Link", "options": "Asset Category",
 					"width": 140},
-				{"label": _("Asset Categroy Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
+				{"label": _("Asset Category Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
 					"options": "Account Group", "width": 140},
 				{"label": _("Cost Center"), "fieldname": "cost_center", "fieldtype": "Link", "options": "Cost Center",
 					"width": 140},
@@ -277,12 +280,12 @@ class AssetDepreciationsAndBalances:
 			columns = [
 				{"label": _("Asset Category"), "fieldname": "asset_category", "fieldtype": "Link", "options": "Asset Category",
 					"width": 120},
-				{"label": _("Asset Categroy Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
+				{"label": _("Asset Category Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
 					"options": "Account Group", "width": 140},
 			]
 		else:
 			columns = [
-				{"label": _("Asset Categroy Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
+				{"label": _("Asset Category Group"), "fieldname": "asset_category_group", "fieldtype": "Link",
 					"options": "Account Group", "width": 140},
 			]
 
