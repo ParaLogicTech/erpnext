@@ -433,6 +433,35 @@ class TestCustomerContactsAndNotifications(FrappeTestCase):
 			make_customer(address_line1="2 Mall Road")
 		self.assertIn("mandatory to create address", str(error.exception))
 
+	def test_default_primary_contact_and_address(self):
+		customer = make_customer()
+		contact = frappe.get_doc({
+			"doctype": "Contact",
+			"first_name": "Ali",
+			"is_primary_contact": 1,
+			"links": [{"link_doctype": "Customer", "link_name": customer.name}],
+		}).insert()
+		address = frappe.get_doc({
+			"doctype": "Address",
+			"address_line1": "1 Mall Road",
+			"city": "Lahore",
+			"country": "Pakistan",
+			"is_primary_address": 1,
+			"links": [{"link_doctype": "Customer", "link_name": customer.name}],
+		}).insert()
+
+		frappe.db.set_value("Customer", customer.name, {"customer_primary_contact": None, "customer_primary_address": None})
+		customer.reload()
+		customer.save()
+
+		self.assertEqual((customer.customer_primary_contact, customer.customer_primary_address), (contact.name, address.name))
+		self.assertEqual(
+			frappe.db.get_value("Customer", customer.name, ["customer_primary_contact", "customer_primary_address"]),
+			(contact.name, address.name),
+		)
+		self.assertEqual(customer.contact_first_name, "Ali")
+		self.assertIn("1 Mall Road", customer.primary_address)
+
 	def test_customer_from_lead(self):
 		from crm.crm.doctype.lead.test_lead import make_lead
 
