@@ -1501,7 +1501,7 @@ def check_transaction_form_permission(doctype):
 
 def get_batch_qty(batch_no, warehouse, item_code):
 	from erpnext.stock.doctype.batch.batch import get_batch_qty
-	return get_batch_qty(batch_no, warehouse) if batch_no and warehouse else 0
+	return get_batch_qty(batch_no, warehouse, item_code) if batch_no and warehouse else 0
 
 
 @frappe.whitelist()

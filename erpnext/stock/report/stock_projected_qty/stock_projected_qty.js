@@ -54,22 +54,6 @@ frappe.query_reports["Stock Projected Qty"] = {
 			"options": "UOM",
 		},
 		{
-			fieldname: "customer_provided_items",
-			label: __("Customer Provided Items"),
-			fieldtype: "Select",
-			options: [
-				"",
-				"Customer Provided Items Only",
-				"Exclude Customer Provided Items",
-			],
-		},
-		{
-			fieldname: "customer",
-			label: __("Customer"),
-			fieldtype: "Link",
-			options: "Customer",
-		},
-		{
 			fieldname: "for_customer",
 			label: __("Available for Customer"),
 			fieldtype: "Link",
@@ -82,7 +66,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			options: "DocType",
 			get_query: () => {
 				return {
-					filters: {name: ["in", ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"]]},
+					filters: {name: ["in", erpnext.utils.availability_context_doctypes]},
 				};
 			},
 		},
@@ -91,6 +75,22 @@ frappe.query_reports["Stock Projected Qty"] = {
 			label: __("Available for Document"),
 			fieldtype: "Dynamic Link",
 			options: "reference_doctype",
+		},
+		{
+			fieldname: "customer_provided_items",
+			label: __("Customer Provided Items"),
+			fieldtype: "Select",
+			options: [
+				"",
+				"Customer Provided Items Only",
+				"Exclude Customer Provided Items",
+			],
+		},
+		{
+			fieldname: "customer",
+			label: __("Provided by Customer"),
+			fieldtype: "Link",
+			options: "Customer",
 		},
 		{
 			fieldname: "group_by_1",

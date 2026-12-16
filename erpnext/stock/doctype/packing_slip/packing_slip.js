@@ -189,6 +189,36 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 		this.show_hide_select_batch_button();
 	}
 
+	source_warehouse(doc, cdt, cdn) {
+		this.set_source_stock_qty(cdt, cdn);
+	}
+
+	batch_no(doc, cdt, cdn) {
+		this.set_source_stock_qty(cdt, cdn);
+	}
+
+	set_source_stock_qty(cdt, cdn) {
+		let row = frappe.get_doc(cdt, cdn);
+		if (!row.item_code) {
+			return;
+		}
+
+		return this.frm.call({
+			method: "erpnext.stock.doctype.packing_slip.packing_slip.get_source_stock_qty_for_form",
+			child: row,
+			args: {
+				item_args: {
+					item_code: row.item_code,
+					source_warehouse: row.source_warehouse,
+					batch_no: row.batch_no,
+					source_packing_slip: row.source_packing_slip,
+					is_unpack: this.frm.doc.is_unpack,
+					child_doctype: row.doctype,
+				},
+			},
+		});
+	}
+
 	rejected_qty() {
 		this.calculate_totals();
 	}

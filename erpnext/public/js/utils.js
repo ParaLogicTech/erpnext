@@ -786,14 +786,7 @@ $.extend(erpnext.utils, {
 		}
 	},
 
-	setup_available_qty_formatter(doctype, fieldname) {
-		let df = frappe.meta.get_docfield(doctype, fieldname);
-		if (df) {
-			erpnext.utils.set_projected_qty_link_formatter(df, null, null, true);
-		}
-	},
-
-	set_projected_qty_link_formatter(df, item_code_field = null, qty_field = null, with_document = false) {
+	set_projected_qty_link_formatter(df, item_code_field = null, qty_field = null) {
 		item_code_field = item_code_field || "item_code";
 		qty_field = qty_field || "stock_qty";
 
@@ -805,10 +798,7 @@ $.extend(erpnext.utils, {
 			let qty = flt(doc?.[qty_field]);
 
 			if (item_code) {
-				let filters = {item_code: item_code};
-				if (with_document) {
-					Object.assign(filters, erpnext.utils.get_availability_report_filters(doc));
-				}
+				let filters = {item_code: item_code, ...erpnext.utils.get_availability_report_filters(doc)};
 
 				let query_string = Object.entries(filters)
 					.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
@@ -825,14 +815,15 @@ $.extend(erpnext.utils, {
 		};
 	},
 
+	availability_context_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"],
+
 	get_availability_report_filters(row) {
 		let filters = {};
-		if (row.warehouse) {
-			filters.warehouse = row.warehouse;
-		}
-
 		let parent_doc = erpnext.utils.get_parent_doc(row);
 		if (!parent_doc) {
+			return filters;
+		}
+		if (!erpnext.utils.availability_context_doctypes.includes(parent_doc.doctype)) {
 			return filters;
 		}
 

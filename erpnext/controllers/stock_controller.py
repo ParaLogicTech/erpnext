@@ -19,6 +19,7 @@ from erpnext.accounts.general_ledger import (
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.stock import get_warehouse_account_map
+from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
 from erpnext.stock.stock_ledger import get_valuation_rate
 
 
@@ -764,22 +765,19 @@ def update_item_qty_from_availability(items: str | list):
 
 	# Rows delivering a package keep their qty, the others share loose stock
 	out = {}
-	bin_qty_map = {}
 	loose_qty_map = {}
 	for d in items:
 		d = frappe._dict(d)
 		if not d.item_code or not d.warehouse:
 			continue
 
+		bin_qty = get_cached_bin_qty(d.item_code, d.warehouse) or frappe._dict()
 		key = (d.item_code, d.warehouse)
-		if key not in bin_qty_map:
-			bin_qty = frappe.db.get_value("Bin", {"item_code": d.item_code, "warehouse": d.warehouse},
-				["actual_qty", "packed_qty"], as_dict=True) or frappe._dict()
-			bin_qty_map[key] = bin_qty
+		if key not in loose_qty_map:
 			loose_qty_map[key] = max(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty), 0)
 
 		row = out.setdefault(d.name, frappe._dict())
-		row.actual_qty = flt(bin_qty_map[key].actual_qty)
+		row.actual_qty = flt(bin_qty.actual_qty)
 
 		if d.packing_slip:
 			continue

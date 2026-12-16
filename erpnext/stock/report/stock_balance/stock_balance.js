@@ -116,7 +116,7 @@ frappe.query_reports["Stock Balance"] = {
 		},
 		{
 			fieldname: "customer",
-			label: __("Customer"),
+			label: __("Provided by Customer"),
 			fieldtype: "Link",
 			options: "Customer",
 		},

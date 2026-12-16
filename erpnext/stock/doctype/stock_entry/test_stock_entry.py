@@ -969,8 +969,8 @@ class TestStockEntry(FrappeTestCase):
 		retention_entry.insert()
 		retention_entry.submit()
 
-		qty_in_usable_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "_Test Warehouse - _TC", "_Test Item")
-		qty_in_retention_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "Test Warehouse for Sample Retention - _TC", "_Test Item")
+		qty_in_usable_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "_Test Warehouse - _TC", test_item_code)
+		qty_in_retention_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "Test Warehouse for Sample Retention - _TC", test_item_code)
 
 		self.assertEqual(qty_in_usable_warehouse, 36)
 		self.assertEqual(qty_in_retention_warehouse, 4)
@@ -1253,6 +1253,32 @@ class TestStockEntryForkCode(FrappeTestCase):
 		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
 		# also forgets the vouchers to repost, which a company without perpetual inventory leaves in the flags
 		self.addCleanup(rollback_to_savepoint, "stock_entry_fork_test")
+
+	def test_batch_qty_at_posting_time(self):
+		from frappe.utils import add_days
+
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+		from erpnext.stock.doctype.stock_entry.stock_entry import get_warehouse_details
+
+		warehouse = "_Test Warehouse - _TC"
+		item_code = make_item("_Test Stock Entry Batch Qty Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		batch_no = make_batch_with_stock(item_code, "_TBS Stock Entry Batch Qty", qty=10, days_ago=10)
+		make_batch_with_stock(item_code, "_TBS Stock Entry Other Batch", qty=7, days_ago=10)
+		make_stock_entry(item_code=item_code, target=warehouse, qty=5, basic_rate=10, batch_no=batch_no,
+			posting_date=add_days(nowdate(), -2))
+
+		# What the batch held at the entry's posting time
+		issue = make_stock_entry(item_code=item_code, source=warehouse, qty=1, batch_no=batch_no,
+			posting_date=add_days(nowdate(), -5), do_not_submit=True)
+		self.assertEqual((issue.items[0].actual_qty, issue.items[0].actual_batch_qty), (17, 10))
+
+		args = {"item_code": item_code, "warehouse": warehouse, "posting_date": add_days(nowdate(), -5),
+			"posting_time": "23:59:59", "qty": -1, "allow_zero_valuation": 1}
+		self.assertEqual(get_warehouse_details({**args, "batch_no": batch_no})["actual_batch_qty"], 10)
+		self.assertEqual(get_warehouse_details(args)["actual_batch_qty"], 0)
+
+		issue = make_stock_entry(item_code=item_code, source=warehouse, qty=1, batch_no=batch_no, do_not_submit=True)
+		self.assertEqual(issue.items[0].actual_batch_qty, 15)
 
 	def make_stock_entry_type(self, name, **values):
 		self.addCleanup(frappe.clear_document_cache, "Stock Entry Type", name)

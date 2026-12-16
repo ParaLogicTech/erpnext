@@ -189,7 +189,8 @@ def get_cached_bin_qty(item_code, warehouse):
 		return frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, bin_qty_fields,
 			as_dict=True)
 
-	return frappe.local_cache("bin_qty", (item_code, warehouse), generator)
+	bin_qty = frappe.local_cache("bin_qty", (item_code, warehouse), generator)
+	return frappe._dict(bin_qty) if bin_qty else None
 
 
 def clear_bin_qty_cache(item_code, warehouse):

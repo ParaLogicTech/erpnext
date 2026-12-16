@@ -19,7 +19,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 
 		erpnext.utils.setup_projected_qty_formatter("Material Request Item", "actual_qty");
 		erpnext.utils.setup_projected_qty_formatter("Material Request Item", "projected_qty");
-		erpnext.utils.setup_available_qty_formatter("Material Request Item", "available_qty");
+		erpnext.utils.setup_projected_qty_formatter("Material Request Item", "available_qty");
 
 		this.setup_queries();
 	}

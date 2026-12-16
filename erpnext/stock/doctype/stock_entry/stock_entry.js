@@ -1028,6 +1028,33 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		if (!row.t_warehouse) row.t_warehouse = this.frm.doc.to_warehouse;
 	}
 
+	batch_no(doc, cdt, cdn) {
+		this.set_batch_qty(cdt, cdn);
+	}
+
+	set_batch_qty(cdt, cdn) {
+		let row = frappe.get_doc(cdt, cdn);
+		let warehouse = row.s_warehouse || row.t_warehouse;
+		if (!row.batch_no || !warehouse) {
+			frappe.model.set_value(cdt, cdn, "actual_batch_qty", 0);
+			return;
+		}
+
+		return frappe.call({
+			method: "erpnext.stock.doctype.batch.batch.get_batch_qty",
+			args: {
+				batch_no: row.batch_no,
+				warehouse: warehouse,
+				item_code: row.item_code,
+				posting_date: this.frm.doc.posting_date,
+				posting_time: this.frm.doc.posting_time,
+			},
+			callback: (r) => {
+				frappe.model.set_value(cdt, cdn, "actual_batch_qty", flt(r.message));
+			},
+		});
+	}
+
 	from_warehouse() {
 		if (this.frm.doc.purpose == "Receive at Warehouse") {
 			this.autofill_transit_warehouse();
