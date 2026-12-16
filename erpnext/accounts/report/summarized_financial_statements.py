@@ -18,6 +18,7 @@ from erpnext.accounts.report.trial_balance.trial_balance import (
 from erpnext.accounts.report.trial_balance.trial_balance import (
 	get_dimension_key as get_dimension_combination_key,
 )
+from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from erpnext.permissions import get_report_match_conditions
 
 
@@ -35,8 +36,7 @@ class SummarizedFinancialReport:
 
 		self.filters.report_date = getdate(self.filters.report_date)
 		self.filters.month_start_date = get_first_day(self.filters.report_date)
-		self.filters.year_start_date = get_year_start(self.filters.report_date)
-		self.filters.year_end_date = get_year_ending(self.filters.report_date)
+		self.filters.year_start_date, self.filters.year_end_date = self.get_year_dates(self.filters.report_date)
 
 		self.filters.prev_year_date = add_years(self.filters.report_date, -1)
 		self.filters.prev_year_month_start = add_years(self.filters.month_start_date, -1)
@@ -53,6 +53,13 @@ class SummarizedFinancialReport:
 
 	def setup_fields(self):
 		pass
+
+	def get_year_dates(self, date):
+		# The company's fiscal year, or the calendar year when no active fiscal year covers the date
+		try:
+			return get_fiscal_year(date, company=self.filters.company, verbose=0)[1:3]
+		except FiscalYearError:
+			return get_year_start(date), get_year_ending(date)
 
 	def validate_filters(self):
 		if not self.filters.company:
@@ -823,7 +830,7 @@ class SummarizedFinancialReport:
 		period_closing_condition = ""
 		if self.exclude_period_closing:
 			# Earlier years' P&L is no longer zeroed by closing entries, so P&L accounts are read from the year start
-			args["pnl_from_date"] = pnl_from_date or get_year_start(to_date)
+			args["pnl_from_date"] = pnl_from_date or self.get_year_dates(to_date)[0]
 			period_closing_condition = """
 				and voucher_type != 'Period Closing Voucher'
 				and (posting_date >= %(pnl_from_date)s or account not in (
