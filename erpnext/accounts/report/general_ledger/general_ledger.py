@@ -387,9 +387,8 @@ def get_conditions(filters, accounting_dimensions):
 		if not filters.get("show_opening_entries"):
 			conditions.append("gle.is_opening != 'Yes'")
 
-	# An unticked Check filter isn't sent, so a missing value means unticked, as in SummarizedFinancialReport.
-	# Earlier years' P&L is then no longer zeroed by closing entries, so P&L accounts are read from the fiscal year start.
-	if not cint(filters.get("period_closing_entry")):
+	# Without closing entries, earlier years' P&L isn't zeroed, so P&L accounts are read from the fiscal year start
+	if cint(filters.get("exclude_period_closing_entry")):
 		filters["pnl_from_date"] = get_fiscal_year(filters.from_date, company=filters.company)[1]
 		conditions.append("""gle.voucher_type != 'Period Closing Voucher'
 			and (gle.posting_date >= %(pnl_from_date)s or gle.account not in (
