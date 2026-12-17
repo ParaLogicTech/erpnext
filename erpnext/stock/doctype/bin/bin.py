@@ -199,4 +199,4 @@ def clear_bin_qty_cache(item_code, warehouse):
 
 
 def on_doctype_update():
-	frappe.db.add_index("Bin", ["item_code", "warehouse"])
+	frappe.db.add_unique("Bin", ["item_code", "warehouse"], constraint_name="unique_item_warehouse")

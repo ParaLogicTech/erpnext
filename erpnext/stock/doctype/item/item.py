@@ -430,6 +430,8 @@ class Item(Document):
 				frappe.throw(_("To merge, following properties must be same for both items")
 									+ ": \n" + ", ".join([self.meta.get_label(fld) for fld in self.get_cant_change_fields()]))
 
+			self.delete_bins_merged_into(new_name)
+
 	def after_rename(self, old_name, new_name, merge):
 		if merge:
 			self.validate_duplicate_item_in_stock_reconciliation(old_name, new_name)
@@ -495,6 +497,15 @@ class Item(Document):
 
 		# frappe.db.set_single_value("Stock Settings, "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0
+
+	def delete_bins_merged_into(self, new_name):
+		# Bins are unique per item and warehouse: keep the new item's, recalculated after the merge
+		frappe.db.sql("""
+			delete old_bin
+			from `tabBin` old_bin
+			inner join `tabBin` new_bin on new_bin.warehouse = old_bin.warehouse
+			where old_bin.item_code = %s and new_bin.item_code = %s
+		""", (self.name, new_name))
 
 	def update_bom_item_desc(self):
 		if self.is_new():

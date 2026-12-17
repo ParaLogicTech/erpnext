@@ -466,3 +466,4 @@ erpnext.patches.v15_0.release_reserved_qty_of_delivered_sales_orders
 erpnext.patches.v15_0.correct_asset_value_after_depreciation
 erpnext.patches.v15_0.set_bin_packed_qty_for_customers
 erpnext.patches.v15_0.set_bin_packed_qty
+erpnext.patches.v15_0.remove_duplicate_bins

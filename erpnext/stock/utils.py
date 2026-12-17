@@ -183,22 +183,39 @@ def get_latest_stock_balance():
 
 
 def get_bin(item_code, warehouse):
+	bin_obj = get_locked_bin(item_code, warehouse)
+	if not bin_obj:
+		bin_obj = create_bin(item_code, warehouse)
+
+	bin_obj.flags.ignore_permissions = True
+	return bin_obj
+
+
+def get_locked_bin(item_code, warehouse):
 	bin = frappe.db.get_value("Bin", {
 		"item_code": item_code, "warehouse": warehouse,
 	}, for_update=True)
 
-	if not bin:
+	if bin:
+		return frappe.get_doc("Bin", bin, for_update=True)
+
+
+def create_bin(item_code, warehouse):
+	# A concurrent request may insert the same Bin first
+	frappe.db.savepoint("create_bin")
+	try:
 		bin_obj = frappe.get_doc({
 			"doctype": "Bin",
 			"item_code": item_code,
 			"warehouse": warehouse,
 		})
-		bin_obj.flags.ignore_permissions = 1
+		bin_obj.flags.ignore_permissions = True
 		bin_obj.insert()
-	else:
-		bin_obj = frappe.get_doc("Bin", bin, for_update=True)
+	except frappe.UniqueValidationError:
+		frappe.db.rollback(save_point="create_bin")
+		frappe.clear_last_message()
+		bin_obj = get_locked_bin(item_code, warehouse)
 
-	bin_obj.flags.ignore_permissions = True
 	return bin_obj
 
 
