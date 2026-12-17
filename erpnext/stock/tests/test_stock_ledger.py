@@ -425,6 +425,25 @@ class TestStockLedger(FrappeTestCase):
 			repost_stock(self.item_code, PACKED_WAREHOUSE, only_bin=only_bin)
 			self.assert_bin_packed_qty(4, warehouse=PACKED_WAREHOUSE)
 
+	def test_repost_recalculates_bin(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+
+		for only_bin in (True, False):
+			frappe.db.set_value("Bin", {"item_code": self.item_code, "warehouse": WAREHOUSE}, {
+				"valuation_rate": 1,
+				"stock_value": 1,
+				"reserved_qty_for_production": 5,
+				"reserved_qty_for_sub_contract": 5,
+				"projected_qty": 0,
+			})
+			repost_stock(self.item_code, WAREHOUSE, only_bin=only_bin)
+
+			bin_qty = frappe.db.get_value("Bin", {"item_code": self.item_code, "warehouse": WAREHOUSE}, [
+				"valuation_rate", "stock_value", "reserved_qty_for_production", "reserved_qty_for_sub_contract",
+				"projected_qty",
+			])
+			self.assertEqual([flt(d) for d in bin_qty], [100, 1000, 0, 0, 10])
+
 	def test_repack_rates_follow_backdated_change_in_raw_material(self):
 		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
 			for item_code in ("_Test Stock Ledger FG 1", "_Test Stock Ledger FG 2", "_Test Stock Ledger FG 3",

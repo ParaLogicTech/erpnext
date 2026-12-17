@@ -104,6 +104,8 @@ class Warehouse(NestedSet):
 			if self.company != frappe.db.get_value("Warehouse", new_warehouse, "company"):
 				frappe.throw(_("Both Warehouse must belong to same Company"))
 
+			self.delete_bins_merged_into(new_warehouse)
+
 		return new_warehouse
 
 	def after_rename(self, old_name, new_name, merge=False):
@@ -144,6 +146,15 @@ class Warehouse(NestedSet):
 
 		# frappe.db.set_single_value("Stock Settings", "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0
+
+	def delete_bins_merged_into(self, new_name):
+		# Bins are unique per item and warehouse: keep the new warehouse's, recalculated after the merge
+		frappe.db.sql("""
+			delete old_bin
+			from `tabBin` old_bin
+			inner join `tabBin` new_bin on new_bin.item_code = old_bin.item_code
+			where old_bin.warehouse = %s and new_bin.warehouse = %s
+		""", (self.name, new_name))
 
 	def convert_to_group_or_ledger(self):
 		if self.is_group:

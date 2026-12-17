@@ -6,7 +6,7 @@ from frappe.utils import cstr, flt, nowdate, nowtime
 
 from erpnext.controllers.stock_controller import update_gl_entries_after
 from erpnext.stock.stock_ledger import update_entries_after
-from erpnext.stock.utils import update_bin
+from erpnext.stock.utils import get_bin, update_bin
 
 # Still to produce, plus finished goods in the WIP warehouse still to be packed
 work_order_planned_qty = """
@@ -70,9 +70,15 @@ def repost_stock(item_code, warehouse, allow_zero_rate=False,
 			qty_dict.update({
 				"actual_qty": flt(last_sle.qty_after_transaction),
 				"packed_qty": flt(last_sle.total_packed_qty_after_transaction),
+				"valuation_rate": flt(last_sle.valuation_rate),
+				"stock_value": flt(last_sle.stock_value),
 			})
 
 		update_bin_qty(item_code, warehouse, qty_dict)
+
+		bin = get_bin(item_code, warehouse)
+		bin.update_reserved_qty_for_production()
+		bin.update_reserved_qty_for_sub_contracting()
 
 
 def repost_actual_qty(item_code, warehouse, allow_zero_rate=False, allow_negative_stock=False, posting_date=None, posting_time=None):
@@ -85,7 +91,7 @@ def get_last_sle(item_code, warehouse):
 	last_sle = frappe.db.get_value(
 		"Stock Ledger Entry",
 		{"item_code": item_code, "warehouse": warehouse, "is_cancelled": "No"},
-		["qty_after_transaction", "total_packed_qty_after_transaction"],
+		["qty_after_transaction", "total_packed_qty_after_transaction", "valuation_rate", "stock_value"],
 		order_by="posting_date desc, posting_time desc, creation desc",
 		as_dict=True,
 	)
@@ -240,7 +246,6 @@ def get_planned_qty(item_code, warehouse):
 
 
 def update_bin_qty(item_code, warehouse, qty_dict=None):
-	from erpnext.stock.utils import get_bin
 	bin = get_bin(item_code, warehouse)
 	mismatch = False
 	for field, value in qty_dict.items():
