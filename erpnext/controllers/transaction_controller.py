@@ -68,7 +68,7 @@ class TransactionController(StockController):
 			"pallet_type", "qty_per_carton", "carton_per_pallet",
 			"tare_weight_per_carton", "tare_weight_per_pallet",
 
-			"actual_qty", "actual_batch_qty", "projected_qty", "reserved_qty",
+			"actual_qty", "actual_batch_qty", "projected_qty", "reserved_qty", "available_qty",
 			"in_transit_qty", "avg_monthly_sales", "last_billed_rate",
 		]
 
@@ -219,6 +219,8 @@ class TransactionController(StockController):
 	def set_missing_item_details(self, for_validate=False):
 		if self.meta.has_field("items"):
 			parent_dict = self.get_item_details_parent_args()
+			# rows of the same item and warehouse share stock availability queries during this refresh
+			parent_dict.stock_availability_cache = {}
 			for item in self.get("items"):
 				self.set_missing_item_details_for_row(item, for_validate=for_validate, parent_dict=parent_dict)
 

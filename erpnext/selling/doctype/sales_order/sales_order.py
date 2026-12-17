@@ -361,6 +361,11 @@ class SalesOrder(SellingController):
 					"ordered_qty": d.ordered_qty,
 				}, update_modified=update_modified)
 
+	def get_stock_availability_context(self):
+		context = super().get_stock_availability_context()
+		context.sales_orders = [self.name]
+		return context
+
 	def get_delivery_status_data(self):
 		out = frappe._dict()
 

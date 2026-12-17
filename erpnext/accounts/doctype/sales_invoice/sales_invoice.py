@@ -89,7 +89,6 @@ class SalesInvoice(SellingController):
 			self.validate_dropship_item()
 			self.validate_item_code()
 			self.validate_warehouse()
-			self.update_current_stock()
 			self.validate_delivery_note_if_update_stock()
 			self.set_delivery_date()
 			self.validate_batches()
@@ -1243,17 +1242,6 @@ class SalesInvoice(SellingController):
 			if item.sales_order:
 				if frappe.db.get_value("Sales Order Item", item.sales_order_item, "delivered_by_supplier"):
 					frappe.throw(_("Could not update stock, invoice contains drop shipping item."))
-
-	def update_current_stock(self):
-		for d in self.get("items"):
-			if d.item_code and d.warehouse:
-				bin = frappe.db.sql("select actual_qty from `tabBin` where item_code = %s and warehouse = %s", (d.item_code, d.warehouse), as_dict=1)
-				d.actual_qty = (bin and flt(bin[0]["actual_qty"])) or 0
-
-		for d in self.get("bundled_items"):
-			bin = frappe.db.sql("select actual_qty, projected_qty from `tabBin` where item_code =	%s and warehouse = %s", (d.item_code, d.warehouse), as_dict=1)
-			d.actual_qty = (bin and flt(bin[0]["actual_qty"])) or 0
-			d.projected_qty = (bin and flt(bin[0]["projected_qty"])) or 0
 
 	def update_bundled_items_list(self):
 		if cint(self.update_stock):

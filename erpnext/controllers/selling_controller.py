@@ -130,6 +130,15 @@ class SellingController(TransactionController):
 		else:
 			return super().get_party_account()
 
+	def get_stock_availability_context(self):
+		"""The customer, orders and packages whose stock is available to this document"""
+		party_type, party, _party_name = self.get_party()
+		return frappe._dict({
+			"customer": party if party_type == "Customer" else None,
+			"sales_orders": list({d.sales_order for d in self.get("items") if d.get("sales_order")}),
+			"packing_slips": list({d.packing_slip for d in self.get("items") if d.get("packing_slip")}),
+		})
+
 	def set_party_account(self, force=False):
 		if self.meta.has_field("debit_to") and (not self.get("debit_to") or force):
 			billing_party_type, billing_party, _billing_party_name = self.get_billing_party()

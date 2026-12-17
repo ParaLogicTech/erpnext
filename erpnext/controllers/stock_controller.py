@@ -19,6 +19,7 @@ from erpnext.accounts.general_ledger import (
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.stock import get_warehouse_account_map
+from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
 from erpnext.stock.stock_ledger import get_valuation_rate
 
 
@@ -762,29 +763,31 @@ def update_item_qty_from_availability(items: str | list):
 	if isinstance(items, str):
 		items = json.loads(items)
 
+	# Rows delivering a package keep their qty, the others share loose stock
 	out = {}
-	actual_qty_map = {}
+	loose_qty_map = {}
 	for d in items:
 		d = frappe._dict(d)
-		if d.item_code and d.warehouse:
-			if (d.item_code, d.warehouse) not in actual_qty_map:
-				actual_qty = frappe.db.sql("""select actual_qty from `tabBin`
-					where item_code = %s and warehouse = %s""", (d.item_code, d.warehouse))
-				actual_qty = (actual_qty and flt(actual_qty[0][0])) or 0
-				actual_qty_map[d.item_code, d.warehouse] = actual_qty
-				out.setdefault(d.name, frappe._dict()).actual_qty = actual_qty
-			else:
-				out.setdefault(d.name, frappe._dict()).actual_qty = actual_qty_map[d.item_code, d.warehouse]
+		if not d.item_code or not d.warehouse:
+			continue
 
-	for d in items:
-		d = frappe._dict(d)
-		if d.item_code and d.warehouse:
-			remaining_qty = actual_qty_map[d.item_code, d.warehouse]
-			if flt(d.stock_qty) > remaining_qty:
-				out[d.name].qty = flt(remaining_qty / (flt(d.conversion_factor) or 1),
-					get_field_precision(frappe.get_meta("Delivery Note Item").get_field("qty")))
-				actual_qty_map[d.item_code, d.warehouse] = 0
-			else:
-				actual_qty_map[d.item_code, d.warehouse] -= flt(d.stock_qty)
+		bin_qty = get_cached_bin_qty(d.item_code, d.warehouse) or frappe._dict()
+		key = (d.item_code, d.warehouse)
+		if key not in loose_qty_map:
+			loose_qty_map[key] = max(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty), 0)
+
+		row = out.setdefault(d.name, frappe._dict())
+		row.actual_qty = flt(bin_qty.actual_qty)
+
+		if d.packing_slip:
+			continue
+
+		remaining_qty = loose_qty_map[key]
+		if flt(d.stock_qty) > remaining_qty:
+			row.qty = flt(remaining_qty / (flt(d.conversion_factor) or 1),
+				get_field_precision(frappe.get_meta("Delivery Note Item").get_field("qty")))
+			loose_qty_map[key] = 0
+		else:
+			loose_qty_map[key] -= flt(d.stock_qty)
 
 	return out

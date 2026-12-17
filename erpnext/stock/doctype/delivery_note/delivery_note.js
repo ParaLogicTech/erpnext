@@ -331,6 +331,7 @@ erpnext.stock.DeliveryNoteController = class DeliveryNoteController extends erpn
 				name: d.name,
 				item_code: d.item_code,
 				warehouse: d.warehouse,
+				packing_slip: d.packing_slip,
 				stock_qty: d.stock_qty,
 				conversion_factor: d.conversion_factor,
 			});

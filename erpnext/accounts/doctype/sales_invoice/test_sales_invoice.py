@@ -2217,6 +2217,23 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		frappe.db.set_single_value("Accounts Settings", "restrict_zero_amount_sales_invoice", 1)
 		self.assertRaisesRegex(frappe.ValidationError, "Grand Total cannot be 0", si.validate_zero_amount_invoice)
 
+	def test_available_qty(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+
+		# Updating stock against the order
+		si = make_sales_invoice(example.order_a.name)
+		si.update_stock = 1
+		si.insert()
+		self.assertEqual((si.items[0].actual_qty, si.items[0].available_qty), (100, 55))
+
+		# Refreshed on save
+		make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=5, basic_rate=100)
+		si.save()
+		self.assertEqual(si.items[0].available_qty, 60)
+
 
 def create_sales_invoice(**args):
 	si = frappe.new_doc("Sales Invoice")

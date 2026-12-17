@@ -71,6 +71,23 @@ class TestStockController(FrappeTestCase):
 			"row6": {"actual_qty": 0, "qty": 0},
 		})
 
+	def test_item_qty_from_availability_with_packages(self):
+		make_stock_entry(item_code=ITEM, target=OTHER_WAREHOUSE, qty=10, basic_rate=100)
+		make_stock_entry(item_code=PACKING_MATERIAL, target=WAREHOUSE, qty=1, basic_rate=10)
+		ps = create_packing_slip(items=[{"item_code": ITEM, "qty": 6, "source_warehouse": OTHER_WAREHOUSE}])
+
+		# Packed stock is left to the rows delivering the packages
+		out = update_item_qty_from_availability(frappe.as_json([
+			{"name": "row1", "item_code": ITEM, "warehouse": OTHER_WAREHOUSE, "packing_slip": ps.name, "stock_qty": 6},
+			{"name": "row2", "item_code": ITEM, "warehouse": OTHER_WAREHOUSE, "stock_qty": 3, "conversion_factor": 1},
+			{"name": "row3", "item_code": ITEM, "warehouse": OTHER_WAREHOUSE, "stock_qty": 5, "conversion_factor": 1},
+		]))
+		self.assertEqual(out, {
+			"row1": {"actual_qty": 10},
+			"row2": {"actual_qty": 10},
+			"row3": {"actual_qty": 10, "qty": 1},
+		})
+
 	def test_gl_entries_reposted(self):
 		se = make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=1, basic_rate=100, posting_date="2025-01-10")
 		later = make_stock_entry(item_code=ITEM, target=OTHER_WAREHOUSE, qty=1, basic_rate=100, posting_date="2025-01-20")

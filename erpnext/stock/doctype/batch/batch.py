@@ -153,11 +153,13 @@ def get_batch_qty(
 		date_cond = " and (posting_date, posting_time) <= (%(posting_date)s, %(posting_time)s)"
 
 	if batch_no and warehouse:
+		# A batch has one item: filtering by it lets the query use the whole index
+		item_cond = " and item_code = %(item_code)s" if item_code else ""
 		out = flt(frappe.db.sql("""
 			select sum(actual_qty)
 			from `tabStock Ledger Entry`
-			where warehouse = %(warehouse)s and batch_no = %(batch_no)s {0}
-		""".format(date_cond), values)[0][0] or 0)
+			where warehouse = %(warehouse)s and batch_no = %(batch_no)s {0} {1}
+		""".format(item_cond, date_cond), values)[0][0] or 0)
 
 	if batch_no and not warehouse:
 		out = frappe.db.sql("""

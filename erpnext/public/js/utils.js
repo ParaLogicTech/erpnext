@@ -798,7 +798,12 @@ $.extend(erpnext.utils, {
 			let qty = flt(doc?.[qty_field]);
 
 			if (item_code) {
-				options.link_href = `/app/query-report/Stock Projected Qty?item_code=${encodeURIComponent(item_code)}`;
+				let filters = {item_code: item_code, ...erpnext.utils.get_availability_report_filters(doc)};
+
+				let query_string = Object.entries(filters)
+					.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+					.join("&");
+				options.link_href = `/app/query-report/Stock Projected Qty?${query_string}`;
 				options.link_target = "_blank";
 
 				let is_stock_item = frappe.meta.has_field(df.parent, "is_stock_item") ? cint(doc.is_stock_item) : true;
@@ -808,6 +813,29 @@ $.extend(erpnext.utils, {
 			}
 			return frappe.format(value, df, options, doc, true);
 		};
+	},
+
+	// Offered by Stock Projected Qty's document filter: their controllers define get_stock_availability_context.
+	// Other apps add theirs from their own scripts.
+	stock_availability_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"],
+
+	get_availability_report_filters(row) {
+		let filters = {};
+		let parent_doc = erpnext.utils.get_parent_doc(row);
+		if (!parent_doc) {
+			return filters;
+		}
+
+		filters.reference_doctype = parent_doc.doctype;
+		if (!parent_doc.__islocal) {
+			filters.reference_name = parent_doc.name;
+		} else {
+			let customer = parent_doc.quotation_to === "Customer" ? parent_doc.party_name : parent_doc.customer;
+			if (customer) {
+				filters.for_customer = customer;
+			}
+		}
+		return filters;
 	},
 
 	setup_last_billed_rate_formatter(doctype, fieldname) {

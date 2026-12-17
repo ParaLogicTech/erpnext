@@ -87,9 +87,10 @@ def get_last_sle(item_code, warehouse):
 	return last_sle or frappe._dict()
 
 
-def get_reserved_qty(item_code, warehouse):
+def get_reserved_qty(item_code, warehouse, sales_orders=None):
 	# Only orders still To Deliver: Closed ones and ones delivered within the under-delivery allowance aren't.
-	args = {"item_code": item_code, "warehouse": warehouse}
+	args = {"item_code": item_code, "warehouse": warehouse, "sales_orders": sales_orders}
+	sales_order_condition = "and so.name in %(sales_orders)s" if sales_orders else ""
 
 	reserved_qty = frappe.db.sql("""
 		select sum((i.qty - i.delivered_qty) * i.conversion_factor)
@@ -98,7 +99,8 @@ def get_reserved_qty(item_code, warehouse):
 		where i.item_code = %(item_code)s and i.warehouse = %(warehouse)s
 			and i.skip_delivery_note = 0 and i.qty >= i.delivered_qty
 			and so.docstatus = 1 and so.delivery_status = 'To Deliver' and so.skip_delivery_note = 0
-	""", args)
+			{sales_order_condition}
+	""".format(sales_order_condition=sales_order_condition), args)
 
 	bundled_reserved_qty = frappe.db.sql("""
 		select sum(b.qty * (i.qty - i.delivered_qty) / i.qty)
@@ -109,7 +111,8 @@ def get_reserved_qty(item_code, warehouse):
 			and b.parenttype = 'Sales Order' and b.item_code != b.parent_item
 			and i.skip_delivery_note = 0 and i.qty >= i.delivered_qty
 			and so.docstatus = 1 and so.delivery_status = 'To Deliver'
-	""", args)
+			{sales_order_condition}
+	""".format(sales_order_condition=sales_order_condition), args)
 
 	reserved_qty = flt(reserved_qty[0][0]) if reserved_qty else 0
 	bundled_reserved_qty = flt(bundled_reserved_qty[0][0]) if bundled_reserved_qty else 0

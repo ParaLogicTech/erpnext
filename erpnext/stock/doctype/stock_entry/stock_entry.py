@@ -655,15 +655,20 @@ class StockEntry(TransactionController):
 
 	def set_actual_qty(self):
 		for d in self.get("items"):
+			warehouse = d.s_warehouse or d.t_warehouse
 			previous_sle = get_previous_sle({
 				"item_code": d.item_code,
-				"warehouse": d.s_warehouse or d.t_warehouse,
+				"warehouse": warehouse,
 				"posting_date": self.posting_date,
 				"posting_time": self.posting_time,
 			})
 
 			# get actual stock at source warehouse
 			d.actual_qty = previous_sle.get("qty_after_transaction") or 0
+			d.actual_batch_qty = 0
+			if d.batch_no and warehouse:
+				d.actual_batch_qty = get_batch_qty(d.batch_no, warehouse, d.item_code,
+					posting_date=cstr(self.posting_date), posting_time=cstr(self.posting_time))
 
 	@frappe.whitelist()
 	def get_stock_and_rate(self):
@@ -2068,8 +2073,12 @@ def get_warehouse_details(warehouse_args: str | dict):
 		})
 		ret = {
 			"actual_qty": get_previous_sle(args).get("qty_after_transaction") or 0,
+			"actual_batch_qty": 0,
 			"basic_rate": get_incoming_rate(args) if not args.get("customer_provided") else 0,
 		}
+		if args.batch_no:
+			ret["actual_batch_qty"] = get_batch_qty(args.batch_no, args.warehouse, args.item_code,
+				posting_date=cstr(args.posting_date), posting_time=cstr(args.posting_time))
 	return ret
 
 

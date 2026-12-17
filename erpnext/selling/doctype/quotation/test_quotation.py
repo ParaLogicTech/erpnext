@@ -188,6 +188,19 @@ class TestQuotation(FrappeTestCase):
 		expired_quotation.reload()
 		self.assertEqual(expired_quotation.status, "Expired")
 
+	def test_available_qty(self):
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+
+		quotation = make_quotation(party_name=example.customer_y, item_code=example.item_code, qty=5,
+			warehouse=WAREHOUSE, do_not_submit=True)
+		self.assertEqual(quotation.items[0].available_qty, 45)
+
+		quotation = make_quotation(party_name=example.customer_w, item_code=example.item_code, qty=5,
+			warehouse=WAREHOUSE, do_not_submit=True)
+		self.assertEqual(quotation.items[0].available_qty, 25)
+
 
 test_records = frappe.get_test_records("Quotation")
 

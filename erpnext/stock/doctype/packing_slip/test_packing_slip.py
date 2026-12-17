@@ -381,6 +381,46 @@ class TestPackingSlip(FrappeTestCase):
 		pallet.items[0].sales_order_item = None
 		self.assertRaisesRegex(frappe.ValidationError, "Sales Order does not match with Source", pallet.insert)
 
+	def test_source_stock_qty(self):
+		from erpnext.stock.doctype.batch.test_batch import make_new_batch
+		from erpnext.stock.doctype.packing_slip.packing_slip import get_source_stock_qty
+
+		# Packages in the source warehouse are left out
+		create_packing_slip(qty=3, target_warehouse=SOURCE_WAREHOUSE)
+		in_stock = get_bin_qty(PACKED_ITEM, SOURCE_WAREHOUSE)
+		unpacked_qty = in_stock - flt(frappe.db.get_value("Bin", {"item_code": PACKED_ITEM, "warehouse": SOURCE_WAREHOUSE},
+			"packed_qty"))
+		self.assertLessEqual(unpacked_qty, in_stock - 3)
+
+		ps = create_packing_slip(qty=1, do_not_save=True)
+		self.assertEqual(ps.items[0].unpacked_qty, unpacked_qty)
+		self.assertEqual(ps.packaging_items[0].actual_qty, get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE))
+
+		# Per batch
+		batch_item = make_item("_Test Packing Slip Batch Item", {"is_stock_item": 1, "has_batch_no": 1}).name
+		batch_no = make_new_batch(item_code=batch_item, batch_id="_TPS Loose Qty Batch").name
+		other_batch_no = make_new_batch(item_code=batch_item, batch_id="_TPS Loose Qty Other Batch").name
+		for d in (batch_no, other_batch_no):
+			make_stock_entry(item_code=batch_item, target=SOURCE_WAREHOUSE, qty=5, basic_rate=10, batch_no=d)
+		batch_unpacked_qty = get_source_stock_qty(frappe._dict({
+			"item_code": batch_item,
+			"source_warehouse": SOURCE_WAREHOUSE,
+			"batch_no": batch_no,
+			"child_doctype": "Packing Slip Item",
+		})).unpacked_qty
+
+		create_packing_slip(items=[{"item_code": batch_item, "qty": 2, "batch_no": batch_no}],
+			target_warehouse=SOURCE_WAREHOUSE)
+		ps = create_packing_slip(items=[{"item_code": batch_item, "qty": 1, "batch_no": batch_no}], do_not_save=True)
+		self.assertEqual(ps.items[0].unpacked_qty, batch_unpacked_qty - 2)
+
+		# Rows taken from a package and unpacking rows take no unpacked stock
+		pallet = make_pallet([create_packing_slip(qty=1).name])
+		self.assertEqual(pallet.items[0].unpacked_qty, 0)
+
+		unpack = make_unpack_packing_slip(create_packing_slip(qty=1).name)
+		self.assertEqual(unpack.items[0].unpacked_qty, 0)
+
 	def test_unpack_packing_slip(self):
 		packed_qty = get_bin_qty(PACKED_ITEM, PACKED_WAREHOUSE)
 		material_qty = get_bin_qty(PACKING_MATERIAL, SOURCE_WAREHOUSE)

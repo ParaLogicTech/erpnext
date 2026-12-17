@@ -27,6 +27,8 @@ erpnext.stock.PackingController = class PackingController extends erpnext.stock.
 						default_source_warehouse: me.frm.doc.default_source_warehouse,
 						default_rejected_warehouse: me.frm.doc.default_rejected_warehouse,
 						purchase_order: me.frm.doc.purchase_order,
+						is_unpack: me.frm.doc.is_unpack,
+						source_packing_slip: item.source_packing_slip,
 					},
 				},
 				callback: function(r) {

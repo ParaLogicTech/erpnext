@@ -1083,6 +1083,36 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.set_company_address_doc_before_print()
 		self.assertTrue(hasattr(dn, "company_address_doc"))
 
+	def test_available_qty(self):
+		from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.packing_slip.packing_slip import (
+			make_delivery_note as make_delivery_note_from_package,
+		)
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+
+		# Against the order
+		dn = make_delivery_note_from_package(example.order_a_package.name)
+		dn.insert()
+		self.assertEqual((dn.items[0].actual_qty, dn.items[0].available_qty), (100, 55))
+
+		# Bundled rows, without and with an order
+		bundle_item = make_item(f"_Test Availability Kit {frappe.generate_hash(length=8)}", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [example.item_code], qty=2)
+
+		dn = create_delivery_note(customer=example.customer_w, item_code=bundle_item, qty=1, warehouse=WAREHOUSE,
+			do_not_save=True)
+		dn.insert()
+		self.assertEqual((dn.bundled_items[0].actual_qty, dn.bundled_items[0].available_qty), (100, 25))
+
+		so = make_sales_order(customer=example.customer_w, item_code=bundle_item, qty=1, warehouse=WAREHOUSE)
+		dn = make_delivery_note(so.name)
+		dn.insert()
+		self.assertEqual(dn.bundled_items[0].available_qty, 25)
+
 
 def get_gl_balances(voucher_no):
 	balances = {}

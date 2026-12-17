@@ -17,7 +17,9 @@ from erpnext.controllers.transaction_controller import (
 	TransactionController,
 	update_item_batch_serial_based_on_purchase_and_production,
 )
-from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, validate_batches
+from erpnext.permissions import check_form_permission
+from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batches
+from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
 from erpnext.stock.get_item_details import (
 	get_conversion_factor,
 	get_default_cost_center,
@@ -30,7 +32,7 @@ from erpnext.stock.get_item_details import (
 	get_weight_per_unit,
 )
 from erpnext.stock.stock_balance import update_bin_packed_qty_for_customers
-from erpnext.stock.utils import get_incoming_rate
+from erpnext.stock.utils import get_incoming_rate, get_unpacked_balance_qty
 
 
 class PackingSlip(TransactionController):
@@ -40,6 +42,7 @@ class PackingSlip(TransactionController):
 		super().__init__(*args, **kwargs)
 		self.force_item_fields = [
 			"stock_uom", "has_batch_no", "has_serial_no", "force_default_warehouse", "item_group", "conversion_factor",
+			"unpacked_qty", "actual_qty", "actual_batch_qty",
 		]
 
 		self.original_value_fields = [
@@ -873,6 +876,7 @@ class PackingSlip(TransactionController):
 			"work_order",
 			"subcontracted_item", "purchase_order_item",
 		])
+		self.set_missing_item_details()
 		self.run_method("calculate_totals")
 
 	def auto_select_batches_based_on_purchase_and_production(self):
@@ -1720,6 +1724,11 @@ def get_item_details(item_args: str | dict):
 	out.rejected_warehouse = get_default_rejected_warehouse(item, args)
 	out.force_default_warehouse = get_force_default_warehouse(item, args)
 
+	# Stock at the source warehouse
+	stock_args = args.copy()
+	stock_args.source_warehouse = out.source_warehouse
+	out.update(get_source_stock_qty(stock_args))
+
 	# Subcontracting
 	if args.subcontracted_item:
 		out.subcontracted_item_name = frappe.get_cached_value("Item", args.get("subcontracted_item"), "item_name")
@@ -1736,6 +1745,42 @@ def get_item_details(item_args: str | dict):
 	frappe.utils.call_hook_method("packing_slip_get_item_details", args, out)
 
 	return out
+
+
+@frappe.whitelist()
+def get_source_stock_qty_for_form(item_args: str | dict):
+	check_form_permission("Packing Slip")
+	return get_source_stock_qty(frappe.parse_json(item_args))
+
+
+def get_source_stock_qty(item_args):
+	"""Unpacked stock for the items packed, all stock for packaging materials"""
+	warehouse = item_args.get("source_warehouse")
+
+	if item_args.get("child_doctype") == "Packing Slip Packaging Material":
+		out = frappe._dict({"actual_qty": 0, "actual_batch_qty": 0})
+		if not warehouse:
+			return out
+
+		out.actual_qty = flt((get_cached_bin_qty(item_args.item_code, warehouse) or {}).get("actual_qty"))
+		if item_args.get("batch_no"):
+			out.actual_batch_qty = get_batch_qty(item_args.batch_no, warehouse, item_args.item_code)
+		return out
+
+	if item_args.get("child_doctype") != "Packing Slip Item":
+		return frappe._dict()
+
+	# Unpacking rows and rows taken from another package take no unpacked stock
+	if not warehouse or cint(item_args.get("is_unpack")) or item_args.get("source_packing_slip"):
+		return frappe._dict({"unpacked_qty": 0})
+
+	if item_args.get("batch_no"):
+		unpacked_qty = get_unpacked_balance_qty(item_args.item_code, warehouse, batch_no=item_args.batch_no)
+	else:
+		bin_qty = get_cached_bin_qty(item_args.item_code, warehouse) or frappe._dict()
+		unpacked_qty = flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty)
+
+	return frappe._dict({"unpacked_qty": unpacked_qty})
 
 
 def get_default_source_warehouse(item, args):

@@ -74,6 +74,10 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Bin Packed Qty: how much of the stock in a warehouse is in packages, shown in Stock Projected Qty.
 - Packages for external customers with no open Sales Order (packed without one, or for an order that is Closed or
   delivered) are taken out of projected qty (Bin Packed for Customers), like stock reserved by an open order.
+- Available Qty on sales documents, Material Requests and bundled items: in stock, less what open orders, other
+  customers' packages, production and subcontracting hold, with the document's own orders and its customer's
+  packages added back. Stock Projected Qty shows it for a customer or document, with Pickable Qty (loose stock and
+  packages that aren't someone else's). Update Qty from Availability on Delivery Notes shares only loose stock.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
@@ -190,6 +194,10 @@ patching it. The main ones:
   `update_stock_entry_from_work_order`.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
   `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
+- **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales
+  orders, packing slips) for Stock Projected Qty to add back what is the document's own; `SellingController` has
+  one. Add the doctype to `erpnext.utils.stock_availability_doctypes` (JS) to offer it in the report's document
+  filter.
 
 Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
 

@@ -138,6 +138,7 @@
   "service_template_detail",
   "planning_section",
   "actual_qty",
+  "available_qty",
   "projected_qty",
   "valuation_rate",
   "column_break_115",
@@ -1401,12 +1402,21 @@
    "no_copy": 1,
    "print_hide": 1,
    "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "available_qty",
+   "fieldtype": "Float",
+   "label": "Available Qty",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
   }
  ],
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-15 01:48:20.075444",
+ "modified": "2026-12-16 13:34:33.088501",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Sales Order Item",
