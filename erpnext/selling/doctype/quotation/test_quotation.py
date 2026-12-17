@@ -214,12 +214,14 @@ class TestQuotation(FrappeTestCase):
 		quotation.run_method("onload")
 		self.assertEqual(quotation.items[0].actual_qty, 110)
 		self.assertEqual(quotation.items[0].available_qty, 55)
+		quotation.save()
 
 		quotation.set_is_lost(1)
+		make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=10, basic_rate=100)
 		quotation = frappe.get_doc("Quotation", quotation.name)
 		quotation.run_method("onload")
-		self.assertEqual(quotation.items[0].actual_qty, 100)
-		self.assertEqual(quotation.items[0].available_qty, 45)
+		self.assertEqual(quotation.items[0].actual_qty, 110)
+		self.assertEqual(quotation.items[0].available_qty, 55)
 
 
 test_records = frappe.get_test_records("Quotation")

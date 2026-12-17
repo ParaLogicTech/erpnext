@@ -884,12 +884,14 @@ class TestMaterialRequest(FrappeTestCase):
 		mr.run_method("onload")
 		self.assertEqual(mr.items[0].actual_qty, 110)
 		self.assertEqual(mr.items[0].available_qty, 110)
+		mr.save()
 
 		mr.update_status("Stopped")
+		make_test_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=100)
 		mr = frappe.get_doc("Material Request", mr.name)
 		mr.run_method("onload")
-		self.assertEqual(mr.items[0].actual_qty, 100)
-		self.assertEqual(mr.items[0].available_qty, 100)
+		self.assertEqual(mr.items[0].actual_qty, 110)
+		self.assertEqual(mr.items[0].available_qty, 110)
 
 
 def make_material_request(**args):
