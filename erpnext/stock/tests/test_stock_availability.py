@@ -179,6 +179,40 @@ class TestStockAvailability(FrappeTestCase):
 		stop_unstop(work_order.name, "Stopped")
 		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
 
+	def test_reservations_covered_by_production(self):
+		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+		from erpnext.manufacturing.doctype.work_order.work_order import stop_unstop
+
+		material = make_item(f"_Test Availability Material {frappe.generate_hash(length=8)}", {
+			"is_stock_item": 1,
+			"stock_uom": "Nos",
+		}).name
+		bom = make_bom(item=self.item_code, raw_materials=[material], rate=100)
+
+		def make_work_order(qty, sales_order=None):
+			work_order = make_wo_order_test_record(production_item=self.item_code, bom_no=bom.name, qty=qty,
+				stock_uom="Nos", wip_warehouse=SOURCE_WAREHOUSE, fg_warehouse=WAREHOUSE, do_not_submit=True)
+			if sales_order:
+				work_order.update({"sales_order": sales_order.name, "sales_order_item": sales_order.items[0].name})
+			work_order.submit()
+			return work_order
+
+		# Order B's reservation is 25: what its own Work Order will produce no longer claims stock
+		order_b_work_order = make_work_order(20, self.order_b)
+		self.assert_availability(50, 45, customer=self.customer_w)
+		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name])
+		self.assertEqual((availability.reserved_qty_covered_by_production, availability.own_reserved_qty), (20, 5))
+		self.assertEqual(availability.available_qty, 50)
+
+		# Production for stock, or for an order that's already packed, covers nothing
+		make_work_order(10)
+		make_work_order(30, self.order_a)
+		self.assert_availability(50, 45, customer=self.customer_w)
+
+		stop_unstop(order_b_work_order.name, "Stopped")
+		self.assert_availability(50, 25, customer=self.customer_w)
+
 	def test_no_bin(self):
 		availability = get_stock_availability(self.item_code, SOURCE_WAREHOUSE, customer=self.customer_y,
 			include_pickable=True)

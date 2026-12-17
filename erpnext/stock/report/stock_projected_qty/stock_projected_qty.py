@@ -10,7 +10,9 @@ from frappe.utils import cint, flt
 from erpnext.stock.report.stock_balance.stock_balance import get_items_for_stock_report
 from erpnext.stock.stock_availability import (
 	get_context_qty_map,
+	get_reservations_covered_by_production,
 	set_availability,
+	set_covered_qty,
 	supports_stock_availability_context,
 )
 from erpnext.stock.utils import update_included_uom_in_dict_report
@@ -26,13 +28,16 @@ def execute(filters=None):
 	include_uom = filters.get("include_uom")
 	item_map = get_item_map(bin_list, items, include_uom)
 
+	warehouses = list({d.warehouse for d in bin_list}) if filters.warehouse else None
+	covered_qty_map = get_reservations_covered_by_production(item_codes=items, warehouses=warehouses)
+
 	context = get_availability_context(filters)
 	has_context = any(context.values())
 	context_qty_map = {}
 	if has_context:
 		context_qty_map = get_context_qty_map(
 			item_codes=items,
-			warehouses=list({d.warehouse for d in bin_list}) if filters.warehouse else None,
+			warehouses=warehouses,
 			customer=context.customer,
 			sales_orders=context.sales_orders,
 			packing_slips=context.packing_slips,
@@ -65,6 +70,7 @@ def execute(filters=None):
 
 		availability = frappe._dict(bin)
 		availability.update(context_qty_map.get((bin.item_code, bin.warehouse), {}))
+		set_covered_qty(availability, covered_qty_map.get((bin.item_code, bin.warehouse), {}), context.sales_orders)
 		set_availability(availability, include_pickable=has_context)
 
 		row = {
@@ -85,6 +91,7 @@ def execute(filters=None):
 			"in_transit_qty": bin.in_transit_qty * alt_uom_size,
 			"ordered_qty": bin.ordered_qty * alt_uom_size,
 			"reserved_qty": bin.reserved_qty * alt_uom_size,
+			"reserved_qty_covered_by_production": availability.reserved_qty_covered_by_production * alt_uom_size,
 			"packed_qty_for_customers": bin.packed_qty_for_customers * alt_uom_size,
 			"reserved_qty_for_production": bin.reserved_qty_for_production * alt_uom_size,
 			"reserved_qty_for_sub_contract": bin.reserved_qty_for_sub_contract * alt_uom_size,
@@ -107,8 +114,9 @@ def execute(filters=None):
 			conversion_factors.append(flt(item.conversion_factor) * alt_uom_size)
 
 	columns = get_columns(filters, show_item_name, has_context)
-	if not any(flt(d["packed_qty"]) for d in data):
-		columns = [c for c in columns if c["fieldname"] != "packed_qty"]
+	for fieldname in ("packed_qty", "reserved_qty_covered_by_production"):
+		if not any(flt(d[fieldname]) for d in data):
+			columns = [c for c in columns if c["fieldname"] != fieldname]
 
 	update_included_uom_in_dict_report(columns, data, include_uom, conversion_factors)
 
@@ -195,6 +203,8 @@ def get_columns(filters, show_item_name=True, has_context=False):
 		{"label": _("Ordered (PO)"), "fieldname": "ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Planned (WO)"), "fieldname": "planned_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Reserved (SO)"), "fieldname": "reserved_qty", "fieldtype": "Float", "width": 95, "convertible": "qty"},
+		{"label": _("Reserved (SO) To Produce"), "fieldname": "reserved_qty_covered_by_production", "fieldtype": "Float",
+			"width": 110, "convertible": "qty"},
 		{"label": _("Packed (Customer)"), "fieldname": "packed_qty_for_customers", "fieldtype": "Float",
 			"width": 125, "convertible": "qty"},
 		{"label": _("Packed (SO)"), "fieldname": "packed_qty_for_open_orders", "fieldtype": "Float",

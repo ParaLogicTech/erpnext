@@ -121,6 +121,26 @@ class TestStockProjectedQty(FrappeTestCase):
 		fieldnames, row = get_row(reference_doctype="Material Request", for_customer=example.customer_y)
 		self.assertEqual(row.available_qty, 25)
 		self.assertNotIn("pickable_qty", fieldnames)
+		self.assertNotIn("reserved_qty_covered_by_production", fieldnames)
+
+		# Order B's own Work Order will produce 20 of its 25
+		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		material = make_item("_Test Projected Qty Material", {"is_stock_item": 1, "stock_uom": "Nos"}).name
+		bom = make_bom(item=example.item_code, raw_materials=[material], rate=100)
+		work_order = make_wo_order_test_record(production_item=example.item_code, bom_no=bom.name, qty=20,
+			stock_uom="Nos", fg_warehouse=EXAMPLE_WAREHOUSE, do_not_submit=True)
+		work_order.update({"sales_order": example.order_b.name, "sales_order_item": example.order_b.items[0].name})
+		work_order.submit()
+
+		fieldnames, row = get_row()
+		self.assertEqual((row.reserved_qty_covered_by_production, row.available_qty), (20, 45))
+		self.assertIn("reserved_qty_covered_by_production", fieldnames)
+
+		_fieldnames, row = get_row(reference_doctype="Sales Order", reference_name=example.order_b.name)
+		self.assertEqual((row.own_reserved_qty, row.available_qty), (5, 50))
 
 
 def run_report(**filters):

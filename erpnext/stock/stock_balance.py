@@ -8,6 +8,13 @@ from erpnext.controllers.stock_controller import update_gl_entries_after
 from erpnext.stock.stock_ledger import update_entries_after
 from erpnext.stock.utils import update_bin
 
+# A Work Order's qty still to be produced, plus finished goods produced in the WIP warehouse that are still to be
+# packed into the FG warehouse
+work_order_planned_qty = """
+	if(production_status = 'Produced', 0, greatest(producible_qty - produced_qty - process_loss_qty, 0))
+	+ if(produce_fg_in_wip_warehouse = 1, greatest(produced_qty - packed_qty - rejected_qty - reconciled_qty, 0), 0)
+"""
+
 
 def repost(only_actual=False, allow_negative_stock=False, allow_zero_rate=False, only_bin=False, posting_date=None, posting_time=None):
 	"""
@@ -222,19 +229,13 @@ def get_ordered_qty(item_code, warehouse):
 
 
 def get_planned_qty(item_code, warehouse):
-	# Qty still to be produced, plus finished goods produced in the WIP warehouse that are still to be packed into
-	# the FG warehouse
 	planned_qty = frappe.db.sql("""
-		select sum(
-			if(production_status = 'Produced', 0, greatest(producible_qty - produced_qty - process_loss_qty, 0))
-			+ if(produce_fg_in_wip_warehouse = 1,
-				greatest(produced_qty - packed_qty - rejected_qty - reconciled_qty, 0), 0)
-		)
+		select sum({work_order_planned_qty})
 		from `tabWork Order`
 		where production_item = %s and fg_warehouse = %s
 			and docstatus = 1
 			and status not in ('Stopped', 'Completed')
-	""", (item_code, warehouse))
+	""".format(work_order_planned_qty=work_order_planned_qty), (item_code, warehouse))
 
 	return flt(planned_qty[0][0]) if planned_qty else 0
 
