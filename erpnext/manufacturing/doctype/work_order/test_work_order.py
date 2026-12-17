@@ -743,6 +743,21 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 			WIP_WAREHOUSE: {"actual_qty": 4, "reserved_qty_for_production": 4, "projected_qty": 0},
 		})
 
+	def test_materials_consumed_from_wip_are_reserved_there(self):
+		test_stock_entry.make_stock_entry(item_code=PROJECTED_RM_ITEM, target=WIP_WAREHOUSE, qty=10, basic_rate=10)
+
+		wo = self.make_work_order(skip_transfer=1, from_wip_warehouse=1)
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 100, "reserved_qty_for_production": 0, "projected_qty": 100},
+			WIP_WAREHOUSE: {"actual_qty": 10, "reserved_qty_for_production": 10, "projected_qty": 0},
+		})
+
+		self.submit_stock_entry(wo, "Manufacture", 4)
+		self.assertBins(PROJECTED_RM_ITEM, {
+			PROJECTED_SOURCE_WAREHOUSE: {"actual_qty": 100, "reserved_qty_for_production": 0, "projected_qty": 100},
+			WIP_WAREHOUSE: {"actual_qty": 6, "reserved_qty_for_production": 6, "projected_qty": 0},
+		})
+
 	def test_rejected_and_lost_finished_goods_leave_wip(self):
 		wo = self.make_work_order(skip_transfer=1, packing_slip_required=1, produce_fg_in_wip_warehouse=1)
 		self.submit_stock_entry(wo, "Manufacture", 6)
