@@ -83,7 +83,8 @@ class WorkOrder(StatusUpdaterERP):
 		ms = frappe.get_cached_doc("Manufacturing Settings", None)
 		self.set_onload("backflush_raw_materials_based_on", ms.backflush_raw_materials_based_on)
 
-		self.set_available_qty()
+		if self.docstatus == 0 or self.status in ("Not Started", "In Process"):
+			self.set_available_qty()
 
 	def validate(self):
 		self.set_missing_values()

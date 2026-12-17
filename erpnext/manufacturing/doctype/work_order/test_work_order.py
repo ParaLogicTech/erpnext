@@ -836,6 +836,17 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 		wo.set_available_qty()
 		self.assertEqual(wo.required_items[0].available_qty, available_qty - 10)
 
+		# Loading refreshes the figures only while materials are still needed
+		wo.required_items[0].available_qty = 0
+		wo.run_method("onload")
+		self.assertEqual(wo.required_items[0].available_qty, available_qty - 10)
+
+		stop_unstop(wo.name, "Stopped")
+		wo.reload()
+		wo.required_items[0].available_qty = 0
+		wo.run_method("onload")
+		self.assertEqual(wo.required_items[0].available_qty, 0)
+
 	def make_work_order(self, **settings):
 		wo = make_wo_order_test_record(production_item=PROJECTED_FG_ITEM, bom_no=self.bom, qty=10, stock_uom="Nos",
 			source_warehouse=PROJECTED_SOURCE_WAREHOUSE, wip_warehouse=WIP_WAREHOUSE, fg_warehouse=FG_WAREHOUSE,
