@@ -366,6 +366,9 @@ class SalesOrder(SellingController):
 		context.sales_orders = [self.name]
 		return context
 
+	def has_stock_work_to_do(self):
+		return self.delivery_status == "To Deliver" and self.status not in ("Closed", "On Hold")
+
 	def get_delivery_status_data(self):
 		out = frappe._dict()
 

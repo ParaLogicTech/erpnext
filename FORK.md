@@ -197,7 +197,8 @@ patching it. The main ones:
 - **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales
   orders, packing slips, work orders) for Stock Projected Qty to add back what is the document's own; `SellingController` has
   one. Add the doctype to `erpnext.utils.stock_availability_doctypes` (JS) to offer it in the report's document
-  filter.
+  filter. A submitted transaction refreshes its rows' stock figures on load while `has_stock_work_to_do()` is true
+  (Sales Order, Quotation and Material Request define it).
 
 Search the code for `get_hooks(` and `call_hook_method(` for the full list and the arguments each hook receives.
 

@@ -871,6 +871,26 @@ class TestMaterialRequest(FrappeTestCase):
 		self.assertEqual(mr.per_ordered, 100)
 		self.assertEqual(existing_requested_qty, current_requested_qty)
 
+	def test_stock_qty_refreshed_on_load(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
+
+		item_code = make_item(f"_Test MR Stock Item {frappe.generate_hash(length=8)}", {"is_stock_item": 1}).name
+		make_test_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=100, basic_rate=100)
+		mr = make_material_request(item_code=item_code, qty=5)
+		make_test_stock_entry(item_code=item_code, target="_Test Warehouse - _TC", qty=10, basic_rate=100)
+
+		mr = frappe.get_doc("Material Request", mr.name)
+		mr.run_method("onload")
+		self.assertEqual(mr.items[0].actual_qty, 110)
+		self.assertEqual(mr.items[0].available_qty, 110)
+
+		mr.update_status("Stopped")
+		mr = frappe.get_doc("Material Request", mr.name)
+		mr.run_method("onload")
+		self.assertEqual(mr.items[0].actual_qty, 100)
+		self.assertEqual(mr.items[0].available_qty, 100)
+
 
 def make_material_request(**args):
 	args = frappe._dict(args)

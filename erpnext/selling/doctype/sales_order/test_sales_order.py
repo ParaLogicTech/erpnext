@@ -1085,6 +1085,34 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(get_bin_details_and_serial_nos(example.item_code, WAREHOUSE, customer=example.customer_y,
 			doctype="Sales Order").available_qty, 40)
 
+	def test_stock_qty_refreshed_on_load(self):
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+		bundle_item = make_item(f"_Test Availability Bundle {frappe.generate_hash(length=8)}", {
+			"is_stock_item": 0,
+		}).name
+		make_product_bundle(bundle_item, [example.item_code])
+
+		so = make_sales_order(customer=example.customer_y, warehouse=WAREHOUSE, item_list=[
+			{"item_code": example.item_code, "warehouse": WAREHOUSE, "qty": 5, "rate": 100},
+			{"item_code": bundle_item, "warehouse": WAREHOUSE, "qty": 2, "rate": 100},
+		])
+		make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=10, basic_rate=100)
+
+		so = frappe.get_doc("Sales Order", so.name)
+		so.run_method("onload")
+		self.assertEqual(so.items[0].actual_qty, 110)
+		self.assertEqual(so.items[0].available_qty, 55)
+		self.assertEqual(so.bundled_items[0].actual_qty, 110)
+		self.assertEqual(so.bundled_items[0].available_qty, 55)
+
+		update_status("Closed", so.name)
+		so = frappe.get_doc("Sales Order", so.name)
+		so.run_method("onload")
+		self.assertEqual(so.items[0].actual_qty, 100)
+		self.assertEqual(so.bundled_items[0].actual_qty, 100)
+
 
 class TestSalesOrderStatusAndMappers(FrappeTestCase):
 	@classmethod
