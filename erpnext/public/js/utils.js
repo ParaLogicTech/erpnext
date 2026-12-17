@@ -821,7 +821,6 @@ $.extend(erpnext.utils, {
 
 	get_availability_report_filters(row) {
 		let filters = {};
-		// A document's own fields, like an order's fabric stock, use the document itself
 		let parent_doc = row?.parenttype ? erpnext.utils.get_parent_doc(row) : row;
 		if (!parent_doc?.doctype) {
 			return filters;

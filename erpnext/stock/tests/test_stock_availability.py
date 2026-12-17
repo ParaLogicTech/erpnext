@@ -160,7 +160,7 @@ class TestStockAvailability(FrappeTestCase):
 		self.assertEqual(get_context_qty_map([self.item_code], [WAREHOUSE], work_orders=[work_order.name])[
 			self.item_code, WAREHOUSE].own_production_reserved_qty, 10)
 
-		# A stopped Work Order reserves nothing, so there's nothing to add back
+		# A stopped Work Order reserves nothing
 		stop_unstop(work_order.name, "Stopped")
 		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
 

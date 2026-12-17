@@ -151,7 +151,7 @@ def get_sales_order_item_warehouses(sales_orders):
 
 
 def get_work_order_item_warehouses(work_orders):
-	"""Where the Work Orders reserve: materials at their source and WIP warehouses, finished goods at WIP"""
+	"""Materials at their source and WIP warehouses, finished goods at WIP"""
 	return frappe.db.sql("""
 		select item.item_code, item.source_warehouse
 		from `tabWork Order Item` item

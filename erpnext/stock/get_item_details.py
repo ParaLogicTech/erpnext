@@ -1427,7 +1427,6 @@ def get_bin_details_and_serial_nos(
 
 @frappe.whitelist()
 def get_multilple_bin_details(item_codes: str | list, warehouse: str | None, customer: str | None = None):
-	"""Available for the customer: a draft's own orders and Work Orders come only after it's submitted"""
 	from erpnext.stock.stock_availability import get_stock_availability
 
 	if isinstance(item_codes, str):
