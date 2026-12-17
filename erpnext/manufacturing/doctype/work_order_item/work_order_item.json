@@ -227,6 +227,7 @@
    "fieldname": "actual_qty",
    "fieldtype": "Float",
    "label": "In Stock (Source)",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -234,13 +235,14 @@
    "fieldname": "wip_actual_qty",
    "fieldtype": "Float",
    "label": "In Stock (WIP)",
+   "no_copy": 1,
    "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-12-17 05:11:06.306672",
+ "modified": "2026-12-17 05:43:32.100887",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Work Order Item",
