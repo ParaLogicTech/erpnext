@@ -5,6 +5,13 @@ from frappe.desk.reportview import build_match_conditions
 from frappe.utils import comma_or
 
 
+def check_doctype_read_permission(doctype):
+	# Stock lookups that many forms share: the asking form's DocType comes from the client, and reading it is enough
+	if not doctype:
+		frappe.throw(_("Form DocType is required"), exc=frappe.PermissionError)
+	frappe.has_permission(doctype, "read", throw=True)
+
+
 def check_form_permission(*doctypes):
 	if not has_form_permission(*doctypes):
 		frappe.throw(_("You need permission to create or edit {0}").format(

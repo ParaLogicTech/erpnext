@@ -817,12 +817,12 @@ $.extend(erpnext.utils, {
 
 	// Offered by Stock Projected Qty's document filter: their controllers define get_stock_availability_context.
 	// Other apps add theirs from their own scripts.
-	stock_availability_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice"],
+	stock_availability_doctypes: ["Quotation", "Sales Order", "Delivery Note", "Sales Invoice", "Work Order"],
 
 	get_availability_report_filters(row) {
 		let filters = {};
-		let parent_doc = erpnext.utils.get_parent_doc(row);
-		if (!parent_doc) {
+		let parent_doc = row?.parenttype ? erpnext.utils.get_parent_doc(row) : row;
+		if (!parent_doc?.doctype) {
 			return filters;
 		}
 
@@ -1061,7 +1061,7 @@ $.extend(erpnext.utils, {
 		});
 	},
 
-	get_multilple_bin_details(item_codes, warehouse, callback) {
+	get_multilple_bin_details(frm, item_codes, warehouse, callback, customer = null) {
 		if (!item_codes || !item_codes.length) {
 			return;
 		}
@@ -1071,6 +1071,8 @@ $.extend(erpnext.utils, {
 			args: {
 				item_codes: item_codes,
 				warehouse: warehouse || "",
+				doctype: frm.doctype,
+				customer: customer,
 			},
 			callback: (r) => {
 				if (r.message) {

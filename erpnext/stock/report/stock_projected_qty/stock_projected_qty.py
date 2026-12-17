@@ -36,6 +36,7 @@ def execute(filters=None):
 			customer=context.customer,
 			sales_orders=context.sales_orders,
 			packing_slips=context.packing_slips,
+			work_orders=context.work_orders,
 		)
 
 	data = []

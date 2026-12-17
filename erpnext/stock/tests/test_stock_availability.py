@@ -14,7 +14,7 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	make_test_packing_items,
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.stock.stock_availability import get_availability_context, get_stock_availability
+from erpnext.stock.stock_availability import get_availability_context, get_context_qty_map, get_stock_availability
 
 WAREHOUSE = "_Test Warehouse 1 - _TC"
 
@@ -75,12 +75,13 @@ class TestStockAvailability(FrappeTestCase):
 		self.assertEqual((row_with_package.available_qty, loose_row.available_qty, order_row.available_qty), (45, 25, 50))
 		self.assertEqual(sorted(key[0] for key in cache), ["packages", "reserved"])
 
-		# Nothing packed: no packages to fetch
+		# Nothing packed or reserved: no packages or reservation to fetch
 		make_stock_entry(item_code=PACKING_MATERIAL, target=WAREHOUSE, qty=5, basic_rate=10)
 		cache = {}
-		self.assertEqual(get_stock_availability(PACKING_MATERIAL, WAREHOUSE, customer=self.customer_y, cache=cache)
-			.available_qty, get_cached_bin_qty(PACKING_MATERIAL, WAREHOUSE).actual_qty)
-		self.assertNotIn("packages", [key[0] for key in cache])
+		self.assertEqual(get_stock_availability(PACKING_MATERIAL, WAREHOUSE, customer=self.customer_y,
+			sales_orders=[self.order_a.name], cache=cache).available_qty,
+			get_cached_bin_qty(PACKING_MATERIAL, WAREHOUSE).actual_qty)
+		self.assertEqual(cache, {})
 
 	def test_closed_order(self):
 		self.order_a.reload()
@@ -111,13 +112,13 @@ class TestStockAvailability(FrappeTestCase):
 			"doctype": "Quotation",
 			"customer": self.customer_y,
 			"name": "QTN-1",
-		}), {"customer": self.customer_y, "sales_orders": [], "packing_slips": []})
+		}), {"customer": self.customer_y, "sales_orders": [], "packing_slips": [], "work_orders": []})
 
 		self.assertEqual(get_availability_context({
 			"doctype": "Sales Order",
 			"customer": self.customer_y,
 			"name": self.order_a.name,
-		}), {"customer": self.customer_y, "sales_orders": [self.order_a.name], "packing_slips": []})
+		}), {"customer": self.customer_y, "sales_orders": [self.order_a.name], "packing_slips": [], "work_orders": []})
 
 		self.assertEqual(get_availability_context({
 			"doctype": "Delivery Note",
@@ -129,12 +130,54 @@ class TestStockAvailability(FrappeTestCase):
 			"customer": self.customer_y,
 			"sales_orders": [self.order_a.name],
 			"packing_slips": [self.order_a_package.name],
+			"work_orders": [],
+		})
+
+		# A controller's context passed in, merged with the row's own order once
+		self.assertEqual(get_availability_context({
+			"doctype": "Delivery Note",
+			"sales_orders": [self.order_a.name, self.order_b.name],
+			"sales_order": self.order_a.name,
+			"work_orders": ["WO-1"],
+		}), {
+			"customer": None,
+			"sales_orders": [self.order_a.name, self.order_b.name],
+			"packing_slips": [],
+			"work_orders": ["WO-1"],
 		})
 
 		# Material Requests have a customer (customer-provided items) but no claim on stock
 		context = get_availability_context({"doctype": "Material Request", "customer": self.customer_y})
 		self.assertEqual(context, {})
 		self.assertEqual(get_stock_availability(self.item_code, WAREHOUSE, **context).available_qty, 25)
+
+	def test_work_orders(self):
+		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+		from erpnext.manufacturing.doctype.work_order.work_order import stop_unstop
+
+		product = make_item(f"_Test Availability Product {frappe.generate_hash(length=8)}", {
+			"is_stock_item": 1,
+			"stock_uom": "Nos",
+		}).name
+		bom = make_bom(item=product, raw_materials=[self.item_code], rate=100)
+
+		def make_work_order(qty):
+			return make_wo_order_test_record(production_item=product, bom_no=bom.name, qty=qty, stock_uom="Nos",
+				source_warehouse=WAREHOUSE, wip_warehouse=SOURCE_WAREHOUSE, fg_warehouse=WAREHOUSE)
+
+		work_order = make_work_order(10)
+		make_work_order(5)
+
+		# Other Work Orders' materials are taken out, the context's own added back
+		self.assert_availability(50, 10, customer=self.customer_w)
+		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
+		self.assertEqual(get_context_qty_map([self.item_code], [WAREHOUSE], work_orders=[work_order.name])[
+			self.item_code, WAREHOUSE].own_production_reserved_qty, 10)
+
+		# A stopped Work Order reserves nothing
+		stop_unstop(work_order.name, "Stopped")
+		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
 
 	def test_no_bin(self):
 		availability = get_stock_availability(self.item_code, SOURCE_WAREHOUSE, customer=self.customer_y,

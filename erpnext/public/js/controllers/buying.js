@@ -337,11 +337,12 @@ erpnext.buying.BuyingController = class BuyingController extends erpnext.Transac
 		var item = frappe.get_doc(cdt, cdn);
 		if (item.item_code && item.warehouse) {
 			return this.frm.call({
-				method: "erpnext.stock.get_item_details.get_bin_details",
+				method: "erpnext.stock.get_item_details.get_bin_details_for_form",
 				child: item,
 				args: {
 					item_code: item.item_code,
 					warehouse: item.warehouse,
+					doctype: this.frm.doctype,
 				},
 			});
 		}

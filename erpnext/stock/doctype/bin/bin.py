@@ -121,9 +121,9 @@ class Bin(Document):
 		self.db_set("projected_qty", self.projected_qty)
 
 
-def get_reserved_qty_for_production(item_code, warehouse, work_order=None):
-	args = {"item_code": item_code, "warehouse": warehouse, "work_order": work_order}
-	work_order_condition = " and wo.name = %(work_order)s" if work_order else ""
+def get_reserved_qty_for_production(item_code, warehouse, work_orders=None):
+	args = {"item_code": item_code, "warehouse": warehouse, "work_orders": work_orders}
+	work_order_condition = " and wo.name in %(work_orders)s" if work_orders else ""
 
 	return (
 		get_materials_reserved_at_source_warehouse(args, work_order_condition)

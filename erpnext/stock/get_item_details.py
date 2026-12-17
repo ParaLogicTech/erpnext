@@ -11,14 +11,17 @@ from frappe.utils import add_days, add_months, add_years, cint, cstr, flt, getda
 
 from erpnext import get_company_currency
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import get_pricing_rule_for_item
-from erpnext.permissions import check_form_permission, has_valuation_read_permission
+from erpnext.permissions import (
+	check_doctype_read_permission,
+	check_form_permission,
+	has_valuation_read_permission,
+)
 from erpnext.selling.doctype.sales_commission_category.sales_commission_category import get_commission_rate
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
 	get_item_default_values,
 	item_default_values_cache,
 )
 from erpnext.setup.utils import get_exchange_rate
-from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
 from erpnext.stock.doctype.item.item import convert_item_uom_for, get_uom_conv_factor
 from erpnext.stock.doctype.item_manufacturer.item_manufacturer import get_item_manufacturer_part_no
 
@@ -126,11 +129,9 @@ def get_item_details(
 		child_meta.has_field("actual_qty")
 		or child_meta.has_field("projected_qty")
 		or child_meta.has_field("reserved_qty")
+		or child_meta.has_field("available_qty")
 	):
-		out.update(get_bin_details(args.item_code, out.warehouse))
-
-	if child_meta.has_field("available_qty"):
-		out["available_qty"] = get_available_qty(args.item_code, out.warehouse, args)
+		out.update(get_bin_details(args.item_code, out.warehouse, args))
 
 	if child_meta.has_field("actual_batch_qty"):
 		out["actual_batch_qty"] = get_batch_qty(out.batch_no, out.warehouse, out.item_code) if out.has_batch_no else 0
@@ -1391,20 +1392,16 @@ def get_bin_details_and_serial_nos(
 	docname: str | None = None,
 	packing_slip: str | None = None,
 ):
-	check_transaction_form_permission(doctype)
+	check_doctype_read_permission(doctype)
 
 	bin_details_and_serial_nos = frappe._dict({"actual_batch_qty": 0})
-	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse))
-
-	items_doctype = frappe.get_meta(doctype).get_field("items").options
-	if frappe.get_meta(items_doctype).has_field("available_qty"):
-		bin_details_and_serial_nos["available_qty"] = get_available_qty(item_code, warehouse, {
-			"doctype": doctype,
-			"name": docname,
-			"customer": customer,
-			"sales_order": sales_order,
-			"packing_slip": packing_slip,
-		})
+	bin_details_and_serial_nos.update(get_bin_details(item_code, warehouse, {
+		"doctype": doctype,
+		"name": docname,
+		"customer": customer,
+		"sales_order": sales_order,
+		"packing_slip": packing_slip,
+	}))
 
 	has_batch_no = cint(frappe.get_cached_value("Item", item_code, "has_batch_no"))
 	if batch_no and has_batch_no:
@@ -1426,7 +1423,14 @@ def get_bin_details_and_serial_nos(
 
 
 @frappe.whitelist()
-def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
+def get_multilple_bin_details(
+	item_codes: str | list,
+	warehouse: str | None,
+	doctype: str | None = None,
+	customer: str | None = None,
+):
+	check_doctype_read_permission(doctype)
+
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 
@@ -1434,30 +1438,36 @@ def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
 
 	out = frappe._dict()
 	for item_code in item_codes:
-		out[item_code] = get_bin_details(item_code, warehouse)
+		out[item_code] = get_bin_details(item_code, warehouse, {"doctype": doctype, "customer": customer})
 
 	return out
 
 
 @frappe.whitelist()
-def get_bin_details(item_code: str | None, warehouse: str | None):
-	bin_qty = frappe._dict()
-	if item_code and warehouse:
-		bin_qty = get_cached_bin_qty(item_code, warehouse) or bin_qty
-
-	return frappe._dict({
-		"projected_qty": flt(bin_qty.projected_qty),
-		"actual_qty": flt(bin_qty.actual_qty),
-		"reserved_qty": flt(bin_qty.reserved_qty),
-	})
+def get_bin_details_for_form(
+	item_code: str | None,
+	warehouse: str | None,
+	doctype: str | None = None,
+	customer: str | None = None,
+):
+	check_doctype_read_permission(doctype)
+	return get_bin_details(item_code, warehouse, {"doctype": doctype, "customer": customer})
 
 
-def get_available_qty(item_code, warehouse, args):
+def get_bin_details(item_code, warehouse, item_args=None):
+	"""Bin quantities, and Available with the document context in item_args (see get_availability_context)"""
 	from erpnext.stock.stock_availability import get_availability_context, get_stock_availability
 
-	context = get_availability_context(args)
-	cache = args.get("stock_availability_cache")
-	return get_stock_availability(item_code, warehouse, cache=cache, **context).available_qty
+	item_args = item_args or {}
+	availability = get_stock_availability(item_code, warehouse, cache=item_args.get("stock_availability_cache"),
+		**get_availability_context(item_args))
+
+	return frappe._dict({
+		"projected_qty": availability.projected_qty,
+		"actual_qty": availability.actual_qty,
+		"reserved_qty": availability.reserved_qty,
+		"available_qty": availability.available_qty,
+	})
 
 
 @frappe.whitelist()
@@ -1470,7 +1480,7 @@ def get_batch_qty_and_serial_no(
 	customer: str | None = None,
 	doctype: str | None = None,
 ):
-	check_transaction_form_permission(doctype)
+	check_doctype_read_permission(doctype)
 
 	batch_qty_and_serial_no = frappe._dict({
 		"actual_batch_qty": get_batch_qty(batch_no, warehouse, item_code),
@@ -1488,16 +1498,6 @@ def get_batch_qty_and_serial_no(
 		batch_qty_and_serial_no["serial_no"] = get_serial_no(args, sales_order=sales_order, customer=customer)
 
 	return batch_qty_and_serial_no
-
-
-def check_transaction_form_permission(doctype):
-	# the selling forms of other apps use these lookups too, so the form asking is checked
-	if not doctype:
-		frappe.throw(_("Form DocType is required"), exc=frappe.PermissionError)
-	if not frappe.get_meta(doctype).has_field("items"):
-		frappe.throw(_("{0} has no Items table").format(_(doctype)), exc=frappe.PermissionError)
-
-	check_form_permission(doctype)
 
 
 def get_batch_qty(batch_no, warehouse, item_code):

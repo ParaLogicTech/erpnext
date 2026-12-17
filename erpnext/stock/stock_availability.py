@@ -2,7 +2,7 @@ import frappe
 from frappe.model.document import get_controller
 from frappe.utils import flt
 
-from erpnext.stock.doctype.bin.bin import bin_qty_fields, get_cached_bin_qty
+from erpnext.stock.doctype.bin.bin import bin_qty_fields, get_cached_bin_qty, get_reserved_qty_for_production
 from erpnext.stock.stock_balance import get_reserved_qty
 
 package_qty_fields = ["packed_qty_for_open_orders", "own_order_packed_qty", "own_packed_qty"]
@@ -14,25 +14,35 @@ def get_stock_availability(
 	customer=None,
 	sales_orders=None,
 	packing_slips=None,
+	work_orders=None,
 	include_pickable=False,
 	cache=None,
 ):
 	"""cache: a dict kept for one refresh of a document, so rows of the same item and warehouse query once"""
 	sales_orders = [d for d in sales_orders or [] if d]
 	packing_slips = [d for d in packing_slips or [] if d]
+	work_orders = [d for d in work_orders or [] if d]
 
 	out = frappe._dict({fieldname: 0 for fieldname in bin_qty_fields + package_qty_fields})
 	out.own_order_reserved_qty = 0
+	out.own_production_reserved_qty = 0
 
 	bin_qty = get_cached_bin_qty(item_code, warehouse) if item_code and warehouse else None
 	if bin_qty:
 		out.update({fieldname: flt(value) for fieldname, value in bin_qty.items()})
 
-		if sales_orders:
+		if sales_orders and out.reserved_qty:
 			out.own_order_reserved_qty = get_cached(
 				cache,
 				("reserved", item_code, warehouse, tuple(sorted(sales_orders))),
 				lambda: get_reserved_qty(item_code, warehouse, sales_orders=sales_orders),
+			)
+
+		if work_orders and out.reserved_qty_for_production:
+			out.own_production_reserved_qty = get_cached(
+				cache,
+				("production", item_code, warehouse, tuple(sorted(work_orders))),
+				lambda: get_reserved_qty_for_production(item_code, warehouse, work_orders=work_orders),
 			)
 
 		# With nothing packed in the warehouse there are no packages to look at
@@ -59,8 +69,12 @@ def get_cached(cache, key, generator):
 
 def set_availability(row, include_pickable=False):
 	"""Available: what can still be promised. Pickable: loose stock and packages that aren't someone else's.
-	The context's own share is its orders' reservation not packed yet, and its own packages."""
-	row.own_reserved_qty = max(flt(row.own_order_reserved_qty) - flt(row.own_order_packed_qty), 0)
+	The context's own share is its orders' reservation not packed yet, its Work Orders' reservation and its own
+	packages."""
+	row.own_reserved_qty = (
+		max(flt(row.own_order_reserved_qty) - flt(row.own_order_packed_qty), 0)
+		+ flt(row.own_production_reserved_qty)
+	)
 
 	row.available_qty = (
 		flt(row.actual_qty)
@@ -81,9 +95,23 @@ def set_availability(row, include_pickable=False):
 		)
 
 
-def get_context_qty_map(item_codes=None, warehouses=None, customer=None, sales_orders=None, packing_slips=None):
+def get_context_qty_map(
+	item_codes=None,
+	warehouses=None,
+	customer=None,
+	sales_orders=None,
+	packing_slips=None,
+	work_orders=None,
+):
 	"""For many Bins at once, by item and warehouse"""
 	context_qty_map = {}
+
+	def is_listed(item_code, warehouse):
+		if item_codes and item_code not in item_codes:
+			return False
+		if warehouses and warehouse not in warehouses:
+			return False
+		return True
 
 	for key, packages in get_packages_in_stock(item_codes, warehouses).items():
 		context_qty_map.setdefault(key, frappe._dict()).update(get_package_qty(packages, customer=customer,
@@ -91,13 +119,20 @@ def get_context_qty_map(item_codes=None, warehouses=None, customer=None, sales_o
 
 	if sales_orders:
 		for item_code, warehouse in get_sales_order_item_warehouses(sales_orders):
-			if item_codes and item_code not in item_codes:
-				continue
-			if warehouses and warehouse not in warehouses:
+			if not is_listed(item_code, warehouse):
 				continue
 
 			context_qty_map.setdefault((item_code, warehouse), frappe._dict()).own_order_reserved_qty = (
 				get_reserved_qty(item_code, warehouse, sales_orders=sales_orders)
+			)
+
+	if work_orders:
+		for item_code, warehouse in get_work_order_item_warehouses(work_orders):
+			if not is_listed(item_code, warehouse):
+				continue
+
+			context_qty_map.setdefault((item_code, warehouse), frappe._dict()).own_production_reserved_qty = (
+				get_reserved_qty_for_production(item_code, warehouse, work_orders=work_orders)
 			)
 
 	return context_qty_map
@@ -113,6 +148,24 @@ def get_sales_order_item_warehouses(sales_orders):
 		from `tabBundled Item`
 		where parenttype = 'Sales Order' and parent in %(sales_orders)s
 	""", {"sales_orders": sales_orders})
+
+
+def get_work_order_item_warehouses(work_orders):
+	"""Materials at their source and WIP warehouses, finished goods at WIP"""
+	return frappe.db.sql("""
+		select item.item_code, item.source_warehouse
+		from `tabWork Order Item` item
+		where item.parent in %(work_orders)s and ifnull(item.source_warehouse, '') != ''
+		union
+		select item.item_code, wo.wip_warehouse
+		from `tabWork Order Item` item
+		inner join `tabWork Order` wo on wo.name = item.parent
+		where wo.name in %(work_orders)s and ifnull(wo.wip_warehouse, '') != ''
+		union
+		select production_item, wip_warehouse
+		from `tabWork Order`
+		where name in %(work_orders)s and produce_fg_in_wip_warehouse = 1 and ifnull(wip_warehouse, '') != ''
+	""", {"work_orders": work_orders})
 
 
 def get_packages_in_stock(item_codes=None, warehouses=None):
@@ -173,17 +226,22 @@ def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=No
 
 
 def get_availability_context(item_args):
-	if not item_args.get("doctype"):
-		return frappe._dict()
-	if not supports_stock_availability_context(item_args.get("doctype")):
+	"""From a row's item details args, or a controller's get_stock_availability_context() passed in them"""
+	doctype = item_args.get("doctype")
+	if not doctype or not supports_stock_availability_context(doctype):
 		return frappe._dict()
 
-	sales_order = item_args.get("name") if item_args.get("doctype") == "Sales Order" else item_args.get("sales_order")
+	sales_order = item_args.get("name") if doctype == "Sales Order" else item_args.get("sales_order")
 	return frappe._dict({
 		"customer": item_args.get("customer"),
-		"sales_orders": [sales_order] if sales_order else [],
-		"packing_slips": [item_args.get("packing_slip")] if item_args.get("packing_slip") else [],
+		"sales_orders": get_unique([*(item_args.get("sales_orders") or []), sales_order]),
+		"packing_slips": get_unique([*(item_args.get("packing_slips") or []), item_args.get("packing_slip")]),
+		"work_orders": get_unique(item_args.get("work_orders") or []),
 	})
+
+
+def get_unique(values):
+	return list(dict.fromkeys(d for d in values if d))
 
 
 def supports_stock_availability_context(doctype):

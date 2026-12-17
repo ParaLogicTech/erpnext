@@ -527,7 +527,7 @@ def get_material_request_items(row, sales_order,
 	if sales_order:
 		existing_work_orders = frappe.get_all("Work Order", filters={"sales_order": sales_order, "docstatus": 1})
 		for d in existing_work_orders:
-			reserved_qty = get_reserved_qty_for_production(row.item_code, warehouse, work_order=d.name)
+			reserved_qty = get_reserved_qty_for_production(row.item_code, warehouse, work_orders=[d.name])
 			projected_qty += flt(reserved_qty)
 
 	if ignore_existing_ordered_qty or projected_qty < 0:
