@@ -15,7 +15,9 @@ def get_stock_availability(
 	sales_orders=None,
 	packing_slips=None,
 	include_pickable=False,
+	cache=None,
 ):
+	"""cache: a dict kept for one refresh of a document, so rows of the same item and warehouse query once"""
 	sales_orders = [d for d in sales_orders or [] if d]
 	packing_slips = [d for d in packing_slips or [] if d]
 
@@ -27,20 +29,32 @@ def get_stock_availability(
 		out.update({fieldname: flt(value) for fieldname, value in bin_qty.items()})
 
 		if sales_orders:
-			out.own_order_reserved_qty = get_reserved_qty(item_code, warehouse, sales_orders=sales_orders)
-
-		if include_pickable or customer or sales_orders or packing_slips:
-			package_qty_map = get_package_qty_map(
-				item_codes=[item_code],
-				warehouses=[warehouse],
-				customer=customer,
-				sales_orders=sales_orders,
-				packing_slips=packing_slips,
+			out.own_order_reserved_qty = get_cached(
+				cache,
+				("reserved", item_code, warehouse, tuple(sorted(sales_orders))),
+				lambda: get_reserved_qty(item_code, warehouse, sales_orders=sales_orders),
 			)
-			out.update(package_qty_map.get((item_code, warehouse), {}))
+
+		# With nothing packed in the warehouse there are no packages to look at
+		if out.packed_qty and (include_pickable or customer or sales_orders or packing_slips):
+			packages = get_cached(
+				cache,
+				("packages", item_code, warehouse),
+				lambda: get_packages_in_stock([item_code], [warehouse]).get((item_code, warehouse), []),
+			)
+			out.update(get_package_qty(packages, customer=customer, sales_orders=sales_orders,
+				packing_slips=packing_slips))
 
 	set_availability(out, include_pickable=include_pickable)
 	return out
+
+
+def get_cached(cache, key, generator):
+	if cache is None:
+		return generator()
+	if key not in cache:
+		cache[key] = generator()
+	return cache[key]
 
 
 def set_availability(row, include_pickable=False):
@@ -71,15 +85,9 @@ def get_context_qty_map(item_codes=None, warehouses=None, customer=None, sales_o
 	"""For many Bins at once, by item and warehouse"""
 	context_qty_map = {}
 
-	package_qty_map = get_package_qty_map(
-		item_codes=item_codes,
-		warehouses=warehouses,
-		customer=customer,
-		sales_orders=sales_orders,
-		packing_slips=packing_slips,
-	)
-	for key, package_qty in package_qty_map.items():
-		context_qty_map.setdefault(key, frappe._dict()).update(package_qty)
+	for key, packages in get_packages_in_stock(item_codes, warehouses).items():
+		context_qty_map.setdefault(key, frappe._dict()).update(get_package_qty(packages, customer=customer,
+			sales_orders=sales_orders, packing_slips=packing_slips))
 
 	if sales_orders:
 		for item_code, warehouse in get_sales_order_item_warehouses(sales_orders):
@@ -107,55 +115,61 @@ def get_sales_order_item_warehouses(sales_orders):
 	""", {"sales_orders": sales_orders})
 
 
-def get_package_qty_map(item_codes=None, warehouses=None, customer=None, sales_orders=None, packing_slips=None):
-	"""Packages for open orders, the context's own orders' packages and all its own packages, by item and warehouse"""
-	open_order = "(so.docstatus = 1 and so.delivery_status = 'To Deliver')"
-	customer_package = f"(c.is_internal_customer = 0 and not ifnull({open_order}, 0))"
-
-	own_order = f"({open_order} and so.name in %(sales_orders)s)" if sales_orders else "0"
-
-	own_conditions = []
-	if sales_orders:
-		own_conditions.append(own_order)
-	if customer:
-		own_conditions.append(f"({customer_package} and p.customer = %(customer)s)")
-	if packing_slips:
-		own_conditions.append(f"(({open_order} or {customer_package}) and p.name in %(packing_slips)s)")
-	own_condition = " or ".join(own_conditions) or "0"
-
+def get_packages_in_stock(item_codes=None, warehouses=None):
+	"""Packages in stock for an open order or an external customer, by item and warehouse: one line for each package
+	and order. Other packages are anyone's, so no figure counts them."""
 	conditions = []
 	if item_codes:
 		conditions.append("and i.item_code in %(item_codes)s")
 	if warehouses:
 		conditions.append("and p.warehouse in %(warehouses)s")
 
-	package_qty = frappe.db.sql(f"""
-		select i.item_code, p.warehouse,
-			sum(if(ifnull({open_order}, 0), i.stock_qty, 0)) as packed_qty_for_open_orders,
-			sum(if(ifnull({own_order}, 0), i.stock_qty, 0)) as own_order_packed_qty,
-			sum(if(ifnull({own_condition}, 0), i.stock_qty, 0)) as own_packed_qty
+	package_rows = frappe.db.sql("""
+		select i.item_code, p.warehouse, p.name as packing_slip, i.sales_order, p.customer,
+			ifnull(c.is_internal_customer, 0) as is_internal_customer,
+			ifnull(so.docstatus = 1 and so.delivery_status = 'To Deliver', 0) as is_open_order,
+			sum(i.stock_qty) as qty
 		from `tabPacking Slip Item` i
 		inner join `tabPacking Slip` p on p.name = i.parent
 		left join `tabCustomer` c on c.name = p.customer
 		left join `tabSales Order` so on so.name = i.sales_order
 		where p.docstatus = 1 and p.status in ('In Stock', 'Rejected')
-			{" ".join(conditions)}
-		group by i.item_code, p.warehouse
-	""", {
-		"item_codes": item_codes,
-		"warehouses": warehouses,
-		"customer": customer,
-		"sales_orders": sales_orders,
-		"packing_slips": packing_slips,
-	}, as_dict=True)
+			and ((so.docstatus = 1 and so.delivery_status = 'To Deliver') or c.is_internal_customer = 0)
+			{0}
+		group by i.item_code, p.warehouse, p.name, i.sales_order
+	""".format(" ".join(conditions)), {"item_codes": item_codes, "warehouses": warehouses}, as_dict=True)
 
-	package_qty_map = {}
-	for d in package_qty:
-		package_qty_map[d.item_code, d.warehouse] = frappe._dict({
-			fieldname: flt(d.get(fieldname)) for fieldname in package_qty_fields
-		})
+	packages = {}
+	for d in package_rows:
+		packages.setdefault((d.item_code, d.warehouse), []).append(d)
 
-	return package_qty_map
+	return packages
+
+
+def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=None):
+	"""Packages for open orders, and the context's own: its orders' packages, its customer's packages with no
+	open order and the packages given, if they are packed for an order or a customer"""
+	sales_orders = sales_orders or []
+	packing_slips = packing_slips or []
+
+	out = frappe._dict({fieldname: 0 for fieldname in package_qty_fields})
+	for d in packages:
+		is_customer_package = bool(d.customer) and not d.is_internal_customer and not d.is_open_order
+		is_own_order_package = bool(d.is_open_order) and d.sales_order in sales_orders
+		is_own_package = (
+			is_own_order_package
+			or (is_customer_package and d.customer == customer)
+			or ((d.is_open_order or is_customer_package) and d.packing_slip in packing_slips)
+		)
+
+		if d.is_open_order:
+			out.packed_qty_for_open_orders += flt(d.qty)
+		if is_own_order_package:
+			out.own_order_packed_qty += flt(d.qty)
+		if is_own_package:
+			out.own_packed_qty += flt(d.qty)
+
+	return out
 
 
 def get_availability_context(item_args):

@@ -1456,7 +1456,8 @@ def get_available_qty(item_code, warehouse, args):
 	from erpnext.stock.stock_availability import get_availability_context, get_stock_availability
 
 	context = get_availability_context(args)
-	return get_stock_availability(item_code, warehouse, **context).available_qty
+	cache = args.get("stock_availability_cache")
+	return get_stock_availability(item_code, warehouse, cache=cache, **context).available_qty
 
 
 @frappe.whitelist()

@@ -219,6 +219,8 @@ class TransactionController(StockController):
 	def set_missing_item_details(self, for_validate=False):
 		if self.meta.has_field("items"):
 			parent_dict = self.get_item_details_parent_args()
+			# rows of the same item and warehouse share stock availability queries during this refresh
+			parent_dict.stock_availability_cache = {}
 			for item in self.get("items"):
 				self.set_missing_item_details_for_row(item, for_validate=for_validate, parent_dict=parent_dict)
 

@@ -3,6 +3,7 @@ from frappe.tests.utils import FrappeTestCase
 
 from erpnext.selling.doctype.customer.test_customer import make_customer
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 	PACKAGE_TYPE,
@@ -62,6 +63,24 @@ class TestStockAvailability(FrappeTestCase):
 			self.internal_package.name,
 			self.customer_y_package.name,
 		])
+
+	def test_cache(self):
+		# Rows of a document share what's fetched for the item and warehouse, but keep their own share
+		cache = {}
+		row_with_package = get_stock_availability(self.item_code, WAREHOUSE, customer=self.customer_w,
+			packing_slips=[self.customer_y_package.name], cache=cache)
+		loose_row = get_stock_availability(self.item_code, WAREHOUSE, customer=self.customer_w, cache=cache)
+		order_row = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name], cache=cache)
+
+		self.assertEqual((row_with_package.available_qty, loose_row.available_qty, order_row.available_qty), (45, 25, 50))
+		self.assertEqual(sorted(key[0] for key in cache), ["packages", "reserved"])
+
+		# Nothing packed: no packages to fetch
+		make_stock_entry(item_code=PACKING_MATERIAL, target=WAREHOUSE, qty=5, basic_rate=10)
+		cache = {}
+		self.assertEqual(get_stock_availability(PACKING_MATERIAL, WAREHOUSE, customer=self.customer_y, cache=cache)
+			.available_qty, get_cached_bin_qty(PACKING_MATERIAL, WAREHOUSE).actual_qty)
+		self.assertNotIn("packages", [key[0] for key in cache])
 
 	def test_closed_order(self):
 		self.order_a.reload()
