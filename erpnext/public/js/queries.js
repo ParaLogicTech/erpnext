@@ -133,8 +133,7 @@ $.extend(erpnext.queries, {
 			filters.push(["Warehouse", "company", "in", [cstr(doc.company), ""]]);
 		}
 
-		let excluded_branch_validation_doctypes = ["Stock Entry"];
-		if (doc.branch && !excluded_branch_validation_doctypes.includes(doc.doctype)) {
+		if (doc.branch) {
 			filters.push(["Warehouse", "branch", "in", [cstr(doc.branch), ""]]);
 		}
 

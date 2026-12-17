@@ -1362,6 +1362,49 @@ class TestStockEntryForkCode(FrappeTestCase):
 			qty=1, do_not_save=True)
 		self.assertRaisesRegex(frappe.ValidationError, "Please set Transit Warehouse", se.insert)
 
+	def test_warehouse_branch_validations(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+		from erpnext.stock.utils import InvalidWarehouseBranch
+
+		for branch in ("_Test Branch", "_Test Branch 2"):
+			if not frappe.db.exists("Branch", branch):
+				frappe.get_doc({"doctype": "Branch", "branch": branch}).insert()
+
+		own = create_warehouse("_Test Stock Entry Branch Warehouse", {"branch": "_Test Branch"})
+		other = create_warehouse("_Test Stock Entry Other Branch Warehouse", {"branch": "_Test Branch 2"})
+		transit = set_test_transit_warehouse(self)
+		for warehouse in (own, other):
+			make_stock_entry(item_code="_Test Item", target=warehouse, qty=10, basic_rate=100)
+
+		def make_branch_entry(purpose, source, target, to_warehouse=None):
+			se = make_stock_entry(item_code="_Test Item", purpose=purpose, source=source, target=target, qty=1,
+				basic_rate=100, do_not_save=True)
+			se.branch = "_Test Branch"
+			se.to_warehouse = to_warehouse
+			return se
+
+		# A send or an issue belongs to the branch the stock leaves, anything else to the branch receiving it
+		for purpose, source, target, to_warehouse, valid in [
+			("Material Transfer", other, own, None, True),
+			("Material Transfer", own, other, None, False),
+			("Material Receipt", None, other, None, False),
+			("Material Issue", own, None, None, True),
+			("Material Issue", other, None, None, False),
+			("Send to Warehouse", own, transit, other, True),
+			("Send to Warehouse", other, transit, own, False),
+		]:
+			with self.subTest(purpose=purpose, source=source, target=target):
+				se = make_branch_entry(purpose, source, target, to_warehouse)
+				if valid:
+					se.insert()
+				else:
+					self.assertRaises(InvalidWarehouseBranch, se.insert)
+
+		# the receipt of a send belongs to the branch it's sent to
+		send = make_branch_entry("Send to Warehouse", own, transit, other)
+		send.submit()
+		self.assertEqual(make_stock_in_entry(send.name).branch, "_Test Branch 2")
+
 	def test_purpose_validations(self):
 		se = make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=1, basic_rate=100,
 			do_not_save=True)
