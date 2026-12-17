@@ -32,6 +32,7 @@ from erpnext.setup.utils import get_exchange_rate
 from erpnext.stock.doctype.item.item import validate_item_carton_type
 from erpnext.stock.get_item_details import (
 	get_applies_to_details,
+	get_bin_details,
 	get_force_applies_to_fields,
 	get_item_details,
 )
@@ -133,6 +134,31 @@ class TransactionController(StockController):
 
 		if self.meta.has_field("other_charges_calculation"):
 			self.set_onload("other_charges_calculation", get_itemised_tax_breakup_html(self))
+
+		if self.docstatus == 1 and self.has_stock_work_to_do():
+			self.set_current_stock_qty()
+
+	def has_stock_work_to_do(self):
+		return False
+
+	def set_current_stock_qty(self):
+		parent_dict = self.get_item_details_parent_args()
+		parent_dict.stock_availability_cache = {}
+
+		row_args = {}
+		for d in self.get("items"):
+			if not d.get("item_code"):
+				continue
+
+			row_args[d.name] = self.get_item_details_child_args(d, parent_dict)
+			set_stock_qty_fields(d, get_bin_details(d.item_code, d.get("warehouse"), row_args[d.name]))
+
+		for d in self.get("bundled_items") or []:
+			args = row_args.get(d.parent_detail_docname)
+			if not d.item_code or not args:
+				continue
+
+			set_stock_qty_fields(d, get_bin_details(d.item_code, d.warehouse, args))
 
 	def before_print(self, print_settings=None):
 		super().before_print(print_settings)
@@ -1369,6 +1395,12 @@ class TransactionController(StockController):
 		self.items = sorted(self.items, key=sorter)
 		for i, d in enumerate(self.items):
 			d.idx = i + 1
+
+
+def set_stock_qty_fields(row, bin_details):
+	for fieldname in ("actual_qty", "projected_qty", "reserved_qty", "available_qty"):
+		if row.meta.has_field(fieldname):
+			row.set(fieldname, bin_details.get(fieldname))
 
 
 @frappe.whitelist()

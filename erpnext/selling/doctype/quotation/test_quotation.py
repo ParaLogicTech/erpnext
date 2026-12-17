@@ -201,6 +201,28 @@ class TestQuotation(FrappeTestCase):
 			warehouse=WAREHOUSE, do_not_submit=True)
 		self.assertEqual(quotation.items[0].available_qty, 25)
 
+	def test_stock_qty_refreshed_on_load(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE, make_availability_example
+
+		example = make_availability_example()
+		quotation = make_quotation(party_name=example.customer_y, item_code=example.item_code, qty=5,
+			warehouse=WAREHOUSE)
+		make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=10, basic_rate=100)
+
+		quotation = frappe.get_doc("Quotation", quotation.name)
+		quotation.run_method("onload")
+		self.assertEqual(quotation.items[0].actual_qty, 110)
+		self.assertEqual(quotation.items[0].available_qty, 55)
+		quotation.save()
+
+		quotation.set_is_lost(1)
+		make_stock_entry(item_code=example.item_code, target=WAREHOUSE, qty=10, basic_rate=100)
+		quotation = frappe.get_doc("Quotation", quotation.name)
+		quotation.run_method("onload")
+		self.assertEqual(quotation.items[0].actual_qty, 110)
+		self.assertEqual(quotation.items[0].available_qty, 55)
+
 
 test_records = frappe.get_test_records("Quotation")
 

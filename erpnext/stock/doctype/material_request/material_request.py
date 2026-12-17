@@ -311,6 +311,9 @@ class MaterialRequest(BuyingController):
 					frappe.InvalidStatusError,
 				)
 
+	def has_stock_work_to_do(self):
+		return self.order_status == "To Order"
+
 	def update_requested_qty(self, mr_item_rows=None):
 		"""update requested qty (before ordered_qty is updated)"""
 		no_partial_indent = frappe.get_cached_value("Stock Settings", None, "no_partial_indent")

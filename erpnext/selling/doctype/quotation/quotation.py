@@ -87,6 +87,9 @@ class Quotation(SellingController):
 		self.set_can_notify_onload()
 		self.set_scheduled_reminder_onload()
 
+	def has_stock_work_to_do(self):
+		return self.status == "Open"
+
 	def set_missing_values(self, for_validate=False):
 		super().set_missing_values(for_validate)
 		self.set_missing_delivery_date()
