@@ -14,7 +14,7 @@ from erpnext.permissions import (
 	has_valuation_read_permission,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
-from erpnext.stock.get_item_details import get_bin_details, get_item_details_for_form
+from erpnext.stock.get_item_details import get_bin_details_for_form, get_item_details_for_form
 from erpnext.tests.utils import get_user_without_roles, make_restricted_user
 
 
@@ -31,10 +31,10 @@ class TestPermissions(FrappeTestCase):
 		self.addCleanup(frappe.set_user, "Administrator")
 		website_user = get_user_without_roles()
 		self.assertEqual(frappe.db.get_value("User", website_user, "user_type"), "Website User")
-		frappe.is_whitelisted(get_bin_details)
+		frappe.is_whitelisted(get_bin_details_for_form)
 
 		frappe.set_user(website_user)
-		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_bin_details)
+		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_bin_details_for_form)
 		self.assertRaises(frappe.PermissionError, frappe.is_whitelisted, get_item_details_for_form)
 		# allow_website: the customer app calls these as website users, and they check permissions themselves
 		frappe.is_whitelisted(find_customer_or_lead)
