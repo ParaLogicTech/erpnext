@@ -120,6 +120,20 @@ class TestWarehouse(FrappeTestCase):
 		self.assertTrue(frappe.db.get_value("Warehouse",
 			filters={"account": "Test Warehouse for Merging 2 - _TC"}))
 
+	def test_warehouse_merging_keeps_reservations(self):
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+
+		create_warehouse("Test Warehouse for Merging 3")
+		create_warehouse("Test Warehouse for Merging 4")
+
+		wo = make_wo_order_test_record(qty=2, source_warehouse="Test Warehouse for Merging 3 - _TC")
+		rename_doc("Warehouse", "Test Warehouse for Merging 3 - _TC", "Test Warehouse for Merging 4 - _TC", merge=True)
+
+		for d in wo.required_items:
+			self.assertEqual(frappe.db.get_value("Bin", {
+				"item_code": d.item_code, "warehouse": "Test Warehouse for Merging 4 - _TC",
+			}, "reserved_qty_for_production"), d.required_qty)
+
 	def test_branch_comes_from_the_parent(self):
 		make_branches()
 		group = make_branch_warehouse("_Test Branch Group", is_group=1, branch=BRANCH)
