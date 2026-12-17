@@ -322,6 +322,7 @@ erpnext.patches.v15_0.set_bom_additional_cost_qty
 erpnext.patches.v15_0.rename_bundled_item_table
 erpnext.patches.v15_0.refactor_auto_item_price_update
 erpnext.patches.v15_0.rename_work_order_item_stock_fields
+erpnext.patches.v15_0.remove_duplicate_bins
 
 [post_model_sync]
 erpnext.patches.v12_0.update_salary_slip_leave_with_pay
@@ -466,4 +467,4 @@ erpnext.patches.v15_0.release_reserved_qty_of_delivered_sales_orders
 erpnext.patches.v15_0.correct_asset_value_after_depreciation
 erpnext.patches.v15_0.set_bin_packed_qty_for_customers
 erpnext.patches.v15_0.set_bin_packed_qty
-erpnext.patches.v15_0.remove_duplicate_bins
+erpnext.patches.v15_0.recalculate_deduplicated_bins
