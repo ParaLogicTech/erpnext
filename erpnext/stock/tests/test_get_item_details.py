@@ -485,6 +485,18 @@ class TestGetItemDetails(FrappeTestCase):
 			self.assertTrue(get_item_details(args).get("valuation_rate"))
 			frappe.set_user("Administrator")
 
+	def test_multiple_bin_details_for_customer(self):
+		from erpnext.stock.tests.test_stock_availability import WAREHOUSE as EXAMPLE_WAREHOUSE
+		from erpnext.stock.tests.test_stock_availability import make_availability_example
+
+		example = make_availability_example()
+		item_codes = json.dumps([example.item_code])
+
+		# The customer's packages with no open order are available to it
+		out = get_multilple_bin_details(item_codes, EXAMPLE_WAREHOUSE, customer=example.customer_y)[example.item_code]
+		self.assertEqual((out.actual_qty, out.available_qty), (100, 45))
+		self.assertEqual(get_multilple_bin_details(item_codes, EXAMPLE_WAREHOUSE)[example.item_code].available_qty, 25)
+
 
 def make_serial_no_item(qty=1):
 	item = make_item("_Test Item Details Serial Item", {

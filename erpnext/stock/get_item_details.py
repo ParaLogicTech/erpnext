@@ -1426,7 +1426,10 @@ def get_bin_details_and_serial_nos(
 
 
 @frappe.whitelist()
-def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
+def get_multilple_bin_details(item_codes: str | list, warehouse: str | None, customer: str | None = None):
+	"""Available for the customer: a draft's own orders and Work Orders come only after it's submitted"""
+	from erpnext.stock.stock_availability import get_stock_availability
+
 	if isinstance(item_codes, str):
 		item_codes = json.loads(item_codes)
 
@@ -1435,6 +1438,7 @@ def get_multilple_bin_details(item_codes: str | list, warehouse: str | None):
 	out = frappe._dict()
 	for item_code in item_codes:
 		out[item_code] = get_bin_details(item_code, warehouse)
+		out[item_code].available_qty = get_stock_availability(item_code, warehouse, customer=customer).available_qty
 
 	return out
 
