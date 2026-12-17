@@ -160,6 +160,15 @@ frappe.ui.form.on("Stock Entry", {
 	set_serial_no: function(frm, cdt, cdn, callback) {
 		var d = frappe.model.get_doc(cdt, cdn);
 		if (!d.item_code && !d.s_warehouse && !d.qty) return;
+
+		// a row without an item has no serial nos to look up, but the caller still updates the row
+		if (!d.item_code) {
+			if (callback) {
+				callback();
+			}
+			return;
+		}
+
 		frappe.call({
 			method: "erpnext.stock.get_item_details.get_serial_no_for_form",
 			args: {
