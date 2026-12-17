@@ -5,7 +5,7 @@ from frappe.utils import flt
 from erpnext.stock.doctype.bin.bin import bin_qty_fields, get_cached_bin_qty, get_reserved_qty_for_production
 from erpnext.stock.stock_balance import get_reserved_qty, work_order_planned_qty
 
-package_qty_fields = ["packed_qty_for_open_orders", "own_order_packed_qty", "own_packed_qty"]
+package_qty_fields = ["own_order_packed_qty", "own_packed_qty"]
 
 
 def get_stock_availability(
@@ -15,7 +15,6 @@ def get_stock_availability(
 	sales_orders=None,
 	packing_slips=None,
 	work_orders=None,
-	include_pickable=False,
 	cache=None,
 ):
 	"""cache: a dict kept for one refresh of a document, so rows of the same item and warehouse query once"""
@@ -56,7 +55,7 @@ def get_stock_availability(
 			)
 
 		# With nothing packed in the warehouse there are no packages to look at
-		if out.packed_qty and (include_pickable or customer or sales_orders or packing_slips):
+		if out.packed_qty and (customer or sales_orders or packing_slips):
 			packages = get_cached(
 				cache,
 				("packages", item_code, warehouse),
@@ -65,7 +64,7 @@ def get_stock_availability(
 			out.update(get_package_qty(packages, customer=customer, sales_orders=sales_orders,
 				packing_slips=packing_slips))
 
-	set_availability(out, include_pickable=include_pickable)
+	set_availability(out)
 	return out
 
 
@@ -83,9 +82,8 @@ def set_covered_qty(row, covered_qty_by_order, sales_orders=None):
 		if sales_order in (sales_orders or []))
 
 
-def set_availability(row, include_pickable=False):
-	"""Available: what can still be promised. Pickable: loose stock and packages that aren't someone else's.
-	Orders don't claim stock for what their own Work Orders will still produce. The context's own share is its orders'
+def set_availability(row):
+	"""Available: what can still be promised. Orders don't claim stock for what their own Work Orders will still produce. The context's own share is its orders'
 	reservation not packed or to be produced yet, its Work Orders' reservation and its own packages."""
 	row.own_reserved_qty = (
 		max(flt(row.own_order_reserved_qty) - flt(row.own_order_covered_qty) - flt(row.own_order_packed_qty), 0)
@@ -101,14 +99,6 @@ def set_availability(row, include_pickable=False):
 		+ row.own_reserved_qty
 		+ flt(row.own_packed_qty)
 	)
-
-	if include_pickable:
-		row.pickable_qty = (
-			flt(row.actual_qty)
-			- flt(row.packed_qty_for_open_orders)
-			- flt(row.packed_qty_for_customers)
-			+ flt(row.own_packed_qty)
-		)
 
 
 def get_context_qty_map(
@@ -269,8 +259,8 @@ def get_packages_in_stock(item_codes=None, warehouses=None):
 
 
 def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=None):
-	"""Packages for open orders, and the context's own: its orders' packages, its customer's packages with no
-	open order and the packages given, if they are packed for an order or a customer"""
+	"""The context's own packages: its orders' packages, its customer's packages with no open order and the
+	packages given, if they are packed for an order or a customer"""
 	sales_orders = sales_orders or []
 	packing_slips = packing_slips or []
 
@@ -284,8 +274,6 @@ def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=No
 			or ((d.is_open_order or is_customer_package) and d.packing_slip in packing_slips)
 		)
 
-		if d.is_open_order:
-			out.packed_qty_for_open_orders += flt(d.qty)
 		if is_own_order_package:
 			out.own_order_packed_qty += flt(d.qty)
 		if is_own_package:

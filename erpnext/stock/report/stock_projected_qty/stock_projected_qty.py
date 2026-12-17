@@ -71,7 +71,7 @@ def execute(filters=None):
 		availability = frappe._dict(bin)
 		availability.update(context_qty_map.get((bin.item_code, bin.warehouse), {}))
 		set_covered_qty(availability, covered_qty_map.get((bin.item_code, bin.warehouse), {}), context.sales_orders)
-		set_availability(availability, include_pickable=has_context)
+		set_availability(availability)
 
 		row = {
 			"item_code": item.name,
@@ -103,8 +103,6 @@ def execute(filters=None):
 		}
 		if has_context:
 			row.update({
-				"pickable_qty": availability.pickable_qty * alt_uom_size,
-				"packed_qty_for_open_orders": flt(availability.packed_qty_for_open_orders) * alt_uom_size,
 				"own_packed_qty": flt(availability.own_packed_qty) * alt_uom_size,
 				"own_reserved_qty": flt(availability.own_reserved_qty) * alt_uom_size,
 			})
@@ -192,7 +190,6 @@ def get_columns(filters, show_item_name=True, has_context=False):
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 50},
 		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Available Qty"), "fieldname": "available_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
-		{"label": _("Pickable Qty"), "fieldname": "pickable_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Projected Qty"), "fieldname": "projected_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		# totals first, then what they are made of
 		{"label": _("Ordered Qty"), "fieldname": "total_ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
@@ -203,17 +200,15 @@ def get_columns(filters, show_item_name=True, has_context=False):
 		{"label": _("Ordered (PO)"), "fieldname": "ordered_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Planned (WO)"), "fieldname": "planned_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Reserved (SO)"), "fieldname": "reserved_qty", "fieldtype": "Float", "width": 95, "convertible": "qty"},
-		{"label": _("Reserved (SO) To Produce"), "fieldname": "reserved_qty_covered_by_production", "fieldtype": "Float",
-			"width": 110, "convertible": "qty"},
-		{"label": _("Packed (Customer)"), "fieldname": "packed_qty_for_customers", "fieldtype": "Float",
-			"width": 125, "convertible": "qty"},
-		{"label": _("Packed (SO)"), "fieldname": "packed_qty_for_open_orders", "fieldtype": "Float",
+		{"label": _("Planned (SO)"), "fieldname": "reserved_qty_covered_by_production", "fieldtype": "Float",
 			"width": 90, "convertible": "qty"},
+		{"label": _("Packed (Customer)"), "fieldname": "packed_qty_for_customers", "fieldtype": "Float",
+			"width": 120, "convertible": "qty"},
 		{"label": _("Reserved (WO)"), "fieldname": "reserved_qty_for_production", "fieldtype": "Float",
 			"width": 100, "convertible": "qty"},
 		{"label": _("Reserved (Subcontracting)"), "fieldname": "reserved_qty_for_sub_contract", "fieldtype": "Float",
 			"width": 110, "convertible": "qty"},
-		{"label": _("Reserved (Own)"), "fieldname": "own_reserved_qty", "fieldtype": "Float", "width": 115,
+		{"label": _("Reserved (Own)"), "fieldname": "own_reserved_qty", "fieldtype": "Float", "width": 105,
 			"convertible": "qty"},
 		{"label": _("Packed (Own)"), "fieldname": "own_packed_qty", "fieldtype": "Float", "width": 90,
 			"convertible": "qty"},
@@ -227,7 +222,7 @@ def get_columns(filters, show_item_name=True, has_context=False):
 	if not show_item_name:
 		columns = [c for c in columns if c.get("fieldname") != "item_name"]
 
-	context_fields = ["pickable_qty", "own_reserved_qty", "packed_qty_for_open_orders", "own_packed_qty"]
+	context_fields = ["own_reserved_qty", "own_packed_qty"]
 	if not has_context:
 		columns = [c for c in columns if c.get("fieldname") not in context_fields]
 

@@ -25,41 +25,40 @@ class TestStockAvailability(FrappeTestCase):
 		for key, value in make_availability_example().items():
 			setattr(self, key, value)
 
-	def assert_availability(self, pickable_qty, available_qty, **context):
-		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True, **context)
-		self.assertEqual((availability.pickable_qty, availability.available_qty), (pickable_qty, available_qty))
+	def assert_availability(self, available_qty, **context):
+		availability = get_stock_availability(self.item_code, WAREHOUSE, **context)
+		self.assertEqual(availability.available_qty, available_qty)
 
 	def test_availability(self):
-		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True)
+		availability = get_stock_availability(self.item_code, WAREHOUSE)
 		self.assertEqual(availability.actual_qty, 100)
 		self.assertEqual(availability.packed_qty, 60)
 		self.assertEqual(availability.reserved_qty, 55)
 		self.assertEqual(availability.packed_qty_for_customers, 20)
-		self.assertEqual(availability.packed_qty_for_open_orders, 30)
 
 		# Anyone else
-		self.assert_availability(50, 25)
-		self.assert_availability(50, 25, customer=self.customer_w)
+		self.assert_availability(25)
+		self.assert_availability(25, customer=self.customer_w)
 
 		# Customer Y
-		self.assert_availability(70, 45, customer=self.customer_y)
+		self.assert_availability(45, customer=self.customer_y)
 
 		# Order A: its reservation is all packed, so its own share is its package
-		self.assert_availability(80, 55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
+		self.assert_availability(55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
 		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_a.name])
 		self.assertEqual((availability.own_reserved_qty, availability.own_packed_qty), (0, 30))
 
 		# Order B, nothing packed
-		self.assert_availability(50, 50, sales_orders=[self.order_b.name])
+		self.assert_availability(50, sales_orders=[self.order_b.name])
 		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name])
 		self.assertEqual((availability.own_reserved_qty, availability.own_packed_qty), (25, 0))
 
 	def test_packages_on_rows(self):
 		# Delivering Y's package
-		self.assert_availability(70, 45, customer=self.customer_w, packing_slips=[self.customer_y_package.name])
+		self.assert_availability(45, customer=self.customer_w, packing_slips=[self.customer_y_package.name])
 
-		# Packages already pickable aren't added again
-		self.assert_availability(70, 45, customer=self.customer_y, packing_slips=[
+		# The customer's own package isn't added twice
+		self.assert_availability(45, customer=self.customer_y, packing_slips=[
 			self.internal_package.name,
 			self.customer_y_package.name,
 		])
@@ -88,24 +87,23 @@ class TestStockAvailability(FrappeTestCase):
 		self.order_a.update_status("Closed")
 
 		# A closed order's packages are its customer's
-		availability = get_stock_availability(self.item_code, WAREHOUSE, include_pickable=True)
+		availability = get_stock_availability(self.item_code, WAREHOUSE)
 		self.assertEqual(availability.reserved_qty, 25)
 		self.assertEqual(availability.packed_qty_for_customers, 50)
-		self.assertEqual(availability.packed_qty_for_open_orders, 0)
 
-		self.assert_availability(50, 25, customer=self.customer_w)
-		self.assert_availability(80, 55, customer=self.order_a.customer)
-		self.assert_availability(80, 55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
+		self.assert_availability(25, customer=self.customer_w)
+		self.assert_availability(55, customer=self.order_a.customer)
+		self.assert_availability(55, customer=self.order_a.customer, sales_orders=[self.order_a.name])
 
 	def test_reserved_for_production(self):
-		self.assert_availability(50, 25, customer=self.customer_w)
+		self.assert_availability(25, customer=self.customer_w)
 
 		# Bin quantities are cached for the request until the Bin changes
 		frappe.get_doc("Bin", {"item_code": self.item_code, "warehouse": WAREHOUSE}).db_set({
 			"reserved_qty_for_production": 5,
 			"reserved_qty_for_sub_contract": 3,
 		})
-		self.assert_availability(50, 17, customer=self.customer_w)
+		self.assert_availability(17, customer=self.customer_w)
 
 	def test_availability_context(self):
 		self.assertEqual(get_availability_context({
@@ -170,14 +168,14 @@ class TestStockAvailability(FrappeTestCase):
 		make_work_order(5)
 
 		# Other Work Orders' materials are taken out, the context's own added back
-		self.assert_availability(50, 10, customer=self.customer_w)
-		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
+		self.assert_availability(10, customer=self.customer_w)
+		self.assert_availability(20, customer=self.customer_w, work_orders=[work_order.name])
 		self.assertEqual(get_context_qty_map([self.item_code], [WAREHOUSE], work_orders=[work_order.name])[
 			self.item_code, WAREHOUSE].own_production_reserved_qty, 10)
 
 		# A stopped Work Order reserves nothing
 		stop_unstop(work_order.name, "Stopped")
-		self.assert_availability(50, 20, customer=self.customer_w, work_orders=[work_order.name])
+		self.assert_availability(20, customer=self.customer_w, work_orders=[work_order.name])
 
 	def test_reservations_covered_by_production(self):
 		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
@@ -200,7 +198,7 @@ class TestStockAvailability(FrappeTestCase):
 
 		# Order B's reservation is 25: what its own Work Order will produce no longer claims stock
 		order_b_work_order = make_work_order(20, self.order_b)
-		self.assert_availability(50, 45, customer=self.customer_w)
+		self.assert_availability(45, customer=self.customer_w)
 		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name])
 		self.assertEqual((availability.reserved_qty_covered_by_production, availability.own_reserved_qty), (20, 5))
 		self.assertEqual(availability.available_qty, 50)
@@ -208,15 +206,14 @@ class TestStockAvailability(FrappeTestCase):
 		# Production for stock, or for an order that's already packed, covers nothing
 		make_work_order(10)
 		make_work_order(30, self.order_a)
-		self.assert_availability(50, 45, customer=self.customer_w)
+		self.assert_availability(45, customer=self.customer_w)
 
 		stop_unstop(order_b_work_order.name, "Stopped")
-		self.assert_availability(50, 25, customer=self.customer_w)
+		self.assert_availability(25, customer=self.customer_w)
 
 	def test_no_bin(self):
-		availability = get_stock_availability(self.item_code, SOURCE_WAREHOUSE, customer=self.customer_y,
-			include_pickable=True)
-		self.assertEqual((availability.actual_qty, availability.available_qty, availability.pickable_qty), (0, 0, 0))
+		availability = get_stock_availability(self.item_code, SOURCE_WAREHOUSE, customer=self.customer_y)
+		self.assertEqual((availability.actual_qty, availability.available_qty), (0, 0))
 
 
 def make_availability_example():
