@@ -113,7 +113,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			link_target: "_blank",
 		};
 
-		if (["actual_qty", "projected_qty", "available_qty", "pickable_qty", "shortage_qty"].includes(column.fieldname)) {
+		if (["actual_qty", "projected_qty", "available_qty", "shortage_qty"].includes(column.fieldname)) {
 			if (flt(value) < 0) {
 				options.css["background-color"] = "pink";
 				options.css["font-weight"] = "bold";
@@ -128,7 +128,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract", "packed_qty_for_open_orders"].includes(column.fieldname)) {
+		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
 			if (flt(value) > 0) {
 				options.css["color"] = "var(--red-500)";
 			} else if (flt(value) < 0) {
@@ -185,7 +185,6 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}],
 			packed_qty: ["packing-slip", packages],
 			packed_qty_for_customers: ["packing-slip", packages],
-			packed_qty_for_open_orders: ["packing-slip", packages],
 		};
 
 		let link = links[fieldname];

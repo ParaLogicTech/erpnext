@@ -14,6 +14,7 @@ bin_qty_fields = [
 	"packed_qty_for_customers",
 	"reserved_qty_for_production",
 	"reserved_qty_for_sub_contract",
+	"planned_qty",
 ]
 
 

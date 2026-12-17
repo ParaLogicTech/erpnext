@@ -83,19 +83,18 @@ class TestStockProjectedQty(FrappeTestCase):
 			return [c["fieldname"] for c in columns], frappe._dict(data[0])
 
 		def get_figures(row):
-			return (row.pickable_qty, row.available_qty, row.packed_qty_for_open_orders, row.own_packed_qty,
-				row.own_reserved_qty)
+			return (row.available_qty, row.own_packed_qty, row.own_reserved_qty)
 
 		# Without a customer or document: Available only
 		fieldnames, row = get_row()
 		self.assertEqual(row.available_qty, 25)
-		self.assertNotIn("pickable_qty", fieldnames)
+		self.assertNotIn("own_reserved_qty", fieldnames)
 
 		_fieldnames, row = get_row(for_customer=example.customer_y)
-		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+		self.assertEqual(get_figures(row), (45, 20, 0))
 
 		_fieldnames, row = get_row(reference_doctype="Sales Order", reference_name=example.order_a.name)
-		self.assertEqual(get_figures(row), (80, 55, 30, 30, 0))
+		self.assertEqual(get_figures(row), (55, 30, 0))
 
 		# A Delivery Note delivering the order's package
 		from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
@@ -103,7 +102,7 @@ class TestStockProjectedQty(FrappeTestCase):
 		dn = make_delivery_note(example.order_a_package.name)
 		dn.insert()
 		_fieldnames, row = get_row(reference_doctype="Delivery Note", reference_name=dn.name)
-		self.assertEqual(get_figures(row), (80, 55, 30, 30, 0))
+		self.assertEqual(get_figures(row), (55, 30, 0))
 
 		# A Quotation's customer is its party
 		from erpnext.selling.doctype.quotation.test_quotation import make_quotation
@@ -111,16 +110,36 @@ class TestStockProjectedQty(FrappeTestCase):
 		quotation = make_quotation(party_name=example.customer_y, item_code=example.item_code,
 			warehouse=EXAMPLE_WAREHOUSE, do_not_submit=True)
 		_fieldnames, row = get_row(reference_doctype="Quotation", reference_name=quotation.name)
-		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+		self.assertEqual(get_figures(row), (45, 20, 0))
 
 		# Before it's saved, a document gives only its customer
 		_fieldnames, row = get_row(reference_doctype="Quotation", for_customer=example.customer_y)
-		self.assertEqual(get_figures(row), (70, 45, 30, 20, 0))
+		self.assertEqual(get_figures(row), (45, 20, 0))
 
 		# A document with no availability context is shown like no document
 		fieldnames, row = get_row(reference_doctype="Material Request", for_customer=example.customer_y)
 		self.assertEqual(row.available_qty, 25)
-		self.assertNotIn("pickable_qty", fieldnames)
+		self.assertNotIn("own_reserved_qty", fieldnames)
+		self.assertNotIn("reserved_qty_covered_by_production", fieldnames)
+
+		# Order B's own Work Order will produce 20 of its 25
+		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
+		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		material = make_item("_Test Projected Qty Material", {"is_stock_item": 1, "stock_uom": "Nos"}).name
+		bom = make_bom(item=example.item_code, raw_materials=[material], rate=100)
+		work_order = make_wo_order_test_record(production_item=example.item_code, bom_no=bom.name, qty=20,
+			stock_uom="Nos", fg_warehouse=EXAMPLE_WAREHOUSE, do_not_submit=True)
+		work_order.update({"sales_order": example.order_b.name, "sales_order_item": example.order_b.items[0].name})
+		work_order.submit()
+
+		fieldnames, row = get_row()
+		self.assertEqual((row.reserved_qty_covered_by_production, row.available_qty), (20, 45))
+		self.assertIn("reserved_qty_covered_by_production", fieldnames)
+
+		_fieldnames, row = get_row(reference_doctype="Sales Order", reference_name=example.order_b.name)
+		self.assertEqual((row.own_reserved_qty, row.available_qty), (5, 50))
 
 
 def run_report(**filters):
