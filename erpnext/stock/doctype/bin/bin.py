@@ -134,7 +134,8 @@ def get_reserved_qty_for_production(item_code, warehouse, work_orders=None):
 
 
 def get_materials_reserved_at_source_warehouse(args, work_order_condition):
-	# Materials still to be transferred to the WIP warehouse, or to be consumed when transfer is skipped
+	# Materials still to be transferred to the WIP warehouse, or to be consumed when transfer is skipped.
+	# Materials consumed from the WIP warehouse are reserved there instead.
 	return flt(frappe.db.sql("""
 		select sum(greatest(if(wo.skip_transfer = 1 or item.skip_transfer_for_manufacture = 1,
 			item.required_qty - item.consumed_qty,
@@ -144,6 +145,7 @@ def get_materials_reserved_at_source_warehouse(args, work_order_condition):
 		inner join `tabWork Order Item` item on item.parent = wo.name
 		where item.item_code = %(item_code)s
 			and item.source_warehouse = %(warehouse)s
+			and (wo.from_wip_warehouse = 0 or item.skip_transfer_for_manufacture = 1)
 			and wo.docstatus = 1
 			and wo.status not in ('Stopped', 'Completed')
 			and wo.production_status != 'Produced'
@@ -153,15 +155,17 @@ def get_materials_reserved_at_source_warehouse(args, work_order_condition):
 
 def get_materials_reserved_at_wip_warehouse(args, work_order_condition):
 	# Materials transferred to the WIP warehouse and not consumed yet. What was transferred over the required qty
-	# is not needed, so it stays available.
+	# is not needed, so it stays available. Without transfer, materials consumed from the WIP warehouse.
 	return flt(frappe.db.sql("""
-		select sum(greatest(least(item.transferred_qty, item.required_qty) - item.consumed_qty, 0)
-			* item.conversion_factor)
+		select sum(greatest(if(wo.skip_transfer = 1,
+			item.required_qty - item.consumed_qty,
+			least(item.transferred_qty, item.required_qty) - item.consumed_qty
+		), 0) * item.conversion_factor)
 		from `tabWork Order` wo
 		inner join `tabWork Order Item` item on item.parent = wo.name
 		where item.item_code = %(item_code)s
 			and wo.wip_warehouse = %(warehouse)s
-			and wo.skip_transfer = 0
+			and (wo.skip_transfer = 0 or wo.from_wip_warehouse = 1)
 			and item.skip_transfer_for_manufacture = 0
 			and wo.docstatus = 1
 			and wo.status not in ('Stopped', 'Completed')

@@ -1181,7 +1181,11 @@ class WorkOrder(StatusUpdaterERP):
 		for d in self.required_items:
 			if d.source_warehouse:
 				bins.add((d.item_code, d.source_warehouse))
-			if self.wip_warehouse and not self.skip_transfer and not d.skip_transfer_for_manufacture:
+			if (
+				self.wip_warehouse
+				and (not self.skip_transfer or self.from_wip_warehouse)
+				and not d.skip_transfer_for_manufacture
+			):
 				bins.add((d.item_code, self.wip_warehouse))
 
 		for item_code, warehouse in bins:
