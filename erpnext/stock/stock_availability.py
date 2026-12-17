@@ -31,7 +31,7 @@ def get_stock_availability(
 	if bin_qty:
 		out.update({fieldname: flt(value) for fieldname, value in bin_qty.items()})
 
-		if sales_orders:
+		if sales_orders and out.reserved_qty:
 			out.own_order_reserved_qty = get_cached(
 				cache,
 				("reserved", item_code, warehouse, tuple(sorted(sales_orders))),

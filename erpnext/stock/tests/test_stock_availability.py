@@ -75,12 +75,13 @@ class TestStockAvailability(FrappeTestCase):
 		self.assertEqual((row_with_package.available_qty, loose_row.available_qty, order_row.available_qty), (45, 25, 50))
 		self.assertEqual(sorted(key[0] for key in cache), ["packages", "reserved"])
 
-		# Nothing packed: no packages to fetch
+		# Nothing packed or reserved: no packages or reservation to fetch
 		make_stock_entry(item_code=PACKING_MATERIAL, target=WAREHOUSE, qty=5, basic_rate=10)
 		cache = {}
-		self.assertEqual(get_stock_availability(PACKING_MATERIAL, WAREHOUSE, customer=self.customer_y, cache=cache)
-			.available_qty, get_cached_bin_qty(PACKING_MATERIAL, WAREHOUSE).actual_qty)
-		self.assertNotIn("packages", [key[0] for key in cache])
+		self.assertEqual(get_stock_availability(PACKING_MATERIAL, WAREHOUSE, customer=self.customer_y,
+			sales_orders=[self.order_a.name], cache=cache).available_qty,
+			get_cached_bin_qty(PACKING_MATERIAL, WAREHOUSE).actual_qty)
+		self.assertEqual(cache, {})
 
 	def test_closed_order(self):
 		self.order_a.reload()
