@@ -273,6 +273,7 @@
   {
    "fieldname": "branch",
    "fieldtype": "Link",
+   "ignore_user_permissions": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Branch",
@@ -292,7 +293,7 @@
  "idx": 1,
  "is_tree": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-17 14:10:12.027513",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Warehouse",

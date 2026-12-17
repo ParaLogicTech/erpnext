@@ -904,6 +904,33 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		if (this.frm.doc.target_warehouse_type && ["t_warehouse", "to_warehouse"].includes(fieldname)) {
 			filters.push(["Warehouse", "warehouse_type", "=", this.frm.doc.target_warehouse_type]);
 		}
+
+		// the branch limits only the side of the entry it belongs to
+		let branch_fields = this.is_branch_of_source_warehouse()
+			? ["s_warehouse", "from_warehouse"]
+			: ["t_warehouse", "to_warehouse"];
+		if (!branch_fields.includes(fieldname)) {
+			erpnext.queries.remove_branch_filter(filters);
+		}
+	}
+
+	// A send or an issue belongs to the branch the stock leaves, anything else to the branch receiving it
+	is_branch_of_source_warehouse() {
+		return ["Send to Warehouse", "Material Issue", "Material Consumption for Manufacture"].includes(this.frm.doc.purpose);
+	}
+
+	set_branch_from_warehouse(warehouse_field) {
+		let warehouse = this.frm.doc[warehouse_field];
+		if (!warehouse) {
+			return;
+		}
+
+		frappe.db.get_value("Warehouse", warehouse, "branch").then((r) => {
+			let branch = r.message && r.message.branch;
+			if (branch) {
+				this.frm.set_value("branch", branch);
+			}
+		});
 	}
 
 	scan_barcode() {
@@ -1063,6 +1090,9 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		}
 
 		this.get_warehouse_address("from_warehouse", "source_warehouse_address");
+		if (this.is_branch_of_source_warehouse()) {
+			this.set_branch_from_warehouse("from_warehouse");
+		}
 	}
 
 	to_warehouse() {
@@ -1073,6 +1103,9 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		}
 
 		this.get_warehouse_address("to_warehouse", "target_warehouse_address");
+		if (!this.is_branch_of_source_warehouse()) {
+			this.set_branch_from_warehouse("to_warehouse");
+		}
 	}
 
 	autofill_transit_warehouse() {

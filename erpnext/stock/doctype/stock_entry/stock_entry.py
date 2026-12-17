@@ -38,7 +38,7 @@ from erpnext.stock.get_item_details import (
 )
 from erpnext.stock.stock_balance import update_bin_in_transit_qty
 from erpnext.stock.stock_ledger import get_previous_sle, get_valuation_rate
-from erpnext.stock.utils import get_incoming_rate, get_latest_stock_qty
+from erpnext.stock.utils import get_incoming_rate, get_latest_stock_qty, validate_warehouse_branch
 
 
 class IncorrectValuationRateError(frappe.ValidationError):
@@ -598,6 +598,22 @@ class StockEntry(TransactionController):
 				if frappe.get_cached_value("Warehouse", d.t_warehouse, "warehouse_type") != self.target_warehouse_type:
 					frappe.throw(_("Row #{0}: Target Warehouse must be of type {1} for Stock Entry Type {2}")
 						.format(d.idx, frappe.bold(self.target_warehouse_type), frappe.bold(self.stock_entry_type)))
+
+		self.validate_branch_warehouses()
+
+	def validate_branch_warehouses(self):
+		if not self.branch:
+			return
+
+		# A send or an issue belongs to the branch the stock leaves, anything else to the branch receiving it
+		target_warehouses = [d.t_warehouse for d in self.items if d.t_warehouse]
+		if self.purpose == "Send to Warehouse" or not target_warehouses:
+			warehouses = [d.s_warehouse for d in self.items if d.s_warehouse]
+		else:
+			warehouses = target_warehouses
+
+		for warehouse in dict.fromkeys(warehouses):
+			validate_warehouse_branch(warehouse, self.branch)
 
 	def set_warehouse_address(self):
 		if not self.from_warehouse:
@@ -1941,6 +1957,10 @@ def make_stock_in_entry(source_name: str, target_doc: str | Document | None = No
 		target.purpose = "Receive at Warehouse"
 		target.from_warehouse = source.from_warehouse
 		target.to_warehouse = source.to_warehouse
+
+		# The send belongs to the branch the stock left, the receipt to the branch receiving it
+		if target.to_warehouse:
+			target.branch = frappe.db.get_value("Warehouse", target.to_warehouse, "branch") or target.branch
 
 		target.set_stock_entry_type()
 		target.run_method("postprocess_after_mapping")

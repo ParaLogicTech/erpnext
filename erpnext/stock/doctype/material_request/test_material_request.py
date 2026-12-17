@@ -673,6 +673,27 @@ class TestMaterialRequest(FrappeTestCase):
 	def _get_requested_qty(self, item_code, warehouse):
 		return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "indented_qty"))
 
+	@change_settings("Stock Settings", {"use_material_request_git": 1})
+	def test_send_belongs_to_branch_of_source_warehouse(self):
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
+
+		for branch in ("_Test Branch", "_Test Branch 2"):
+			if not frappe.db.exists("Branch", branch):
+				frappe.get_doc({"doctype": "Branch", "branch": branch}).insert()
+
+		target = create_warehouse("_Test Material Request Branch Warehouse", {"branch": "_Test Branch"})
+		source = create_warehouse("_Test Material Request Other Branch Warehouse", {"branch": "_Test Branch 2"})
+
+		mr = make_material_request(material_request_type="Material Transfer", warehouse=target, qty=1,
+			do_not_submit=True)
+		mr.branch = "_Test Branch"
+		mr.from_warehouse = source
+		mr.set_warehouse = target
+		mr.submit()
+
+		send = make_stock_entry(mr.name)
+		self.assertEqual((send.purpose, send.branch), ("Send to Warehouse", "_Test Branch 2"))
+
 	def test_make_stock_entry_for_material_issue(self):
 		mr = frappe.copy_doc(test_records[0]).insert()
 

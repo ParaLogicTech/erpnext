@@ -736,6 +736,10 @@ def make_stock_entry(source_name: str, target_doc: str | Document | None = None)
 		else:
 			target.from_warehouse = source.set_warehouse
 
+		# A send belongs to the branch the stock leaves, not the requesting branch
+		if target.purpose == "Send to Warehouse" and target.from_warehouse:
+			target.branch = frappe.db.get_value("Warehouse", target.from_warehouse, "branch") or target.branch
+
 		target.set_stock_entry_type()
 		target.set_job_card_data()
 		target.run_method("postprocess_after_mapping")
