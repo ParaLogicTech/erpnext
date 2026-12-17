@@ -1,0 +1,46 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-06 13:38:40.606990",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "unit_cost_from",
+  "extra_cover_months"
+ ],
+ "fields": [
+  {
+   "fieldname": "unit_cost_from",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Unit Cost From",
+   "non_negative": 1,
+   "options": "currency"
+  },
+  {
+   "description": "Months of stock ordered above the reorder level",
+   "fieldname": "extra_cover_months",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Extra Cover (Months)",
+   "non_negative": 1,
+   "reqd": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 22:16:43.315070",
+ "modified_by": "Administrator",
+ "module": "Stock",
+ "name": "Reorder Policy Coverage",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

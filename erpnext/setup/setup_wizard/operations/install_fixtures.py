@@ -232,6 +232,9 @@ def install(country=None):
 
 	make_records(records)
 
+	from erpnext.stock.doctype.item_movement_class.item_movement_class import create_default_movement_classes
+	create_default_movement_classes()
+
 	set_more_defaults()
 
 	update_global_search_doctypes()
@@ -415,7 +418,6 @@ def install_defaults(args=None):
 	stock_settings.default_warehouse = frappe.db.get_value("Warehouse", {"warehouse_name": _("Stores")})
 	stock_settings.stock_uom = _("Nos")
 	stock_settings.weight_uom = _("Kg")
-	stock_settings.auto_indent = 1
 	stock_settings.automatically_set_serial_nos_based_on_fifo = 1
 	stock_settings.set_qty_in_transactions_based_on_serial_no_input = 1
 	stock_settings.show_barcode_field = 0

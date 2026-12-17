@@ -113,7 +113,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			link_target: "_blank",
 		};
 
-		if (["actual_qty", "projected_qty", "available_qty", "shortage_qty"].includes(column.fieldname)) {
+		if (["actual_qty", "projected_qty", "available_qty"].includes(column.fieldname)) {
 			if (flt(value) < 0) {
 				options.css["background-color"] = "pink";
 				options.css["font-weight"] = "bold";
