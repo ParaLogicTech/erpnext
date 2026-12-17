@@ -14,7 +14,9 @@ from erpnext.stock.get_item_details import (
 	get_applies_to_details,
 	get_avg_monthly_sales,
 	get_batch_qty_and_serial_no,
+	get_bin_details,
 	get_bin_details_and_serial_nos,
+	get_bin_details_for_form,
 	get_conversion_factor,
 	get_default_bom,
 	get_in_transit_qty,
@@ -359,7 +361,8 @@ class TestGetItemDetails(FrappeTestCase):
 
 		out = get_bin_details_and_serial_nos(item, WAREHOUSE, stock_qty=1, doctype="Delivery Note")
 		self.assertEqual((out.actual_qty, out.serial_no), (3, serial_nos[0]))
-		self.assertEqual(get_multilple_bin_details(json.dumps([item, item]), WAREHOUSE)[item].actual_qty, 3)
+		self.assertEqual(get_multilple_bin_details(json.dumps([item, item]), WAREHOUSE, doctype="Delivery Note")[item]
+			.actual_qty, 3)
 
 		# reserved: first for its customer and order, never for others, last without a customer
 		frappe.db.set_value("Serial No", serial_nos[0], {
@@ -406,8 +409,6 @@ class TestGetItemDetails(FrappeTestCase):
 
 		self.assertEqual(get_serial_no_for_form(item, WAREHOUSE, 1), serial_no)
 		self.assertRaises(frappe.PermissionError, get_bin_details_and_serial_nos, item, WAREHOUSE, stock_qty=1)
-		self.assertRaises(frappe.PermissionError, get_bin_details_and_serial_nos, item, WAREHOUSE, stock_qty=1,
-			doctype="ToDo")
 
 		frappe.set_user(user_without_roles)
 		self.assertRaises(frappe.PermissionError, get_serial_no_for_form, item, WAREHOUSE, 1)
@@ -485,7 +486,7 @@ class TestGetItemDetails(FrappeTestCase):
 			self.assertTrue(get_item_details(args).get("valuation_rate"))
 			frappe.set_user("Administrator")
 
-	def test_multiple_bin_details_for_customer(self):
+	def test_bin_details_for_customer(self):
 		from erpnext.stock.tests.test_stock_availability import WAREHOUSE as EXAMPLE_WAREHOUSE
 		from erpnext.stock.tests.test_stock_availability import make_availability_example
 
@@ -493,9 +494,26 @@ class TestGetItemDetails(FrappeTestCase):
 		item_codes = json.dumps([example.item_code])
 
 		# The customer's packages with no open order are available to it
-		out = get_multilple_bin_details(item_codes, EXAMPLE_WAREHOUSE, customer=example.customer_y)[example.item_code]
+		out = get_multilple_bin_details(item_codes, EXAMPLE_WAREHOUSE, doctype="Quotation",
+			customer=example.customer_y)[example.item_code]
 		self.assertEqual((out.actual_qty, out.available_qty), (100, 45))
-		self.assertEqual(get_multilple_bin_details(item_codes, EXAMPLE_WAREHOUSE)[example.item_code].available_qty, 25)
+		self.assertEqual(get_bin_details_for_form(example.item_code, EXAMPLE_WAREHOUSE, doctype="Quotation",
+			customer=example.customer_y).available_qty, 45)
+		self.assertEqual(get_bin_details(example.item_code, EXAMPLE_WAREHOUSE).available_qty, 25)
+
+		# A document without an availability context gets the plain figure
+		self.assertEqual(get_bin_details_for_form(example.item_code, EXAMPLE_WAREHOUSE, doctype="Material Request",
+			customer=example.customer_y).available_qty, 25)
+
+	def test_bin_details_check_read_permission(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertRaises(frappe.PermissionError, get_bin_details_for_form, "_Test Item", WAREHOUSE)
+
+		frappe.set_user(get_user_without_roles())
+		self.assertRaises(frappe.PermissionError, get_bin_details_for_form, "_Test Item", WAREHOUSE,
+			doctype="Material Request")
+		self.assertRaises(frappe.PermissionError, get_multilple_bin_details, ["_Test Item"], WAREHOUSE,
+			doctype="Material Request")
 
 
 def make_serial_no_item(qty=1):

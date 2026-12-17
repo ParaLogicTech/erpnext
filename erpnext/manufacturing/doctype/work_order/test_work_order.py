@@ -817,6 +817,25 @@ class TestWorkOrderProjectedQty(FrappeTestCase):
 			FG_WAREHOUSE: {"actual_qty": 9, "planned_qty": 0, "projected_qty": 9},
 		})
 
+	def test_required_items_available_qty(self):
+		from erpnext.stock.stock_availability import get_stock_availability
+
+		available_qty = get_stock_availability(PROJECTED_RM_ITEM, PROJECTED_SOURCE_WAREHOUSE).available_qty
+		self.make_work_order()
+
+		# Other Work Orders' materials are taken out
+		wo = make_wo_order_test_record(production_item=PROJECTED_FG_ITEM, bom_no=self.bom, qty=10, stock_uom="Nos",
+			source_warehouse=PROJECTED_SOURCE_WAREHOUSE, wip_warehouse=WIP_WAREHOUSE, fg_warehouse=FG_WAREHOUSE,
+			do_not_submit=True)
+		wo.set_available_qty()
+		row = wo.required_items[0]
+		self.assertEqual((row.actual_qty, row.available_qty), (100, available_qty - 10))
+
+		# Once submitted, its own reservation is added back
+		wo.submit()
+		wo.set_available_qty()
+		self.assertEqual(wo.required_items[0].available_qty, available_qty - 10)
+
 	def make_work_order(self, **settings):
 		wo = make_wo_order_test_record(production_item=PROJECTED_FG_ITEM, bom_no=self.bom, qty=10, stock_uom="Nos",
 			source_warehouse=PROJECTED_SOURCE_WAREHOUSE, wip_warehouse=WIP_WAREHOUSE, fg_warehouse=FG_WAREHOUSE,

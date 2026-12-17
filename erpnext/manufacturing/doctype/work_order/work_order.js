@@ -19,6 +19,9 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 
 		this.frm.set_df_property("operations", "cannot_add_rows", true);
 
+		erpnext.utils.setup_projected_qty_formatter("Work Order Item", "actual_qty", null, "stock_required_qty");
+		erpnext.utils.setup_projected_qty_formatter("Work Order Item", "available_qty", null, "stock_required_qty");
+
 		this.setup_queries();
 	}
 
@@ -468,13 +471,17 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			let row = frappe.get_doc(cdt, cdn);
 			if (row.item_code && row.source_warehouse) {
 				frappe.call({
-					method: "erpnext.stock.utils.get_latest_stock_qty",
+					method: "erpnext.stock.get_item_details.get_bin_details_for_form",
 					args: {
 						item_code: row.item_code,
 						warehouse: row.source_warehouse,
+						doctype: this.frm.doctype,
 					},
 					callback: (r) => {
-						frappe.model.set_value(row.doctype, row.name, "available_qty_at_source_warehouse", flt(r.message));
+						frappe.model.set_value(row.doctype, row.name, {
+							actual_qty: flt(r.message?.actual_qty),
+							available_qty: flt(r.message?.available_qty),
+						});
 					},
 				});
 			}

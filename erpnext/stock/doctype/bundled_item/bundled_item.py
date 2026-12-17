@@ -153,7 +153,7 @@ def set_split_qty(doc, child_rows, split_qty):
 
 
 def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_detail_docname=None):
-	from erpnext.stock.get_item_details import get_available_qty, get_bin_details
+	from erpnext.stock.get_item_details import get_bin_details
 
 	child_row.type = bundle_row.type
 	child_row.parent_item = parent_row.item_code
@@ -204,10 +204,10 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 	else:
 		child_row.target_warehouse = None
 
-	bin_details = get_bin_details(child_row.item_code, child_row.warehouse)
+	bin_details = get_bin_details(child_row.item_code, child_row.warehouse, args)
 	child_row.actual_qty = flt(bin_details.get("actual_qty"))
 	child_row.projected_qty = flt(bin_details.get("projected_qty"))
-	child_row.available_qty = get_available_qty(child_row.item_code, child_row.warehouse, args)
+	child_row.available_qty = bin_details.available_qty
 
 	child_row.flags.is_updated = True
 	child_row.flags.parent_row = parent_row

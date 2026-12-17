@@ -24,9 +24,14 @@ from erpnext.stock.doctype.item.item import (
 	validate_is_not_template_item,
 	validate_item_carton_type,
 )
-from erpnext.stock.get_item_details import get_default_bom, get_default_cost_center, get_item_packaging_details
+from erpnext.stock.get_item_details import (
+	get_bin_details,
+	get_default_bom,
+	get_default_cost_center,
+	get_item_packaging_details,
+)
 from erpnext.stock.stock_balance import get_planned_qty, update_bin_qty
-from erpnext.stock.utils import get_bin, get_latest_stock_qty, validate_warehouse_company
+from erpnext.stock.utils import get_bin, validate_warehouse_company
 
 
 class OverProductionError(frappe.ValidationError):
@@ -658,12 +663,22 @@ class WorkOrder(StatusUpdaterERP):
 		self.total_raw_material_qty = sum([d.total_qty for d in self.required_items])
 
 	def set_available_qty(self):
+		item_args = frappe._dict({
+			"doctype": self.doctype,
+			"stock_availability_cache": {},
+			**self.get_stock_availability_context(),
+		})
 		for d in self.get("required_items"):
 			if d.source_warehouse:
-				d.available_qty_at_source_warehouse = get_latest_stock_qty(d.item_code, d.source_warehouse)
+				bin_details = get_bin_details(d.item_code, d.source_warehouse, item_args)
+				d.actual_qty = bin_details.actual_qty
+				d.available_qty = bin_details.available_qty
 
 			if self.wip_warehouse:
-				d.available_qty_at_wip_warehouse = get_latest_stock_qty(d.item_code, self.wip_warehouse)
+				d.wip_actual_qty = get_bin_details(d.item_code, self.wip_warehouse).actual_qty
+
+	def get_stock_availability_context(self):
+		return frappe._dict({"work_orders": [self.name] if not self.is_new() else []})
 
 	def update_status(self, status=None, from_doctype=None):
 		self.set_status(status=status)

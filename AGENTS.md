@@ -102,6 +102,8 @@ runs. So each method checks what it returns or changes:
   check by themselves. A doc method that writes calls `self.check_permission("write")`.
 - **Data about an employee:** read on that Employee.
 - **Lookups that fill in a form:** `check_form_permission(<the forms that use it>)` (create or write on one of them).
+  Stock lookups that many forms share (Bin details, serial nos, batch qty) take the asking form's DocType from the
+  client instead: `check_doctype_read_permission(doctype)` (read on it).
 - **Methods behind a desk page:** `check_page_permission(<page>)`.
 - **Dropdown queries** (`doctype, txt, searchfield, start, page_len, filters`): set `doctype` to the table the query
   reads before calling `get_match_cond`/`get_filters_cond`, because the caller chooses that argument. Raw SQL adds

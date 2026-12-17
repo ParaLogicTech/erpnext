@@ -226,17 +226,22 @@ def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=No
 
 
 def get_availability_context(item_args):
-	if not item_args.get("doctype"):
-		return frappe._dict()
-	if not supports_stock_availability_context(item_args.get("doctype")):
+	"""From a row's item details args, or a controller's get_stock_availability_context() passed in them"""
+	doctype = item_args.get("doctype")
+	if not doctype or not supports_stock_availability_context(doctype):
 		return frappe._dict()
 
-	sales_order = item_args.get("name") if item_args.get("doctype") == "Sales Order" else item_args.get("sales_order")
+	sales_order = item_args.get("name") if doctype == "Sales Order" else item_args.get("sales_order")
 	return frappe._dict({
 		"customer": item_args.get("customer"),
-		"sales_orders": [sales_order] if sales_order else [],
-		"packing_slips": [item_args.get("packing_slip")] if item_args.get("packing_slip") else [],
+		"sales_orders": get_unique([*(item_args.get("sales_orders") or []), sales_order]),
+		"packing_slips": get_unique([*(item_args.get("packing_slips") or []), item_args.get("packing_slip")]),
+		"work_orders": get_unique(item_args.get("work_orders") or []),
 	})
+
+
+def get_unique(values):
+	return list(dict.fromkeys(d for d in values if d))
 
 
 def supports_stock_availability_context(doctype):

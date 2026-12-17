@@ -111,13 +111,13 @@ class TestStockAvailability(FrappeTestCase):
 			"doctype": "Quotation",
 			"customer": self.customer_y,
 			"name": "QTN-1",
-		}), {"customer": self.customer_y, "sales_orders": [], "packing_slips": []})
+		}), {"customer": self.customer_y, "sales_orders": [], "packing_slips": [], "work_orders": []})
 
 		self.assertEqual(get_availability_context({
 			"doctype": "Sales Order",
 			"customer": self.customer_y,
 			"name": self.order_a.name,
-		}), {"customer": self.customer_y, "sales_orders": [self.order_a.name], "packing_slips": []})
+		}), {"customer": self.customer_y, "sales_orders": [self.order_a.name], "packing_slips": [], "work_orders": []})
 
 		self.assertEqual(get_availability_context({
 			"doctype": "Delivery Note",
@@ -129,6 +129,20 @@ class TestStockAvailability(FrappeTestCase):
 			"customer": self.customer_y,
 			"sales_orders": [self.order_a.name],
 			"packing_slips": [self.order_a_package.name],
+			"work_orders": [],
+		})
+
+		# A controller's context passed in, merged with the row's own order once
+		self.assertEqual(get_availability_context({
+			"doctype": "Delivery Note",
+			"sales_orders": [self.order_a.name, self.order_b.name],
+			"sales_order": self.order_a.name,
+			"work_orders": ["WO-1"],
+		}), {
+			"customer": None,
+			"sales_orders": [self.order_a.name, self.order_b.name],
+			"packing_slips": [],
+			"work_orders": ["WO-1"],
 		})
 
 		# Material Requests have a customer (customer-provided items) but no claim on stock
