@@ -83,8 +83,7 @@ def set_covered_qty(row, covered_qty_by_order, sales_orders=None):
 
 
 def set_availability(row):
-	"""Available: what can still be promised. Orders don't claim stock for what their own Work Orders will still produce. The context's own share is its orders'
-	reservation not packed or to be produced yet, its Work Orders' reservation and its own packages."""
+	"""Available: what can still be promised"""
 	row.own_reserved_qty = (
 		max(flt(row.own_order_reserved_qty) - flt(row.own_order_covered_qty) - flt(row.own_order_packed_qty), 0)
 		+ flt(row.own_production_reserved_qty)
@@ -157,8 +156,7 @@ def get_sales_order_item_warehouses(sales_orders):
 
 
 def get_reservations_covered_by_production(item_codes=None, warehouses=None):
-	"""What open Sales Order rows reserve, haven't packed yet and their own Work Orders will still produce into the
-	row's warehouse, by item and warehouse, then by order"""
+	"""Open Sales Order rows' unpacked reservation that their own Work Orders will produce, by item and warehouse"""
 	work_order_conditions = []
 	package_conditions = []
 	if item_codes:
@@ -259,8 +257,7 @@ def get_packages_in_stock(item_codes=None, warehouses=None):
 
 
 def get_package_qty(packages, customer=None, sales_orders=None, packing_slips=None):
-	"""The context's own packages: its orders' packages, its customer's packages with no open order and the
-	packages given, if they are packed for an order or a customer"""
+	"""The context's own packages"""
 	sales_orders = sales_orders or []
 	packing_slips = packing_slips or []
 

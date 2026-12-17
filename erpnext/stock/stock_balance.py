@@ -8,8 +8,7 @@ from erpnext.controllers.stock_controller import update_gl_entries_after
 from erpnext.stock.stock_ledger import update_entries_after
 from erpnext.stock.utils import update_bin
 
-# A Work Order's qty still to be produced, plus finished goods produced in the WIP warehouse that are still to be
-# packed into the FG warehouse
+# Still to produce, plus finished goods in the WIP warehouse still to be packed
 work_order_planned_qty = """
 	if(production_status = 'Produced', 0, greatest(producible_qty - produced_qty - process_loss_qty, 0))
 	+ if(produce_fg_in_wip_warehouse = 1, greatest(produced_qty - packed_qty - rejected_qty - reconciled_qty, 0), 0)

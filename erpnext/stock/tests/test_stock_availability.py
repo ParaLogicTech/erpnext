@@ -196,7 +196,7 @@ class TestStockAvailability(FrappeTestCase):
 			work_order.submit()
 			return work_order
 
-		# Order B's reservation is 25: what its own Work Order will produce no longer claims stock
+		# Order B reserves 25, its own Work Order produces 20
 		order_b_work_order = make_work_order(20, self.order_b)
 		self.assert_availability(45, customer=self.customer_w)
 		availability = get_stock_availability(self.item_code, WAREHOUSE, sales_orders=[self.order_b.name])
