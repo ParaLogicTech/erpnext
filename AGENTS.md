@@ -31,14 +31,20 @@ Dependencies point downward:
   start of a continued line, and add a trailing comma after the last item of a multi-line call, list or dict. When a
   call or signature gets too long for one line, put each argument or parameter on its own line. JS: semicolons,
   `function()` (no space), `{key: value}` (no spaces inside braces), `(x) =>`. More in [Conventions](#conventions).
-- **Tests**: the test suite is maintained and CI must pass. Add or update tests for every change, and run the affected
-  modules with `bench --site <test-site> run-tests --module <dotted.module>` on a site with frappe, payments, crm and
-  erpnext installed and `developer_mode` off. Leftover data on a reused local site can cause failures that CI's fresh
-  sites don't have: CI is the reference.
+- **Tests**: the test suite is maintained and CI must pass. Add or update tests for every change in behaviour, and
+  run the affected modules with `bench --site <test-site> run-tests --module <dotted.module>` on a site with frappe,
+  payments, crm and erpnext installed and `developer_mode` off. Leftover data on a reused local site can cause
+  failures that CI's fresh sites don't have: CI is the reference. A test goes in the test module of the DocType that
+  owns the method (dropdown queries in `controllers/tests/test_queries.py`). For an expected stock validation error
+  use `assert_raises_and_rollback`, and never call `frappe.db.rollback()` inside a test class.
+- **Sensitive changes**: changes to the stock ledger or general ledger, and refactors, need tests that compare values
+  before and after: write them first and check they pass on the old code.
 - **Patches** go in `erpnext/patches.txt` and must be idempotent. Keep old patches, including ones no longer listed in
   `patches.txt`: they are migration history, even when they no longer match today's schema. Only a patch whose
   imports fail gets fixed (point it at the new location) or removed, file and `patches.txt` entry together. CI
-  migrates a site from the base commit to check new ones.
+  migrates a site from the base commit to check new ones. Verify them with `migrate`, not unit tests. Work needed
+  before model sync whose follow-up needs new columns is split into a `[pre_model_sync]` and a `[post_model_sync]`
+  patch that hand over through `frappe.db.set_global`.
 - **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them; see
   [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-15/AGENTS.md#type-hints-on-whitelisted-methods)),
   and check permissions as described in [Permission checks](#permission-checks-in-whitelisted-methods).
@@ -53,24 +59,26 @@ Dependencies point downward:
   changes a hook other apps use.
 - **Commit messages** follow Conventional Commits (`fix: …`, `feat: …`, `docs: …`), one subject line. So do pull
   request titles: `feat` makes the next release a minor one, anything else a patch.
-- **Release notes**: a pull request users will notice fills in the template's "Release notes" section with one or two
-  plain sentences for System Managers, no code names. Leave it empty for tests, CI and refactors. Outside a
-  release pull request, don't edit `__version__` or `erpnext/change_log/`: the Prepare Release workflow writes them
-  (see README "Releases").
+- **Release notes**: a pull request users will notice fills in the template's "Release notes" section with one short
+  sentence for System Managers on what they'll notice, no code names. Leave it empty for tests, CI and refactors.
+  Outside a release pull request, don't edit `__version__` or `erpnext/change_log/`: the Prepare Release workflow
+  writes them (see README "Releases").
 - **No customer details**: don't name clients or quote client data in code, comments, commits or pull requests.
   Describe cases generically.
 
 ## Conventions
 
-- **Comments**: skip them where the code is easy to read or the name already says what it does (no "# Get the
-  customer" above `get_customer()`, no "Validates the document" docstring on `validate()`). Do comment tricky logic,
-  non-obvious business rules, workarounds, and why an override exists. A short comment labelling a step inside a long
-  method is fine.
+- **Comments**: minimal. Most code needs none. Add one short line only where a reader would otherwise get it wrong
+  (a workaround, a trap, why an override exists), saying why, not what. Don't restate the code, repeat a comment, or
+  describe the change: that belongs in the pull request.
 - **Names**: name functions for what they do (`set_default_dimensions`, not `update_dimension`). A variable means what
   its name says: don't fold extra conditions into it (`has_company` stays "has a company field"). Put hardcoded
   exceptions in a short, named list (`exclude_doctypes`) so they can be extended.
 - **Module layout**: classes first, module-level functions below them. A function goes below the code that calls it
   (`validate_budget_against` above `get_budget_against_doctypes`).
+- **Status updates**: a document that affects another's status notifies it, and the other document decides and sets
+  its own status. The caller doesn't dictate it.
+- **Multi-line calls**: assign a multi-line query or `get_all` result to a variable before passing it on.
 - **Conditions**: one early return per reason (`if (is_excluded) return;`), and plain conditions like
   `!a && !b && !c` over `!(a || b || c)`. Don't add flags or options for hypothetical future cases.
 - **Lists of similar calls** (e.g. the `update_*(bootinfo)` calls in `boot_session`): keep the list's order when
@@ -80,7 +88,8 @@ Dependencies point downward:
 - **Division**: guard any divisor that can be 0 or empty (qty, exchange or conversion rates, totals), with a fallback
   that fits the case, usually 0: `amount / qty if qty else 0`, `qty ? amount / qty : 0`. An exchange rate is 0 until
   the user enters it when none is on record for the date.
-- **JS loops**: `for (let x of list)`, not `.forEach()`.
+- **JS**: loops are `for (let x of list)`, not `.forEach()`. New code uses `this` and arrow callbacks; `let me = this`
+  is the old style, fine where it's already used.
 - **Form scripts** (`frappe.ui.form.on` objects and controller classes):
   - Handler order: lifecycle events first (`setup`, `onload`, `refresh`, then the helpers `refresh` uses such as
     `setup_buttons` or `setup_dashboard`), then field triggers. `company` is the first field trigger.
