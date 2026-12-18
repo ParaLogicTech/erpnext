@@ -35,11 +35,22 @@ class Warehouse(NestedSet):
 
 	def validate(self):
 		self.flags.previous_branch = self.db_get("branch")
+		self.validate_parent_company()
 		self.set_branch_from_parent()
 
 	def on_update(self):
 		self.update_nsm_model()
 		self.update_child_branches()
+
+	def validate_parent_company(self):
+		if not self.parent_warehouse:
+			return
+
+		parent_company = frappe.db.get_value("Warehouse", self.parent_warehouse, "company")
+		if parent_company and parent_company != self.company:
+			frappe.throw(_("Parent Warehouse {0} belongs to another company, {1}").format(
+				frappe.bold(self.parent_warehouse), frappe.bold(parent_company),
+			))
 
 	def set_branch_from_parent(self):
 		parent_branch = self.get_parent_branch()

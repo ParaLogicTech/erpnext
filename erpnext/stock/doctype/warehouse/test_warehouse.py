@@ -168,6 +168,33 @@ class TestWarehouse(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Warehouse", moved, "branch"), BRANCH)
 		self.assertEqual(frappe.db.get_value("Warehouse", leaf, "branch"), BRANCH)
 
+	def test_parent_from_another_company_is_refused(self):
+		warehouse = frappe.get_doc({
+			"doctype": "Warehouse",
+			"warehouse_name": "_Test Other Company Child",
+			"company": "_Test Company 1",
+			"parent_warehouse": "_Test Warehouse Group - _TC",
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", warehouse.insert)
+
+		no_company_group = frappe.get_doc({
+			"doctype": "Warehouse",
+			"warehouse_name": "_Test No Company Group",
+			"is_group": 1,
+		}).insert()
+		# a new document takes the default company
+		no_company_group.db_set("company", None)
+		warehouse.parent_warehouse = no_company_group.name
+		warehouse.insert()
+		self.assertEqual(warehouse.parent_warehouse, no_company_group.name)
+
+		moved = frappe.get_doc("Warehouse", create_warehouse("_Test Moved To Other Company Group"))
+		moved.parent_warehouse = no_company_group.name
+		moved.save()
+
+		moved.parent_warehouse = get_root_warehouse_group("_Test Company 1")
+		self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", moved.save)
+
 
 def make_branches():
 	for branch in (BRANCH, OTHER_BRANCH):
@@ -194,7 +221,7 @@ def create_warehouse(warehouse_name, properties=None, company=None):
 	if not frappe.db.exists("Warehouse", warehouse_id):
 		w = frappe.new_doc("Warehouse")
 		w.warehouse_name = warehouse_name
-		w.parent_warehouse = "_Test Warehouse Group - _TC"
+		w.parent_warehouse = "_Test Warehouse Group - _TC" if company == "_Test Company" else get_root_warehouse_group(company)
 		w.company = company
 		w.account = get_warehouse_account(warehouse_name, company)
 		if properties:
@@ -203,6 +230,10 @@ def create_warehouse(warehouse_name, properties=None, company=None):
 		return w.name
 	else:
 		return warehouse_id
+
+
+def get_root_warehouse_group(company):
+	return frappe.db.get_value("Warehouse", {"company": company, "is_group": 1, "parent_warehouse": ("is", "not set")})
 
 
 def get_warehouse(**args):

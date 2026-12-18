@@ -2,6 +2,7 @@
 # License: GNU General Public License v3. See license.txt
 
 import frappe
+from frappe import _
 from frappe.utils.nestedset import NestedSet, get_root_of
 
 from erpnext.utilities.transaction_base import delete_events
@@ -23,6 +24,18 @@ class Department(NestedSet):
 			# The root itself has no parent
 			if root and root != self.name:
 				self.parent_department = root
+
+		self.validate_parent_company()
+
+	def validate_parent_company(self):
+		if not self.parent_department:
+			return
+
+		parent_company = frappe.db.get_value("Department", self.parent_department, "company")
+		if parent_company and parent_company != self.company:
+			frappe.throw(_("Parent Department {0} belongs to another company, {1}").format(
+				frappe.bold(self.parent_department), frappe.bold(parent_company),
+			))
 
 	def before_rename(self, old, new, merge=False):
 		# renaming consistency with abbreviation

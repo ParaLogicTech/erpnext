@@ -3,6 +3,15 @@
 
 frappe.ui.form.on("Department", {
 	setup: function(frm) {
+		frm.set_query("parent_department", function() {
+			return {
+				filters: {
+					company: ["in", [frm.doc.company, ""]],
+					is_group: 1,
+				},
+			};
+		});
+
 		frm.set_query("cost_center", function() {
 			return {
 				filters: {

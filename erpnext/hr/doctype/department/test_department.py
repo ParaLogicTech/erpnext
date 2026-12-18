@@ -54,6 +54,28 @@ class TestDepartment(FrappeTestCase):
         children = get_children("Department", root, department.company)
         self.assertIn(department.name, [d.value for d in children])
 
+    def test_parent_from_another_company_is_refused(self):
+        from frappe.utils.nestedset import get_root_of
+
+        group = frappe.get_doc({
+            "doctype": "Department",
+            "department_name": "_Test Company Group Department",
+            "company": "_Test Company",
+            "is_group": 1,
+        }).insert()
+        department = frappe.get_doc({
+            "doctype": "Department",
+            "department_name": "_Test Other Company Department",
+            "company": "_Test Company 1",
+            "parent_department": group.name,
+        })
+        self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", department.insert)
+
+        # the root is shared by all companies
+        department.parent_department = get_root_of("Department")
+        department.insert()
+        self.assertEqual(department.parent_department, get_root_of("Department"))
+
 
 def create_department(department_name, parent_department=None):
     doc = frappe.get_doc({
