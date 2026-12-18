@@ -13,12 +13,14 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	calculate_area,
 	calculate_item_plan,
 	calculate_policy_in_background,
+	get_area_warehouses,
 	get_demand_period,
 	get_forecast,
 	get_lead_time,
 	get_purchase_pack,
 	set_levels,
 )
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import set_status
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.utils import get_bin
 
@@ -92,6 +94,14 @@ class TestReorderPlanning(FrappeTestCase):
 		# A forecast that shows as 0 gives no cover, not thousands of months
 		plan = set_levels(frappe._dict(forecast=0.00003, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
 		self.assertEqual((plan.max_level, plan.target_cover_months), (1, 0))
+
+		# A minimum cover raises the reorder level to 3 months (6), unless lead time needs more: 2 x 3.5 + 1 = 8
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, extra_cover_months=2, min_cover_months=3),
+			self.policy, fast, area)
+		self.assertEqual((plan.reorder_level, plan.max_level), (6, 10))
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=90, extra_cover_months=2, min_cover_months=3),
+			self.policy, fast, area)
+		self.assertEqual((plan.reorder_level, plan.max_level), (8, 12))
 
 	def test_levels_in_packs(self):
 		fast = frappe._dict(safety_factor=0.5, keep_min_reorder_level=1)
@@ -212,6 +222,23 @@ class TestReorderPlanning(FrappeTestCase):
 		self.assertFalse(frappe.db.exists("Item Reorder Plan", stale.name))
 		self.assertEqual(frappe.db.count("Item Reorder Plan", {"reorder_area": AREA}), 3)
 
+	def test_demand_from(self):
+		# Counted from the first whole month: February to June 2026
+		period = get_demand_period(AS_OF_DATE, "2026-01-15")
+		self.assertEqual((str(period.from_date), str(period.to_date)), ("2026-02-01", "2026-06-30"))
+
+		make_demand()
+		self.area.db_set("demand_from", "2026-01-15")
+		fast = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == FAST_ITEM)
+		# 5 issues and the delivery, scaled from 5 months to a year: still Fast, forecast from those months only
+		self.assertEqual((fast.picks_12m, fast.qty_12m, fast.m05, fast.m06), (6, 12, 2, 0))
+		self.assertEqual((fast.movement_class, fast.forecast), ("Fast", 2))
+
+		# Nothing counted yet: no forecast, no levels
+		self.area.db_set("demand_from", "2026-07-01")
+		fast = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == FAST_ITEM)
+		self.assertEqual((fast.picks_12m, fast.forecast, fast.max_level), (0, 0, 0))
+
 	def test_item_filter_with_percent(self):
 		# Not a query parameter
 		make_demand()
@@ -219,6 +246,29 @@ class TestReorderPlanning(FrappeTestCase):
 		frappe.db.set_value("Reorder Area", AREA, "item_filters", frappe.as_json(filters))
 		plans = calculate_area(AREA, as_of_date=AS_OF_DATE)
 		self.assertEqual({d.item_code for d in plans}, {FAST_ITEM, SLOW_ITEM, NEW_ITEM})
+
+	def test_items_to_plan_and_reorder(self):
+		make_demand()
+		plan_filters = [*self.area.get_item_filters(), ["Item", "name", "!=", NEW_ITEM]]
+		frappe.db.set_value("Reorder Area", AREA, {
+			"item_filters": frappe.as_json(plan_filters),
+			"reorder_item_filters": frappe.as_json([["Item", "name", "!=", SLOW_ITEM]]),
+		})
+
+		plans = {d.item_code: d for d in calculate_area(AREA, as_of_date=AS_OF_DATE)}
+		self.assertEqual(set(plans), {FAST_ITEM, SLOW_ITEM})
+
+		slow = plans[SLOW_ITEM]
+		self.assertEqual((slow.excluded_from_reordering, slow.reorder_level, slow.max_level), (1, 0, 0))
+		self.assertEqual(slow.movement_class, "Slow")
+		self.assertGreater(slow.forecast, 0)
+		self.assertFalse(plans[FAST_ITEM].excluded_from_reordering)
+
+		# Never suggested, not even against a reservation, and its stock isn't excess
+		for actual_qty, available_qty, projected_qty in ((0, -2, -2), (10, 10, 10)):
+			row = frappe._dict(slow, actual_qty=actual_qty, available_qty=available_qty, projected_qty=projected_qty)
+			set_status(row)
+			self.assertEqual((row.status, row.suggested_qty, row.excess_qty), ("No Levels", 0, 0))
 
 	def test_policy_area_failure(self):
 		other_area = frappe.copy_doc(self.area)
@@ -290,6 +340,101 @@ class TestReorderPlanning(FrappeTestCase):
 
 		plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
 		self.assertEqual((plan.picks_12m, plan.returned_picks_12m, plan.qty_12m), (1, 0, 3))
+
+	def test_in_progress_demand(self):
+		item_code = "_Test Reorder Item In Progress"
+		make_item(item_code, {"is_stock_item": 1})
+		wip_warehouse = frappe.get_doc({"doctype": "Warehouse", "warehouse_name": "_Test Reorder WIP", "company": COMPANY,
+			"parent_warehouse": PLANNING_WAREHOUSE, "stock_type": "In Progress"}).insert().name
+
+		# Transferred to the In Progress warehouse, then consumed there
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=10, rate=10, posting_date="2026-03-01")
+		make_stock_entry(item_code=item_code, source=WAREHOUSE, target=wip_warehouse, qty=6, posting_date="2026-03-05")
+		make_stock_entry(item_code=item_code, source=wip_warehouse, qty=4, posting_date="2026-03-10")
+
+		plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
+		self.assertEqual((plan.picks_12m, plan.qty_12m), (1, 4))
+
+		# Its stock isn't planned, but consuming there ends a dismissal
+		self.assertNotIn(wip_warehouse, get_area_warehouses(self.area))
+		name = frappe.db.get_value("Item Reorder Plan", {"item_code": item_code, "reorder_area": AREA})
+		frappe.db.set_value("Item Reorder Plan", name, {"dismissed_until_movement": 1,
+			"dismissed_on": "2026-03-08 10:00:00"})
+		calculate_area(AREA, as_of_date=AS_OF_DATE)
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", name, "dismissed_until_movement"), 0)
+
+	def test_picks_per_request(self):
+		item_code = "_Test Reorder Item Picks"
+		make_item(item_code, {"is_stock_item": 1})
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=50, rate=10, posting_date="2026-03-01")
+
+		def issue(posting_date, **values):
+			entry = make_stock_entry(item_code=item_code, source=WAREHOUSE, qty=1, posting_date=posting_date)
+			entry.db_set(values)
+
+		# One delivery, the item on two lines: one pick
+		delivery = create_delivery_note(item_code=item_code, warehouse=WAREHOUSE, qty=2, posting_date="2026-03-05",
+			do_not_submit=True)
+		delivery.append("items", {**delivery.items[0].as_dict(), "name": None, "idx": None, "qty": 3})
+		delivery.submit()
+
+		# One work order, twice on one day and once the next: two picks
+		for posting_date in ("2026-03-10", "2026-03-10", "2026-03-11"):
+			issue(posting_date, work_order="_Test Reorder WO 1")
+
+		# Two entries for one order from the hook: one pick
+		issue("2026-03-13", project="_Test Reorder Order")
+		issue("2026-03-13", project="_Test Reorder Order")
+
+		get_hooks = frappe.get_hooks
+		with patch("frappe.get_hooks", lambda hook=None, *args, **kwargs:
+			["project"] if hook == "reorder_pick_fields" else get_hooks(hook, *args, **kwargs)):
+			plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
+
+		self.assertEqual((plan.picks_12m, plan.qty_12m), (4, 10))
+
+		# Without the hook, each entry is its own request
+		plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
+		self.assertEqual(plan.picks_12m, 5)
+
+	def test_packaging_material_demand(self):
+		packed_item, carton = "_Test Reorder Item Packed", "_Test Reorder Item Carton"
+		make_item(packed_item, {"is_stock_item": 1})
+		make_item(carton, {"is_stock_item": 1, "is_packaging_material": 1})
+		if not frappe.db.exists("Package Type", "_Test Reorder Box"):
+			frappe.get_doc({"doctype": "Package Type", "package_type_name": "_Test Reorder Box", "package_uom": "Nos",
+				"weight_uom": "Kg", "packaging_items": [{"item_code": carton, "qty": 1, "uom": "Nos",
+				"source_warehouse": WAREHOUSE}]}).insert()
+
+		for item_code in (packed_item, carton):
+			make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=10, rate=10, posting_date="2026-03-01")
+
+		packing_slip = frappe.get_doc({"doctype": "Packing Slip", "company": COMPANY, "package_type": "_Test Reorder Box",
+			"target_warehouse": OUTSIDE_WAREHOUSE, "posting_date": "2026-03-05", "set_posting_time": 1,
+			"items": [{"item_code": packed_item, "qty": 2, "source_warehouse": WAREHOUSE}]}).insert()
+		packing_slip.submit()
+
+		# The carton is used up; the packed goods only move
+		plans = {d.item_code: d for d in calculate_area(AREA, as_of_date=AS_OF_DATE)}
+		self.assertEqual((plans[carton].picks_12m, plans[carton].qty_12m), (1, 1))
+		self.assertEqual((plans[packed_item].picks_12m, plans[packed_item].qty_12m), (0, 0))
+
+	def test_processed_item_demand(self):
+		item_code = "_Test Reorder Item Processed"
+		make_item(item_code, {"is_stock_item": 1})
+		make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=10, rate=10, posting_date="2026-03-01")
+
+		# Out and back in as the same item, then used up
+		process = frappe.get_doc({"doctype": "Stock Entry", "stock_entry_type": "Repack", "company": COMPANY,
+			"posting_date": "2026-03-05", "set_posting_time": 1, "items": [
+				{"item_code": item_code, "qty": 6, "s_warehouse": WAREHOUSE, "conversion_factor": 1},
+				{"item_code": item_code, "qty": 6, "t_warehouse": WAREHOUSE, "conversion_factor": 1},
+			]}).insert()
+		process.submit()
+		make_stock_entry(item_code=item_code, source=WAREHOUSE, qty=4, posting_date="2026-03-10")
+
+		plan = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == item_code)
+		self.assertEqual((plan.picks_12m, plan.qty_12m), (1, 4))
 
 
 def make_reorder_setup():

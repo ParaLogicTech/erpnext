@@ -191,6 +191,14 @@ standard_queries = {
 	"Customer": "erpnext.controllers.queries.customer_query",
 }
 
+has_permission = {
+	"Item Reorder Plan": "erpnext.stock.doctype.item_reorder_plan.item_reorder_plan.has_permission",
+}
+
+permission_query_conditions = {
+	"Item Reorder Plan": "erpnext.stock.doctype.item_reorder_plan.item_reorder_plan.get_permission_query_conditions",
+}
+
 doc_events = {
 	"User": {
 		"after_insert": "frappe.contacts.doctype.contact.contact.update_contact",

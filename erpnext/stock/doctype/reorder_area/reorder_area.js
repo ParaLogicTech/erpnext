@@ -25,7 +25,10 @@ frappe.ui.form.on("Reorder Area", {
 		frm.events.setup_buttons(frm);
 
 		// Filters are on Item fields, so Item's meta must be loaded to show and edit them
-		frappe.model.with_doctype("Item", () => frm.events.render_item_filters(frm));
+		frappe.model.with_doctype("Item", () => {
+			frm.events.render_item_filters(frm, "item_filters");
+			frm.events.render_item_filters(frm, "reorder_item_filters");
+		});
 	},
 
 	setup_buttons(frm) {
@@ -77,10 +80,12 @@ frappe.ui.form.on("Reorder Area", {
 		});
 	},
 
-	render_item_filters(frm) {
-		let wrapper = frm.get_field("item_filters_html").$wrapper;
-		let filters = JSON.parse(frm.doc.item_filters || "[]");
+	render_item_filters(frm, fieldname) {
+		let wrapper = frm.get_field(`${fieldname}_html`).$wrapper.empty();
+		let df = frm.fields_dict[fieldname].df;
+		let filters = JSON.parse(frm.doc[fieldname] || "[]");
 
+		$(`<label class="control-label">${__(df.label)}</label>`).appendTo(wrapper);
 		let table = $(`<table class="table table-bordered" style="cursor: pointer; margin: 0;">
 			<thead><tr>
 				<th style="width: 33%">${__("Item Field")}</th>
@@ -88,13 +93,14 @@ frappe.ui.form.on("Reorder Area", {
 				<th>${__("Value")}</th>
 			</tr></thead>
 			<tbody></tbody>
-		</table>`).appendTo(wrapper.empty());
+		</table>`).appendTo(wrapper);
+		$(`<p class="help-box small text-muted">${__(df.description)}</p>`).appendTo(wrapper);
 
 		for (let filter of filters) {
-			let df = frappe.meta.get_docfield("Item", filter[1]);
+			let item_df = frappe.meta.get_docfield("Item", filter[1]);
 			let value = Array.isArray(filter[3]) ? filter[3].join(", ") : filter[3];
 			$(`<tr>
-				<td>${frappe.utils.escape_html(df ? __(df.label) : filter[1])}</td>
+				<td>${frappe.utils.escape_html(item_df ? __(item_df.label) : filter[1])}</td>
 				<td>${frappe.utils.escape_html(filter[2] || "")}</td>
 				<td>${frappe.utils.escape_html(value ?? "")}</td>
 			</tr>`).appendTo(table.find("tbody"));
@@ -112,12 +118,12 @@ frappe.ui.form.on("Reorder Area", {
 			}
 
 			let dialog = new frappe.ui.Dialog({
-				title: __("Item Filters"),
+				title: __(frm.fields_dict[fieldname].df.label),
 				fields: [{fieldtype: "HTML", fieldname: "filter_area"}],
 				primary_action_label: __("Set"),
 				primary_action() {
-					frm.set_value("item_filters", JSON.stringify(frm.item_filter_group.get_filters()));
-					frm.events.render_item_filters(frm);
+					frm.set_value(fieldname, JSON.stringify(frm.item_filter_group.get_filters()));
+					frm.events.render_item_filters(frm, fieldname);
 					dialog.hide();
 				},
 			});

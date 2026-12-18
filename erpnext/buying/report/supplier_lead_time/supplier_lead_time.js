@@ -72,6 +72,7 @@ frappe.query_reports["Supplier Lead Time"] = {
 				{value: "For Stock", label: __("For Stock")},
 				{value: "For Sales Order or Project", label: __("For {0} or {1}", [__("Sales Order"), __("Project")])},
 			],
+			default: "For Stock",
 		},
 		{
 			fieldname: "min_orders",

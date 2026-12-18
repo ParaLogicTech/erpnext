@@ -80,7 +80,7 @@ frappe.query_reports["Item Reorder Status"] = {
 			fieldname: "items_filter",
 			label: __("Items Filter"),
 			fieldtype: "Select",
-			options: ["", "Stocked", "With Stock", "To Order", "With Excess"]
+			options: ["", "Stocked", "With Stock", "To Order", "With Excess", "Excluded from Reordering"]
 				.map((option) => (option ? {value: option, label: __(option)} : "")),
 		},
 		{
@@ -119,8 +119,14 @@ frappe.query_reports["Item Reorder Status"] = {
 		}
 
 		// Group rows have no single plan
-		if (data && data.name && data.status && ["movement_class", "status", "suggested_qty"].includes(column.fieldname)) {
+		if (data && data.name && data.status && ["movement_class", "picks_12m", "qty_12m", "status", "suggested_qty"].includes(column.fieldname)) {
 			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
+			options.link_target = "_blank";
+		}
+
+		let stock_link = data?.name && frappe.query_reports["Item Reorder Status"].get_stock_link(column.fieldname, data);
+		if (stock_link) {
+			options.link_href = stock_link;
 			options.link_target = "_blank";
 		}
 
@@ -152,6 +158,10 @@ frappe.query_reports["Item Reorder Status"] = {
 				style["color"] = "var(--gray-500)";
 			} else if (["projected_qty", "available_qty"].includes(column.fieldname) && flt(value) < 0) {
 				style["color"] = "var(--red-600)";
+			} else if (["total_ordered_qty", "indented_qty", "in_transit_qty"].includes(column.fieldname) && flt(value) > 0) {
+				style["color"] = erpnext.stock.reorder.theme_color("blue");
+			} else if (column.fieldname == "indented_qty" && flt(value) < 0) {
+				style["color"] = "var(--yellow-700)";
 			} else if (column.fieldname == "suggested_qty") {
 				style["font-weight"] = "bold";
 			}
@@ -183,6 +193,40 @@ frappe.query_reports["Item Reorder Status"] = {
 
 		options.css = style;
 		return default_formatter(value, row, column, data, options);
+	},
+
+	get_stock_link(fieldname, data) {
+		let item_code = data.item_code;
+		let company = data.company;
+		let links = {
+			actual_qty: ["query-report/Stock Balance", {company, item_code}],
+			projected_qty: ["query-report/Stock Projected Qty", {company, item_code}],
+			total_ordered_qty: ["query-report/Purchase Items To Be Received", {company, item_code}],
+			total_reserved_qty: ["query-report/Sales Items To Be Delivered", {company, item_code}],
+			in_transit_qty: ["query-report/Transit Items To Be Received", {company, item_code}],
+			indented_qty: ["material-request", {
+				company,
+				"Material Request Item.item_code": item_code,
+				docstatus: 1,
+				status: ["!=", "Stopped"],
+				per_ordered: ["<", 100],
+			}],
+		};
+
+		let link = links[fieldname];
+		if (!link) {
+			return null;
+		}
+
+		let [route, filters] = link;
+		let query_string = Object.entries(filters)
+			.filter(([, value]) => value)
+			.map(([key, value]) => {
+				value = typeof value === "string" ? value : JSON.stringify(value);
+				return `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+			})
+			.join("&");
+		return `/app/${route}?${query_string}`;
 	},
 
 	initial_depth: 0,

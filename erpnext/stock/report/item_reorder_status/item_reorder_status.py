@@ -189,6 +189,8 @@ def matches_items_filter(row, items_filter):
 		return flt(row.suggested_qty) > 0
 	if items_filter == "With Excess":
 		return flt(row.excess_qty) > 0
+	if items_filter == "Excluded from Reordering":
+		return cint(row.excluded_from_reordering)
 	return True
 
 
@@ -205,7 +207,7 @@ def get_plans(filters):
 		"name", "item_code", "item_name", "stock_uom", "item_group", "brand", "reorder_area", "company", "movement_class",
 		"picks_12m", "qty_12m", "forecast", "lead_time_days", "lead_time_source", "default_supplier",
 		"default_supplier_name", "valuation_rate", "safety_stock", "reorder_level", "max_level",
-		"dismissed_until_movement", "calculated_on",
+		"excluded_from_reordering", "dismissed_until_movement", "calculated_on",
 	] + [f"m{i:02}" for i in range(1, MONTHS + 1)]
 
 	return frappe.get_list("Item Reorder Plan", filters=plan_filters, fields=fields,
@@ -222,7 +224,7 @@ def get_columns(filters, show_item_name=True):
 		{"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 200},
 		{"label": _("Reorder Area"), "fieldname": "reorder_area", "fieldtype": "Link", "options": "Reorder Area",
 			"width": 120},
-		{"label": _("Class"), "fieldname": "movement_class", "fieldtype": "Data", "width": 100},
+		{"label": _("Class"), "fieldname": "movement_class", "fieldtype": "Data", "width": 90},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 100},
 		{"label": _("Picks (1Y)"), "fieldname": "picks_12m", "fieldtype": "Int", "width": 70},
 		{"label": _("Qty (1Y)"), "fieldname": "qty_12m", "fieldtype": "Float", "width": 80},
@@ -236,22 +238,22 @@ def get_columns(filters, show_item_name=True):
 		]
 
 	columns += [
-		{"label": _("Forecast (Monthly)"), "fieldname": "forecast", "fieldtype": "Float", "width": 80},
+		{"label": _("Forecast (Monthly)"), "fieldname": "forecast", "fieldtype": "Float", "width": 75},
 		{"label": _("Lead Time"), "fieldname": "lead_time_days", "fieldtype": "Int", "width": 70, "disable_total": True},
-		{"label": _("Safety Stock"), "fieldname": "safety_stock", "fieldtype": "Float", "width": 90, "disable_total": True},
-		{"label": _("Reorder Level"), "fieldname": "reorder_level", "fieldtype": "Float", "width": 95, "disable_total": True},
+		{"label": _("Safety Stock"), "fieldname": "safety_stock", "fieldtype": "Float", "width": 83, "disable_total": True},
+		{"label": _("Reorder Level"), "fieldname": "reorder_level", "fieldtype": "Float", "width": 92, "disable_total": True},
 		{"label": _("Max Level"), "fieldname": "max_level", "fieldtype": "Float", "width": 80, "disable_total": True},
-		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 80},
-		{"label": _("Stock Cover (Months)"), "fieldname": "stock_cover_months", "fieldtype": "Float", "width": 95, "precision": 1,
-			"disable_total": True},
-		{"label": _("Ordered Qty"), "fieldname": "total_ordered_qty", "fieldtype": "Float", "width": 95},
-		{"label": _("Requested Qty"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 105},
-		{"label": _("In Transit"), "fieldname": "in_transit_qty", "fieldtype": "Float", "width": 80},
-		{"label": _("Reserved Qty"), "fieldname": "total_reserved_qty", "fieldtype": "Float", "width": 95},
-		{"label": _("Projected Qty"), "fieldname": "projected_qty", "fieldtype": "Float", "width": 95},
-		{"label": _("Available Qty"), "fieldname": "available_qty", "fieldtype": "Float", "width": 95},
 		{"label": _("Suggested Qty"), "fieldname": "suggested_qty", "fieldtype": "Float", "width": 95},
-		{"label": _("Excess Qty"), "fieldname": "excess_qty", "fieldtype": "Float", "width": 90},
+		{"label": _("In Stock"), "fieldname": "actual_qty", "fieldtype": "Float", "width": 80},
+		{"label": _("Cover (Months)"), "fieldname": "stock_cover_months", "fieldtype": "Float", "width": 75, "precision": 1,
+			"disable_total": True},
+		{"label": _("Available Qty"), "fieldname": "available_qty", "fieldtype": "Float", "width": 90},
+		{"label": _("Projected Qty"), "fieldname": "projected_qty", "fieldtype": "Float", "width": 93},
+		{"label": _("Ordered Qty"), "fieldname": "total_ordered_qty", "fieldtype": "Float", "width": 85},
+		{"label": _("Requested Qty"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 98},
+		{"label": _("In Transit"), "fieldname": "in_transit_qty", "fieldtype": "Float", "width": 75},
+		{"label": _("Reserved Qty"), "fieldname": "total_reserved_qty", "fieldtype": "Float", "width": 92},
+		{"label": _("Excess Qty"), "fieldname": "excess_qty", "fieldtype": "Float", "width": 85},
 		{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "fieldtype": "Currency", "width": 100, "is_value": True, "disable_total": True},
 		{"label": _("Stock Value"), "fieldname": "stock_value", "fieldtype": "Currency", "width": 110, "is_value": True},
 		{"label": _("Excess Value"), "fieldname": "excess_value", "fieldtype": "Currency", "width": 110, "is_value": True},

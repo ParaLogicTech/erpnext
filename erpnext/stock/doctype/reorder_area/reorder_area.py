@@ -70,16 +70,17 @@ class ReorderArea(Document):
 			seen.add(d.warehouse)
 
 	def validate_item_filters(self):
-		filters = self.get_item_filters()
 		meta = frappe.get_meta("Item")
-		for f in filters:
-			if not isinstance(f, list | tuple) or len(f) < 4 or f[0] != "Item":
-				frappe.throw(_("Item Filters are not valid"))
-			if f[1] != "name" and not meta.has_field(f[1]):
-				frappe.throw(_("Item Filters: Item has no field {0}").format(frappe.bold(f[1])))
+		for fieldname in ("item_filters", "reorder_item_filters"):
+			label = _(self.meta.get_label(fieldname))
+			for f in self.get_item_filters(fieldname):
+				if not isinstance(f, list | tuple) or len(f) < 4 or f[0] != "Item":
+					frappe.throw(_("{0} are not valid").format(label))
+				if f[1] != "name" and not meta.has_field(f[1]):
+					frappe.throw(_("{0}: Item has no field {1}").format(label, frappe.bold(f[1])))
 
-	def get_item_filters(self):
-		value = self.item_filters
+	def get_item_filters(self, fieldname="item_filters"):
+		value = self.get(fieldname)
 		if isinstance(value, str):
 			value = json.loads(value or "[]")
 		return value or []

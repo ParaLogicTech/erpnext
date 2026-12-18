@@ -55,6 +55,7 @@
   "lead_time_days",
   "lead_time_source",
   "extra_cover_months",
+  "min_cover_months",
   "column_break_supplier",
   "default_supplier",
   "default_supplier_name",
@@ -85,6 +86,7 @@
   "section_break_state",
   "status",
   "dismissed_until_movement",
+  "excluded_from_reordering",
   "column_break_state",
   "calculated_on",
   "dismissed_on",
@@ -636,6 +638,20 @@
    "is_virtual": 1,
    "label": "Available Qty",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Planned and shown, but never reordered: the item isn't in the area's Items to Reorder",
+   "fieldname": "excluded_from_reordering",
+   "fieldtype": "Check",
+   "label": "Excluded from Reordering",
+   "read_only": 1
+  },
+  {
+   "fieldname": "min_cover_months",
+   "fieldtype": "Float",
+   "label": "Minimum Cover (Months)",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
@@ -643,7 +659,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-17 20:40:30.999312",
+ "modified": "2026-12-18 12:48:41.556425",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Reorder Plan",

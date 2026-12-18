@@ -11,6 +11,7 @@
   "planning_warehouse",
   "receiving_warehouse",
   "order_cycle_days",
+  "demand_from",
   "column_break_1",
   "company",
   "branch",
@@ -19,6 +20,9 @@
   "section_break_items",
   "item_filters",
   "item_filters_html",
+  "column_break_items",
+  "reorder_item_filters",
+  "reorder_item_filters_html",
   "section_break_excluded",
   "excluded_warehouses"
  ],
@@ -63,15 +67,17 @@
    "label": "Item Filters"
   },
   {
+   "description": "Only matching stock items are planned. Others don't show in plans or reports",
    "fieldname": "item_filters",
    "fieldtype": "JSON",
    "hidden": 1,
-   "label": "Item Filters"
+   "label": "Items to Plan"
   },
   {
+   "description": "Only matching stock items are planned. Others don't show in plans or reports",
    "fieldname": "item_filters_html",
    "fieldtype": "HTML",
-   "label": "Item Filters"
+   "label": "Items to Plan"
   },
   {
    "fieldname": "section_break_excluded",
@@ -117,12 +123,35 @@
    "label": "Receiving Warehouse",
    "options": "Warehouse",
    "reqd": 1
+  },
+  {
+   "fieldname": "column_break_items",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Only matching planned items are reordered. Others are still planned and shown, without levels",
+   "fieldname": "reorder_item_filters",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Items to Reorder"
+  },
+  {
+   "description": "Only matching planned items are reordered. Others are still planned and shown, without levels",
+   "fieldname": "reorder_item_filters_html",
+   "fieldtype": "HTML",
+   "label": "Items to Reorder"
+  },
+  {
+   "description": "Demand before this date isn't counted, for example before this area's stock was first entered in the system",
+   "fieldname": "demand_from",
+   "fieldtype": "Date",
+   "label": "Demand From"
   }
  ],
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-10 22:16:42.585669",
+ "modified": "2026-12-18 13:07:24.466233",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Area",

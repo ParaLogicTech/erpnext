@@ -33,11 +33,14 @@ DEMAND_STOCK_ENTRY_PURPOSES = (
 	"Repack",
 )
 
-# Ledger rows that are demand: deliveries and sales (returns too), and outgoing stock entries of the purposes above,
-# unless their Stock Entry Type isn't demand. The condition needs the aliases of DEMAND_JOINS.
+# Demand rows: sales and deliveries (returns too), outgoing stock entries of the purposes above unless their type
+# isn't demand or the entry puts the same item back in (processing), and packaging used up on Packing Slips.
+# Needs the aliases of DEMAND_JOINS.
 DEMAND_JOINS = """
 	left join `tabStock Entry` se on sle.voucher_type = 'Stock Entry' and se.name = sle.voucher_no
 	left join `tabStock Entry Type` set_type on set_type.name = se.stock_entry_type
+	left join `tabPacking Slip Packaging Material` packaging on sle.voucher_type = 'Packing Slip'
+		and packaging.name = sle.voucher_detail_no
 """
 DEMAND_CONDITION = """(
 	sle.voucher_type in ('Delivery Note', 'Sales Invoice')
@@ -46,6 +49,20 @@ DEMAND_CONDITION = """(
 		and sle.actual_qty < 0
 		and se.purpose in %(demand_purposes)s
 		and ifnull(set_type.not_demand, 0) = 0
+		and (se.purpose not in ('Manufacture', 'Repack') or not exists (
+			select 1
+			from `tabStock Ledger Entry` processed
+			where processed.voucher_type = 'Stock Entry'
+				and processed.voucher_no = sle.voucher_no
+				and processed.item_code = sle.item_code
+				and processed.actual_qty > 0
+				and processed.is_cancelled = 0
+		))
+	)
+	or (
+		sle.voucher_type = 'Packing Slip'
+		and sle.actual_qty < 0
+		and packaging.name is not null
 	)
 )"""
 
@@ -62,8 +79,9 @@ PLAN_FIELDS = (
 	+ [f"m{i:02}" for i in range(1, MONTHS + 1)]
 	+ [f"p{i:02}" for i in range(1, MONTHS + 1)]
 	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier",
-		"default_supplier_name", "valuation_rate", "extra_cover_months", "safety_stock",
-		"reorder_level", "max_level", "target_cover_months", "calculated_on", "dismissed_until_movement", "dismissed_on"]
+		"default_supplier_name", "valuation_rate", "extra_cover_months", "min_cover_months", "safety_stock",
+		"reorder_level", "max_level", "target_cover_months", "excluded_from_reordering", "calculated_on",
+		"dismissed_until_movement", "dismissed_on"]
 )
 
 
@@ -147,7 +165,7 @@ def publish_progress(doctype, name, percent=0, description=None, done=False, err
 def calculate_area(area, as_of_date=None, on_progress=None):
 	area = frappe.get_doc("Reorder Area", area) if isinstance(area, str) else area
 	policy = frappe.get_doc("Reorder Policy", area.reorder_policy)
-	period = get_demand_period(as_of_date)
+	period = get_demand_period(as_of_date, area.demand_from)
 
 	def progress(percent, description):
 		if on_progress:
@@ -160,7 +178,8 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 		return []
 
 	item_condition = get_item_condition(area)
-	demand = get_monthly_demand(warehouses, period, item_condition)
+	demand_warehouses = get_area_demand_warehouses(area)
+	demand = get_monthly_demand(demand_warehouses, period, item_condition)
 
 	progress(15, _("Reading stock"))
 	stock = get_stock(warehouses, item_condition, with_valuation_rate=True)
@@ -174,6 +193,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	progress(25, _("Reading items"))
 	items = get_items_for_planning(item_codes)
 	first_stocked = get_first_stocked_dates(item_codes, warehouses)
+	excluded = set(item_codes) - get_reordered_items(area, item_codes)
 
 	calculated_on = now_datetime()
 	plans = []
@@ -198,6 +218,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 			demand=demand.get(item_code),
 			stock=stock.get(item_code),
 			first_stocked=first_stocked.get(item_code),
+			is_excluded=item_code in excluded,
 		)
 		plan.calculated_on = calculated_on
 		plans.append(plan)
@@ -205,7 +226,7 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	set_supplier_names(plans)
 
 	progress(95, _("Saving plans"))
-	save_plans(area, plans, warehouses)
+	save_plans(area, plans, demand_warehouses)
 	return plans
 
 
@@ -220,7 +241,7 @@ def set_supplier_names(plans):
 		d.default_supplier_name = names.get(d.default_supplier)
 
 
-def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked):
+def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked, is_excluded=False):
 	months = (demand.months if demand else None) or [0.0] * MONTHS
 	picks = cint(demand.picks) if demand else 0
 
@@ -238,6 +259,7 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 		"returned_picks_12m": cint(demand.returned_picks) if demand else 0,
 		"qty_12m": flt(sum(months), 6),
 		"valuation_rate": get_valuation_rate(item, stock),
+		"excluded_from_reordering": cint(is_excluded),
 	})
 	for i, qty in enumerate(months, 1):
 		plan[f"m{i:02}"] = flt(qty, 6)
@@ -247,11 +269,12 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	plan.default_supplier = get_default_supplier(item, area.company)
 	plan.lead_time_days, plan.lead_time_source = get_lead_time(item, plan.default_supplier, policy)
 	plan.extra_cover_months = policy.get_extra_cover_months(plan.valuation_rate)
+	plan.min_cover_months = flt(policy.min_cover_months)
 
-	# Closed months the item has been stocked in this area
-	life_months = MONTHS
+	# Closed months the item has been stocked in this area, within the area's demand period
+	life_months = max(get_months_between(period.from_date, period.to_date), 0)
 	if first_stocked:
-		life_months = min(max(get_months_between(first_stocked, period.to_date), 0), MONTHS)
+		life_months = min(max(get_months_between(first_stocked, period.to_date), 0), life_months)
 
 	is_new = bool(first_stocked) and getdate(first_stocked) > add_months(period.to_date, -cint(policy.new_item_months))
 	actual_qty = flt(stock.actual_qty) if stock else 0
@@ -273,8 +296,10 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	plan.movement_class = policy_class.movement_class if policy_class else None
 	plan.forecast = get_forecast(used_months, policy.get_forecast_weights())
 
-	# A disabled item isn't reordered: its stock is to clear
-	if not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0 or item.disabled:
+	if (
+		not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0
+		or item.disabled or is_excluded
+	):
 		return set_no_levels(plan, keep_forecast=True)
 
 	set_levels(plan, policy, policy_class, area, pack=get_purchase_pack(item))
@@ -286,7 +311,10 @@ def set_levels(plan, policy, policy_class, area, pack=1):
 	review_period_months = (cint(plan.lead_time_days) + cint(area.order_cycle_days)) / 30
 	plan.safety_stock = flt(plan.forecast * flt(policy_class.safety_factor), 6)
 
-	reorder_level = plan.forecast * review_period_months + plan.safety_stock
+	reorder_level = max(
+		plan.forecast * review_period_months + plan.safety_stock,
+		plan.forecast * flt(plan.min_cover_months),
+	)
 	if reorder_level < 0.5 * pack and not cint(policy_class.keep_min_reorder_level):
 		# Too little demand to hold stock: order only against backorders
 		plan.reorder_level = 0
@@ -378,10 +406,15 @@ def get_valuation_rate(item, stock):
 	return flt(item.valuation_rate, 6)
 
 
-def get_demand_period(as_of_date=None):
-	"""The last 12 closed months before as_of_date"""
+def get_demand_period(as_of_date=None, demand_from=None):
+	"""The last 12 closed months before as_of_date, from the first whole month on or after demand_from"""
 	to_date = get_last_day(add_months(getdate(as_of_date), -1))
 	from_date = get_first_day(add_months(to_date, -(MONTHS - 1)))
+	if demand_from:
+		demand_from = getdate(demand_from)
+		first_whole_month = demand_from if demand_from.day == 1 else get_first_day(add_months(demand_from, 1))
+		from_date = max(from_date, first_whole_month)
+
 	return frappe._dict(from_date=from_date, to_date=to_date)
 
 
@@ -391,8 +424,8 @@ def get_months_between(from_date, to_date):
 	return (to_date.year - from_date.year) * 12 + to_date.month - from_date.month + 1
 
 
-def get_area_warehouses(area):
-	"""Available leaf warehouses in the planning warehouse, less the excluded ones"""
+def get_area_warehouses(area, stock_types=("Available",)):
+	"""Leaf warehouses of these stock types in the planning warehouse, less the excluded ones"""
 	planning = frappe.db.get_value("Warehouse", area.planning_warehouse, ["lft", "rgt"], as_dict=1)
 
 	excluded = []
@@ -404,8 +437,8 @@ def get_area_warehouses(area):
 	warehouses = frappe.db.sql("""
 		select name, lft, rgt
 		from `tabWarehouse`
-		where lft >= %s and rgt <= %s and is_group = 0 and stock_type = 'Available'
-	""", (planning.lft, planning.rgt), as_dict=1)
+		where lft >= %s and rgt <= %s and is_group = 0 and stock_type in %s
+	""", (planning.lft, planning.rgt, stock_types), as_dict=1)
 
 	return [
 		w.name for w in warehouses
@@ -413,8 +446,13 @@ def get_area_warehouses(area):
 	]
 
 
+def get_area_demand_warehouses(area):
+	"""Also In Progress warehouses: material transferred there is consumed there"""
+	return get_area_warehouses(area, ("Available", "In Progress"))
+
+
 def get_item_condition(area):
-	"""SQL condition on `item_code` for stock items matching the area's item filters, disabled ones included"""
+	"""SQL condition on `item_code` for stock items matching the area's Items to Plan, disabled ones included"""
 	filters = [["Item", "is_stock_item", "=", 1], ["Item", "has_variants", "=", 0]]
 	filters += area.get_item_filters()
 
@@ -423,16 +461,27 @@ def get_item_condition(area):
 	return f"item_code in ({query.replace('%', '%%')})"
 
 
-# 1 for a customer's return of all that its delivery took of the item, else 0. Needs the dn / si joins.
+def get_reordered_items(area, item_codes):
+	filters = area.get_item_filters("reorder_item_filters")
+	if not filters:
+		return set(item_codes)
+
+	matching = set()
+	for chunk in create_batch(item_codes, 5000):
+		matching.update(frappe.get_all("Item", filters=[*filters, ["Item", "name", "in", chunk]], pluck="name"))
+	return matching
+
+
+# 1 for a return of all its delivery took of the item, else 0. Reads a row of the picks subquery.
 WHOLE_RETURN = """(
-	sle.actual_qty > 0 and (
-		ifnull(coalesce(dn.return_against, si.return_against), '') = ''
-		or sle.actual_qty >= ifnull((
+	pick.actual_qty > 0 and (
+		ifnull(pick.return_against, '') = ''
+		or pick.actual_qty >= ifnull((
 			select -sum(delivery.actual_qty)
 			from `tabStock Ledger Entry` delivery
-			where delivery.voucher_type = sle.voucher_type
-				and delivery.voucher_no = coalesce(dn.return_against, si.return_against)
-				and delivery.item_code = sle.item_code
+			where delivery.voucher_type = pick.voucher_type
+				and delivery.voucher_no = pick.return_against
+				and delivery.item_code = pick.item_code
 				and delivery.is_cancelled = 0
 				and delivery.actual_qty < 0
 		), 0)
@@ -441,25 +490,32 @@ WHOLE_RETURN = """(
 
 
 def get_monthly_demand(warehouses, period, item_condition):
-	"""Picks and qty per item, in total and per closed month. A return of all that its delivery took is a negative
-	pick, also counted apart as a returned pick, so demand that returns cancelled still shows. A partial return takes
-	no pick off, and a return not made against a delivery always does."""
+	"""Picks and qty per item, in total and per closed month. A pick is one request for an item on one day. A return
+	of all its delivery took is a negative pick, also counted as a returned pick; a partial return takes none off, and
+	one not made against a delivery always does."""
 	rows = frappe.db.sql(f"""
-		select sle.item_code,
-			period_diff(%(to_period)s, date_format(sle.posting_date, '%%Y%%m')) as month_index,
-			sum(if(sle.actual_qty < 0, 1, 0)) - sum({WHOLE_RETURN}) as picks,
+		select pick.item_code, pick.month_index,
+			sum(if(pick.actual_qty < 0, 1, 0)) - sum({WHOLE_RETURN}) as picks,
 			sum({WHOLE_RETURN}) as returned_picks,
-			-sum(sle.actual_qty) as qty
-		from `tabStock Ledger Entry` sle
-		{DEMAND_JOINS}
-		left join `tabDelivery Note` dn on sle.voucher_type = 'Delivery Note' and dn.name = sle.voucher_no
-		left join `tabSales Invoice` si on sle.voucher_type = 'Sales Invoice' and si.name = sle.voucher_no
-		where sle.is_cancelled = 0
-			and sle.posting_date between %(from_date)s and %(to_date)s
-			and sle.warehouse in %(warehouses)s
-			and sle.{item_condition}
-			and {DEMAND_CONDITION}
-		group by sle.item_code, month_index
+			-sum(pick.actual_qty) as qty
+		from (
+			select sle.item_code,
+				period_diff(%(to_period)s, date_format(sle.posting_date, '%%Y%%m')) as month_index,
+				max(sle.voucher_type) as voucher_type,
+				max(coalesce(dn.return_against, si.return_against)) as return_against,
+				sum(sle.actual_qty) as actual_qty
+			from `tabStock Ledger Entry` sle
+			{DEMAND_JOINS}
+			left join `tabDelivery Note` dn on sle.voucher_type = 'Delivery Note' and dn.name = sle.voucher_no
+			left join `tabSales Invoice` si on sle.voucher_type = 'Sales Invoice' and si.name = sle.voucher_no
+			where sle.is_cancelled = 0
+				and sle.posting_date between %(from_date)s and %(to_date)s
+				and sle.warehouse in %(warehouses)s
+				and sle.{item_condition}
+				and {DEMAND_CONDITION}
+			group by sle.item_code, sle.posting_date, {get_pick_request()}
+		) pick
+		group by pick.item_code, pick.month_index
 	""", {
 		"to_period": getdate(period.to_date).strftime("%Y%m"),
 		"from_date": period.from_date,
@@ -478,6 +534,20 @@ def get_monthly_demand(warehouses, period, item_condition):
 		item_demand.month_picks[cint(d.month_index)] += cint(d.picks)
 
 	return demand
+
+
+def get_pick_request():
+	"""SQL for a demand row's request: a Stock Entry field from the `reorder_pick_fields` hook, else the work order or
+	the document"""
+	stock_entry_meta = frappe.get_meta("Stock Entry")
+	order_fields = [f for f in frappe.get_hooks("reorder_pick_fields") if stock_entry_meta.has_field(f)]
+
+	requests = [f"concat('{fieldname}:', nullif(se.`{fieldname}`, ''))" for fieldname in order_fields]
+	requests += [
+		"concat('Work Order:', nullif(se.work_order, ''))",
+		"concat(sle.voucher_type, ':', sle.voucher_no)",
+	]
+	return f"coalesce({', '.join(requests)})"
 
 
 def get_last_demand_times(item_codes, warehouses):
@@ -575,7 +645,7 @@ def get_first_stocked_dates(item_codes, warehouses):
 	return dates
 
 
-def save_plans(area, plans, warehouses=None):
+def save_plans(area, plans, demand_warehouses=None):
 	"""Plans keep their name, creation and dismissal; dismissals that lapsed (demand since) are cleared"""
 	from pypika.terms import Values
 
@@ -584,7 +654,7 @@ def save_plans(area, plans, warehouses=None):
 			filters={"reorder_area": area.name},
 			fields=["name", "item_code", "dismissed_until_movement", "dismissed_on"])
 	}
-	lapsed = get_lapsed_dismissals(list(existing.values()), warehouses) if warehouses else set()
+	lapsed = get_lapsed_dismissals(list(existing.values()), demand_warehouses) if demand_warehouses else set()
 
 	meta = frappe.get_meta("Item Reorder Plan")
 	numeric_fields = {f for f in PLAN_FIELDS if meta.get_field(f).fieldtype in ("Int", "Float", "Currency", "Check")}

@@ -14,6 +14,7 @@ from erpnext.permissions import check_form_permission
 from erpnext.setup.doctype.item_group.item_group import get_item_group_subtree
 from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	BIN_FIELDS,
+	get_area_demand_warehouses,
 	get_area_warehouses,
 	get_default_supplier,
 	get_items_for_planning,
@@ -304,7 +305,7 @@ class ReorderProposal(TransactionBase):
 
 		plans = frappe.get_list("Item Reorder Plan", filters=filters,
 			fields=["name", "item_code", "reorder_area", "reorder_level", "max_level", "movement_class",
-				"dismissed_until_movement", "dismissed_on"],
+				"excluded_from_reordering", "dismissed_until_movement", "dismissed_on"],
 			order_by="item_code")
 
 		stock = get_area_stock(plans)
@@ -329,7 +330,7 @@ class ReorderProposal(TransactionBase):
 	def get_dismissed_plans(self, plans):
 		"""Dismissed items stay out until they're taken out for a sale or issue again"""
 		area = frappe.get_cached_doc("Reorder Area", self.reorder_area)
-		lapsed = get_lapsed_dismissals(plans, get_area_warehouses(area))
+		lapsed = get_lapsed_dismissals(plans, get_area_demand_warehouses(area))
 		return [d for d in plans if cint(d.dismissed_until_movement) and d.item_code not in lapsed]
 
 
@@ -366,7 +367,7 @@ def get_proposal_items_details(proposal, rows):
 		as_list=1))
 	plans = {d.item_code: d for d in frappe.get_all("Item Reorder Plan",
 		filters={"reorder_area": area.name, "item_code": ["in", item_codes]},
-		fields=["name", "item_code", "valuation_rate", *PLAN_ROW_FIELDS])}
+		fields=["name", "item_code", "valuation_rate", "excluded_from_reordering", *PLAN_ROW_FIELDS])}
 	stock = get_area_stock([frappe._dict(reorder_area=area.name, item_code=item_code) for item_code in item_codes])
 	receiving_rates = get_receiving_valuation_rates(area.receiving_warehouse, item_codes)
 	other_areas_qty = get_available_in_other_areas(area, item_codes)
@@ -420,7 +421,7 @@ def get_row_details(row, item, plan, stock, area, policy, receiving_rate, availa
 	details.reserved_qty = flt(stock.get("total_reserved_qty"))
 	details.projected_qty = flt(stock.get("projected_qty"))
 	status = frappe._dict(details, actual_qty=flt(stock.get("actual_qty")), available_qty=flt(stock.get("available_qty")),
-		valuation_rate=valuation_rate)
+		valuation_rate=valuation_rate, excluded_from_reordering=plan.excluded_from_reordering if plan else 0)
 	set_status(status)
 	details.reorder_status = status.status
 	details.suggested_qty = status.suggested_qty

@@ -25,9 +25,36 @@ def on_doctype_update():
 		constraint_name="unique_item_reorder_area")
 
 
+def has_permission(doc, ptype=None, user=None, debug=False):
+	"""A plan is visible to users who can read its area"""
+	return frappe.has_permission("Reorder Area", "read", doc.reorder_area, user=user)
+
+
+def get_permission_query_conditions(user=None):
+	areas = get_permitted_areas(user)
+	if areas is None:
+		return ""
+	if not areas:
+		return "1=0"
+
+	return "`tabItem Reorder Plan`.reorder_area in ({})".format(", ".join(frappe.db.escape(d) for d in areas))
+
+
+def get_permitted_areas(user=None):
+	"""Areas the user can read, or None when that's all of them"""
+	user = user or frappe.session.user
+
+	def generator():
+		areas = frappe.get_list("Reorder Area", pluck="name", user=user, limit_page_length=0)
+		return None if len(areas) == frappe.db.count("Reorder Area") else areas
+
+	return frappe.local_cache("permitted_reorder_areas", user, generator)
+
+
 def get_live_values(plan):
 	row = frappe._dict({f: plan.get(f) for f in (
 		"item_code", "reorder_area", "movement_class", "reorder_level", "max_level", "forecast", "valuation_rate",
+		"excluded_from_reordering",
 	)})
 	row.update(get_area_stock([row]).get((row.reorder_area, row.item_code)) or {f: 0 for f in BIN_FIELDS})
 	set_status(row)
