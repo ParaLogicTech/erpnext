@@ -201,17 +201,32 @@ frappe.query_reports["Item Reorder Status"] = {
 		let links = {
 			actual_qty: ["query-report/Stock Balance", {company, item_code}],
 			projected_qty: ["query-report/Stock Projected Qty", {company, item_code}],
-			total_ordered_qty: ["query-report/Purchase Items To Be Received", {company, item_code}],
-			total_reserved_qty: ["query-report/Sales Items To Be Delivered", {company, item_code}],
+			ordered_qty: ["query-report/Purchase Items To Be Received", {company, item_code}],
+			planned_qty: ["query-report/Production Items To Be Produced", {company, item_code}],
 			in_transit_qty: ["query-report/Transit Items To Be Received", {company, item_code}],
-			indented_qty: ["material-request", {
+			indented_qty: ["query-report/Requested Items To Be Ordered", {company, item_code}],
+			reserved_qty: ["query-report/Sales Items To Be Delivered", {company, item_code}],
+			packed_qty_for_customers: ["query-report/Packed Items To Be Delivered", {company, item_code, packed_for_customers: 1}],
+			reserved_qty_for_production: ["query-report/Production Items To Be Consumed", {company, item_code}],
+			reserved_qty_for_sub_contract: ["purchase-order", {
 				company,
-				"Material Request Item.item_code": item_code,
+				"Purchase Order Item Supplied.rm_item_code": item_code,
 				docstatus: 1,
-				status: ["!=", "Stopped"],
-				per_ordered: ["<", 100],
+				status: ["!=", "Closed"],
+				receipt_status: "To Receive",
 			}],
 		};
+
+		// A total opens the report of its only part, else Stock Projected Qty, which shows each part
+		let parts = {
+			total_ordered_qty: ["ordered_qty", "planned_qty"],
+			total_reserved_qty: ["reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production",
+				"reserved_qty_for_sub_contract"],
+		}[fieldname];
+		if (parts) {
+			let used_parts = parts.filter((part) => flt(data[part]));
+			fieldname = used_parts.length == 1 ? used_parts[0] : "projected_qty";
+		}
 
 		let link = links[fieldname];
 		if (!link) {
