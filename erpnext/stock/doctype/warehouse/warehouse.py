@@ -36,8 +36,7 @@ class Warehouse(NestedSet):
 	def validate(self):
 		self.flags.previous_branch = self.db_get("branch")
 		self.validate_company_change()
-		self.validate_account_change()
-		self.validate_parent_change()
+		self.validate_stock_account_change()
 		self.validate_parent_company()
 		self.validate_account()
 		self.set_branch_from_parent()
@@ -60,27 +59,19 @@ class Warehouse(NestedSet):
 				frappe.bold(self.name),
 			))
 
-	def validate_account_change(self):
-		if self.is_new() or not self.has_value_changed("account"):
+	def validate_stock_account_change(self):
+		if self.is_new() or not (self.has_value_changed("account") or self.has_value_changed("parent_warehouse")):
+			return
+
+		previous_account = self.get_doc_before_save().get_stock_account()
+		new_account = self.get_stock_account()
+		if previous_account == new_account:
 			return
 
 		# child warehouses without an account of their own post to this one
 		if self.check_if_sle_exists(include_child_warehouses=True):
-			frappe.throw(_("Account of Warehouse {0} cannot be changed as stock ledger entries exist for it or its child warehouses").format(
-				frappe.bold(self.name),
-			))
-
-	def validate_parent_change(self):
-		if self.is_new() or self.account or not self.has_value_changed("parent_warehouse"):
-			return
-
-		old_parent = self.get_doc_before_save().parent_warehouse
-		if self.get_account_from_parent(old_parent) == self.get_account_from_parent(self.parent_warehouse):
-			return
-
-		if self.check_if_sle_exists(include_child_warehouses=True):
-			frappe.throw(_("Warehouse {0} cannot be moved under {1} as its stock account would change and stock ledger entries exist for it or its child warehouses").format(
-				frappe.bold(self.name), frappe.bold(self.parent_warehouse),
+			frappe.throw(_("Stock account of Warehouse {0} cannot be changed from {1} to {2} as stock ledger entries exist for it or its child warehouses").format(
+				frappe.bold(self.name), frappe.bold(previous_account), frappe.bold(new_account),
 			))
 
 	def get_stock_account(self):

@@ -10,6 +10,7 @@ from frappe.utils import cint
 import erpnext
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
+from erpnext.stock import get_company_default_inventory_account
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.warehouse.warehouse import get_children
 from erpnext.tests.utils import get_user_with_roles
@@ -230,6 +231,13 @@ class TestWarehouse(FrappeTestCase):
 		change_account(without_stock)
 		self.assertEqual(frappe.db.get_value("Warehouse", without_stock, "account"), new_account)
 
+		# setting the account it already posts to changes nothing
+		inheriting = make_branch_warehouse("_Test Account Change Inheriting")
+		make_stock_entry(item_code="_Test Item", target=inheriting, qty=1, basic_rate=100)
+		doc = frappe.get_doc("Warehouse", inheriting)
+		doc.account = doc.get_stock_account()
+		doc.save()
+
 	def test_account_validation(self):
 		warehouse = frappe.get_doc({
 			"doctype": "Warehouse",
@@ -282,7 +290,7 @@ class TestWarehouse(FrappeTestCase):
 
 		with_stock = make_branch_warehouse("_Test Move With Stock", parent=group)
 		make_stock_entry(item_code="_Test Item", target=with_stock, qty=1, basic_rate=100)
-		self.assertRaisesRegex(frappe.ValidationError, "stock account would change", move, with_stock, other_account_group)
+		self.assertRaisesRegex(frappe.ValidationError, "stock ledger entries exist", move, with_stock, other_account_group)
 
 		move(with_stock, same_account_group)
 		self.assertEqual(frappe.db.get_value("Warehouse", with_stock, "parent_warehouse"), same_account_group)
@@ -290,6 +298,14 @@ class TestWarehouse(FrappeTestCase):
 		without_stock = make_branch_warehouse("_Test Move Without Stock", parent=group)
 		move(without_stock, other_account_group)
 		self.assertEqual(frappe.db.get_value("Warehouse", without_stock, "parent_warehouse"), other_account_group)
+
+		# a group set to the company default and a group without an account give the same account
+		default_account_group = make_group("_Test Move Default Account Group", get_company_default_inventory_account("_Test Company"))
+		no_account_group = make_branch_warehouse("_Test Move No Account Group", is_group=1)
+		with_default_stock = make_branch_warehouse("_Test Move With Default Stock", parent=default_account_group)
+		make_stock_entry(item_code="_Test Item", target=with_default_stock, qty=1, basic_rate=100)
+		move(with_default_stock, no_account_group)
+		self.assertEqual(frappe.db.get_value("Warehouse", with_default_stock, "parent_warehouse"), no_account_group)
 
 
 def make_branches():
