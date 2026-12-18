@@ -19,6 +19,7 @@
   "column_break_4",
   "company",
   "posting_date",
+  "branch",
   "amended_from",
   "section_break_account",
   "project",
@@ -318,12 +319,18 @@
    "label": "Purchase Invoice Item Detail",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch"
   }
  ],
  "grid_page_length": 500,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-18 15:59:19.619120",
+ "modified": "2026-12-18 18:33:52.840210",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Advance",

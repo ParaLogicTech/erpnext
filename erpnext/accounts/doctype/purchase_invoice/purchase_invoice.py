@@ -775,7 +775,6 @@ class PurchaseInvoice(BuyingController):
 				frappe.throw(_("Row #{0}: Amount must be greater than zero for Employee Reimburse").format(item.idx))
 
 	def make_employee_advances(self):
-		import json
 
 		from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 
@@ -792,7 +791,8 @@ class PurchaseInvoice(BuyingController):
 				"employee": item.employee,
 				"company": self.company,
 				"posting_date": self.posting_date,
-				"advance_amount": flt(item.base_tax_inclusive_amount, advance_meta.get_field("advance_amount").precision),
+				"branch": self.branch,
+				"advance_amount": flt(item.base_net_amount, advance_meta.get_field("advance_amount").precision),
 				"advance_account": item.employee_reimburse_account,
 				"purpose": _("Reimbursement against Purchase Invoice {0} Row #{1}: {2}").format(
 					self.name, item.idx, item.item_name or item.item_code),
