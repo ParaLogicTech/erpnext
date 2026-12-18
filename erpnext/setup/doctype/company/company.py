@@ -255,22 +255,18 @@ class Company(NestedSet):
 		if self.is_new() or not self.has_value_changed("default_inventory_account"):
 			return
 
-		# warehouses with no account of their own or in a parent group post to the default
-		sle_exists = frappe.db.sql("""
-			select sle.name
-			from `tabStock Ledger Entry` sle
-			inner join `tabWarehouse` wh on wh.name = sle.warehouse
-			where sle.company = %(company)s
-				and not exists (
-					select 1
-					from `tabWarehouse` parent
-					where parent.lft <= wh.lft and parent.rgt >= wh.rgt and parent.company = %(company)s
-						and ifnull(parent.account, '') != ''
-				)
-			limit 1
-		""", {"company": self.name})
-		if sle_exists:
-			frappe.throw(_("Default Inventory Account cannot be changed as stock ledger entries exist for warehouses that use it"))
+		previous_account = self.get_doc_before_save().default_inventory_account
+		if not previous_account:
+			return
+
+		# stock transactions repost to the current default; journal entries keep their account
+		gle_exists = frappe.db.exists("GL Entry", {
+			"account": previous_account, "company": self.name, "voucher_type": ["!=", "Journal Entry"],
+		})
+		if gle_exists:
+			frappe.throw(_("Default Inventory Account cannot be changed as stock transactions have been posted to {0}").format(
+				frappe.bold(previous_account),
+			))
 
 	def check_country_change(self):
 		frappe.flags.country_change = False
