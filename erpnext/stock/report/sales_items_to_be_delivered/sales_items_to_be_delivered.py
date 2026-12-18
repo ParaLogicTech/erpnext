@@ -193,6 +193,10 @@ class OrderItemFulfilmentTracker:
 		if frappe.get_meta(self.filters.doctype + " Item").has_field("skip_delivery_note"):
 			conditions.append("i.skip_delivery_note = 0")
 
+		# As in the Bin's Reserved Qty: an order delivered within the under-delivery allowance is done
+		if self.filters.doctype == "Sales Order":
+			conditions.append("o.delivery_status = 'To Deliver'")
+
 		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="o"):
 			conditions.append(match_conditions)
 

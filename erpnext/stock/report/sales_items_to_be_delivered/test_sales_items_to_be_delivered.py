@@ -55,6 +55,9 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], status="Closed")
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], docstatus=0)
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], skip_delivery_note=1)
+		# Delivered within the under-delivery allowance
+		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 10, "delivered_qty": 9}],
+			delivery_status="Delivered")
 		insert("Bin", item_code=STOCK_ITEM, warehouse=WAREHOUSE, actual_qty=7)
 
 		columns, data = run_report()
@@ -204,6 +207,8 @@ class TestItemsToBeDelivered(FrappeTestCase):
 	def make_order(self, doctype, date, items, sales_team=None, docstatus=1, **values):
 		# Inserted as they are: the report only reads them
 		party = {"customer": CUSTOMER, "customer_name": CUSTOMER} if doctype == "Sales Order" else {"supplier": "_Test Supplier", "supplier_name": "_Test Supplier"}
+		if doctype == "Sales Order":
+			values.setdefault("delivery_status", "To Deliver")
 
 		self.creation = add_to_date(self.creation, seconds=1)
 		name = insert(doctype, company="_Test Company", docstatus=docstatus, status=values.pop("status", "To Deliver and Bill"),
