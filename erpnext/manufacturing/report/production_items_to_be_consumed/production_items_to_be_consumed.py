@@ -15,6 +15,7 @@ class ProductionConsumptionTracker:
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.show_customer_name = frappe.defaults.get_global_default("cust_master_name") == "Naming Series"
 		self.has_project = False
+		self.has_to_pack = False
 
 	def run(self):
 		self.get_data()
@@ -113,9 +114,8 @@ class ProductionConsumptionTracker:
 				o.item_name,
 				o.wip_warehouse as warehouse,
 				o.stock_uom as uom,
-				o.produced_qty as required_qty,
-				null as transferred_qty,
-				o.packed_qty + o.rejected_qty + o.reconciled_qty as consumed_qty,
+				o.produced_qty,
+				o.packed_qty + o.rejected_qty + o.reconciled_qty as packed_qty,
 				'To Pack' as stage,
 				greatest(o.produced_qty - o.packed_qty - o.rejected_qty - o.reconciled_qty, 0) as remaining_qty,
 				im.brand,
@@ -199,6 +199,8 @@ class ProductionConsumptionTracker:
 
 			if d.project:
 				self.has_project = True
+			if d.stage == "To Pack":
+				self.has_to_pack = True
 
 	def get_columns(self):
 		columns = [
@@ -287,6 +289,18 @@ class ProductionConsumptionTracker:
 				"width": 80,
 			},
 			{
+				"label": _("Produced"),
+				"fieldname": "produced_qty",
+				"fieldtype": "Float",
+				"width": 80,
+			},
+			{
+				"label": _("Packed"),
+				"fieldname": "packed_qty",
+				"fieldtype": "Float",
+				"width": 80,
+			},
+			{
 				"label": _("Remaining"),
 				"fieldname": "remaining_qty",
 				"fieldtype": "Float",
@@ -338,6 +352,8 @@ class ProductionConsumptionTracker:
 		if not self.show_customer_name:
 			columns = [c for c in columns if c["fieldname"] != "customer_name"]
 
+		if not self.has_to_pack:
+			columns = [c for c in columns if c["fieldname"] not in ("produced_qty", "packed_qty")]
 		if not self.has_project:
 			columns = [c for c in columns if c["fieldname"] != "project"]
 

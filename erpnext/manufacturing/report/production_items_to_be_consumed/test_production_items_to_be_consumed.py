@@ -41,7 +41,8 @@ class TestProductionItemsToBeConsumed(FrappeTestCase):
 		to_pack = self.make_work_order(
 			[{"required_qty": 4}],
 			produced_qty=8,
-			packed_qty=5,
+			packed_qty=4,
+			rejected_qty=1,
 			production_status="Produced",
 			produce_fg_in_wip_warehouse=1,
 		)
@@ -67,6 +68,17 @@ class TestProductionItemsToBeConsumed(FrappeTestCase):
 
 		self.assertEqual([d.work_order for d in run_report(warehouse=SOURCE)], [transferred, backflushed, from_wip])
 		self.assertEqual([d.stage for d in run_report(item_code=ITEM)], ["To Pack"])
+
+		# Produced and Packed are shown for finished goods to pack only
+		to_pack_row = next(d for d in data if d.stage == "To Pack")
+		self.assertEqual((to_pack_row.produced_qty, to_pack_row.packed_qty), (8, 5))
+		self.assertIsNone(to_pack_row.required_qty)
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company"})[0]]
+		self.assertIn("produced_qty", fieldnames)
+		self.assertIn("packed_qty", fieldnames)
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "warehouse": SOURCE})[0]]
+		self.assertNotIn("produced_qty", fieldnames)
+		self.assertNotIn("packed_qty", fieldnames)
 
 	def test_filters(self):
 		order = self.make_work_order([{"required_qty": 1}], customer="_Test Customer", sales_order="_T-SO-1")
