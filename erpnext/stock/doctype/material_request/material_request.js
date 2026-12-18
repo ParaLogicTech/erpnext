@@ -218,6 +218,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 			"Purchase": "Purchase Tracker",
 			"Material Transfer": "Material Transfer Tracker",
 			"Material Issue": "Material Issue Tracker",
+			"Manufacture": "Production Tracker",
 		}[this.frm.doc.material_request_type];
 
 		if (this.frm.doc.docstatus != 1 || !report_name) {

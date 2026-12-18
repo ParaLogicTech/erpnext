@@ -25,7 +25,7 @@ class ItemTracker:
 	- link_field: the field holding the previous stage's line (None on the first stage); link_document_field: the one
 	  holding its document, when only that one is indexed
 	- conditions: always applied; root_conditions: when its lines start a chain; pending_conditions: narrow its root
-	  lines when only pending rows are wanted
+	  lines when only pending rows are wanted (a stage without a pending label has none to find)
 	- can_start: lines without a previous stage start a chain (always true for the first stage)
 	- warehouse_fields: what the Warehouse filter matches on its root lines
 	- document_filter: the filter that picks one of its documents, keeping only the chains starting at it
@@ -103,7 +103,7 @@ class ItemTracker:
 
 	def get_root_lines(self, stage):
 		pending_only = self.is_pending_stage_selected()
-		if pending_only and stage.key == self.stage_keys[-1]:
+		if pending_only and not stage.labels.get("pending"):
 			return []
 
 		conditions = list(stage.get("conditions") or []) + list(stage.get("root_conditions") or [])
@@ -151,7 +151,7 @@ class ItemTracker:
 		lines = []
 		for source in sources:
 			conditions = list(source.get("conditions") or [])
-			conditions.append(f"{source.fields['date']} between %(from_date)s and %(to_date)s")
+			conditions.append(source.get("date_condition") or f"{source.fields['date']} between %(from_date)s and %(to_date)s")
 			if self.filters.company:
 				conditions.append(f"{source.fields['company']} = %(company)s")
 			if self.filters.item_code:
@@ -183,7 +183,8 @@ class ItemTracker:
 		return any(self.filters.get(stage.document_filter) for stage in self.stages if stage.get("document_filter"))
 
 	def get_date_stage_sources(self, stage):
-		"""The stage-like dicts whose lines are the stage's lines, for a subclass that finds them in more places"""
+		"""The stage-like dicts whose lines are the stage's lines, for a subclass that finds them in more places. A source's
+		date_condition, when it has one, finds its lines within the dates in place of its date field."""
 		return [stage]
 
 	def query_parent_links(self, stage, conditions, values):
@@ -329,18 +330,13 @@ class ItemTracker:
 
 	def prepare_data(self):
 		self.data = []
-		last_stage = self.stage_keys[-1]
 
 		for root in self.roots:
 			shares = self.get_shares(root)
 			for share in shares:
 				share.lines = [share.path[key] for key in self.stage_keys if key in share.path]
 				share.end_stage = share.lines[-1].stage
-				share.stopped = share.end_stage != last_stage and cint(share.lines[-1].stopped)
-				share.stage_label = self.get_stage_label(share)
-				share.pending_qty = 0
-				if not share.stopped:
-					share.pending_qty = max(share.stage_qty.get(root.stage, 0) - share.stage_qty.get(last_stage, 0), 0)
+				self.set_share_status(share, root)
 
 			# Filtered here, not in the query: a share's last document may differ from its first
 			shares = [share for share in shares
@@ -352,6 +348,14 @@ class ItemTracker:
 				self.add_tree_rows(root, shares, root, 0)
 			else:
 				self.add_flat_rows(root, shares)
+
+	def set_share_status(self, share, root):
+		last_stage = self.stage_keys[-1]
+		share.stopped = share.end_stage != last_stage and cint(share.lines[-1].stopped)
+		share.stage_label = self.get_stage_label(share)
+		share.pending_qty = 0
+		if not share.stopped:
+			share.pending_qty = max(share.stage_qty.get(root.stage, 0) - share.stage_qty.get(last_stage, 0), 0)
 
 	def add_flat_rows(self, root, shares):
 		"""A row for each part of the chain's first line, by the furthest document it reached"""
