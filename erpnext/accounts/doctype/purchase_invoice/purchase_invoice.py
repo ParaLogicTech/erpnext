@@ -108,7 +108,6 @@ class PurchaseInvoice(BuyingController):
 			self.release_date = None
 
 	def on_submit(self):
-		self.validate_employee_reimbursement()
 
 		if self.update_stock and not self.is_return:
 			self.auto_create_batches("warehouse")
@@ -148,8 +147,8 @@ class PurchaseInvoice(BuyingController):
 		self.make_employee_advances()
 
 	def on_cancel(self):
-		self.cancel_employee_advances()
 		super().on_cancel()
+		self.cancel_employee_advances()
 		self.unlink_payments_on_invoice_cancel()
 		self.update_status_on_cancel()
 		self.update_previous_doc_status()
