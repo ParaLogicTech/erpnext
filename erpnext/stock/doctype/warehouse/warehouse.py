@@ -9,7 +9,7 @@ from frappe.utils.nestedset import NestedSet
 
 import erpnext
 from erpnext.permissions import has_valuation_read_permission
-from erpnext.stock import get_warehouse_account
+from erpnext.stock import get_company_default_inventory_account, get_warehouse_account
 
 
 class Warehouse(NestedSet):
@@ -35,11 +35,84 @@ class Warehouse(NestedSet):
 
 	def validate(self):
 		self.flags.previous_branch = self.db_get("branch")
+		self.validate_company_change()
+		self.validate_stock_account_change()
+		self.validate_parent_company()
+		self.validate_account()
 		self.set_branch_from_parent()
 
 	def on_update(self):
 		self.update_nsm_model()
 		self.update_child_branches()
+
+	def validate_company_change(self):
+		if self.is_new() or not self.has_value_changed("company"):
+			return
+
+		if self.check_if_sle_exists():
+			frappe.throw(_("Company of Warehouse {0} cannot be changed as stock ledger entries exist for it").format(
+				frappe.bold(self.name),
+			))
+
+		if frappe.db.exists("Warehouse", {"parent_warehouse": self.name, "company": ["!=", self.company]}):
+			frappe.throw(_("Company of Warehouse {0} cannot be changed as it has child warehouses of another company").format(
+				frappe.bold(self.name),
+			))
+
+	def validate_stock_account_change(self):
+		if self.is_new() or not (self.has_value_changed("account") or self.has_value_changed("parent_warehouse")):
+			return
+
+		previous_account = self.get_doc_before_save().get_stock_account()
+		new_account = self.get_stock_account()
+		if previous_account == new_account:
+			return
+
+		# child warehouses without an account of their own post to this one
+		if self.check_if_sle_exists(include_child_warehouses=True):
+			frappe.throw(_("Stock account of Warehouse {0} cannot be changed from {1} to {2} as stock ledger entries exist for it or its child warehouses").format(
+				frappe.bold(self.name), frappe.bold(previous_account), frappe.bold(new_account),
+			))
+
+	def get_stock_account(self):
+		return (
+			self.account
+			or self.get_account_from_parent(self.parent_warehouse)
+			or get_company_default_inventory_account(self.company)
+		)
+
+	def get_account_from_parent(self, parent_warehouse):
+		if not parent_warehouse:
+			return None
+
+		lft, rgt = frappe.db.get_value("Warehouse", parent_warehouse, ["lft", "rgt"])
+		return frappe.db.get_value("Warehouse", {
+			"lft": ["<=", lft], "rgt": [">=", rgt], "company": self.company, "account": ["is", "set"],
+		}, "account", order_by="lft desc")
+
+	def validate_parent_company(self):
+		if not self.parent_warehouse:
+			return
+
+		parent_company = frappe.db.get_value("Warehouse", self.parent_warehouse, "company")
+		if parent_company and parent_company != self.company:
+			frappe.throw(_("Parent Warehouse {0} belongs to another company, {1}").format(
+				frappe.bold(self.parent_warehouse), frappe.bold(parent_company),
+			))
+
+	def validate_account(self):
+		if not self.account:
+			return
+
+		account = frappe.db.get_value("Account", self.account, ["company", "account_type", "is_group"], as_dict=1)
+		if account.company != self.company:
+			frappe.throw(_("Account {0} belongs to another company, {1}").format(
+				frappe.bold(self.account), frappe.bold(account.company),
+			))
+		if account.account_type != "Stock":
+			frappe.throw(_("Account {0} must be of type Stock").format(frappe.bold(self.account)))
+		if account.is_group:
+			frappe.throw(_("Account {0} is a group account").format(frappe.bold(self.account)))
 
 	def set_branch_from_parent(self):
 		parent_branch = self.get_parent_branch()
@@ -83,9 +156,9 @@ class Warehouse(NestedSet):
 
 		self.update_nsm_model()
 
-	def check_if_sle_exists(self):
-		return frappe.db.sql("""select name from `tabStock Ledger Entry`
-			where warehouse = %s limit 1""", self.name)
+	def check_if_sle_exists(self, include_child_warehouses=False):
+		warehouses = get_child_warehouses(self.name) if include_child_warehouses else [self.name]
+		return frappe.db.exists("Stock Ledger Entry", {"warehouse": ["in", warehouses]})
 
 	def check_if_child_exists(self):
 		return frappe.db.sql("""select name from `tabWarehouse`
@@ -104,6 +177,7 @@ class Warehouse(NestedSet):
 			if self.company != frappe.db.get_value("Warehouse", new_warehouse, "company"):
 				frappe.throw(_("Both Warehouse must belong to same Company"))
 
+			self.validate_merge_stock_account(new_warehouse)
 			self.delete_bins_merged_into(new_warehouse)
 
 		return new_warehouse
@@ -146,6 +220,15 @@ class Warehouse(NestedSet):
 
 		# frappe.db.set_single_value("Stock Settings", "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0
+
+	def validate_merge_stock_account(self, new_warehouse):
+		if self.get_stock_account() == frappe.get_doc("Warehouse", new_warehouse).get_stock_account():
+			return
+
+		if self.check_if_sle_exists(include_child_warehouses=True):
+			frappe.throw(_("Warehouse {0} cannot be merged into {1} as they post to different stock accounts and stock ledger entries exist for it").format(
+				frappe.bold(self.name), frappe.bold(new_warehouse),
+			))
 
 	def delete_bins_merged_into(self, new_name):
 		# Bins are unique per item and warehouse: keep the new warehouse's, recalculated after the merge
@@ -190,7 +273,7 @@ def get_children(doctype: str, parent: str | None = None, company: str | None = 
 	filters = [
 		["docstatus", "<", "2"],
 		['ifnull(`parent_warehouse`, "")', "=", parent],
-		["company", "in", (company, None, "")],
+		["company", "=", company],
 	]
 
 	warehouses = frappe.get_list(doctype, fields=fields, filters=filters, order_by="name")

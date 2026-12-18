@@ -130,7 +130,7 @@ $.extend(erpnext.queries, {
 		];
 
 		if (doc.company) {
-			filters.push(["Warehouse", "company", "in", [cstr(doc.company), ""]]);
+			filters.push(["Warehouse", "company", "=", doc.company]);
 		}
 
 		if (doc.branch) {

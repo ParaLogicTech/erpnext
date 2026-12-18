@@ -28,6 +28,7 @@ class Company(NestedSet):
 		self.validate_currency()
 		self.validate_coa_input()
 		self.validate_perpetual_inventory()
+		self.validate_inventory_account_change()
 		self.check_country_change()
 		self.set_chart_of_accounts()
 
@@ -249,6 +250,23 @@ class Company(NestedSet):
 			if cint(self.enable_perpetual_inventory) == 1 and not self.default_inventory_account:
 				frappe.msgprint(_("Set default inventory account for perpetual inventory"),
 					alert=True, indicator="orange")
+
+	def validate_inventory_account_change(self):
+		if self.is_new() or not self.has_value_changed("default_inventory_account"):
+			return
+
+		previous_account = self.get_doc_before_save().default_inventory_account
+		if not previous_account:
+			return
+
+		# stock transactions repost to the current default; journal entries keep their account
+		gle_exists = frappe.db.exists("GL Entry", {
+			"account": previous_account, "company": self.name, "voucher_type": ["!=", "Journal Entry"],
+		})
+		if gle_exists:
+			frappe.throw(_("Default Inventory Account cannot be changed as stock transactions have been posted to {0}").format(
+				frappe.bold(previous_account),
+			))
 
 	def check_country_change(self):
 		frappe.flags.country_change = False
