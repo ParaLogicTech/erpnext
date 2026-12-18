@@ -323,6 +323,7 @@ accounting_dimension_doctypes = [
 
 	"Service Warranty",
 	"Expense Claim", "Expense Claim Detail", "Expense Taxes and Charges",
+	"Employee Advance",
 
 	"Bank Deposit Tool", "Bank Deposit Adjustment",
 	"Payment Reconciliation",

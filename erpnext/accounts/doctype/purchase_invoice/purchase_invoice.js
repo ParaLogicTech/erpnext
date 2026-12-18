@@ -504,6 +504,16 @@ frappe.ui.form.on("Purchase Invoice", {
 			};
 		};
 
+		frm.fields_dict["items"].grid.get_field("employee_reimburse_account").get_query = function(doc) {
+			return {
+				filters: {
+					"company": doc.company,
+					"is_group": 0,
+					"account_type": ["in", ["Receivable", "Payable"]],
+				},
+			};
+		};
+
 		frm.set_query("cost_center", function() {
 			return {
 				filters: {

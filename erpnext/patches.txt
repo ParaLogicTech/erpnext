@@ -468,3 +468,4 @@ erpnext.patches.v15_0.correct_asset_value_after_depreciation
 erpnext.patches.v15_0.set_bin_packed_qty_for_customers
 erpnext.patches.v15_0.set_bin_packed_qty
 erpnext.patches.v15_0.recalculate_deduplicated_bins
+erpnext.patches.v15_0.create_employee_advance_dimension_fields
