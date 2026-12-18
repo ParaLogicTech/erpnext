@@ -82,6 +82,7 @@ class WorkOrder(StatusUpdaterERP):
 	def onload(self):
 		ms = frappe.get_cached_doc("Manufacturing Settings", None)
 		self.set_onload("backflush_raw_materials_based_on", ms.backflush_raw_materials_based_on)
+		self.set_onload("planned_operations", self.get_planned_operations())
 
 		if self.docstatus == 0 or self.status in ("Not Started", "In Process"):
 			self.set_available_qty()
@@ -1065,6 +1066,13 @@ class WorkOrder(StatusUpdaterERP):
 		qty = flt(qty)
 		return qty - (qty * under_production_allowance / 100)
 
+	def get_planned_operations(self):
+		operations = list({d.operation for d in self.operations if d.operation})
+		if not operations:
+			return []
+
+		return frappe.get_all("Operation", filters={"name": ["in", operations], "plan_job_cards": 1}, pluck="name")
+
 	def get_producible_qty(self):
 		return max(flt(self.qty) - flt(self.subcontract_order_qty), 0)
 
@@ -1886,15 +1894,21 @@ def create_job_cards(work_order: str, operations: str | list):
 		operations = json.loads(operations)
 
 	work_order = frappe.get_doc("Work Order", work_order)
+	planned_operations = work_order.get_planned_operations()
 	for row in operations:
-		validate_operation_data(row)
+		validate_operation_data(row, planned_operations)
 		doc = _make_job_card(work_order, row, row.get("qty"))
 		doc.flags.ignore_mandatory = True
 		doc.insert()
 		frappe.msgprint(_("Job card {0} created").format(get_link_to_form("Job Card", doc.name)))
 
 
-def validate_operation_data(row):
+def validate_operation_data(row, planned_operations):
+	if row.get("operation") not in planned_operations:
+		frappe.throw(_("Job Cards for operation {0} can't be created ahead, because it isn't planned").format(
+			frappe.bold(row.get("operation")),
+		))
+
 	if row.get("qty") <= 0:
 		frappe.throw(_("Quantity to Produce can not be zero for the operation {0}").format(
 			frappe.bold(row.get("operation")),
@@ -1915,7 +1929,7 @@ def make_job_card(
 	process_loss_qty: float = 0,
 	auto_submit: bool = False,
 ):
-	for_submit = auto_submit or frappe.db.get_single_value("Manufacturing Settings", "auto_submit_job_card")
+	for_submit = auto_submit or cint(frappe.get_cached_value("Operation", operation, "auto_submit_job_card"))
 
 	pro_doc = frappe.get_doc("Work Order", work_order, for_update=for_submit)
 	pro_doc.check_permission("read")

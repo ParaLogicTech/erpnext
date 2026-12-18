@@ -45,8 +45,20 @@ class JobCard(Document):
 			"material_consumption_required")
 		self.material_consumption_required = cint(bool(work_order_details.allow_material_consumption and operation_material_consumption_required))
 
+		# Copied once, so changing the Operation later doesn't change Job Cards already in progress
+		if self.is_new() or self.has_value_changed("operation"):
+			self.set_operation_switches()
+
 		if not self.get("items"):
 			self.set_required_items()
+
+	def set_operation_switches(self):
+		switches = frappe.get_cached_value("Operation", self.operation,
+			["plan_job_cards", "track_time", "auto_submit_job_card"], as_dict=True) or {}
+
+		self.plan_job_cards = cint(switches.get("plan_job_cards"))
+		self.track_time = cint(switches.get("track_time"))
+		self.auto_submit_job_card = cint(switches.get("auto_submit_job_card"))
 
 	def validate_qty(self):
 		if flt(self.for_quantity) <= 0:
@@ -58,7 +70,7 @@ class JobCard(Document):
 			frappe.throw(_("Process Loss Qty cannot be greater than Qty to Produce"))
 
 	def validate_time_logs(self):
-		if cint(frappe.get_cached_value("Manufacturing Settings", None, "disable_capacity_planning")):
+		if not self.track_time:
 			self.time_logs = []
 
 			if self.docstatus == 1:
@@ -172,7 +184,7 @@ class JobCard(Document):
 				})
 
 	def validate_job_card(self):
-		if not self.time_logs and not cint(frappe.get_cached_value("Manufacturing Settings", None, "disable_capacity_planning")):
+		if not self.time_logs and self.track_time:
 			frappe.throw(_("Time logs are required for {0} {1}")
 				.format(frappe.bold("Job Card"), get_link_to_form("Job Card", self.name)))
 
