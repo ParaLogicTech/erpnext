@@ -17,12 +17,10 @@
   "default_rm_warehouse",
   "auto_submit_work_order",
   "auto_submit_material_transfer_entry",
-  "auto_submit_job_card",
   "auto_submit_manufacture_entry",
   "process_loss_remaining_by_default",
   "allow_bulk_packing_slip_creation",
   "capacity_planning",
-  "disable_capacity_planning",
   "allow_overtime",
   "allow_production_on_holidays",
   "column_break_3",
@@ -34,13 +32,6 @@
    "fieldname": "capacity_planning",
    "fieldtype": "Section Break",
    "label": "Capacity Planning"
-  },
-  {
-   "default": "0",
-   "description": "Disables creation of time logs against Work Orders and Job Cards",
-   "fieldname": "disable_capacity_planning",
-   "fieldtype": "Check",
-   "label": "Disable Capacity Planning and Time Tracking"
   },
   {
    "default": "0",
@@ -154,12 +145,6 @@
   },
   {
    "default": "0",
-   "fieldname": "auto_submit_job_card",
-   "fieldtype": "Check",
-   "label": "Auto Submit Job Card"
-  },
-  {
-   "default": "0",
    "fieldname": "allow_bulk_packing_slip_creation",
    "fieldtype": "Check",
    "label": "Allow Bulk Packing Slip Creation"
@@ -168,7 +153,7 @@
  "icon": "icon-wrench",
  "issingle": 1,
  "links": [],
- "modified": "2026-10-24 07:14:05.359875",
+ "modified": "2026-12-18 15:42:50.612601",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing Settings",
