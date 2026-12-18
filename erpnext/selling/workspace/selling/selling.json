@@ -448,6 +448,17 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Packed Items To Be Delivered",
+   "link_count": 0,
+   "link_to": "Packed Items To Be Delivered",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Sales Items To Be Billed",
    "link_count": 0,
    "link_to": "Sales Items To Be Billed",
@@ -631,7 +642,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-22 22:49:03.265358",
+ "modified": "2026-12-18 13:25:56.861484",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Selling",
