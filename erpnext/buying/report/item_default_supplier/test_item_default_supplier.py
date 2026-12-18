@@ -6,10 +6,8 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import getdate
 
 from erpnext.buying.report.item_default_supplier.item_default_supplier import (
-	calculate_group_totals,
-	set_actions,
+	ItemDefaultSupplier,
 	set_default_suppliers,
-	set_status,
 )
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.tests.utils import get_user_without_roles
@@ -80,19 +78,19 @@ class TestItemDefaultSupplier(FrappeTestCase):
 			suggest(brand=OTHER_BRAND, items=5),
 			suggest(brand=OTHER_BRAND, items=4),
 		]
-		set_actions(rows, COMPANY, ["brand"])
+		set_actions(rows, ["brand"])
 		self.assertEqual([(d.action, d.action_note) for d in rows], [
 			("Update Rule", None), ("Create Rule", None), (None, "Too few items (4)"),
 		])
 
 		# The parent item group's rule already gives the supplier
 		row = suggest(item_group=ITEM_GROUP, items=10)
-		set_actions([row], COMPANY, ["item_group"])
+		set_actions([row], ["item_group"])
 		self.assertEqual((row.action, row.status, row.current_supplier), (None, "Matches", SUPPLIER))
 		self.assertEqual(row.action_note, "Covered by _Test Item Group - _Test Company")
 
 		row = suggest(item_code=ITEM)
-		set_actions([row], COMPANY, ["item_code"])
+		set_actions([row], ["item_code"])
 		self.assertEqual(row.action, "Set on Item")
 
 	def test_set_default_suppliers(self):
@@ -127,8 +125,21 @@ def receipt(supplier, qty, posting_date):
 
 
 def get_totals(lines):
-	return calculate_group_totals(lines, "item_code", ITEM, {"item_code": ITEM}, recent_from=getdate("2026-03-31"),
-		threshold=70)
+	report = ItemDefaultSupplier({"company": COMPANY, "threshold": 70})
+	report.recent_from = getdate("2026-03-31")
+	return report.calculate_group_totals(lines, "item_code", ITEM, {"item_code": ITEM})
+
+
+def set_status(rows):
+	report = ItemDefaultSupplier({"company": COMPANY})
+	report.data = rows
+	report.set_status()
+
+
+def set_actions(rows, group_by):
+	report = ItemDefaultSupplier({"company": COMPANY})
+	report.data, report.group_by = rows, group_by
+	report.set_actions()
 
 
 def make_rule(filters, supplier):

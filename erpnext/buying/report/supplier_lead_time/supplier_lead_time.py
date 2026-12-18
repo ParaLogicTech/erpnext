@@ -18,16 +18,110 @@ GROUP_DOCTYPES = {"supplier": "Supplier", "item_code": "Item"}
 
 
 def execute(filters=None):
-	filters = frappe._dict(filters or {})
-	group_by = get_group_by(filters, GROUP_FIELDS, "supplier")
+	return SupplierLeadTime(filters).run()
 
-	lines = get_receipt_lines(filters)
-	data = group_report_data(lines, group_by, calculate_totals=calculate_group_totals, totals_only=True)
-	data = remove_small_groups(data, "orders", cint(filters.min_orders))
-	data = sort_by_receipts(data)
-	set_current_lead_times(data)
 
-	return get_columns(group_by), data
+class SupplierLeadTime:
+	def __init__(self, filters=None):
+		self.filters = frappe._dict(filters or {})
+		self.group_by = get_group_by(self.filters, GROUP_FIELDS, "supplier")
+
+	def run(self):
+		self.get_data()
+		return self.get_columns(), self.data
+
+	def get_data(self):
+		lines = get_receipt_lines(self.filters)
+		data = group_report_data(lines, self.group_by, calculate_totals=self.calculate_group_totals, totals_only=True)
+		data = remove_small_groups(data, "orders", cint(self.filters.min_orders))
+		self.data = self.sort_by_receipts(data)
+		self.set_current_lead_times()
+		return self.data
+
+	def calculate_group_totals(self, lines, group_field, group_value, grouped_by):
+		totals = frappe._dict(grouped_by)
+		totals.reference_type = GROUP_DOCTYPES.get(group_field)
+		totals.reference = group_value
+		if group_field == "supplier":
+			totals.reference_name = lines[0].supplier_name
+		elif group_field == "item_code":
+			totals.reference_name = lines[0].item_name
+
+		totals.receipts = len(lines)
+		totals.qty = sum(flt(d.qty) for d in lines)
+
+		# Each order counts once, at the days by which half its qty arrived, so one big order doesn't decide alone
+		order_lines = defaultdict(list)
+		for d in lines:
+			order_lines[d.purchase_order].append(d)
+		orders = [frappe._dict(days=get_weighted_percentile(rows, 0.5), qty=1) for rows in order_lines.values()]
+
+		totals.orders = len(orders)
+		totals.median_days = get_weighted_percentile(orders, 0.5)
+		totals.percentile_80_days = get_weighted_percentile(orders, 0.8)
+		totals.average_days = flt(sum(d.days for d in orders) / len(orders), 1)
+		totals.min_days = min(d.days for d in orders)
+		totals.max_days = max(d.days for d in orders)
+		# For comparison: every received line weighted by its qty
+		totals.median_days_by_qty = get_weighted_percentile(lines, 0.5)
+		totals.suggested_days = totals.median_days
+		return totals
+
+	def sort_by_receipts(self, data):
+		"""Busiest suppliers and items first"""
+		for d in data:
+			if d.get("_isGroup"):
+				d.rows = self.sort_by_receipts(d.rows)
+
+		return sorted(data, key=lambda d: -(d.totals.receipts if d.get("_isGroup") else d.receipts))
+
+	def set_current_lead_times(self):
+		rows = flatten_grouped_report_data(self.data)
+		for doctype in ("Supplier", "Item"):
+			names = list({d.reference for d in rows if d.reference_type == doctype})
+			if not names:
+				continue
+
+			current = dict(frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", "lead_time_days"],
+				as_list=1))
+			for d in rows:
+				if d.reference_type == doctype:
+					d.current_days = cint(current.get(d.reference))
+
+	def get_columns(self):
+		labels = {"supplier": _("Supplier"), "item_code": _("Item")}
+
+		# Codes need a short column and a name column beside them; names are shown in full
+		named_by_code = {
+			"supplier": frappe.defaults.get_global_default("supp_master_name") == "Naming Series",
+			"item_code": frappe.defaults.get_global_default("item_naming_by") != "Item Name",
+		}
+		widths = {
+			"supplier": 80 if named_by_code["supplier"] else 200,
+			"item_code": 100 if named_by_code["item_code"] else 250,
+		}
+		show_name = any(named_by_code[f] for f in self.group_by)
+		name_label = _("{0} Name").format(" / ".join(labels[f] for f in self.group_by))
+
+		columns = [
+			{"label": " / ".join(labels[f] for f in self.group_by), "fieldname": "reference", "fieldtype": "Dynamic Link",
+				"options": "reference_type", "width": max(widths[f] for f in self.group_by)},
+		]
+		if show_name:
+			columns.append({"label": name_label, "fieldname": "reference_name", "fieldtype": "Data", "width": 200})
+
+		return columns + [
+			{"label": _("Orders"), "fieldname": "orders", "fieldtype": "Int", "width": 70},
+			{"label": _("Receipts"), "fieldname": "receipts", "fieldtype": "Int", "width": 80},
+			{"label": _("Median Days"), "fieldname": "median_days", "fieldtype": "Int", "width": 95},
+			{"label": _("Average Days"), "fieldname": "average_days", "fieldtype": "Float", "width": 95, "precision": 1},
+			{"label": _("80th Percentile"), "fieldname": "percentile_80_days", "fieldtype": "Int", "width": 105},
+			{"label": _("Min Days"), "fieldname": "min_days", "fieldtype": "Int", "width": 80},
+			{"label": _("Max Days"), "fieldname": "max_days", "fieldtype": "Int", "width": 80},
+			{"label": _("Median by Qty"), "fieldname": "median_days_by_qty", "fieldtype": "Int", "width": 100},
+			{"label": _("Current Lead Time"), "fieldname": "current_days", "fieldtype": "Int", "width": 120},
+			{"label": _("Suggested"), "fieldname": "suggested_days", "fieldtype": "Int", "width": 90},
+		]
 
 
 @frappe.whitelist()
@@ -117,36 +211,6 @@ def get_receipt_lines(filters):
 	""", values, as_dict=1)
 
 
-def calculate_group_totals(lines, group_field, group_value, grouped_by):
-	totals = frappe._dict(grouped_by)
-	totals.reference_type = GROUP_DOCTYPES.get(group_field)
-	totals.reference = group_value
-	if group_field == "supplier":
-		totals.reference_name = lines[0].supplier_name
-	elif group_field == "item_code":
-		totals.reference_name = lines[0].item_name
-
-	totals.receipts = len(lines)
-	totals.qty = sum(flt(d.qty) for d in lines)
-
-	# Each order counts once, at the days by which half its qty arrived, so one big order doesn't decide alone
-	order_lines = defaultdict(list)
-	for d in lines:
-		order_lines[d.purchase_order].append(d)
-	orders = [frappe._dict(days=get_weighted_percentile(rows, 0.5), qty=1) for rows in order_lines.values()]
-
-	totals.orders = len(orders)
-	totals.median_days = get_weighted_percentile(orders, 0.5)
-	totals.percentile_80_days = get_weighted_percentile(orders, 0.8)
-	totals.average_days = flt(sum(d.days for d in orders) / len(orders), 1)
-	totals.min_days = min(d.days for d in orders)
-	totals.max_days = max(d.days for d in orders)
-	# For comparison: every received line weighted by its qty
-	totals.median_days_by_qty = get_weighted_percentile(lines, 0.5)
-	totals.suggested_days = totals.median_days
-	return totals
-
-
 def get_weighted_percentile(lines, fraction):
 	"""Days by which this fraction of the received qty had arrived"""
 	lines = sorted(lines, key=lambda d: d.days)
@@ -157,62 +221,3 @@ def get_weighted_percentile(lines, fraction):
 		if received >= fraction * total_qty:
 			return d.days
 	return lines[-1].days if lines else 0
-
-
-def sort_by_receipts(data):
-	"""Busiest suppliers and items first"""
-	for d in data:
-		if d.get("_isGroup"):
-			d.rows = sort_by_receipts(d.rows)
-
-	return sorted(data, key=lambda d: -(d.totals.receipts if d.get("_isGroup") else d.receipts))
-
-
-def set_current_lead_times(data):
-	rows = flatten_grouped_report_data(data)
-	for doctype in ("Supplier", "Item"):
-		names = list({d.reference for d in rows if d.reference_type == doctype})
-		if not names:
-			continue
-
-		current = dict(frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", "lead_time_days"],
-			as_list=1))
-		for d in rows:
-			if d.reference_type == doctype:
-				d.current_days = cint(current.get(d.reference))
-
-
-def get_columns(group_by):
-	labels = {"supplier": _("Supplier"), "item_code": _("Item")}
-
-	# Codes need a short column and a name column beside them; names are shown in full
-	named_by_code = {
-		"supplier": frappe.defaults.get_global_default("supp_master_name") == "Naming Series",
-		"item_code": frappe.defaults.get_global_default("item_naming_by") != "Item Name",
-	}
-	widths = {
-		"supplier": 80 if named_by_code["supplier"] else 200,
-		"item_code": 100 if named_by_code["item_code"] else 250,
-	}
-	show_name = any(named_by_code[f] for f in group_by)
-	name_label = _("{0} Name").format(" / ".join(labels[f] for f in group_by))
-
-	columns = [
-		{"label": " / ".join(labels[f] for f in group_by), "fieldname": "reference", "fieldtype": "Dynamic Link",
-			"options": "reference_type", "width": max(widths[f] for f in group_by)},
-	]
-	if show_name:
-		columns.append({"label": name_label, "fieldname": "reference_name", "fieldtype": "Data", "width": 200})
-
-	return columns + [
-		{"label": _("Orders"), "fieldname": "orders", "fieldtype": "Int", "width": 70},
-		{"label": _("Receipts"), "fieldname": "receipts", "fieldtype": "Int", "width": 80},
-		{"label": _("Median Days"), "fieldname": "median_days", "fieldtype": "Int", "width": 95},
-		{"label": _("Average Days"), "fieldname": "average_days", "fieldtype": "Float", "width": 95, "precision": 1},
-		{"label": _("80th Percentile"), "fieldname": "percentile_80_days", "fieldtype": "Int", "width": 105},
-		{"label": _("Min Days"), "fieldname": "min_days", "fieldtype": "Int", "width": 80},
-		{"label": _("Max Days"), "fieldname": "max_days", "fieldtype": "Int", "width": 80},
-		{"label": _("Median by Qty"), "fieldname": "median_days_by_qty", "fieldtype": "Int", "width": 100},
-		{"label": _("Current Lead Time"), "fieldname": "current_days", "fieldtype": "Int", "width": 120},
-		{"label": _("Suggested"), "fieldname": "suggested_days", "fieldtype": "Int", "width": 90},
-	]

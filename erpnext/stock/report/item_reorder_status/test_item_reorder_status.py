@@ -23,7 +23,7 @@ from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_entry.test_stock_entry import set_test_transit_warehouse
-from erpnext.stock.report.item_reorder_status.item_reorder_status import execute, get_chart
+from erpnext.stock.report.item_reorder_status.item_reorder_status import ItemReorderStatus, execute
 from erpnext.stock.utils import get_bin
 
 
@@ -179,7 +179,7 @@ class TestItemReorderStatus(FrappeTestCase):
 	def test_valuation_hidden(self):
 		make_report_data()
 
-		with patch("erpnext.stock.report.item_reorder_status.item_reorder_status.has_valuation_read_permission",
+		with patch("erpnext.stock.report.utils.has_valuation_read_permission",
 			return_value=False):
 			columns, data = run_report()
 
@@ -187,6 +187,12 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertFalse(value_fields & {c["fieldname"] for c in columns})
 		for row in data:
 			self.assertFalse(value_fields & set(row), row)
+
+
+def get_chart(rows):
+	report = ItemReorderStatus()
+	report.data = rows
+	return report.get_chart()
 
 
 def make_report_data():

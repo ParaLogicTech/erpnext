@@ -7,7 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.buying.report.supplier_lead_time.supplier_lead_time import (
-	calculate_group_totals,
+	SupplierLeadTime,
 	execute,
 	set_lead_times,
 )
@@ -37,7 +37,7 @@ class TestSupplierLeadTime(FrappeTestCase):
 			frappe._dict(purchase_order="PO-3", days=40, qty=100),
 			frappe._dict(purchase_order="PO-3", days=45, qty=100),
 		]
-		totals = calculate_group_totals(lines, "supplier", SUPPLIER, {"supplier": SUPPLIER})
+		totals = SupplierLeadTime().calculate_group_totals(lines, "supplier", SUPPLIER, {"supplier": SUPPLIER})
 
 		# Each order counts once: 10, 20 and 40 days
 		self.assertEqual((totals.orders, totals.receipts, totals.qty), (3, 5, 320))

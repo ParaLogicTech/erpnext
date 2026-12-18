@@ -1,5 +1,9 @@
 # Helpers for reports grouped with frappe's group_report_data
 
+from frappe.desk.query_report import flatten_grouped_report_data
+
+from erpnext.permissions import has_valuation_read_permission
+
 
 def get_group_by(filters, group_fields, default=None):
 	"""The fields chosen in the Group By filters, in order and without repeats, else the default"""
@@ -29,3 +33,16 @@ def remove_small_groups(data, count_field, min_count):
 		elif d[count_field] >= min_count:
 			out.append(d)
 	return out
+
+
+def remove_value_columns(columns, data):
+	"""Without valuation access, the cost columns and their values, so they never reach the browser"""
+	if has_valuation_read_permission():
+		return columns
+
+	value_fields = [c["fieldname"] for c in columns if c.get("is_value")]
+	for row in flatten_grouped_report_data(data):
+		for fieldname in value_fields:
+			row.pop(fieldname, None)
+
+	return [c for c in columns if not c.get("is_value")]
