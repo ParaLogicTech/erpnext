@@ -100,6 +100,8 @@ frappe.query_reports["Requested Items To Be Ordered"] = {
 		if (column.fieldname == "ordered_qty") {
 			if (flt(value)) {
 				style["color"] = "blue";
+			} else {
+				value = null;
 			}
 		}
 

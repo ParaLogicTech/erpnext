@@ -97,6 +97,8 @@ frappe.query_reports["Production Items To Be Produced"] = {
 		if (column.fieldname == "produced_qty") {
 			if (flt(value)) {
 				style["color"] = "blue";
+			} else {
+				value = null;
 			}
 		}
 

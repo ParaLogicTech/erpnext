@@ -177,12 +177,16 @@ frappe.query_reports["Claim Items To Be Billed"] = {
 		if (["billed_qty", "billed_amt"].includes(column.fieldname)) {
 			if (flt(value)) {
 				style['color'] = 'blue';
+			} else {
+				value = null;
 			}
 		}
 
 		if (["returned_qty", "returned_amt"].includes(column.fieldname)) {
 			if (flt(value)) {
 				style['color'] = 'orange';
+			} else {
+				value = null;
 			}
 		}
 

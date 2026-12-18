@@ -12,10 +12,23 @@ frappe.query_reports["Material Transfer Tracker"] = {
 			bold: 1,
 		},
 		{
+			fieldname: "date_based_on",
+			label: __("Date Based On"),
+			fieldtype: "Select",
+			options: [
+				{value: "activity", label: __("Activity Date")},
+				{value: "start", label: __("Start Date")},
+				{value: "send", label: __("Sent Date")},
+				{value: "receive", label: __("Received Date")},
+			],
+			default: "activity",
+			reqd: 1,
+		},
+		{
 			fieldname: "from_date",
 			label: __("From Date"),
 			fieldtype: "Date",
-			default: frappe.datetime.add_months(frappe.datetime.get_today(), -1),
+			default: frappe.datetime.get_today(),
 			reqd: 1,
 		},
 		{
@@ -43,8 +56,9 @@ frappe.query_reports["Material Transfer Tracker"] = {
 				{value: "To Send", label: __("To Send")},
 				{value: "In Transit", label: __("In Transit")},
 				{value: "Received", label: __("Received")},
-				{value: "Stopped", label: __("Stopped")},
+				{value: "Closed", label: __("Closed")},
 			],
+			default: "Pending",
 		},
 		{
 			fieldname: "material_request",
@@ -128,6 +142,12 @@ frappe.query_reports["Material Transfer Tracker"] = {
 	formatter: function(value, row, column, data, default_formatter) {
 		let style = {};
 
+		// A document's quantity already counted on an earlier row
+		if (value == null && data && data[`${column.fieldname}_repeated`] != null) {
+			value = data[`${column.fieldname}_repeated`];
+			style["color"] = "var(--gray-500)";
+		}
+
 		if (column.fieldname == "pending_qty" && value != null) {
 			style["font-weight"] = "bold";
 			style["color"] = flt(value) > 0 ? "var(--orange-500)" : "var(--blue-700)";
@@ -135,7 +155,7 @@ frappe.query_reports["Material Transfer Tracker"] = {
 
 		if (column.fieldname == "stage") {
 			let colors = {
-				"To Send": "var(--red-600)",
+				"To Send": "var(--red-700)",
 				"In Transit": "var(--purple-600)",
 				"Received": "var(--green-800)",
 			};

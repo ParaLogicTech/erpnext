@@ -26,7 +26,7 @@ class TestMaterialIssueTracker(ItemTrackerTestCase):
 
 		data = run_report(execute)
 		self.assertEqual([
-			(d.request_document, d.issue_document, d.order_qty, d.issue_qty, d.pending_qty, d.stage)
+			(d.request_document, d.issue_document, d.first_qty, d.issue_qty, d.pending_qty, d.stage)
 			for d in data
 		], [
 			(partly, issued, 5, 3, 0, "Issued"),

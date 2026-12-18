@@ -3,6 +3,7 @@ from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import get_item_or_document_field
 from erpnext.permissions import get_report_match_conditions
 
 QTY_PRECISION = 9
@@ -10,16 +11,17 @@ QTY_PRECISION = 9
 
 class ItemTracker:
 	"""Follows item lines through a chain of document stages. Each share of a line's quantity is a row at the furthest
-	stage it reached, with the quantity counted in every stage column it passed, so column totals add up in both the
-	flat and the tree view.
+	stage it reached. Quantity columns show each document's own quantity once, so column totals add up in both the flat
+	and the tree view.
 
 	A subclass returns its stages from get_stages(). A stage is a dict:
 	- key, doctype, item_doctype (None when the document itself is the line)
 	- labels: document, date, qty (its quantity column), days (from the previous stage), pending (the stage of a share
-	  that stopped here), completed (for the last stage)
-	- fields: SQL for the line's values: date, qty (stock UOM), item_code, item_name, warehouse, company, and on a stage
-	  that can start a chain the root's uom, stock_uom, conversion_factor, alt_uom, alt_uom_size, schedule_date, stopped
-	  (whether its document was stopped or closed) and the reference and line fields
+	  that stopped here), stopped (of one stopped here at a stopped or closed document, default Stopped), completed (for
+	  the last stage)
+	- fields: SQL for the line's values: date, qty (stock UOM), item_code, item_name, warehouse, company, stopped
+	  (whether its document was stopped or closed), and on a stage that can start a chain the root's uom, stock_uom,
+	  conversion_factor, alt_uom, alt_uom_size, schedule_date and the reference and line fields
 	- link_field: the field holding the previous stage's line (None on the first stage); link_document_field: the one
 	  holding its document, when only that one is indexed
 	- conditions: always applied; root_conditions: when its lines start a chain; pending_conditions: narrow its root
@@ -27,12 +29,26 @@ class ItemTracker:
 	- can_start: lines without a previous stage start a chain (always true for the first stage)
 	- warehouse_fields: what the Warehouse filter matches on its root lines
 	- document_filter: the filter that picks one of its documents, keeping only the chains starting at it
+	- parent_links: (stage key, field) pairs holding its parent line, first set first, when it may skip a stage; the
+	  previous stage's link_field by default
+
+	The date_based_on filter picks what the date range applies to: the chain's first line (start), a stage's lines, or
+	any line (activity). For stages, the chains are found from their lines in the range up, and only their parts
+	through such a line are shown. A pending stage filter on start or activity shows all pending parts up to To Date.
 	"""
 
 	# Every row's own document's value, else the nearest one's above it
 	reference_fields = ()
 	# The row's own line's in Tree View, the chain's first line's in the flat view
 	line_fields = ("warehouse",)
+	# Order Qty (the chain's first line's, on every row) in place of the first stage's own column
+	show_order_qty = True
+	# The flat view's first column: the chain's first line's date
+	first_date_label = "Start Date"
+	# Tree View's first column: wide enough for its documents' names and indents
+	reference_width = 150
+	# The stage whose date ends a delay (the item arriving), the last stage by default
+	arrival_stage = None
 
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or dict())
@@ -47,6 +63,12 @@ class ItemTracker:
 		if self.filters.cost_center:
 			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
 
+		self.date_stages = []
+		if self.filters.date_based_on == "activity" and not self.is_pending_stage_selected():
+			self.date_stages = self.stages
+		elif self.filters.date_based_on in self.stage_keys[1:]:
+			self.date_stages = [self.stages[self.stage_keys.index(self.filters.date_based_on)]]
+
 	def get_stages(self):
 		raise NotImplementedError
 
@@ -60,6 +82,9 @@ class ItemTracker:
 
 	def get_lines(self):
 		self.lines = {}
+		# A picked document finds its own chains faster; their dates are checked on the rows
+		find_by_dates = self.date_stages and not self.is_document_selected()
+		self.filters.root_lines = self.get_root_line_names() if find_by_dates else None
 
 		previous_stage = None
 		for i, stage in enumerate(self.stages):
@@ -67,9 +92,8 @@ class ItemTracker:
 			if not i or stage.can_start:
 				lines += self.get_root_lines(stage)
 
-			parent_lines = self.lines.get(previous_stage.key) if previous_stage else None
-			if parent_lines:
-				lines += self.get_child_lines(stage, parent_lines)
+			if previous_stage:
+				lines += self.get_child_lines(stage, self.lines[previous_stage.key])
 
 			for d in lines:
 				d.stage = stage.key
@@ -89,6 +113,10 @@ class ItemTracker:
 			conditions += stage.pending_conditions
 
 		conditions += self.get_filter_conditions(stage)
+		if self.filters.root_lines is not None:
+			if not self.filters.root_lines:
+				return []
+			conditions.append(f"{get_line_field(stage)} in %(root_lines)s")
 
 		lines = self.query_lines(stage, conditions, self.filters)
 		for d in lines:
@@ -104,6 +132,9 @@ class ItemTracker:
 		return self.filters.stage == "Pending" or self.filters.stage in pending_stages
 
 	def get_child_lines(self, stage, parent_lines):
+		if not parent_lines:
+			return []
+
 		conditions = list(stage.get("conditions") or [])
 		conditions.append(f"{stage.link_field} in %(parent_lines)s")
 		if stage.get("link_document_field"):
@@ -114,9 +145,74 @@ class ItemTracker:
 			"parent_documents": list({d.document for d in parent_lines}),
 		})
 
+	def get_root_line_names(self):
+		"""The first lines of the chains with a line at a date stage within the dates, found from those lines up"""
+		sources = [source for stage in self.date_stages for source in self.get_date_stage_sources(stage)]
+		lines = []
+		for source in sources:
+			conditions = list(source.get("conditions") or [])
+			conditions.append(f"{source.fields['date']} between %(from_date)s and %(to_date)s")
+			if self.filters.company:
+				conditions.append(f"{source.fields['company']} = %(company)s")
+			if self.filters.item_code:
+				conditions.append(f"{source.fields['item_code']} = %(item_code)s")
+			lines += self.query_parent_links(source, conditions, {
+				"from_date": self.filters.from_date or "1900-01-01",
+				"to_date": self.filters.to_date or "2999-12-31",
+				"company": self.filters.company,
+				"item_code": self.filters.item_code,
+			})
+
+		root_lines = set()
+		while lines:
+			parent_lines = {}
+			for d in lines:
+				if d.parent_stage:
+					parent_lines.setdefault(d.parent_stage, set()).add(d.parent_line)
+				else:
+					root_lines.add(d.line)
+
+			lines = []
+			for key, names in parent_lines.items():
+				stage = self.stages[self.stage_keys.index(key)]
+				lines += self.query_parent_links(stage, [f"{get_line_field(stage)} in %(names)s"], {"names": list(names)})
+
+		return list(root_lines)
+
+	def is_document_selected(self):
+		return any(self.filters.get(stage.document_filter) for stage in self.stages if stage.get("document_filter"))
+
+	def get_date_stage_sources(self, stage):
+		"""The stage-like dicts whose lines are the stage's lines, for a subclass that finds them in more places"""
+		return [stage]
+
+	def query_parent_links(self, stage, conditions, values):
+		parent_links = stage.get("parent_links")
+		if parent_links is None:
+			parent_links = [(self.get_previous_stage_key(stage.key), stage.link_field)] if stage.link_field else []
+
+		select = [f"{get_line_field(stage)} as line"]
+		select += [f"{field} as link_{i}" for i, (key, field) in enumerate(parent_links)]
+		if stage.item_doctype:
+			from_clause = f"`tab{stage.item_doctype}` i inner join `tab{stage.doctype}` p on p.name = i.parent"
+		else:
+			from_clause = f"`tab{stage.doctype}` p"
+
+		lines = frappe.db.sql(f"""
+			select {", ".join(select)}
+			from {from_clause}
+			where {" and ".join(["p.docstatus = 1", *conditions])}
+		""", values, as_dict=1)
+
+		for d in lines:
+			d.parent_stage, d.parent_line = next(((key, d.get(f"link_{i}")) for i, (key, field) in enumerate(parent_links)
+				if d.get(f"link_{i}")), (None, None))
+
+		return lines
+
 	def query_lines(self, stage, conditions, values):
 		fields = {
-			"line": "i.name" if stage.item_doctype else "p.name",
+			"line": get_line_field(stage),
 			"parent_line": stage.link_field or "NULL",
 			"document": "p.name",
 			"creation": "p.creation",
@@ -148,10 +244,12 @@ class ItemTracker:
 		if self.filters.company:
 			conditions.append(f"{fields['company']} = %(company)s")
 
-		if self.filters.from_date:
-			conditions.append(f"{fields['date']} >= %(from_date)s")
-		if self.filters.to_date:
-			conditions.append(f"{fields['date']} <= %(to_date)s")
+		# Found by the date stage's dates instead; whatever is still pending, however old
+		if not self.date_stages:
+			if self.filters.from_date and not self.is_pending_stage_selected():
+				conditions.append(f"{fields['date']} >= %(from_date)s")
+			if self.filters.to_date:
+				conditions.append(f"{fields['date']} <= %(to_date)s")
 
 		if self.filters.item_code:
 			if frappe.db.get_value("Item", self.filters.item_code, "has_variants"):
@@ -194,7 +292,8 @@ class ItemTracker:
 				d.children = []
 				lines_by_name[stage.key, d.line] = d
 
-				parent_stage = self.get_previous_stage_key(stage.key)
+				# A line may skip a stage: an invoice against the order, without a receipt
+				parent_stage = d.get("parent_stage") or self.get_previous_stage_key(stage.key)
 				parent = lines_by_name.get((parent_stage, d.parent_line)) if not d.is_root else None
 				if parent:
 					parent.children.append(d)
@@ -237,13 +336,15 @@ class ItemTracker:
 			for share in shares:
 				share.lines = [share.path[key] for key in self.stage_keys if key in share.path]
 				share.end_stage = share.lines[-1].stage
-				share.stage_label = self.get_stage_label(root, share.end_stage)
+				share.stopped = share.end_stage != last_stage and cint(share.lines[-1].stopped)
+				share.stage_label = self.get_stage_label(share)
 				share.pending_qty = 0
-				if share.stage_label != "Stopped":
+				if not share.stopped:
 					share.pending_qty = max(share.stage_qty.get(root.stage, 0) - share.stage_qty.get(last_stage, 0), 0)
 
 			# Filtered here, not in the query: a share's last document may differ from its first
-			shares = [share for share in shares if self.is_stage_selected(share) and self.is_share_selected(share)]
+			shares = [share for share in shares
+				if self.is_stage_selected(share) and self.is_share_selected(share) and self.is_in_date_range(share)]
 			if not shares:
 				continue
 
@@ -263,14 +364,17 @@ class ItemTracker:
 
 	def set_document_quantities(self, row, root, share, counted_lines):
 		"""A flat row shows its documents' own quantities, each on the first row that reaches it so totals count it
-		once. The first stage's is Order Qty."""
-		for key in self.stage_keys[1:]:
+		once. Later rows get it as {stage}_qty_repeated, which the report script shows greyed."""
+		for key in self.stage_keys:
 			row[f"{key}_qty"] = None
 
 		for line in share.lines:
-			if line.stage != self.stage_keys[0] and id(line) not in counted_lines:
+			qty = self.convert_qty(line.qty, root)
+			if id(line) in counted_lines:
+				row[f"{line.stage}_qty_repeated"] = qty
+			else:
 				counted_lines.add(id(line))
-				row[f"{line.stage}_qty"] = self.convert_qty(line.qty, root)
+				row[f"{line.stage}_qty"] = qty
 
 	def is_share_selected(self, share):
 		*ancestors, line = share.lines
@@ -283,12 +387,21 @@ class ItemTracker:
 			return False
 		return True
 
-	def get_stage_label(self, root, end_stage):
-		stage = self.stages[self.stage_keys.index(end_stage)]
-		if end_stage == self.stage_keys[-1]:
+	def is_in_date_range(self, share):
+		if not self.date_stages:
+			return True
+
+		from_date = getdate(self.filters.from_date or "1900-01-01")
+		to_date = getdate(self.filters.to_date or "2999-12-31")
+		lines = [share.path[stage.key] for stage in self.date_stages if stage.key in share.path]
+		return any(from_date <= getdate(d.date) <= to_date for d in lines)
+
+	def get_stage_label(self, share):
+		stage = self.stages[self.stage_keys.index(share.end_stage)]
+		if share.end_stage == self.stage_keys[-1]:
 			return stage.labels["completed"]
-		if end_stage == root.stage and root.stopped:
-			return "Stopped"
+		if share.stopped:
+			return stage.labels.get("stopped") or "Stopped"
 		return stage.labels["pending"]
 
 	def is_stage_selected(self, share):
@@ -296,22 +409,30 @@ class ItemTracker:
 			return True
 		if self.filters.stage == "Pending":
 			return share.pending_qty > 0
+		# Every part that stopped at a stopped or closed document, whatever its stage's label
+		if self.filters.stage == "Closed":
+			return bool(share.stopped)
 		return share.stage_label == self.filters.stage
 
-	def add_tree_rows(self, root, shares, line, indent, ancestors=()):
+	def add_tree_rows(self, root, shares, line, indent, ancestors=(), has_parent_row=False):
 		line_shares = [share for share in shares if share.path.get(line.stage) is line]
 
-		row = self.get_row(root, line, ancestors, line_shares, line)
-		row.indent = indent
-		row.reference_type = self.stages[self.stage_keys.index(line.stage)].doctype
-		row.reference = line.document
-		if line is not root:
-			row._excludeFromTotal = 1
-		self.data.append(row)
+		# A line without a document of its own (a receipt made by its invoice) shows on its children's rows
+		child_indent = indent
+		if line.document:
+			row = self.get_row(root, line, ancestors, line_shares, line)
+			row.indent = indent
+			row.reference_type = self.stages[self.stage_keys.index(line.stage)].doctype
+			row.reference = line.document
+			if has_parent_row:
+				row._excludeFromTotal = 1
+			self.data.append(row)
+			child_indent += 1
 
 		for child in line.children:
 			if any(share.path.get(child.stage) is child for share in line_shares):
-				self.add_tree_rows(root, shares, child, indent + 1, (*ancestors, line))
+				self.add_tree_rows(root, shares, child, child_indent, (*ancestors, line),
+					has_parent_row or bool(line.document))
 
 	def get_row(self, root, line, ancestors, shares, own_line):
 		"""A row for a line: the documents above it, the line's own values else the nearest ones above, and a summary of
@@ -324,17 +445,19 @@ class ItemTracker:
 			"item_group": root.item_group,
 			"brand": root.brand,
 			"uom": self.get_uom(root),
-			"order_qty": self.convert_qty(root.qty, root),
+			"first_qty": self.convert_qty(root.qty, root),
 			"disable_item_formatter": cint(self.show_item_name),
 		})
 
 		for fieldname in self.line_fields:
 			self.set_value(row, fieldname, self.get_line_value(root, own_line, fieldname))
 
+		# Days count from the last document before: the receipt an invoice made is the invoice itself
 		previous = None
 		for d in (*ancestors, line):
 			self.set_document_values(row, d, previous)
-			previous = d
+			if d.document:
+				previous = d
 		self.set_later_stage_values(row, line, shares)
 
 		for fieldname, value in self.get_reference_values(line, ancestors).items():
@@ -354,7 +477,7 @@ class ItemTracker:
 		pending_qty = sum(share.pending_qty for share in shares)
 		row.pending_qty = self.convert_qty(pending_qty, root)
 		row.stage = self.get_least_advanced_stage(shares)
-		self.set_delay_days(row, root, pending_qty)
+		self.set_delay_days(row, root, shares)
 
 		return row
 
@@ -386,7 +509,7 @@ class ItemTracker:
 		for key in self.stage_keys[self.stage_keys.index(line.stage) + 1:]:
 			lines = list({id(share.path[key]): share.path[key] for share in shares if key in share.path}.values())
 			if not lines:
-				break
+				continue
 
 			if len(lines) == 1:
 				row[f"{key}_document"] = lines[0].document
@@ -394,7 +517,8 @@ class ItemTracker:
 			date = max(getdate(d.date) for d in lines)
 			row[f"{key}_date"] = date
 			row[f"{key}_days"] = date_diff(date, previous_date)
-			previous_date = date
+			if any(d.document for d in lines):
+				previous_date = date
 
 	def get_least_advanced_stage(self, shares):
 		labels = [self.get_label_order(share) for share in shares]
@@ -402,13 +526,27 @@ class ItemTracker:
 
 	def get_label_order(self, share):
 		order = self.stage_keys.index(share.end_stage)
-		if share.stage_label == "Stopped":
+		if share.stopped:
 			order = len(self.stage_keys)
 		return order, share.stage_label
 
-	def set_delay_days(self, row, root, pending_qty):
-		if pending_qty > 0:
-			row.delay_days = max((getdate() - getdate(root.schedule_date or root.date)).days, 0)
+	def set_delay_days(self, row, root, shares):
+		"""Days after the chain's Required By the item arrived, or today while it hasn't; none for a stopped part"""
+		required_by = getdate(root.schedule_date or root.date)
+		delays = []
+		for share in shares:
+			arrival_date = self.get_arrival_date(share)
+			if arrival_date or not share.stopped:
+				delays.append(max(date_diff(arrival_date or getdate(), required_by), 0))
+
+		row.delay_days = max(delays) if delays else None
+
+	def get_arrival_date(self, share):
+		# A skipped arrival stage counts as passed (an invoice for goods billed before they were received)
+		arrival_stage = self.arrival_stage or self.stage_keys[-1]
+		for key in self.stage_keys[self.stage_keys.index(arrival_stage):]:
+			if key in share.path:
+				return getdate(share.path[key].date)
 
 	def get_uom(self, root):
 		if self.filters.qty_field == "Contents Qty":
@@ -430,10 +568,10 @@ class ItemTracker:
 		columns = []
 		if self.filters.tree_view:
 			columns.append({"label": _("Reference"), "fieldname": "reference", "fieldtype": "Dynamic Link",
-				"options": "reference_type", "width": 150, "sticky": 1})
+				"options": "reference_type", "width": self.reference_width, "sticky": 1})
 
 		columns += [
-			{"label": _("Date") if self.filters.tree_view else _("Order Date"), "fieldname": "date", "fieldtype": "Date",
+			{"label": _("Date") if self.filters.tree_view else _(self.first_date_label), "fieldname": "date", "fieldtype": "Date",
 				"width": 80},
 			{"label": _("Item Code"), "fieldname": "item_code", "fieldtype": "Link", "options": "Item",
 				"width": 100 if self.show_item_name else 150},
@@ -442,14 +580,13 @@ class ItemTracker:
 			columns.append({"label": _("Item Name"), "fieldname": "item_name", "fieldtype": "Data", "width": 150})
 
 		columns += self.get_warehouse_columns()
-		columns += [
-			{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 50},
+		columns.append({"label": _("UOM"), "fieldname": "uom", "fieldtype": "Link", "options": "UOM", "width": 50})
+		if self.show_order_qty:
 			# Repeated on a flat view's split rows, shown once per chain in Tree View
-			{"label": _("Order Qty"), "fieldname": "order_qty", "fieldtype": "Float", "width": 80,
-				"disable_total": cint(not self.filters.tree_view)},
-		]
+			columns.append({"label": _("Order Qty"), "fieldname": "first_qty", "fieldtype": "Float", "width": 80,
+				"disable_total": cint(not self.filters.tree_view)})
 
-		for stage in self.stages[1:]:
+		for stage in self.stages[1:] if self.show_order_qty else self.stages:
 			columns.append({"label": _(stage.labels["qty"]), "fieldname": f"{stage.key}_qty", "fieldtype": "Float",
 				"width": 80})
 
@@ -458,18 +595,18 @@ class ItemTracker:
 			{"label": _("Stage"), "fieldname": "stage", "fieldtype": "Data", "width": 90},
 		]
 
-		for stage in self.stages:
+		for i, stage in enumerate(self.stages):
 			columns += [
 				{"label": _(stage.labels["document"]), "fieldname": f"{stage.key}_document", "fieldtype": "Link",
 					"options": stage.doctype, "width": 115},
 				{"label": _(stage.labels["date"]), "fieldname": f"{stage.key}_date", "fieldtype": "Date", "width": 90},
 			]
+			if i:
+				columns.append({"label": _(stage.labels["days"]), "fieldname": f"{stage.key}_days", "fieldtype": "Int",
+					"width": 55, "disable_total": 1})
 
 		columns.append({"label": _("Required By"), "fieldname": "schedule_date", "fieldtype": "Date", "width": 90})
-		for stage in self.stages[1:]:
-			columns.append({"label": _(stage.labels["days"]), "fieldname": f"{stage.key}_days", "fieldtype": "Int",
-				"width": 80, "disable_total": 1})
-		columns.append({"label": _("Delay Days"), "fieldname": "delay_days", "fieldtype": "Int", "width": 80,
+		columns.append({"label": _("Delay Days"), "fieldname": "delay_days", "fieldtype": "Int", "width": 60,
 			"disable_total": 1})
 
 		columns += [c for c in self.get_reference_columns() if c["fieldname"] in self.shown_fields]
@@ -483,7 +620,38 @@ class ItemTracker:
 
 	def get_warehouse_columns(self):
 		return [{"label": _("Warehouse"), "fieldname": "warehouse", "fieldtype": "Link", "options": "Warehouse",
-			"width": 150}]
+			"width": 120}]
 
 	def get_reference_columns(self):
 		return []
+
+
+def get_request_fields():
+	return {
+		"date": "p.transaction_date",
+		"qty": "i.stock_qty",
+		"item_code": "i.item_code",
+		"item_name": "i.item_name",
+		"warehouse": "i.warehouse",
+		"company": "p.company",
+		"uom": "i.uom",
+		"stock_uom": "i.stock_uom",
+		"conversion_factor": "i.conversion_factor",
+		"alt_uom": "i.alt_uom",
+		"alt_uom_size": "i.alt_uom_size",
+		"schedule_date": "i.schedule_date",
+		"sales_order": "i.sales_order",
+		**get_dimension_fields("Material Request", "Material Request Item"),
+		"stopped": "p.status = 'Stopped'",
+	}
+
+
+def get_dimension_fields(doctype, item_doctype):
+	return {
+		fieldname: get_item_or_document_field(fieldname, doctype, item_doctype)
+		for fieldname in ("project", "branch", "cost_center")
+	}
+
+
+def get_line_field(stage):
+	return "i.name" if stage.item_doctype else "p.name"

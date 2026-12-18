@@ -143,6 +143,8 @@ frappe.query_reports["Sales Items To Be Delivered"] = {
 		if (column.fieldname == "completed_qty") {
 			if (flt(value)) {
 				style['color'] = 'blue';
+			} else {
+				value = null;
 			}
 		}
 

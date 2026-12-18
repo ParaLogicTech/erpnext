@@ -1,12 +1,8 @@
 import frappe
 from frappe import _
 
-from erpnext.stock.report.item_tracker import ItemTracker
-from erpnext.stock.report.material_issue_tracker.material_issue_tracker import (
-	get_dimension_fields,
-	get_request_fields,
-	get_stock_entry_fields,
-)
+from erpnext.stock.report.item_tracker import ItemTracker, get_dimension_fields, get_request_fields
+from erpnext.stock.report.material_issue_tracker.material_issue_tracker import get_stock_entry_fields
 
 SEND_TARGET_WAREHOUSE = "if(p.purpose = 'Send to Warehouse', p.to_warehouse, i.t_warehouse)"
 
@@ -137,12 +133,20 @@ class MaterialTransferTracker(ItemTracker):
 
 		return lines
 
+	def get_date_stage_sources(self, stage):
+		# A Material Transfer entry's lines are received too
+		if stage.key == "receive":
+			send = self.stages[self.stage_keys.index("send")]
+			return [stage, frappe._dict(send, conditions=["p.purpose = 'Material Transfer'"])]
+
+		return super().get_date_stage_sources(stage)
+
 	def get_warehouse_columns(self):
 		return [
 			{"label": _("From Warehouse"), "fieldname": "from_warehouse", "fieldtype": "Link", "options": "Warehouse",
-				"width": 150},
+				"width": 120},
 			{"label": _("To Warehouse"), "fieldname": "warehouse", "fieldtype": "Link", "options": "Warehouse",
-				"width": 150},
+				"width": 120},
 		]
 
 	def get_reference_columns(self):

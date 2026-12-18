@@ -99,6 +99,8 @@ frappe.query_reports["Transit Items To Be Received"] = {
 		if (column.fieldname == "transferred_qty") {
 			if (flt(value)) {
 				style["color"] = "blue";
+			} else {
+				value = null;
 			}
 		}
 

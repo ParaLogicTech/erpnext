@@ -12,10 +12,22 @@ frappe.query_reports["Material Issue Tracker"] = {
 			bold: 1,
 		},
 		{
+			fieldname: "date_based_on",
+			label: __("Date Based On"),
+			fieldtype: "Select",
+			options: [
+				{value: "activity", label: __("Activity Date")},
+				{value: "start", label: __("Start Date")},
+				{value: "issue", label: __("Issued Date")},
+			],
+			default: "activity",
+			reqd: 1,
+		},
+		{
 			fieldname: "from_date",
 			label: __("From Date"),
 			fieldtype: "Date",
-			default: frappe.datetime.add_months(frappe.datetime.get_today(), -1),
+			default: frappe.datetime.get_today(),
 			reqd: 1,
 		},
 		{
@@ -42,8 +54,9 @@ frappe.query_reports["Material Issue Tracker"] = {
 				{value: "Pending", label: __("Pending")},
 				{value: "To Issue", label: __("To Issue")},
 				{value: "Issued", label: __("Issued")},
-				{value: "Stopped", label: __("Stopped")},
+				{value: "Closed", label: __("Closed")},
 			],
+			default: "Pending",
 		},
 		{
 			fieldname: "material_request",
@@ -134,7 +147,7 @@ frappe.query_reports["Material Issue Tracker"] = {
 
 		if (column.fieldname == "stage") {
 			let colors = {
-				"To Issue": "var(--red-600)",
+				"To Issue": "var(--red-700)",
 				"Issued": "var(--green-800)",
 			};
 			if (colors[value]) {

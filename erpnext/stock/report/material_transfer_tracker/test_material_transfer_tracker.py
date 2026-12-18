@@ -110,7 +110,7 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 		# Each document's own quantity on the first row that reaches it
 		data = run_report(execute)
 		self.assertEqual([
-			(d.request_document, d.send_document, d.receive_document, d.order_qty, d.send_qty, d.receive_qty,
+			(d.request_document, d.send_document, d.receive_document, d.first_qty, d.send_qty, d.receive_qty,
 				d.pending_qty, d.stage)
 			for d in data
 		], [
@@ -127,7 +127,7 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 		])
 		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
 		self.assertNotIn("request_qty", [c["fieldname"] for c in columns])
-		self.assertEqual(next(c for c in columns if c["fieldname"] == "order_qty")["disable_total"], 1)
+		self.assertEqual(next(c for c in columns if c["fieldname"] == "first_qty")["disable_total"], 1)
 
 		self.assertEqual(
 			(data[0].date, data[0].request_date, data[0].send_date, data[0].receive_date),
@@ -151,9 +151,11 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 		received = self.make_stock_entry("Receive at Warehouse", "2026-11-05", 4, request, sent)
 
 		self.assertEqual([
-			(d.send_document, d.receive_document, d.order_qty, d.send_qty, d.receive_qty, d.pending_qty, d.stage)
+			(d.send_document, d.receive_document, d.first_qty, d.send_qty, d.receive_qty, d.pending_qty, d.stage)
 			for d in run_report(execute)
 		], [(sent, received, 5, 5, 4, 0, "Received"), (sent, None, 5, None, None, 1, "In Transit")])
+		# Shown greyed on the later row, out of the total
+		self.assertEqual([d.get("send_qty_repeated") for d in run_report(execute)], [None, 5])
 
 		# Only what's in transit: the send's quantity moves to its row
 		self.assertEqual([(d.send_document, d.receive_document, d.send_qty, d.receive_qty, d.pending_qty)
@@ -192,7 +194,7 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 		self.assertEqual((data[2].request_date, data[2].send_date, data[2].send_days, data[2].receive_days),
 			(getdate("2026-11-02"), getdate("2026-11-03"), 1, 2))
 		self.assertEqual({d.schedule_date for d in data[:5]}, {getdate("2026-11-05")})
-		self.assertEqual([d.order_qty for d in data[:5]], [10, 10, 10, 10, 10])
+		self.assertEqual([d.first_qty for d in data[:5]], [10, 10, 10, 10, 10])
 
 		# Each row's own warehouses, and the item's group on every row
 		item_group = frappe.db.get_value("Item", ITEM, "item_group")
@@ -216,7 +218,7 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 
 		# Order Qty is totalled in Tree View, where it shows once per chain
 		columns = execute({"company": "_Test Company", "item_code": ITEM, "tree_view": 1})[0]
-		self.assertEqual(next(c for c in columns if c["fieldname"] == "order_qty")["disable_total"], 0)
+		self.assertEqual(next(c for c in columns if c["fieldname"] == "first_qty")["disable_total"], 0)
 
 		flat_data = run_report(execute)
 		for fieldname in ("send_qty", "receive_qty", "pending_qty"):
@@ -233,12 +235,27 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 			("Pending", [(r.partly, r.second_sent), (r.partly, None), (r.stopped_in_transit, r.sent_before_stopping)]),
 			("To Send", [(r.partly, None)]),
 			("In Transit", [(r.partly, r.second_sent), (r.stopped_in_transit, r.sent_before_stopping)]),
-			("Stopped", [(r.stopped, None), (r.stopped_in_transit, None)]),
+			("Closed", [(r.stopped, None), (r.stopped_in_transit, None)]),
 		]:
 			rows = run_report(execute, stage=stage)
 			self.assertEqual([(d.request_document, d.send_document) for d in rows], expected, stage)
 
 		self.assertEqual(len(run_report(execute, stage="Received")), 5)
+
+	def test_dates(self):
+		r = self.make_transfers()
+
+		# Received within the dates, by a receive entry or a one-step transfer
+		for date, expected in [
+			("2026-11-03", [(r.one_step, r.transferred)]),
+			("2026-11-05", [(r.partly, r.first_received), (None, r.unrequested_received)]),
+		]:
+			rows = run_report(execute, date_based_on="receive", from_date=date, to_date=date)
+			self.assertEqual([(d.request_document, d.receive_document) for d in rows], expected, date)
+
+		rows = run_report(execute, date_based_on="send", from_date="2026-11-04", to_date="2026-11-04")
+		self.assertEqual([(d.send_document, d.receive_document) for d in rows],
+			[(r.second_sent, None), (r.unrequested, r.unrequested_received)])
 
 	def test_qty_types(self):
 		request = self.make_request("Material Transfer", 10, from_warehouse=SOURCE, **{
@@ -252,7 +269,7 @@ class TestMaterialTransferTracker(ItemTrackerTestCase):
 			("Contents Qty", [("Kg", 30, 12, 12), ("Kg", 30, None, 18)]),
 		]:
 			rows = run_report(execute, qty_field=qty_field)
-			self.assertEqual([(d.uom, d.order_qty, d.send_qty, d.pending_qty) for d in rows], expected, qty_field)
+			self.assertEqual([(d.uom, d.first_qty, d.send_qty, d.pending_qty) for d in rows], expected, qty_field)
 
 	def test_filters(self):
 		requested = self.make_request("Material Transfer", 1, from_warehouse=SOURCE, project="_Test Project",
