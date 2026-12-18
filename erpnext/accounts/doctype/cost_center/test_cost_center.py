@@ -23,11 +23,19 @@ class TestCostCenter(FrappeTestCase):
 		self.assertEqual(cost_center.company, "_Test Company 1")
 
 	def test_company_change(self):
+		from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+
 		def move_to_other_company(cost_center):
 			doc = frappe.get_doc("Cost Center", cost_center)
 			doc.company = "_Test Company 1"
 			doc.parent_cost_center = get_root_cost_center("_Test Company 1")
 			doc.save()
+
+		create_cost_center(cost_center_name="_Test Company Change With GL")
+		make_journal_entry("_Test Account Cost for Goods Sold - _TC", "_Test Bank - _TC", 100,
+			cost_center="_Test Company Change With GL - _TC", submit=True)
+		self.assertRaisesRegex(frappe.ValidationError, "GL entries exist",
+			move_to_other_company, "_Test Company Change With GL - _TC")
 
 		create_cost_center(cost_center_name="_Test Company Change Group", is_group=1)
 		create_cost_center(cost_center_name="_Test Company Change Child", parent_cost_center="_Test Company Change Group - _TC")

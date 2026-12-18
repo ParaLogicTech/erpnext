@@ -31,6 +31,11 @@ class CostCenter(NestedSet):
 		if self.is_new() or not self.has_value_changed("company"):
 			return
 
+		if self.check_gle_exists():
+			frappe.throw(_("Company of Cost Center {0} cannot be changed as GL entries exist for it").format(
+				frappe.bold(self.name),
+			))
+
 		if frappe.db.exists("Cost Center", {"parent_cost_center": self.name, "company": ["!=", self.company]}):
 			frappe.throw(_("Company of Cost Center {0} cannot be changed as it has child cost centers of another company").format(
 				frappe.bold(self.name),

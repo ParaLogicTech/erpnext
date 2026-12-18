@@ -92,8 +92,10 @@ class TestWarehouse(FrappeTestCase):
 	def test_warehouse_merging(self):
 		set_perpetual_inventory(1)
 
-		create_warehouse("Test Warehouse for Merging 1")
 		create_warehouse("Test Warehouse for Merging 2")
+		create_warehouse("Test Warehouse for Merging 1", {
+			"account": get_warehouse_account("Test Warehouse for Merging 2", "_Test Company"),
+		})
 
 		make_stock_entry(item_code="_Test Item", target="Test Warehouse for Merging 1 - _TC",
 			qty=1, rate=100)
@@ -206,6 +208,88 @@ class TestWarehouse(FrappeTestCase):
 		empty_group = make_branch_warehouse("_Test Company Change Empty Group", is_group=1)
 		move_to_other_company(empty_group)
 		self.assertEqual(frappe.db.get_value("Warehouse", empty_group, "company"), "_Test Company 1")
+
+	def test_account_change(self):
+		new_account = get_warehouse_account("_Test Account Change Stock", "_Test Company")
+
+		def change_account(warehouse):
+			doc = frappe.get_doc("Warehouse", warehouse)
+			doc.account = new_account
+			doc.save()
+
+		with_stock = create_warehouse("_Test Account Change With Stock")
+		make_stock_entry(item_code="_Test Item", target=with_stock, qty=1, basic_rate=100)
+		self.assertRaisesRegex(frappe.ValidationError, "stock ledger entries exist", change_account, with_stock)
+
+		group = make_branch_warehouse("_Test Account Change Group", is_group=1)
+		child = make_branch_warehouse("_Test Account Change Child", parent=group)
+		make_stock_entry(item_code="_Test Item", target=child, qty=1, basic_rate=100)
+		self.assertRaisesRegex(frappe.ValidationError, "stock ledger entries exist", change_account, group)
+
+		without_stock = create_warehouse("_Test Account Change Without Stock")
+		change_account(without_stock)
+		self.assertEqual(frappe.db.get_value("Warehouse", without_stock, "account"), new_account)
+
+	def test_account_validation(self):
+		warehouse = frappe.get_doc({
+			"doctype": "Warehouse",
+			"warehouse_name": "_Test Account Validation",
+			"company": "_Test Company",
+			"parent_warehouse": "_Test Warehouse Group - _TC",
+			"account": get_warehouse_account("_Test Other Company Stock", "_Test Company 1"),
+		})
+		self.assertRaisesRegex(frappe.ValidationError, "^Account .* belongs to another company", warehouse.insert)
+
+		warehouse.account = "_Test Account Cost for Goods Sold - _TC"
+		self.assertRaisesRegex(frappe.ValidationError, "must be of type Stock", warehouse.insert)
+
+		warehouse.account = get_group_stock_account("_Test Company")
+		self.assertRaisesRegex(frappe.ValidationError, "is a group account", warehouse.insert)
+
+		warehouse.account = get_warehouse_account("_Test Own Company Stock", "_Test Company")
+		warehouse.insert()
+		self.assertEqual(frappe.db.get_value("Account", warehouse.account, "company"), "_Test Company")
+
+	def test_merging_across_stock_accounts(self):
+		with_stock = create_warehouse("_Test Merge Across Accounts With Stock")
+		without_stock = create_warehouse("_Test Merge Across Accounts Without Stock")
+		target = create_warehouse("_Test Merge Across Accounts Target")
+		make_stock_entry(item_code="_Test Item", target=with_stock, qty=1, basic_rate=100)
+
+		self.assertRaisesRegex(frappe.ValidationError, "post to different stock accounts",
+			rename_doc, "Warehouse", with_stock, target, merge=True)
+
+		rename_doc("Warehouse", without_stock, target, merge=True)
+		self.assertFalse(frappe.db.exists("Warehouse", without_stock))
+
+	def test_move_changing_the_account(self):
+		account = get_warehouse_account("_Test Move Stock", "_Test Company")
+		other_account = get_warehouse_account("_Test Move Other Stock", "_Test Company")
+
+		def make_group(warehouse_name, account):
+			group = make_branch_warehouse(warehouse_name, is_group=1)
+			frappe.db.set_value("Warehouse", group, "account", account)
+			return group
+
+		group = make_group("_Test Move Group", account)
+		same_account_group = make_group("_Test Move Same Account Group", account)
+		other_account_group = make_group("_Test Move Other Account Group", other_account)
+
+		def move(warehouse, parent):
+			doc = frappe.get_doc("Warehouse", warehouse)
+			doc.parent_warehouse = parent
+			doc.save()
+
+		with_stock = make_branch_warehouse("_Test Move With Stock", parent=group)
+		make_stock_entry(item_code="_Test Item", target=with_stock, qty=1, basic_rate=100)
+		self.assertRaisesRegex(frappe.ValidationError, "stock account would change", move, with_stock, other_account_group)
+
+		move(with_stock, same_account_group)
+		self.assertEqual(frappe.db.get_value("Warehouse", with_stock, "parent_warehouse"), same_account_group)
+
+		without_stock = make_branch_warehouse("_Test Move Without Stock", parent=group)
+		move(without_stock, other_account_group)
+		self.assertEqual(frappe.db.get_value("Warehouse", without_stock, "parent_warehouse"), other_account_group)
 
 
 def make_branches():
