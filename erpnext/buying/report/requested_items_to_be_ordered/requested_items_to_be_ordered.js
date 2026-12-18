@@ -49,6 +49,17 @@ frappe.query_reports["Requested Items To Be Ordered"] = {
 			options: "Branch",
 		},
 		{
+			fieldname: "cost_center",
+			label: __("Cost Center"),
+			fieldtype: "Link",
+			options: "Cost Center",
+			get_query: function() {
+				return {
+					filters: {"company": frappe.query_report.get_filter_value("company")},
+				};
+			},
+		},
+		{
 			fieldname: "item_code",
 			label: __("Item"),
 			fieldtype: "Link",

@@ -165,3 +165,18 @@ def get_invoiced_item_gross_margin(
 		result = sum([d.gross_profit for d in result])
 
 	return result
+
+
+def get_item_or_document_field(fieldname, doctype, item_doctype=None, item_alias="i", document_alias="p"):
+	"""SQL for a value an item row can set for itself, falling back to its document's (branch, cost center, project).
+	None when neither has the field, which may be a custom field."""
+	item_has_field = item_doctype and frappe.get_meta(item_doctype).has_field(fieldname)
+	document_has_field = frappe.get_meta(doctype).has_field(fieldname)
+
+	if item_has_field and document_has_field:
+		return "if(ifnull({0}.{2}, '') = '', {1}.{2}, {0}.{2})".format(item_alias, document_alias, fieldname)
+	if item_has_field:
+		return f"{item_alias}.{fieldname}"
+	if document_has_field:
+		return f"{document_alias}.{fieldname}"
+	return None
