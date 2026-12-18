@@ -61,6 +61,7 @@ class ProductionTracker(ItemTracker):
 				},
 				"conditions": ["p.material_request_type = 'Manufacture'"],
 				"document_filter": "material_request",
+				"optional": True,
 				"pending_conditions": ["""(i.ordered_qty < i.stock_qty or exists(select wo.name
 					from `tabWork Order` wo
 					where wo.material_request_item = i.name and wo.docstatus = 1
@@ -282,7 +283,8 @@ class ProductionTracker(ItemTracker):
 			progress_date_columns = progress_date_columns[:2]
 
 		fieldnames = [c["fieldname"] for c in columns]
-		i = fieldnames.index("work_order_days") + 1
+		# After the Work Order's date, or its days from the request when requests show
+		i = fieldnames.index("work_order_days" if "work_order_days" in fieldnames else "work_order_date") + 1
 		columns[i:i] = progress_date_columns
 		i = fieldnames.index("work_order_qty") + 1
 		columns[i:i] = progress_qty_columns

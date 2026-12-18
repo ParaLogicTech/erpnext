@@ -31,6 +31,7 @@ class ItemTracker:
 	- document_filter: the filter that picks one of its documents, keeping only the chains starting at it
 	- parent_links: (stage key, field) pairs holding its parent line, first set first, when it may skip a stage; the
 	  previous stage's link_field by default
+	- optional (first stage): its columns show only when a row has one of its documents, for a stage few chains start at
 
 	The date_based_on filter picks what the date range applies to: the chain's first line (start), a stage's lines, or
 	any line (activity). For stages, the chains are found from their lines in the range up, and only their parts
@@ -590,7 +591,11 @@ class ItemTracker:
 			columns.append({"label": _("Order Qty"), "fieldname": "first_qty", "fieldtype": "Float", "width": 80,
 				"disable_total": cint(not self.filters.tree_view)})
 
-		for stage in self.stages[1:] if self.show_order_qty else self.stages:
+		unused_stages = {stage.key for stage in self.stages
+			if stage.get("optional") and not any(row.get(f"{stage.key}_document") for row in self.data)}
+		stages = [stage for stage in self.stages if stage.key not in unused_stages]
+
+		for stage in self.stages[1:] if self.show_order_qty else stages:
 			columns.append({"label": _(stage.labels["qty"]), "fieldname": f"{stage.key}_qty", "fieldtype": "Float",
 				"width": 80})
 
@@ -599,13 +604,14 @@ class ItemTracker:
 			{"label": _("Stage"), "fieldname": "stage", "fieldtype": "Data", "width": 90},
 		]
 
-		for i, stage in enumerate(self.stages):
+		for stage in stages:
 			columns += [
 				{"label": _(stage.labels["document"]), "fieldname": f"{stage.key}_document", "fieldtype": "Link",
 					"options": stage.doctype, "width": 115},
 				{"label": _(stage.labels["date"]), "fieldname": f"{stage.key}_date", "fieldtype": "Date", "width": 90},
 			]
-			if i:
+			# Days count from the stage before: none without the first
+			if stage is not stages[0]:
 				columns.append({"label": _(stage.labels["days"]), "fieldname": f"{stage.key}_days", "fieldtype": "Int",
 					"width": 55, "disable_total": 1})
 

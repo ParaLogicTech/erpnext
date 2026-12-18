@@ -98,6 +98,14 @@ class TestProductionTracker(ItemTrackerTestCase):
 			"Requested", "Planned", "Produced", "Process Loss", "Packed", "Rejected", "Reconciled", "Pending",
 		])
 
+		# Request columns only when a row has a request
+		columns = execute({"company": "_Test Company", "item_code": ITEM, "work_order": p.packing})[0]
+		self.assertEqual([c["label"] for c in columns if c["fieldname"].startswith(("request_", "work_order_"))],
+			["Planned", "Work Order", "Planned On"])
+		fieldnames = [c["fieldname"] for c in columns]
+		i = fieldnames.index("work_order_date") + 1
+		self.assertEqual(fieldnames[i:i + 4], ["production_date", "production_days", "packing_date", "packing_days"])
+
 		# Produced and packed on the last entry and slip, each counting from the date before
 		self.assertEqual([(d.production_date, d.production_days, d.packing_date, d.packing_days) for d in data[:3]], [
 			(getdate("2026-11-05"), 2, getdate("2026-11-06"), 1),
