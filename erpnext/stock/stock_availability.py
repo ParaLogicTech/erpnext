@@ -157,6 +157,16 @@ def get_sales_order_item_warehouses(sales_orders):
 
 def get_reservations_covered_by_production(item_codes=None, warehouses=None):
 	"""Open Sales Order rows' unpacked reservation that their own Work Orders will produce, by item and warehouse"""
+	covered_qty_map = {}
+	for d in get_sales_order_items_covered_by_production(item_codes=item_codes, warehouses=warehouses):
+		qty_by_order = covered_qty_map.setdefault((d.item_code, d.warehouse), {})
+		qty_by_order[d.sales_order] = qty_by_order.get(d.sales_order, 0) + flt(d.qty)
+
+	return covered_qty_map
+
+
+def get_sales_order_items_covered_by_production(item_codes=None, warehouses=None, sales_order_items=None):
+	"""Open Sales Order rows' unpacked reservation that their own Work Orders will produce, by Sales Order row"""
 	work_order_conditions = []
 	package_conditions = []
 	if item_codes:
@@ -165,13 +175,16 @@ def get_reservations_covered_by_production(item_codes=None, warehouses=None):
 	if warehouses:
 		work_order_conditions.append("and wo.fg_warehouse in %(warehouses)s")
 		package_conditions.append("and ps.warehouse in %(warehouses)s")
+	if sales_order_items:
+		work_order_conditions.append("and wo.sales_order_item in %(sales_order_items)s")
+		package_conditions.append("and psi.sales_order_item in %(sales_order_items)s")
 
-	covered_rows = frappe.db.sql("""
-		select i.item_code, i.warehouse, i.parent as sales_order,
-			sum(least(
+	return frappe.db.sql("""
+		select i.name as sales_order_item, i.item_code, i.warehouse, i.parent as sales_order,
+			least(
 				greatest((i.qty - i.delivered_qty) * i.conversion_factor - ifnull(packed.qty, 0), 0),
 				wo.planned_qty
-			)) as qty
+			) as qty
 		from `tabSales Order Item` i
 		inner join `tabSales Order` so on so.name = i.parent
 		inner join (
@@ -193,18 +206,11 @@ def get_reservations_covered_by_production(item_codes=None, warehouses=None):
 			and packed.warehouse = i.warehouse
 		where i.skip_delivery_note = 0 and i.qty >= i.delivered_qty
 			and so.docstatus = 1 and so.delivery_status = 'To Deliver' and so.skip_delivery_note = 0
-		group by i.item_code, i.warehouse, i.parent
 	""".format(
 		work_order_planned_qty=work_order_planned_qty,
 		work_order_conditions=" ".join(work_order_conditions),
 		package_conditions=" ".join(package_conditions),
-	), {"item_codes": item_codes, "warehouses": warehouses}, as_dict=True)
-
-	covered_qty_map = {}
-	for d in covered_rows:
-		covered_qty_map.setdefault((d.item_code, d.warehouse), {})[d.sales_order] = flt(d.qty)
-
-	return covered_qty_map
+	), {"item_codes": item_codes, "warehouses": warehouses, "sales_order_items": sales_order_items}, as_dict=True)
 
 
 def get_work_order_item_warehouses(work_orders):

@@ -7,6 +7,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.stock.report.purchase_items_to_be_received.purchase_items_to_be_received import execute as execute_purchase
 from erpnext.stock.report.sales_items_to_be_delivered.sales_items_to_be_delivered import execute
+from erpnext.stock.stock_availability import get_reservations_covered_by_production
 from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
@@ -74,7 +75,7 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.assertIn("sales_person", fieldnames)
 		self.assertIn("territory", fieldnames)
 		self.assertEqual([c["label"] for c in columns if c["fieldname"] == "completed_qty"], ["Delivered"])
-		for fieldname in ("project", "branch"):
+		for fieldname in ("project", "branch", "planned_qty"):
 			self.assertNotIn(fieldname, fieldnames)
 
 	def test_user_permissions(self):
@@ -146,6 +147,34 @@ class TestItemsToBeDelivered(FrappeTestCase):
 
 		self.assertIn("party_name", fieldnames)
 		self.assertNotIn("item_name", fieldnames)
+
+	def test_planned_by_work_orders(self):
+		order = self.make_order("Sales Order", "2026-11-02", [
+			{"item_code": STOCK_ITEM, "qty": 10, "delivered_qty": 2, "uom": "Box", "conversion_factor": 2, "stock_qty": 20},
+			{"item_code": STOCK_ITEM, "qty": 5},
+		], delivery_status="To Deliver")
+		planned_row = frappe.db.get_value("Sales Order Item", {"parent": order, "idx": 1})
+		insert("Work Order", **{
+			"company": "_Test Company", "docstatus": 1, "status": "In Process", "production_status": "To Produce",
+			"production_item": STOCK_ITEM, "fg_warehouse": WAREHOUSE, "qty": 15, "producible_qty": 15,
+			"sales_order": order, "sales_order_item": planned_row,
+		})
+		packing_slip = insert("Packing Slip", company="_Test Company", docstatus=1, status="In Stock", warehouse=WAREHOUSE)
+		insert("Packing Slip Item", **{
+			"parent": packing_slip, "parenttype": "Packing Slip", "parentfield": "items", "docstatus": 1,
+			"item_code": STOCK_ITEM, "stock_qty": 4, "sales_order": order, "sales_order_item": planned_row,
+		})
+
+		# 16 still to deliver in the stock UOM, 4 of them packed: its Work Order will produce the other 12
+		columns, data = run_report()
+		self.assertEqual([d.planned_qty for d in data], [12, 0])
+		self.assertIn("planned_qty", [c["fieldname"] for c in columns])
+		self.assertEqual([d.planned_qty for d in run_report(qty_field="Transaction Qty")[1]], [6, 0])
+
+		data = run_report(planned_by_work_orders=1)[1]
+		self.assertEqual([(d.name, d.planned_qty) for d in data], [(order, 12)])
+		covered_qty = get_reservations_covered_by_production([STOCK_ITEM], [WAREHOUSE])[STOCK_ITEM, WAREHOUSE]
+		self.assertEqual(sum(covered_qty.values()), 12)
 
 	def test_purchase(self):
 		order = self.make_order("Purchase Order", "2026-11-02", [

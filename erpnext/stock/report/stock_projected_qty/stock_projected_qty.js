@@ -151,6 +151,10 @@ frappe.query_reports["Stock Projected Qty"] = {
 		let links = {
 			actual_qty: ["query-report/Stock Balance", {item_code: item_code, warehouse: warehouse}],
 			reserved_qty: ["query-report/Sales Items To Be Delivered", item_warehouse],
+			reserved_qty_covered_by_production: ["query-report/Sales Items To Be Delivered", {
+				...item_warehouse,
+				planned_by_work_orders: 1,
+			}],
 			ordered_qty: ["query-report/Purchase Items To Be Received", item_warehouse],
 			in_transit_qty: ["query-report/Transit Items To Be Received", {company: company, item_code: item_code, to_warehouse: warehouse}],
 			indented_qty: ["query-report/Requested Items To Be Ordered", item_warehouse],

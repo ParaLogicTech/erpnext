@@ -6,6 +6,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate
 
 from erpnext.permissions import get_report_match_conditions
+from erpnext.stock.stock_availability import get_sales_order_items_covered_by_production
 
 
 def execute(filters=None):
@@ -20,6 +21,7 @@ class OrderItemFulfilmentTracker:
 		self.show_party_name = False
 		self.has_branch = False
 		self.has_project = False
+		self.has_planned_qty = False
 
 	def run(self, doctype):
 		self.filters.doctype = doctype
@@ -63,7 +65,8 @@ class OrderItemFulfilmentTracker:
 
 		self.data = frappe.db.sql(f"""
 			SELECT
-				o.name, o.company, o.status, o.transaction_date, i.{fieldnames.schedule_date} as schedule_date,
+				o.name, i.name as order_item, o.company, o.status, o.transaction_date,
+				i.{fieldnames.schedule_date} as schedule_date,
 				o.{fieldnames.party} as party, o.{fieldnames.party_name} as party_name, {project_field}, o.currency,
 				i.item_code, i.item_name, i.warehouse, o.branch,
 				i.{fieldnames.qty} as qty, i.{fieldnames.completed_qty} as completed_qty,
@@ -197,17 +200,27 @@ class OrderItemFulfilmentTracker:
 
 	def prepare_data(self):
 		stock_qty_map = self.get_stock_qty_map()
+		planned_qty_map = self.get_planned_qty_map()
+
+		if self.filters.planned_by_work_orders:
+			self.data = [d for d in self.data if planned_qty_map.get(d.order_item)]
 
 		today_date = getdate()
 
 		for d in self.data:
+			# Planned Qty is in the stock UOM
+			d.planned_qty = planned_qty_map.get(d.order_item, 0)
+
 			# Set UOM based on qty field
 			if self.filters.qty_field == "Contents Qty":
 				d.uom = d.alt_uom or d.stock_uom
 				d.completed_qty = d.completed_qty * d.conversion_factor * d.alt_uom_size
+				d.planned_qty = d.planned_qty * d.alt_uom_size
 			elif self.filters.qty_field == "Stock Qty":
 				d.uom = d.stock_uom
 				d.completed_qty = d.completed_qty * d.conversion_factor
+			else:
+				d.planned_qty = d.planned_qty / d.conversion_factor if d.conversion_factor else 0
 
 			d["rate"] = d["amount"] / d["qty"] if d["qty"] else d["rate"]
 
@@ -224,6 +237,16 @@ class OrderItemFulfilmentTracker:
 				self.has_project = True
 			if d.get("branch"):
 				self.has_branch = True
+			if d.planned_qty:
+				self.has_planned_qty = True
+
+	def get_planned_qty_map(self):
+		# What the order rows' own Work Orders will produce, as in Stock Projected Qty's Planned (SO)
+		if self.filters.doctype != "Sales Order" or not self.data:
+			return {}
+
+		covered_rows = get_sales_order_items_covered_by_production(sales_order_items=[d.order_item for d in self.data])
+		return {d.sales_order_item: flt(d.qty) for d in covered_rows}
 
 	def get_stock_qty_map(self):
 		stock_qty_data = []
@@ -325,6 +348,12 @@ class OrderItemFulfilmentTracker:
 				"width": 80,
 			},
 			{
+				"label": _("Planned"),
+				"fieldname": "planned_qty",
+				"fieldtype": "Float",
+				"width": 80,
+			},
+			{
 				"label": _("In Stock"),
 				"fieldname": "actual_qty",
 				"fieldtype": "Float",
@@ -406,6 +435,8 @@ class OrderItemFulfilmentTracker:
 		if self.filters.party_type != "Customer":
 			columns = [c for c in columns if c["fieldname"] not in ("sales_person", "territory")]
 
+		if not self.has_planned_qty:
+			columns = [c for c in columns if c["fieldname"] != "planned_qty"]
 		if not self.has_project:
 			columns = [c for c in columns if c["fieldname"] != "project"]
 		if not self.has_branch:
