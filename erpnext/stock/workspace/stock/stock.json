@@ -503,7 +503,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Tracking Reports",
-   "link_count": 10,
+   "link_count": 8,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -591,28 +591,6 @@
    "label": "Transit Items To Be Received",
    "link_count": 0,
    "link_to": "Transit Items To Be Received",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Production Items To Be Produced",
-   "link_count": 0,
-   "link_to": "Production Items To Be Produced",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Production Items To Be Consumed",
-   "link_count": 0,
-   "link_to": "Production Items To Be Consumed",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -720,7 +698,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-18 13:25:56.755963",
+ "modified": "2026-12-18 13:30:36.456403",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock",
