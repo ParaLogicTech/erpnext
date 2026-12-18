@@ -17,6 +17,6 @@ Don't name clients or quote client data.
 ## Release notes
 
 <!--
-What System Managers read after their site is updated: one or two plain sentences about what changed for users,
-no code names. Leave empty, or write "None", for changes users won't notice (tests, CI, refactors).
+What System Managers read after their site is updated: one short sentence on what users will notice, no code names.
+Leave empty, or write "None", for changes users won't notice (tests, CI, refactors).
 -->
