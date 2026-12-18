@@ -25,7 +25,17 @@ class Department(NestedSet):
 			if root and root != self.name:
 				self.parent_department = root
 
+		self.validate_company_change()
 		self.validate_parent_company()
+
+	def validate_company_change(self):
+		if self.is_new() or not self.has_value_changed("company"):
+			return
+
+		if frappe.db.exists("Department", {"parent_department": self.name, "company": ["!=", self.company]}):
+			frappe.throw(_("Company of Department {0} cannot be changed as it has child departments of another company").format(
+				frappe.bold(self.name),
+			))
 
 	def validate_parent_company(self):
 		if not self.parent_department:

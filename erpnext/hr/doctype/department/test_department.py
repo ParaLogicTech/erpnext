@@ -76,6 +76,29 @@ class TestDepartment(FrappeTestCase):
         department.insert()
         self.assertEqual(department.parent_department, get_root_of("Department"))
 
+    def test_company_change(self):
+        def make_department(department_name, parent_department=None, is_group=0):
+            return frappe.get_doc({
+                "doctype": "Department",
+                "department_name": department_name,
+                "company": "_Test Company",
+                "parent_department": parent_department,
+                "is_group": is_group,
+            }).insert()
+
+        def move_to_other_company(department):
+            department.reload()
+            department.company = "_Test Company 1"
+            department.save()
+
+        group = make_department("_Test Company Change Group", is_group=1)
+        make_department("_Test Company Change Child", parent_department=group.name)
+        self.assertRaisesRegex(frappe.ValidationError, "child departments of another company", move_to_other_company, group)
+
+        empty_group = make_department("_Test Company Change Empty Group", is_group=1)
+        move_to_other_company(empty_group)
+        self.assertEqual(frappe.db.get_value("Department", empty_group.name, "company"), "_Test Company 1")
+
 
 def create_department(department_name, parent_department=None):
     doc = frappe.get_doc({

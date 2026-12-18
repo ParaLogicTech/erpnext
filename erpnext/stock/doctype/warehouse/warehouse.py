@@ -35,12 +35,27 @@ class Warehouse(NestedSet):
 
 	def validate(self):
 		self.flags.previous_branch = self.db_get("branch")
+		self.validate_company_change()
 		self.validate_parent_company()
 		self.set_branch_from_parent()
 
 	def on_update(self):
 		self.update_nsm_model()
 		self.update_child_branches()
+
+	def validate_company_change(self):
+		if self.is_new() or not self.has_value_changed("company"):
+			return
+
+		if self.check_if_sle_exists():
+			frappe.throw(_("Company of Warehouse {0} cannot be changed as stock ledger entries exist for it").format(
+				frappe.bold(self.name),
+			))
+
+		if frappe.db.exists("Warehouse", {"parent_warehouse": self.name, "company": ["!=", self.company]}):
+			frappe.throw(_("Company of Warehouse {0} cannot be changed as it has child warehouses of another company").format(
+				frappe.bold(self.name),
+			))
 
 	def validate_parent_company(self):
 		if not self.parent_warehouse:
@@ -201,7 +216,7 @@ def get_children(doctype: str, parent: str | None = None, company: str | None = 
 	filters = [
 		["docstatus", "<", "2"],
 		['ifnull(`parent_warehouse`, "")', "=", parent],
-		["company", "in", (company, None, "")],
+		["company", "=", company],
 	]
 
 	warehouses = frappe.get_list(doctype, fields=fields, filters=filters, order_by="name")

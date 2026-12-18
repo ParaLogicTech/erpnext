@@ -169,6 +169,7 @@ class TestWarehouse(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Warehouse", leaf, "branch"), BRANCH)
 
 	def test_parent_from_another_company_is_refused(self):
+		other_company_root = get_root_warehouse_group("_Test Company 1")
 		warehouse = frappe.get_doc({
 			"doctype": "Warehouse",
 			"warehouse_name": "_Test Other Company Child",
@@ -177,23 +178,34 @@ class TestWarehouse(FrappeTestCase):
 		})
 		self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", warehouse.insert)
 
-		no_company_group = frappe.get_doc({
-			"doctype": "Warehouse",
-			"warehouse_name": "_Test No Company Group",
-			"is_group": 1,
-		}).insert()
-		# a new document takes the default company
-		no_company_group.db_set("company", None)
-		warehouse.parent_warehouse = no_company_group.name
+		warehouse.parent_warehouse = other_company_root
 		warehouse.insert()
-		self.assertEqual(warehouse.parent_warehouse, no_company_group.name)
+		self.assertEqual(warehouse.parent_warehouse, other_company_root)
 
-		moved = frappe.get_doc("Warehouse", create_warehouse("_Test Moved To Other Company Group"))
-		moved.parent_warehouse = no_company_group.name
-		moved.save()
-
-		moved.parent_warehouse = get_root_warehouse_group("_Test Company 1")
+		moved = frappe.get_doc("Warehouse", create_warehouse("_Test Moved To Other Company Warehouse"))
+		moved.parent_warehouse = other_company_root
 		self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", moved.save)
+
+	def test_company_change(self):
+		other_company_root = get_root_warehouse_group("_Test Company 1")
+
+		def move_to_other_company(warehouse):
+			doc = frappe.get_doc("Warehouse", warehouse)
+			doc.company = "_Test Company 1"
+			doc.parent_warehouse = other_company_root
+			doc.save()
+
+		with_stock = create_warehouse("_Test Company Change With Stock")
+		make_stock_entry(item_code="_Test Item", target=with_stock, qty=1, basic_rate=100)
+		self.assertRaisesRegex(frappe.ValidationError, "stock ledger entries exist", move_to_other_company, with_stock)
+
+		group = make_branch_warehouse("_Test Company Change Group", is_group=1)
+		make_branch_warehouse("_Test Company Change Child", parent=group)
+		self.assertRaisesRegex(frappe.ValidationError, "child warehouses of another company", move_to_other_company, group)
+
+		empty_group = make_branch_warehouse("_Test Company Change Empty Group", is_group=1)
+		move_to_other_company(empty_group)
+		self.assertEqual(frappe.db.get_value("Warehouse", empty_group, "company"), "_Test Company 1")
 
 
 def make_branches():

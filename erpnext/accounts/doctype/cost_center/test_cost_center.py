@@ -22,6 +22,22 @@ class TestCostCenter(FrappeTestCase):
 		cost_center.insert()
 		self.assertEqual(cost_center.company, "_Test Company 1")
 
+	def test_company_change(self):
+		def move_to_other_company(cost_center):
+			doc = frappe.get_doc("Cost Center", cost_center)
+			doc.company = "_Test Company 1"
+			doc.parent_cost_center = get_root_cost_center("_Test Company 1")
+			doc.save()
+
+		create_cost_center(cost_center_name="_Test Company Change Group", is_group=1)
+		create_cost_center(cost_center_name="_Test Company Change Child", parent_cost_center="_Test Company Change Group - _TC")
+		self.assertRaisesRegex(frappe.ValidationError, "child cost centers of another company",
+			move_to_other_company, "_Test Company Change Group - _TC")
+
+		create_cost_center(cost_center_name="_Test Company Change Empty Group", is_group=1)
+		move_to_other_company("_Test Company Change Empty Group - _TC")
+		self.assertEqual(frappe.db.get_value("Cost Center", "_Test Company Change Empty Group - _TC", "company"), "_Test Company 1")
+
 
 def create_cost_center(**args):
 	args = frappe._dict(args)
