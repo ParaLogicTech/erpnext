@@ -25,6 +25,7 @@ class MaterialIssueTracker(ItemTracker):
 				"fields": get_request_fields(),
 				"conditions": ["p.material_request_type = 'Material Issue'"],
 				"document_filter": "material_request",
+				"optional": True,
 				"pending_conditions": ["i.received_qty < i.stock_qty", "p.status != 'Stopped'"],
 			},
 			{

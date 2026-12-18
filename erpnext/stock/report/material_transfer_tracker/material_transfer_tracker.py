@@ -35,6 +35,7 @@ class MaterialTransferTracker(ItemTracker):
 				},
 				"conditions": ["p.material_request_type = 'Material Transfer'"],
 				"document_filter": "material_request",
+				"optional": True,
 				# A stopped request's sent stock is still in transit
 				"pending_conditions": ["i.received_qty < i.stock_qty"],
 				"warehouse_fields": ["i.warehouse", "p.from_warehouse"],
