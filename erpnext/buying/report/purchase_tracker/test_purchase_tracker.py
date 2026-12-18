@@ -254,7 +254,11 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		# Reference columns show when a row has a value
 		for supplier, shown in [(SUPPLIER, False), (OTHER_SUPPLIER, True)]:
 			columns = execute({"company": "_Test Company", "item_code": ITEM, "supplier": supplier})[0]
-			self.assertEqual("supplier_quotation" in [c["fieldname"] for c in columns], shown, supplier)
+			fieldnames = [c["fieldname"] for c in columns]
+			self.assertEqual("supplier_quotation" in fieldnames, shown, supplier)
+			# Request columns when a row has a request
+			self.assertEqual("request_document" in fieldnames, not shown, supplier)
+			self.assertEqual("order_days" in fieldnames, not shown, supplier)
 		self.assertEqual([d.order_document for d in run_report(execute, supplier=OTHER_SUPPLIER)], [other])
 
 		# Supplier Name shows when suppliers are named by a naming series

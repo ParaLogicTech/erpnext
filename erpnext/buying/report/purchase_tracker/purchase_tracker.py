@@ -51,6 +51,7 @@ class PurchaseTracker(ItemTracker):
 				},
 				"conditions": ["p.material_request_type = 'Purchase'"],
 				"document_filter": "material_request",
+				"optional": True,
 				"pending_conditions": ["""(i.ordered_qty < i.stock_qty or exists(select po.name
 					from `tabPurchase Order Item` po
 					where po.material_request_item = i.name and po.docstatus = 1 and po.billed_qty < po.qty))"""],
