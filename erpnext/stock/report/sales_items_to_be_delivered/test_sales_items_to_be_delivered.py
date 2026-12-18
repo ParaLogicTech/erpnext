@@ -8,6 +8,7 @@ from frappe.utils import add_to_date, getdate, now_datetime
 from erpnext.stock.report.purchase_items_to_be_received.purchase_items_to_be_received import execute as execute_purchase
 from erpnext.stock.report.sales_items_to_be_delivered.sales_items_to_be_delivered import execute
 from erpnext.stock.stock_availability import get_reservations_covered_by_production
+from erpnext.stock.stock_balance import get_reserved_qty
 from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
@@ -17,6 +18,7 @@ SERVICE_ITEM = "_Test To Be Delivered Service Item"
 ASSET_ITEM = "_Test To Be Delivered Asset Item"
 BRAND = "_Test To Be Delivered Brand"
 WAREHOUSE = "_Test Warehouse - _TC"
+OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 CUSTOMER = "_Test To Be Delivered Customer"
 
 
@@ -150,6 +152,32 @@ class TestItemsToBeDelivered(FrappeTestCase):
 
 		self.assertIn("party_name", fieldnames)
 		self.assertNotIn("item_name", fieldnames)
+
+	def test_product_bundles(self):
+		# 4 bundles of 3 stock items and an asset each, 1 bundle delivered
+		order = self.make_order("Sales Order", "2026-11-02", [
+			{"item_code": SERVICE_ITEM, "qty": 4, "rate": 100, "delivered_qty": 1},
+			{"item_code": STOCK_ITEM, "qty": 2},
+		])
+		bundle_row = frappe.db.get_value("Sales Order Item", {"parent": order, "idx": 1})
+		for idx, (item_code, qty) in enumerate([(STOCK_ITEM, 12), (ASSET_ITEM, 4)], 1):
+			insert("Bundled Item", **{
+				"parent": order, "parenttype": "Sales Order", "parentfield": "bundled_items", "idx": idx,
+				"parent_item": SERVICE_ITEM, "parent_detail_docname": bundle_row, "item_code": item_code,
+				"item_name": item_code, "qty": qty, "uom": "Nos", "warehouse": OTHER_WAREHOUSE,
+			})
+
+		# The bundle's stock items take the bundle row's place
+		columns, data = run_report()
+		self.assertEqual([(d.item_code, d.warehouse, d.product_bundle, d.qty, d.completed_qty, d.remaining_qty) for d in data], [
+			(STOCK_ITEM, OTHER_WAREHOUSE, SERVICE_ITEM, 12, 3, 9),
+			(STOCK_ITEM, WAREHOUSE, None, 2, 0, 2),
+		])
+		self.assertIn("product_bundle", [c["fieldname"] for c in columns])
+		self.assertEqual(data[0].remaining_qty, get_reserved_qty(STOCK_ITEM, OTHER_WAREHOUSE))
+
+		self.assertEqual([d.order_item for d in run_report(warehouse=OTHER_WAREHOUSE)[1]], [data[0].order_item])
+		self.assertEqual([d.qty for d in run_report(item_code=STOCK_ITEM, qty_field="Transaction Qty")[1]], [12, 2])
 
 	def test_planned_by_work_orders(self):
 		order = self.make_order("Sales Order", "2026-11-02", [
