@@ -31,9 +31,9 @@ class TestProductionTracker(ItemTrackerTestCase):
 			"subcontracting_status": "Not Applicable", "packing_slip_required": 1, **links, **values,
 		})
 
-	def make_manufacture_entry(self, work_order, date):
+	def make_manufacture_entry(self, work_order, date, purpose="Manufacture"):
 		insert_record("Stock Entry", **{
-			"company": "_Test Company", "docstatus": 1, "purpose": "Manufacture", "posting_date": date,
+			"company": "_Test Company", "docstatus": 1, "purpose": purpose, "posting_date": date,
 			"work_order": work_order,
 		})
 
@@ -48,7 +48,9 @@ class TestProductionTracker(ItemTrackerTestCase):
 		# Planned in part, produced in part, packed in part
 		requested = self.make_request("Manufacture", 10)
 		producing = self.make_work_order("2026-11-03", 8, request=requested, status="In Process", completed_qty=5,
-			packed_qty=3, packing_status="To Pack", actual_end_date=None, last_packing_date="2026-11-06")
+			packed_qty=3, packing_status="To Pack", actual_end_date=None, last_packing_date="2026-11-06",
+			material_transferred_for_manufacturing=6)
+		self.make_manufacture_entry(producing, "2026-11-03", "Material Transfer for Manufacture")
 		self.make_manufacture_entry(producing, "2026-11-04")
 		self.make_manufacture_entry(producing, "2026-11-05")
 		self.make_packing_slip(producing, "2026-11-06", 3)
@@ -80,37 +82,41 @@ class TestProductionTracker(ItemTrackerTestCase):
 
 		data = run_report(execute)
 		self.assertEqual([
-			(d.request_document, d.work_order_document, d.request_qty, d.work_order_qty, d.produced_qty,
-				d.process_loss_qty, d.packed_qty, d.rejected_qty, d.reconciled_qty, d.pending_qty, d.stage)
+			(d.request_document, d.work_order_document, d.request_qty, d.work_order_qty, d.transferred_qty,
+				d.produced_qty, d.process_loss_qty, d.packed_qty, d.rejected_qty, d.reconciled_qty, d.pending_qty, d.stage)
 			for d in data
 		], [
-			(p.requested, p.producing, 10, 8, 5, None, 3, None, None, 5, "To Produce"),
-			(p.requested, None, None, None, None, None, None, None, None, 2, "To Plan"),
-			(None, p.packing, None, 6, 6, None, 4, 1, None, 1, "To Pack"),
-			(None, p.unpacked, None, 6, 5, 1, None, None, None, 0, "Completed"),
-			(None, p.stopped, None, 4, 1, None, None, None, 1, 0, "Stopped"),
-			(None, p.reconciled, None, 2, 2, None, 1, None, 1, 0, "Completed"),
+			(p.requested, p.producing, 10, 8, 6, 5, None, 3, None, None, 5, "To Produce"),
+			(p.requested, None, None, None, None, None, None, None, None, None, 2, "To Plan"),
+			(None, p.packing, None, 6, None, 6, None, 4, 1, None, 1, "To Pack"),
+			(None, p.unpacked, None, 6, None, 5, 1, None, None, None, 0, "Completed"),
+			(None, p.stopped, None, 4, None, 1, None, None, None, 1, 0, "Stopped"),
+			(None, p.reconciled, None, 2, None, 2, None, 1, None, 1, 0, "Completed"),
 		])
 		self.assertEqual(data[1].request_qty_repeated, 10)
 
 		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
 		self.assertEqual([c["label"] for c in columns if c["fieldname"].endswith("_qty")], [
-			"Requested", "Planned", "Produced", "Process Loss", "Packed", "Rejected", "Reconciled", "Pending",
+			"Requested", "Planned", "Transferred", "Produced", "Process Loss", "Packed", "Rejected", "Reconciled",
+			"Pending",
 		])
 
 		# Request columns only when a row has a request
 		columns = execute({"company": "_Test Company", "item_code": ITEM, "work_order": p.packing})[0]
 		self.assertEqual([c["label"] for c in columns if c["fieldname"].startswith(("request_", "work_order_"))],
 			["Planned", "Work Order", "Planned On"])
+		# Transfer columns only when a row has a transfer
 		fieldnames = [c["fieldname"] for c in columns]
 		i = fieldnames.index("work_order_date") + 1
 		self.assertEqual(fieldnames[i:i + 4], ["production_date", "production_days", "packing_date", "packing_days"])
+		self.assertNotIn("transferred_qty", fieldnames)
 
-		# Produced and packed on the last entry and slip, each counting from the date before
-		self.assertEqual([(d.production_date, d.production_days, d.packing_date, d.packing_days) for d in data[:3]], [
-			(getdate("2026-11-05"), 2, getdate("2026-11-06"), 1),
-			(None, None, None, None),
-			(getdate("2026-11-05"), 1, getdate("2026-11-07"), 2),
+		# Transferred, produced and packed on the last entry and slip, each counting from the date before
+		self.assertEqual([(d.transfer_date, d.transfer_days, d.production_date, d.production_days, d.packing_date,
+			d.packing_days) for d in data[:3]], [
+			(getdate("2026-11-03"), 0, getdate("2026-11-05"), 2, getdate("2026-11-06"), 1),
+			(None, None, None, None, None, None),
+			(None, None, getdate("2026-11-05"), 1, getdate("2026-11-07"), 2),
 		])
 
 		self.assertEqual([(d.work_order_document, d.stage, d.pending_qty) for d in run_report(execute, stage="Pending")],
@@ -155,6 +161,11 @@ class TestProductionTracker(ItemTrackerTestCase):
 			[p.producing, None, p.packing])
 		self.assertEqual(get_work_orders("start", "2026-11-20", "2026-11-30"), [])
 
+		# A material transfer is activity too
+		frappe.db.set_value("Material Request", p.requested, "transaction_date", "2026-10-01")
+		frappe.db.set_value("Work Order", p.producing, "transaction_date", "2026-10-01")
+		self.assertEqual(get_work_orders("activity", "2026-11-03", "2026-11-03"), [p.producing])
+
 	def test_delay(self):
 		# Until it was packed, or produced when it isn't packed, else until today; none for a stopped one
 		late = self.make_work_order("2026-11-03", 2, status="Completed", completed_qty=2, packed_qty=2,
@@ -168,14 +179,18 @@ class TestProductionTracker(ItemTrackerTestCase):
 		requested = self.make_request("Manufacture", 2, schedule_date="2026-11-04")
 		requested_order = self.make_work_order("2026-11-03", 2, request=requested, expected_delivery_date="2026-11-10")
 
-		# Late from the chain's first Required By: the request's, else the Work Order's expected delivery
-		self.assertEqual([(d.work_order_document, d.schedule_date, d.delay_days) for d in run_report(execute)], [
-			(requested_order, getdate("2026-11-10"), date_diff(today(), "2026-11-04")),
-			(late, getdate("2026-11-05"), 4),
-			(unpacked, getdate("2026-11-05"), 3),
-			(open_order, getdate("2026-11-05"), date_diff(today(), "2026-11-05")),
-			(stopped, getdate("2026-11-05"), None),
+		# Late after the row's Required By: the Work Order's expected delivery, else its request's; total from the start
+		self.assertEqual([(d.work_order_document, d.schedule_date, d.delay_days, d.total_days)
+			for d in run_report(execute)], [
+			(requested_order, getdate("2026-11-10"), date_diff(today(), "2026-11-10"), date_diff(today(), "2026-11-02")),
+			(late, getdate("2026-11-05"), 4, 6),
+			(unpacked, getdate("2026-11-05"), 3, 5),
+			(open_order, getdate("2026-11-05"), date_diff(today(), "2026-11-05"), date_diff(today(), "2026-11-03")),
+			(stopped, getdate("2026-11-05"), None, None),
 		])
+		tree = run_report(execute, tree_view=1)
+		self.assertEqual((tree[0].reference, tree[0].schedule_date, tree[0].delay_days),
+			(requested, getdate("2026-11-04"), date_diff(today(), "2026-11-04")))
 
 	def test_tree_view(self):
 		requested = self.make_request("Manufacture", 10)

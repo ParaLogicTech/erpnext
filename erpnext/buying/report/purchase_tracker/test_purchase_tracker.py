@@ -183,7 +183,8 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		self.assertEqual(run_report(execute, from_date="2026-11-20", to_date="2026-11-30"), [])
 
 	def test_delay(self):
-		# Until the item was received, billed or not, else until today; none for a closed order's rest
+		# After the row's Required By (the order's) until the item was received, billed or not, else until today; none for
+		# a closed order's rest
 		late = self.make_request("Purchase", 4, schedule_date="2026-11-05")
 		order = self.make_purchase("Purchase Order", "2026-11-03", 4, request=late)
 		received = self.make_purchase("Purchase Receipt", "2026-11-12", 3, order)
@@ -192,10 +193,10 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 			schedule_date="2026-11-04")
 
 		data = run_report(execute)
-		self.assertEqual([(d.order_document, d.stage, d.delay_days) for d in data], [
-			(order, "Billed", 7),
-			(order, "To Receive", date_diff(today(), "2026-11-05")),
-			(closed, "Closed", None),
+		self.assertEqual([(d.order_document, d.stage, d.schedule_date, d.delay_days, d.total_days) for d in data], [
+			(order, "Billed", getdate("2026-11-10"), 2, 10),
+			(order, "To Receive", getdate("2026-11-10"), date_diff(today(), "2026-11-10"), date_diff(today(), "2026-11-02")),
+			(closed, "Closed", getdate("2026-11-04"), None, None),
 		])
 
 		tree = run_report(execute, tree_view=1)

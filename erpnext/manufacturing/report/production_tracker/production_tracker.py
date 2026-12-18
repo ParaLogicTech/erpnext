@@ -10,7 +10,7 @@ from erpnext.stock.report.item_tracker import (
 )
 
 # A Work Order's progress shows as its own quantities and dates, not as rows for its entries and slips
-PROGRESS_QTY_FIELDS = ("produced_qty", "process_loss_qty", "packed_qty", "rejected_qty", "reconciled_qty")
+PROGRESS_QTY_FIELDS = ("transferred_qty", "produced_qty", "process_loss_qty", "packed_qty", "rejected_qty", "reconciled_qty")
 LABEL_ORDER = ("To Plan", "To Produce", "To Pack", "Completed")
 
 
@@ -26,9 +26,13 @@ class ProductionTracker(ItemTracker):
 		super().__init__(filters)
 		self.show_customer_name = frappe.defaults.get_global_default("cust_master_name") == "Naming Series"
 
-		# Work Orders with a Manufacture entry or a Packing Slip within the dates
+		# Work Orders with a material transfer, a Manufacture entry or a Packing Slip within the dates
 		work_order = self.stages[self.stage_keys.index("work_order")]
 		self.progress_sources = {
+			"transfer": frappe._dict(work_order, date_condition="""p.name in (select se.work_order
+				from `tabStock Entry` se
+				where se.docstatus = 1 and se.purpose = 'Material Transfer for Manufacture'
+					and se.posting_date between %(from_date)s and %(to_date)s)"""),
 			"production": frappe._dict(work_order, date_condition="""p.name in (select se.work_order
 				from `tabStock Entry` se
 				where se.docstatus = 1 and se.purpose = 'Manufacture'
@@ -102,12 +106,17 @@ class ProductionTracker(ItemTracker):
 					"packing_status": "p.packing_status",
 					"subcontracting_status": "p.subcontracting_status",
 					"packing_slip_required": "p.packing_slip_required",
+					"transferred_qty": "p.material_transferred_for_manufacturing",
 					# Subcontracted quantities received count as produced, as on the Work Order
 					"produced_qty": "p.completed_qty",
 					"process_loss_qty": "p.process_loss_qty",
 					"packed_qty": "p.packed_qty",
 					"rejected_qty": "p.rejected_qty",
 					"reconciled_qty": "p.reconciled_qty",
+					"transfer_date": """(select max(se.posting_date)
+						from `tabStock Entry` se
+						where se.work_order = p.name and se.docstatus = 1
+							and se.purpose = 'Material Transfer for Manufacture')""",
 					"production_date": """ifnull(p.actual_end_date, (select max(se.posting_date)
 						from `tabStock Entry` se
 						where se.work_order = p.name and se.docstatus = 1 and se.purpose = 'Manufacture'))""",
@@ -249,7 +258,7 @@ class ProductionTracker(ItemTracker):
 			self.set_value(row, fieldname, self.convert_qty(qty, root) if qty else None)
 
 		previous_date = max(getdate(d.date) for d in work_orders)
-		for key in ("production", "packing"):
+		for key in ("transfer", "production", "packing"):
 			dates = [getdate(d.get(f"{key}_date")) for d in work_orders if d.get(f"{key}_date")]
 			if dates:
 				row[f"{key}_date"] = max(dates)
@@ -262,6 +271,7 @@ class ProductionTracker(ItemTracker):
 		columns = super().get_columns()
 
 		progress_qty_columns = [
+			{"label": _("Transferred"), "fieldname": "transferred_qty", "fieldtype": "Float", "width": 80},
 			{"label": _("Produced"), "fieldname": "produced_qty", "fieldtype": "Float", "width": 80},
 			{"label": _("Process Loss"), "fieldname": "process_loss_qty", "fieldtype": "Float", "width": 80},
 			{"label": _("Packed"), "fieldname": "packed_qty", "fieldtype": "Float", "width": 80},
@@ -271,16 +281,19 @@ class ProductionTracker(ItemTracker):
 		progress_qty_columns = [c for c in progress_qty_columns
 			if c["fieldname"] == "produced_qty" or c["fieldname"] in self.shown_fields]
 
-		progress_date_columns = [
-			{"label": _("Produced On"), "fieldname": "production_date", "fieldtype": "Date", "width": 90},
-			{"label": _("Days to Produce"), "fieldname": "production_days", "fieldtype": "Int", "width": 55,
-				"disable_total": 1},
-			{"label": _("Packed On"), "fieldname": "packing_date", "fieldtype": "Date", "width": 90},
-			{"label": _("Days to Pack"), "fieldname": "packing_days", "fieldtype": "Int", "width": 55,
-				"disable_total": 1},
-		]
-		if "packed_qty" not in self.shown_fields:
-			progress_date_columns = progress_date_columns[:2]
+		# Transfers and packing when a row has them, as not every Work Order transfers materials or is packed
+		progress_date_columns = []
+		for key, qty_field, date_label, days_label in [
+			("transfer", "transferred_qty", "Transferred On", "Days to Transfer"),
+			("production", "produced_qty", "Produced On", "Days to Produce"),
+			("packing", "packed_qty", "Packed On", "Days to Pack"),
+		]:
+			if key == "production" or qty_field in self.shown_fields:
+				progress_date_columns += [
+					{"label": _(date_label), "fieldname": f"{key}_date", "fieldtype": "Date", "width": 90},
+					{"label": _(days_label), "fieldname": f"{key}_days", "fieldtype": "Int", "width": 55,
+						"disable_total": 1},
+				]
 
 		fieldnames = [c["fieldname"] for c in columns]
 		# After the Work Order's date, or its days from the request when requests show

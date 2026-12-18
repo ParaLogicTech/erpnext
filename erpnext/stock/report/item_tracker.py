@@ -482,7 +482,7 @@ class ItemTracker:
 		pending_qty = sum(share.pending_qty for share in shares)
 		row.pending_qty = self.convert_qty(pending_qty, root)
 		row.stage = self.get_least_advanced_stage(shares)
-		self.set_delay_days(row, root, shares)
+		self.set_arrival_days(row, root, shares)
 
 		return row
 
@@ -535,16 +535,22 @@ class ItemTracker:
 			order = len(self.stage_keys)
 		return order, share.stage_label
 
-	def set_delay_days(self, row, root, shares):
-		"""Days after the chain's Required By the item arrived, or today while it hasn't; none for a stopped part"""
-		required_by = getdate(root.schedule_date or root.date)
-		delays = []
+	def set_arrival_days(self, row, root, shares):
+		"""Days from the chain's start (total) and after the row's Required By (delay) the item arrived, or today while it
+		hasn't; none for a stopped part"""
+		arrival_dates = []
 		for share in shares:
 			arrival_date = self.get_arrival_date(share)
 			if arrival_date or not share.stopped:
-				delays.append(max(date_diff(arrival_date or getdate(), required_by), 0))
+				arrival_dates.append(arrival_date or getdate())
 
-		row.delay_days = max(delays) if delays else None
+		if not arrival_dates:
+			row.total_days = row.delay_days = None
+			return
+
+		required_by = getdate(row.schedule_date or root.date)
+		row.total_days = max(date_diff(d, root.date) for d in arrival_dates)
+		row.delay_days = max(max(date_diff(d, required_by), 0) for d in arrival_dates)
 
 	def get_arrival_date(self, share):
 		# A skipped arrival stage counts as passed (an invoice for goods billed before they were received)
@@ -617,6 +623,8 @@ class ItemTracker:
 
 		columns.append({"label": _("Required By"), "fieldname": "schedule_date", "fieldtype": "Date", "width": 90})
 		columns.append({"label": _("Delay Days"), "fieldname": "delay_days", "fieldtype": "Int", "width": 60,
+			"disable_total": 1})
+		columns.append({"label": _("Total Days"), "fieldname": "total_days", "fieldtype": "Int", "width": 60,
 			"disable_total": 1})
 
 		columns += [c for c in self.get_reference_columns() if c["fieldname"] in self.shown_fields]
