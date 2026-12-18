@@ -108,6 +108,11 @@ frappe.query_reports["Sales Items To Be Delivered"] = {
 			fieldtype: "Link",
 			options: "Sales Person"
 		},
+		{
+			fieldname: "planned_by_work_orders",
+			label: __("Planned by Work Orders"),
+			fieldtype: "Check",
+		},
 	],
 	formatter: function(value, row, column, data, default_formatter) {
 		var style = {};

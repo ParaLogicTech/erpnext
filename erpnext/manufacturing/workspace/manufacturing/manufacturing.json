@@ -228,7 +228,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reports",
-   "link_count": 3,
+   "link_count": 5,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -264,9 +264,31 @@
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Production Items To Be Produced",
+   "link_count": 0,
+   "link_to": "Production Items To Be Produced",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Production Items To Be Consumed",
+   "link_count": 0,
+   "link_to": "Production Items To Be Consumed",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-18 13:25:40.015371",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing",
