@@ -102,10 +102,11 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 			(p.partly, None, None, None, None, None, None, None, 2, "To Order"),
 			# A receipt made by its invoice has no document of its own
 			(None, p.service_order, None, p.service_billed, None, 4, 4, 4, 0, "Billed"),
-			(None, p.billed_order, None, p.billed_first, None, 5, None, 5, 0, "Billed"),
+			# Billed before it was received: still to receive
+			(None, p.billed_order, None, p.billed_first, None, 5, None, 5, 5, "To Receive (Billed)"),
 			(None, p.closed_order, None, None, None, 3, None, None, 0, "Closed"),
 			(None, None, None, p.stock_invoice, None, None, 6, 6, 0, "Billed"),
-			(None, None, None, p.bare_invoice, None, None, None, 2, 0, "Billed"),
+			(None, None, None, p.bare_invoice, None, None, None, 2, 2, "To Receive (Billed)"),
 		])
 
 		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
@@ -121,12 +122,12 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 			[(None, None), (10, 8), (10, 8), (10, None)])
 
 		pending = run_report(execute, stage="Pending")
-		self.assertEqual([(d.stage, d.pending_qty) for d in pending],
-			[("To Bill", 2), ("To Receive", 3), ("To Order", 2)])
+		self.assertEqual([(d.stage, d.pending_qty) for d in pending], [
+			("To Bill", 2), ("To Receive", 3), ("To Order", 2), ("To Receive (Billed)", 5), ("To Receive (Billed)", 2),
+		])
 		# What arrived: received, billed or both
 		self.assertEqual([(d.order_document, d.stage) for d in run_report(execute, stage="Received")], [
-			(p.partly_ordered, "Billed"), (p.partly_ordered, "To Bill"), (p.service_order, "Billed"),
-			(p.billed_order, "Billed"), (None, "Billed"), (None, "Billed"),
+			(p.partly_ordered, "Billed"), (p.partly_ordered, "To Bill"), (p.service_order, "Billed"), (None, "Billed"),
 		])
 
 		stopped = self.make_request("Purchase", 3, status="Stopped")
@@ -162,9 +163,9 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		self.assertEqual([(d.order_document, d.invoice_document, d.stage) for d in run_report(execute,
 			date_based_on="activity", from_date="2026-11-04", to_date="2026-11-04")], [
 			(p.service_order, p.service_billed, "Billed"),
-			(p.billed_order, p.billed_first, "Billed"),
+			(p.billed_order, p.billed_first, "To Receive (Billed)"),
 			(None, p.stock_invoice, "Billed"),
-			(None, p.bare_invoice, "Billed"),
+			(None, p.bare_invoice, "To Receive (Billed)"),
 		])
 		self.assertEqual([(d.request_document, d.stage) for d in run_report(execute, date_based_on="activity",
 			from_date="2026-11-02", to_date="2026-11-02")],
@@ -178,8 +179,10 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		# Still pending, however long ago it started
 		for date_based_on in ("start", "activity"):
 			self.assertEqual([(d.request_document, d.stage) for d in run_report(execute, stage="Pending",
-				date_based_on=date_based_on, from_date="2026-11-20", to_date="2026-11-30")],
-				[(p.partly, "To Bill"), (p.partly, "To Receive"), (p.partly, "To Order")], date_based_on)
+				date_based_on=date_based_on, from_date="2026-11-20", to_date="2026-11-30")], [
+				(p.partly, "To Bill"), (p.partly, "To Receive"), (p.partly, "To Order"), (None, "To Receive (Billed)"),
+				(None, "To Receive (Billed)"),
+			], date_based_on)
 		self.assertEqual(run_report(execute, from_date="2026-11-20", to_date="2026-11-30"), [])
 
 	def test_delay(self):
@@ -202,8 +205,20 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		tree = run_report(execute, tree_view=1)
 		self.assertEqual(tree[0].delay_days, date_diff(today(), "2026-11-05"))
 
+	def test_billed_before_receipt(self):
+		# Received after it was billed against the order: the received part pairs with the bill
+		order = self.make_purchase("Purchase Order", "2026-11-03", 5)
+		billed = self.make_purchase("Purchase Invoice", "2026-11-04", 5, order)
+		received = self.make_purchase("Purchase Receipt", "2026-11-06", 3, order)
+
+		self.assertEqual([(d.receipt_document, d.invoice_document, d.receipt_qty, d.pending_qty, d.stage)
+			for d in run_report(execute)], [
+			(received, billed, 3, 0, "Billed"),
+			(None, billed, None, 2, "To Receive (Billed)"),
+		])
+
 	def test_returns(self):
-		# Only a return that reopens the order takes back what it returned
+		# A return that doesn't reopen the order leaves it done, one that does takes back what it returned
 		order = self.make_purchase("Purchase Order", "2026-11-03", 5)
 		received = self.make_purchase("Purchase Receipt", "2026-11-04", 5, order)
 		self.make_return("Purchase Receipt", "2026-11-05", 2, received, reopen_order=1)
@@ -212,8 +227,50 @@ class TestPurchaseTracker(ItemTrackerTestCase):
 		self.make_return("Purchase Invoice", "2026-11-08", 1, billed, reopen_order=1)
 
 		self.assertEqual([(d.order_qty, d.receipt_qty, d.invoice_qty, d.pending_qty, d.stage)
-			for d in run_report(execute)], [(5, 3, 2, 0, "Billed"), (None, None, None, 1, "To Bill"),
+			for d in run_report(execute)], [(5, 3, 2, 0, "Billed"), (None, None, None, 0, "Returned"),
 			(None, None, None, 2, "To Receive")])
+
+	def test_returned_in_full(self):
+		order = self.make_purchase("Purchase Order", "2026-11-03", 2)
+		received = self.make_purchase("Purchase Receipt", "2026-11-04", 2, order)
+		debited = self.make_purchase("Purchase Invoice", "2026-11-05", 2, received)
+		self.make_return("Purchase Invoice", "2026-11-06", 2, debited, reopen_order=1)
+		billed = self.make_purchase("Purchase Invoice", "2026-11-07", 2, received)
+
+		returned_order = self.make_purchase("Purchase Order", "2026-11-03", 1)
+		returned = self.make_purchase("Purchase Receipt", "2026-11-04", 1, returned_order)
+		self.make_return("Purchase Receipt", "2026-11-05", 1, returned, reopen_order=1)
+
+		self.assertEqual([(d.receipt_document, d.invoice_document, d.receipt_qty, d.invoice_qty, d.pending_qty, d.stage)
+			for d in run_report(execute)], [
+			(received, debited, 2, 0, 0, "Debited"),
+			(received, billed, None, 2, 0, "Billed"),
+			(returned, None, 0, None, 0, "Returned"),
+			(None, None, None, None, 1, "To Receive"),
+		])
+
+	def test_received_beyond_order(self):
+		# The order counts itself billed, the receipt doesn't
+		order = self.make_purchase("Purchase Order", "2026-11-03", 2, billed_qty=2)
+		received = self.make_purchase("Purchase Receipt", "2026-11-04", 2.5, order)
+		billed = self.make_purchase("Purchase Invoice", "2026-11-05", 2, received)
+
+		self.assertEqual([(d.invoice_document, d.receipt_qty, d.pending_qty, d.stage) for d in run_report(execute)],
+			[(billed, 2.5, 0, "Billed"), (None, None, 0.5, "To Bill")])
+		self.assertEqual([d.pending_qty for d in run_report(execute, stage="Pending")], [0.5])
+
+	def test_ordered_beyond_request(self):
+		request = self.make_request("Purchase", 4)
+		order = self.make_purchase("Purchase Order", "2026-11-03", 6, request=request)
+
+		self.assertEqual([(d.request_qty, d.order_qty, d.pending_qty, d.stage) for d in run_report(execute)],
+			[(4, 6, 6, "To Receive")])
+
+		received = self.make_purchase("Purchase Receipt", "2026-11-04", 2, order)
+		self.make_purchase("Purchase Invoice", "2026-11-05", 2, received)
+		self.assertEqual([(d.receipt_qty, d.invoice_qty, d.pending_qty, d.stage) for d in run_report(execute)],
+			[(2, 2, 0, "Billed"), (None, None, 4, "To Receive")])
+		self.assertEqual([d.pending_qty for d in run_report(execute, stage="Pending")], [4])
 
 	def test_tree_view(self):
 		p = self.make_purchases()

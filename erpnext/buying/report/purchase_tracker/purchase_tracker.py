@@ -17,6 +17,7 @@ class PurchaseTracker(ItemTracker):
 	show_order_qty = False
 	reference_width = 180
 	arrival_stage = "receipt"
+	parallel_billing = True
 
 	def __init__(self, filters=None):
 		super().__init__(filters)
@@ -78,7 +79,12 @@ class PurchaseTracker(ItemTracker):
 				},
 				"link_field": "i.material_request_item",
 				"link_document_field": "i.material_request",
-				"pending_conditions": ["i.billed_qty < i.qty"],
+				# Short of billing, or with a receipt still to bill whatever the order's quantities say
+				"pending_conditions": ["""(i.billed_qty < i.qty
+					or i.name in (select r.purchase_order_item
+						from `tabPurchase Receipt Item` r
+						inner join `tabPurchase Receipt` rp on rp.name = r.parent
+						where rp.docstatus = 1 and rp.status = 'To Bill'))"""],
 				"can_start": True,
 			},
 			{
@@ -93,7 +99,15 @@ class PurchaseTracker(ItemTracker):
 					"pending": "To Bill",
 					"stopped": "Closed",
 				},
-				"fields": get_purchase_fields("Purchase Receipt", "Purchase Receipt Item", "purchase_receipt_item"),
+				"fields": {
+					**get_purchase_fields("Purchase Receipt", "Purchase Receipt Item", "purchase_receipt_item"),
+					"stock_qty": "i.stock_qty",
+					"returned_qty": """-(select ifnull(sum(r.stock_qty), 0)
+						from `tabPurchase Receipt Item` r
+						inner join `tabPurchase Receipt` rp on rp.name = r.parent
+						where r.purchase_receipt_item = i.name and rp.docstatus = 1 and rp.is_return = 1
+							and rp.reopen_order = 0)""",
+				},
 				"link_field": "i.purchase_order_item",
 				"link_document_field": "i.purchase_order",
 				"conditions": ["p.is_return = 0"],
@@ -109,11 +123,14 @@ class PurchaseTracker(ItemTracker):
 					"date": "Billed On",
 					"qty": "Billed",
 					"days": "Days to Bill",
+					"pending": "To Receive (Billed)",
 					"completed": "Billed",
+					"reversed": "Debited",
 				},
 				"fields": {
 					**get_purchase_fields("Purchase Invoice", "Purchase Invoice Item", "purchase_invoice_item"),
 					"stopped": "0",
+					"update_stock": "p.update_stock",
 				},
 				"link_field": "i.purchase_receipt_item",
 				"link_document_field": "i.purchase_receipt",

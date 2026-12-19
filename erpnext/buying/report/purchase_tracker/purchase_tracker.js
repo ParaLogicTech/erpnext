@@ -10,9 +10,12 @@ frappe.query_reports["Purchase Tracker"] = erpnext.item_tracker.get_report({
 	stages: [
 		{value: "To Order", label: __("To Order"), color: "var(--red-700)"},
 		{value: "To Receive", label: __("To Receive"), color: "var(--purple-600)"},
+		{value: "To Receive (Billed)", label: __("To Receive (Billed)"), color: "var(--orange-600)"},
 		{value: "To Bill", label: __("To Bill"), color: "var(--blue-700)"},
 		{value: "Billed", label: __("Billed"), color: "var(--green-800)"},
 		{value: "Received", label: __("Received")},
+		{value: "Debited", label: __("Debited")},
+		{value: "Returned", label: __("Returned")},
 	],
 	material_request_type: "Purchase",
 	filters: [
