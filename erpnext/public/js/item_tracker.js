@@ -67,7 +67,7 @@ erpnext.item_tracker = {
 				fieldname: "from_date",
 				label: __("From Date"),
 				fieldtype: "Date",
-				default: frappe.datetime.get_today(),
+				default: frappe.datetime.add_months(frappe.datetime.get_today(), -1),
 				reqd: 1,
 			},
 			{
@@ -95,7 +95,6 @@ erpnext.item_tracker = {
 					...options.stages.map((d) => ({value: d.value, label: d.label})),
 					{value: "Closed", label: __("Closed")},
 				],
-				default: "Pending",
 			},
 			...(options.material_request_type ? [{
 				fieldname: "material_request",
