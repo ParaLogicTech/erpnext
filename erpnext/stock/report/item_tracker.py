@@ -1,3 +1,5 @@
+from functools import partial
+
 import frappe
 from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
@@ -31,11 +33,14 @@ class ItemTracker:
 	- document_filter: the filter that picks one of its documents, keeping only the chains starting at it
 	- parent_links: (stage key, field) pairs holding its parent line, first set first, when it may skip a stage; the
 	  previous stage's link_field by default
-	- optional (first stage): its columns show only when a row has one of its documents, for a stage few chains start at
+	- optional: its columns show only when a row has one of its documents, for a stage few chains use
 
 	The date_based_on filter picks what the date range applies to: the chain's first line (start), a stage's lines, or
 	any line (activity). For stages, the chains are found from their lines in the range up, and only their parts
 	through such a line are shown. A pending stage filter on start or activity shows all pending parts up to To Date.
+
+	parallel_billing: the stages after the arrival stage may come before it; a part billed before it arrived stays
+	pending at the last stage.
 	"""
 
 	# Every row's own document's value, else the nearest one's above it
@@ -50,6 +55,7 @@ class ItemTracker:
 	reference_width = 150
 	# The stage whose date ends a delay (the item arriving), the last stage by default
 	arrival_stage = None
+	parallel_billing = False
 
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or dict())
@@ -64,6 +70,7 @@ class ItemTracker:
 		if self.filters.cost_center:
 			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
 
+		self.date_range = (getdate(self.filters.from_date or "1900-01-01"), getdate(self.filters.to_date or "2999-12-31"))
 		self.date_stages = []
 		if self.filters.date_based_on == "activity" and not self.is_pending_stage_selected():
 			self.date_stages = self.stages
@@ -83,9 +90,13 @@ class ItemTracker:
 
 	def get_lines(self):
 		self.lines = {}
-		# A picked document finds its own chains faster; their dates are checked on the rows
-		find_by_dates = self.date_stages and not self.is_document_selected()
-		self.filters.root_lines = self.get_root_line_names() if find_by_dates else None
+		# A picked document or project finds its own chains faster; their dates and references are checked on the rows
+		root_lines = None
+		if self.get_reference_filters():
+			root_lines = self.get_reference_root_line_names()
+		elif self.date_stages and not self.is_document_selected():
+			root_lines = self.get_root_line_names(self.date_stages, self.get_date_conditions)
+		self.filters.root_lines = root_lines
 
 		previous_stage = None
 		for i, stage in enumerate(self.stages):
@@ -146,23 +157,28 @@ class ItemTracker:
 			"parent_documents": list({d.document for d in parent_lines}),
 		})
 
-	def get_root_line_names(self):
-		"""The first lines of the chains with a line at a date stage within the dates, found from those lines up"""
-		sources = [source for stage in self.date_stages for source in self.get_date_stage_sources(stage)]
+	def get_root_line_names(self, stages, get_conditions):
+		"""The first lines of the chains with a line at the stages meeting any of the conditions, found from those lines
+		up"""
+		sources = [source for stage in stages for source in self.get_date_stage_sources(stage)]
 		lines = []
 		for source in sources:
-			conditions = list(source.get("conditions") or [])
-			conditions.append(source.get("date_condition") or f"{source.fields['date']} between %(from_date)s and %(to_date)s")
-			if self.filters.company:
-				conditions.append(f"{source.fields['company']} = %(company)s")
-			if self.filters.item_code:
-				conditions.append(f"{source.fields['item_code']} = %(item_code)s")
-			lines += self.query_parent_links(source, conditions, {
-				"from_date": self.filters.from_date or "1900-01-01",
-				"to_date": self.filters.to_date or "2999-12-31",
-				"company": self.filters.company,
-				"item_code": self.filters.item_code,
-			})
+			for condition in get_conditions(source):
+				conditions = [condition, *(source.get("conditions") or [])]
+				if self.filters.company:
+					conditions.append(f"{source.fields['company']} = %(company)s")
+				if self.filters.item_code:
+					conditions.append(f"{source.fields['item_code']} = %(item_code)s")
+				lines += self.query_parent_links(source, conditions, {
+					"from_date": self.filters.from_date or "1900-01-01",
+					"to_date": self.filters.to_date or "2999-12-31",
+					"company": self.filters.company,
+					"item_code": self.filters.item_code,
+					"project": self.filters.get("project"),
+					"branch": self.filters.branch,
+					"cost_centers": self.filters.get("cost_centers"),
+					"from_creation": self.filters.get("from_creation"),
+				})
 
 		root_lines = set()
 		while lines:
@@ -179,6 +195,70 @@ class ItemTracker:
 				lines += self.query_parent_links(stage, [f"{get_line_field(stage)} in %(names)s"], {"names": list(names)})
 
 		return list(root_lines)
+
+	def get_date_conditions(self, source):
+		return [source.get("date_condition") or f"{source.fields['date']} between %(from_date)s and %(to_date)s"]
+
+	def get_reference_root_line_names(self):
+		"""The chains through a line with each filter's value. By start date, of the lines created since the first chain
+		in the dates started: a document is created after the one it was made from, whatever its date."""
+		self.filters.from_creation = None
+		if not self.date_stages:
+			self.filters.from_creation = self.get_first_creation()
+			if not self.filters.from_creation:
+				return []
+
+		root_lines = None
+		for fieldname, condition in self.get_reference_filters():
+			names = self.get_root_line_names(self.stages, partial(self.get_reference_conditions, fieldname, condition))
+			root_lines = names if root_lines is None else list(set(root_lines) & set(names))
+		return root_lines
+
+	def get_first_creation(self):
+		creations = []
+		for i, stage in enumerate(self.stages):
+			if i and not stage.can_start:
+				continue
+
+			conditions = ["p.docstatus = 1", f"{stage.fields['date']} between %(from_date)s and %(to_date)s"]
+			if self.filters.company:
+				conditions.append(f"{stage.fields['company']} = %(company)s")
+			creations += frappe.db.sql_list(f"""
+				select min(p.creation)
+				from `tab{stage.doctype}` p
+				where {" and ".join(conditions)}
+			""", {
+				"from_date": self.filters.from_date,
+				"to_date": self.filters.to_date or "2999-12-31",
+				"company": self.filters.company,
+			})
+		creations = [d for d in creations if d]
+		return min(creations) if creations else None
+
+	def get_reference_filters(self):
+		# Pending rows and a picked document are checked once read
+		if not self.filters.from_date or self.is_pending_stage_selected() or self.is_document_selected():
+			return []
+
+		filters = [("project", "in %(project)s", self.filters.get("project"))]
+		# By another date, a branch's or cost center's chains are more than the dates' (a project's are few)
+		if not self.date_stages:
+			filters += [
+				("branch", "= %(branch)s", self.filters.branch),
+				("cost_center", "in %(cost_centers)s", self.filters.get("cost_centers")),
+			]
+		return [(fieldname, condition) for fieldname, condition, value in filters
+			if value and fieldname in self.reference_fields]
+
+	def get_reference_conditions(self, fieldname, condition, source):
+		# The item's and the document's value apart, each by its own index: the rows are checked on their own value
+		if not source.fields.get(fieldname):
+			return []
+
+		creation_condition = " and p.creation >= %(from_creation)s" if self.filters.from_creation else ""
+		return [f"{alias}.{fieldname} {condition}{creation_condition}"
+			for alias, doctype in (("i", source.item_doctype), ("p", source.doctype))
+			if doctype and frappe.get_meta(doctype).has_field(fieldname)]
 
 	def is_document_selected(self):
 		return any(self.filters.get(stage.document_filter) for stage in self.stages if stage.get("document_filter"))
@@ -288,12 +368,15 @@ class ItemTracker:
 	def link_lines(self):
 		self.roots = []
 
+		# A parent may be at a later stage (a delivery made from its invoice)
 		lines_by_name = {}
 		for stage in self.stages:
-			for d in sorted(self.lines[stage.key], key=lambda d: (getdate(d.date), d.creation, d.idx)):
+			for d in self.lines[stage.key]:
 				d.children = []
 				lines_by_name[stage.key, d.line] = d
 
+		for stage in self.stages:
+			for d in sorted(self.lines[stage.key], key=lambda d: (getdate(d.date), d.creation, d.idx)):
 				# A line may skip a stage: an invoice against the order, without a receipt
 				parent_stage = d.get("parent_stage") or self.get_previous_stage_key(stage.key)
 				parent = lines_by_name.get((parent_stage, d.parent_line)) if not d.is_root else None
@@ -316,18 +399,142 @@ class ItemTracker:
 			shares += self.get_shares(child)
 
 		passed_qty = sum(flt(child.qty) for child in node.children)
+		if self.parallel_billing:
+			shares = self.pair_shares(node, shares)
+			if self.is_before_arrival(node.stage):
+				passed_qty = max(sum(self.get_track_qty(node, share, billing) for share in shares
+					if not share.get("billed_beyond")) for billing in (0, 1))
+
 		remaining_qty = flt(flt(node.qty) - passed_qty, QTY_PRECISION)
 		if remaining_qty > 0 or not shares:
-			shares.append(frappe._dict({"qty": max(remaining_qty, 0), "path": {}, "stage_qty": {}}))
+			shares += self.get_remainder_shares(node, max(remaining_qty, 0))
+
+		# Furthest first: a proforma whose invoice was credited and billed again mustn't take the quantity
+		if self.parallel_billing:
+			shares.sort(key=self.get_share_progress, reverse=True)
 
 		available_qty = flt(node.qty)
+		credited_shares = []
 		for share in shares:
 			credit = flt(min(share.qty, max(available_qty, 0)), QTY_PRECISION)
 			available_qty -= credit
+			if self.is_billed_beyond_arrival(node, share, credit):
+				# Billed beyond what's left here. Returned to its reopened order: the bill stays with it, as its document
+				# counts it, and takes none of the order's quantity. Otherwise it pairs with another arrival.
+				part, rest = self.split_share(share, credit) if credit > 0 else (None, share)
+				if flt(node.get("stock_qty")) > flt(node.qty):
+					rest.update({"settled": "Returned", "billed_beyond": True})
+					rest.stage_qty[node.stage] = 0
+					rest.path[node.stage] = node
+				credited_shares += [part, rest] if part else [rest]
+				share = part
+				if not share:
+					continue
+			else:
+				credited_shares.append(share)
+
 			share.stage_qty[node.stage] = credit
 			share.path[node.stage] = node
 
+		return credited_shares
+
+	def is_billed_beyond_arrival(self, node, share, credit):
+		return (self.parallel_billing and node.stage == self.get_arrival_stage_key() and not node.is_root
+			and flt(share.qty - credit, QTY_PRECISION) > 0
+			and any(not self.is_before_arrival(key) and key != node.stage for key in share.path))
+
+	def get_share_progress(self, share):
+		if not share.path:
+			return (1, 0, 0, -1)
+		return (int(not share.get("billed_beyond")), int(self.stage_keys[-1] in share.path),
+			int(self.get_arrival_stage_key() in share.path), self.stage_keys.index(self.get_last_key(share)))
+
+	def get_remainder_shares(self, node, qty):
+		# Returned without reopening its order: done with, as its document counts it
+		returned_qty = min(flt(node.get("returned_qty")), qty)
+		if returned_qty <= 0:
+			return [frappe._dict({"qty": qty, "path": {}, "stage_qty": {}})]
+
+		returned = frappe._dict({"qty": returned_qty, "path": {}, "stage_qty": {}, "settled": "Returned"})
+		if qty > returned_qty:
+			return [frappe._dict({"qty": flt(qty - returned_qty, QTY_PRECISION), "path": {}, "stage_qty": {}}), returned]
+		return [returned]
+
+	def get_arrival_stage_key(self):
+		return self.arrival_stage or self.stage_keys[-1]
+
+	def is_before_arrival(self, stage_key):
+		return self.stage_keys.index(stage_key) < self.stage_keys.index(self.get_arrival_stage_key())
+
+	def get_track_keys(self, node, share, billing):
+		start = self.stage_keys.index(node.stage)
+		arrival = self.stage_keys.index(self.get_arrival_stage_key())
+		return [key for key in self.stage_keys if key in share.path
+			and (self.stage_keys.index(key) > arrival if billing else start < self.stage_keys.index(key) <= arrival)]
+
+	def get_track_qty(self, node, share, billing):
+		keys = self.get_track_keys(node, share, billing)
+		return share.stage_qty.get(keys[0], 0) if keys else 0
+
+	def pair_shares(self, node, shares):
+		# Only arrived with only billed, and a proforma with an invoice not made from it
+		if self.is_before_arrival(node.stage):
+			shares = self.pair(shares,
+				lambda share: self.get_track_keys(node, share, 0) and not self.get_track_keys(node, share, 1),
+				lambda share: self.get_track_keys(node, share, 1) and not self.get_track_keys(node, share, 0),
+				lambda share: self.get_track_qty(node, share, 0),
+				lambda share: self.get_track_qty(node, share, 1))
+
+		last_stage = self.stage_keys[-1]
+		for key in self.stage_keys[self.stage_keys.index(self.get_arrival_stage_key()) + 1:-1]:
+			shares = self.pair(shares,
+				lambda share, key=key: key in share.path and self.get_last_key(share) == key,
+				lambda share, key=key: last_stage in share.path and key not in share.path,
+				lambda share, key=key: share.stage_qty.get(key, 0),
+				lambda share: share.stage_qty.get(last_stage, 0))
+
 		return shares
+
+	def get_last_key(self, share):
+		return max(share.path, key=self.stage_keys.index)
+
+	def pair(self, shares, is_first, is_second, get_first_qty, get_second_qty):
+		first = [share for share in shares if not share.get("settled") and is_first(share)]
+		second = [share for share in shares if not share.get("settled") and is_second(share)]
+		if not first or not second:
+			return shares
+
+		unpaired_ids = {id(share) for share in first + second}
+		paired = [share for share in shares if id(share) not in unpaired_ids]
+		uncredited = []
+		while first and second:
+			first_qty = get_first_qty(first[0])
+			second_qty = get_second_qty(second[0])
+			if first_qty <= 0 or second_qty <= 0:
+				uncredited.append(first.pop(0) if first_qty <= 0 else second.pop(0))
+				continue
+
+			qty = min(first_qty, second_qty)
+			first_part, first[0] = self.split_share(first[0], qty)
+			second_part, second[0] = self.split_share(second[0], qty)
+			paired.append(frappe._dict({
+				"qty": qty,
+				"path": {**first_part.path, **second_part.path},
+				"stage_qty": {**first_part.stage_qty, **second_part.stage_qty},
+			}))
+			first = [share for share in first if share]
+			second = [share for share in second if share]
+
+		return paired + first + second + uncredited
+
+	def split_share(self, share, qty):
+		part = frappe._dict({"qty": qty, "path": dict(share.path), "stage_qty": {}})
+		rest = frappe._dict({"qty": flt(share.qty - qty, QTY_PRECISION), "path": dict(share.path), "stage_qty": {}})
+		for key, credit in share.stage_qty.items():
+			part.stage_qty[key] = flt(min(credit, qty), QTY_PRECISION)
+			rest.stage_qty[key] = flt(credit - part.stage_qty[key], QTY_PRECISION)
+
+		return part, rest if rest.qty > 0 else None
 
 	def prepare_data(self):
 		self.data = []
@@ -352,11 +559,62 @@ class ItemTracker:
 
 	def set_share_status(self, share, root):
 		last_stage = self.stage_keys[-1]
-		share.stopped = share.end_stage != last_stage and cint(share.lines[-1].stopped)
+		if self.parallel_billing:
+			self.set_parallel_share_status(share, root)
+		else:
+			share.stopped = share.end_stage != last_stage and cint(share.lines[-1].stopped)
+			share.stopped_stage = share.end_stage
+			share.pending_qty = 0
+			if not share.stopped:
+				share.pending_qty = max(share.stage_qty.get(root.stage, 0) - share.stage_qty.get(last_stage, 0), 0)
+
 		share.stage_label = self.get_stage_label(share)
+		if self.parallel_billing:
+			self.set_settled_status(share)
+
+	def set_settled_status(self, share):
+		# Reversed or returned in full: an invoice that updates stock takes the goods back too
+		last_stage = self.stages[-1]
+		last_line = share.path.get(last_stage.key)
+		if last_line and flt(last_line.qty) <= 0:
+			share.settled = last_stage.labels["reversed"]
+		arrival_line = share.path.get(self.get_arrival_stage_key())
+		if arrival_line and (arrival_line.document or arrival_line.get("update_stock")) and flt(arrival_line.qty) <= 0:
+			share.settled = "Returned"
+
+		if share.get("settled") or self.is_settled(share):
+			share.stopped = 0
+			share.pending_qty = 0
+			share.stage_label = share.get("settled") or last_stage.labels["completed"]
+
+	def is_settled(self, share):
+		return False
+
+	def set_parallel_share_status(self, share, root):
+		# Ordered beyond the request, or arrived beyond the order, by a document of its own: as the document counts it
+		ordered_qty = share.stage_qty.get(root.stage, 0)
+		for line in share.lines:
+			if line.document and self.is_before_arrival(line.stage):
+				ordered_qty = max(ordered_qty, share.stage_qty.get(line.stage, 0))
+		arrived_qty = share.stage_qty.get(self.get_arrival_stage_key(), 0)
+		billed_qty = share.stage_qty.get(self.stage_keys[-1], 0)
+		arrival_line = share.path.get(self.get_arrival_stage_key())
+		expected_qty = max(ordered_qty, arrived_qty) if arrival_line and arrival_line.document else ordered_qty
+		share.arrived = flt(arrived_qty - ordered_qty, QTY_PRECISION) >= 0
+		share.billed = flt(billed_qty - expected_qty, QTY_PRECISION) >= 0
+
+		waiting_line = None
+		if not share.arrived:
+			waiting_line = next((d for d in reversed(share.lines) if self.is_before_arrival(d.stage)
+				or d.stage == self.get_arrival_stage_key()), share.lines[-1])
+		elif not share.billed:
+			waiting_line = share.lines[-1]
+
+		share.stopped = cint(waiting_line and waiting_line.stopped)
+		share.stopped_stage = waiting_line.stage if waiting_line else share.end_stage
 		share.pending_qty = 0
 		if not share.stopped:
-			share.pending_qty = max(share.stage_qty.get(root.stage, 0) - share.stage_qty.get(last_stage, 0), 0)
+			share.pending_qty = max(flt(expected_qty - min(arrived_qty, billed_qty), QTY_PRECISION), 0)
 
 	def add_flat_rows(self, root, shares):
 		"""A row for each part of the chain's first line, by the furthest document it reached"""
@@ -396,17 +654,22 @@ class ItemTracker:
 		if not self.date_stages:
 			return True
 
-		from_date = getdate(self.filters.from_date or "1900-01-01")
-		to_date = getdate(self.filters.to_date or "2999-12-31")
+		from_date, to_date = self.date_range
 		lines = [share.path[stage.key] for stage in self.date_stages if stage.key in share.path]
 		return any(from_date <= getdate(d.date) <= to_date for d in lines)
 
 	def get_stage_label(self, share):
-		stage = self.stages[self.stage_keys.index(share.end_stage)]
-		if share.end_stage == self.stage_keys[-1]:
-			return stage.labels["completed"]
 		if share.stopped:
-			return stage.labels.get("stopped") or "Stopped"
+			return self.stages[self.stage_keys.index(share.stopped_stage)].labels.get("stopped") or "Stopped"
+
+		stage = self.stages[self.stage_keys.index(share.end_stage)]
+		# Nothing left of what its line asked for (a part beyond it, or a line of no quantity)
+		if self.parallel_billing and share.arrived and share.billed:
+			return self.stages[-1].labels["completed"]
+		if share.end_stage == self.stage_keys[-1]:
+			if self.parallel_billing and not share.arrived:
+				return stage.labels["pending"]
+			return stage.labels["completed"]
 		return stage.labels["pending"]
 
 	def is_stage_selected(self, share):
@@ -458,25 +721,28 @@ class ItemTracker:
 			self.set_value(row, fieldname, self.get_line_value(root, own_line, fieldname))
 
 		# Days count from the last document before: the receipt an invoice made is the invoice itself
-		previous = None
-		for d in (*ancestors, line):
-			self.set_document_values(row, d, previous)
+		document_dates = {}
+		for d in sorted((*ancestors, line), key=lambda d: self.stage_keys.index(d.stage)):
+			self.set_document_values(row, d, self.get_previous_date(d.stage, d.date, document_dates))
 			if d.document:
-				previous = d
-		self.set_later_stage_values(row, line, shares)
+				document_dates[d.stage] = getdate(d.date)
+		self.set_later_stage_values(row, line, ancestors, shares, document_dates)
 
 		for fieldname, value in self.get_reference_values(line, ancestors).items():
 			self.set_value(row, fieldname, value)
 		row.schedule_date = self.get_inherited_value(line, ancestors, "schedule_date")
 
-		# The documents' own quantities: the line's, and the later lines' under it
-		for key in self.stage_keys[self.stage_keys.index(own_line.stage):]:
+		# The documents' own quantities: the line's, and the lines' under it
+		ancestor_stages = {d.stage for d in ancestors}
+		for key in self.stage_keys:
+			if key in ancestor_stages:
+				continue
 			lines = list({id(share.path[key]): share.path[key] for share in shares if key in share.path}.values())
 			row[f"{key}_qty"] = self.convert_qty(sum(flt(d.qty) for d in lines), root) if lines else None
 
 		# A Tree View child row shows the quantities of the documents above it, as it shows their dates
 		for d in ancestors:
-			if self.stage_keys.index(d.stage) < self.stage_keys.index(own_line.stage):
+			if d.stage != own_line.stage:
 				row[f"{d.stage}_qty"] = self.convert_qty(d.qty, root)
 
 		pending_qty = sum(share.pending_qty for share in shares)
@@ -501,17 +767,24 @@ class ItemTracker:
 		if value:
 			self.shown_fields.add(fieldname)
 
-	def set_document_values(self, row, line, previous):
+	def set_document_values(self, row, line, previous_date):
 		row[f"{line.stage}_document"] = line.document
 		row[f"{line.stage}_date"] = line.date
-		if previous:
-			row[f"{line.stage}_days"] = date_diff(line.date, previous.date)
+		if previous_date:
+			row[f"{line.stage}_days"] = date_diff(line.date, previous_date)
 
-	def set_later_stage_values(self, row, line, shares):
-		"""The stages after a row's line: their document when there's only one, their latest date, and the days between
+	def get_previous_date(self, stage_key, date, document_dates):
+		i = self.stage_keys.index(stage_key)
+		dates = [d for key, d in document_dates.items() if self.stage_keys.index(key) < i and d <= getdate(date)]
+		return max(dates) if dates else None
+
+	def set_later_stage_values(self, row, line, ancestors, shares, document_dates):
+		"""The stages under a row's line: their document when there's only one, their latest date, and the days between
 		the dates the row shows"""
-		previous_date = line.date
-		for key in self.stage_keys[self.stage_keys.index(line.stage) + 1:]:
+		shown_stages = {line.stage, *(d.stage for d in ancestors)}
+		for key in self.stage_keys:
+			if key in shown_stages:
+				continue
 			lines = list({id(share.path[key]): share.path[key] for share in shares if key in share.path}.values())
 			if not lines:
 				continue
@@ -521,9 +794,10 @@ class ItemTracker:
 
 			date = max(getdate(d.date) for d in lines)
 			row[f"{key}_date"] = date
-			row[f"{key}_days"] = date_diff(date, previous_date)
+			previous_date = self.get_previous_date(key, date, document_dates)
+			row[f"{key}_days"] = date_diff(date, previous_date) if previous_date else None
 			if any(d.document for d in lines):
-				previous_date = date
+				document_dates[key] = date
 
 	def get_least_advanced_stage(self, shares):
 		labels = [self.get_label_order(share) for share in shares]
@@ -531,17 +805,19 @@ class ItemTracker:
 
 	def get_label_order(self, share):
 		order = self.stage_keys.index(share.end_stage)
+		if self.parallel_billing and not share.arrived:
+			order = min(order, self.stage_keys.index(self.get_arrival_stage_key()) - 0.5)
 		if share.stopped:
 			order = len(self.stage_keys)
 		return order, share.stage_label
 
 	def set_arrival_days(self, row, root, shares):
-		"""Days from the chain's start (total) and after the row's Required By (delay) the item arrived, or today while it
-		hasn't; none for a stopped part"""
+		"""Days from the chain's start (total) and after the row's Required By (delay) the item arrived, or today while it's
+		pending; none for a part stopped or done without arriving"""
 		arrival_dates = []
 		for share in shares:
 			arrival_date = self.get_arrival_date(share)
-			if arrival_date or not share.stopped:
+			if arrival_date or share.pending_qty:
 				arrival_dates.append(arrival_date or getdate())
 
 		if not arrival_dates:
@@ -553,8 +829,11 @@ class ItemTracker:
 		row.delay_days = max(max(date_diff(d, required_by), 0) for d in arrival_dates)
 
 	def get_arrival_date(self, share):
+		arrival_stage = self.get_arrival_stage_key()
+		if self.parallel_billing:
+			return getdate(share.path[arrival_stage].date) if arrival_stage in share.path else None
+
 		# A skipped arrival stage counts as passed (an invoice for goods billed before they were received)
-		arrival_stage = self.arrival_stage or self.stage_keys[-1]
 		for key in self.stage_keys[self.stage_keys.index(arrival_stage):]:
 			if key in share.path:
 				return getdate(share.path[key].date)
@@ -601,7 +880,7 @@ class ItemTracker:
 			if stage.get("optional") and not any(row.get(f"{stage.key}_document") for row in self.data)}
 		stages = [stage for stage in self.stages if stage.key not in unused_stages]
 
-		for stage in self.stages[1:] if self.show_order_qty else stages:
+		for stage in [stage for stage in stages if stage is not self.stages[0]] if self.show_order_qty else stages:
 			columns.append({"label": _(stage.labels["qty"]), "fieldname": f"{stage.key}_qty", "fieldtype": "Float",
 				"width": 80})
 
