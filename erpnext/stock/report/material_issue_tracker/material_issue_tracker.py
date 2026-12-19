@@ -1,13 +1,13 @@
 from frappe import _
 
-from erpnext.stock.report.item_tracker import ItemTracker, get_dimension_fields, get_request_fields
+from erpnext.stock.report.order_tracker import OrderTracker, get_dimension_fields, get_request_fields
 
 
 def execute(filters=None):
 	return MaterialIssueTracker(filters).run()
 
 
-class MaterialIssueTracker(ItemTracker):
+class MaterialIssueTracker(OrderTracker):
 	reference_fields = ("sales_order", "project", "branch", "cost_center")
 
 	def get_stages(self):

@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 
-from erpnext.stock.report.item_tracker import ItemTracker, get_dimension_fields, get_request_fields
+from erpnext.stock.report.order_tracker import OrderTracker, get_dimension_fields, get_request_fields
 
 RECEIVABLE = "(i.is_stock_item = 1 or i.is_fixed_asset = 1)"
 
@@ -10,7 +10,7 @@ def execute(filters=None):
 	return PurchaseTracker(filters).run()
 
 
-class PurchaseTracker(ItemTracker):
+class PurchaseTracker(OrderTracker):
 	reference_fields = (
 		"supplier", "supplier_name", "sales_order", "project", "supplier_quotation", "branch", "cost_center",
 	)

@@ -7,7 +7,7 @@ from erpnext.tests.utils import insert_record, make_restricted_user
 
 test_dependencies = ["Project"]
 
-ITEM = "_Test Item Tracker Item"
+ITEM = "_Test Order Tracker Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 SOURCE = "_Test Warehouse 1 - _TC"
 TRANSIT = "_Test Warehouse 2 - _TC"
@@ -16,7 +16,7 @@ TARGET_BRANCH = "_Test Tracker Target Branch"
 OTHER_BRANCH = "_Test Tracker Other Branch"
 
 
-class ItemTrackerTestCase(FrappeTestCase):
+class OrderTrackerTestCase(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -25,8 +25,8 @@ class ItemTrackerTestCase(FrappeTestCase):
 		make_item(ITEM, {"is_stock_item": 1})
 
 	def setUp(self):
-		frappe.db.savepoint("before_test_item_tracker")
-		self.addCleanup(frappe.db.rollback, save_point="before_test_item_tracker")
+		frappe.db.savepoint("before_test_order_tracker")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_order_tracker")
 		self.creation = now_datetime()
 
 	def make_request(
@@ -77,7 +77,7 @@ class ItemTrackerTestCase(FrappeTestCase):
 		return name
 
 
-class TestMaterialTransferTracker(ItemTrackerTestCase):
+class TestMaterialTransferTracker(OrderTrackerTestCase):
 	def make_transfers(self):
 		# Sent in two entries, the first received in two
 		partly = self.make_request("Material Transfer", 10, from_warehouse=SOURCE)

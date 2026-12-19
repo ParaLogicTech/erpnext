@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.utils import date_diff, flt, getdate
 
-from erpnext.stock.report.item_tracker import QTY_PRECISION, ItemTracker, get_dimension_fields
+from erpnext.stock.report.order_tracker import QTY_PRECISION, OrderTracker, get_dimension_fields
 
 # As the order counts it: the order's line decides, else the invoice's own
 DELIVERS = """(p.update_stock = 1 or i.delivered_by_supplier = 1 or ifnull(i.asset, '') != '' or if(ifnull(i.sales_order_item, '') = '',
@@ -20,12 +20,13 @@ def execute(filters=None):
 	return SalesTracker(filters).run()
 
 
-class SalesTracker(ItemTracker):
+class SalesTracker(OrderTracker):
 	reference_fields = ("customer", "customer_name", "project", "branch", "cost_center")
 	show_order_qty = False
 	reference_width = 180
 	arrival_stage = "delivery"
 	parallel_billing = True
+	link_filters_hook = "sales_tracker_link_filters"
 
 	def __init__(self, filters=None):
 		super().__init__(filters)

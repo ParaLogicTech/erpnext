@@ -5,7 +5,7 @@ from erpnext.buying.report.purchase_tracker.purchase_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
 	ITEM,
 	WAREHOUSE,
-	ItemTrackerTestCase,
+	OrderTrackerTestCase,
 	get_request_item,
 	run_report,
 )
@@ -23,7 +23,7 @@ ITEM_TABLES = {
 }
 
 
-class TestPurchaseTracker(ItemTrackerTestCase):
+class TestPurchaseTracker(OrderTrackerTestCase):
 	def make_purchase(self, doctype, date, stock_qty, against=None, request=None, document=None, **item):
 		"""A purchase document with one line, against the line of the given document or request"""
 		self.creation = add_to_date(self.creation, seconds=1)

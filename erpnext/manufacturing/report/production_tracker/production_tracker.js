@@ -1,7 +1,7 @@
 // Copyright (c) 2026, ParaLogic and Contributors
 // For license information, please see license.txt
 
-frappe.query_reports["Production Tracker"] = erpnext.item_tracker.get_report({
+frappe.query_reports["Production Tracker"] = erpnext.order_tracker.get_report({
 	report_name: "Production Tracker",
 	date_options: [
 		{value: "work_order", label: __("Work Order Date")},

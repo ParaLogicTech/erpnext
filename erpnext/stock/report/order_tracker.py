@@ -11,7 +11,7 @@ from erpnext.permissions import get_report_match_conditions
 QTY_PRECISION = 9
 
 
-class ItemTracker:
+class OrderTracker:
 	"""Follows item lines through a chain of document stages. Each share of a line's quantity is a row at the furthest
 	stage it reached. Quantity columns show each document's own quantity once, so column totals add up in both the flat
 	and the tree view.
@@ -38,6 +38,8 @@ class ItemTracker:
 	  documents of several types; a stage left with none (no app added one) is dropped
 
 	stages_hook names the hook whose functions get the stages to change, add or fill in (other apps' sources).
+	link_filters_hook names the hook listing other apps' link fields that filter the chains by the document their first
+	line names (the fields their filters set).
 
 	The date_based_on filter picks what the date range applies to: the chain's first line (start), a stage's lines, or
 	any line (activity). For stages, the chains are found from their lines in the range up, and only their parts
@@ -61,12 +63,14 @@ class ItemTracker:
 	arrival_stage = None
 	parallel_billing = False
 	stages_hook = None
+	link_filters_hook = None
 
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or dict())
 		self.filters.qty_field = self.filters.qty_field or "Stock Qty"
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.stages = self.prepare_stages(self.get_stages())
+		self.link_filters = frappe.get_hooks(self.link_filters_hook) if self.link_filters_hook else []
 		self.stage_keys = [stage.key for stage in self.stages]
 		self.shown_fields = set()
 
@@ -291,6 +295,8 @@ class ItemTracker:
 			if doctype and frappe.get_meta(doctype).has_field(fieldname)]
 
 	def is_document_selected(self):
+		if any(self.filters.get(fieldname) for fieldname in self.link_filters):
+			return True
 		return any(self.filters.get(source.document_filter) for stage in self.stages for source in self.get_sources(stage)
 			if source.get("document_filter"))
 
@@ -392,10 +398,21 @@ class ItemTracker:
 			if fieldname and self.filters.get(fieldname):
 				conditions.append(f"p.name = %({fieldname})s" if document_source is stage else "1 = 0")
 
+		for fieldname in self.link_filters:
+			if self.filters.get(fieldname):
+				conditions.append(self.get_link_filter_condition(stage, fieldname))
+
 		if match_conditions := get_report_match_conditions(stage.doctype, alias="p"):
 			conditions.append(match_conditions)
 
 		return conditions
+
+	def get_link_filter_condition(self, stage, fieldname):
+		# On the line's item, else its document; a stage of documents without the field has none of its chains
+		for alias, doctype in (("i", stage.item_doctype), ("p", stage.doctype)):
+			if doctype and frappe.get_meta(doctype).has_field(fieldname):
+				return f"{alias}.`{fieldname}` = %({fieldname})s"
+		return "1 = 0"
 
 	def link_lines(self):
 		self.roots = []

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.utils import add_to_date, date_diff, getdate, today
 
@@ -5,15 +7,17 @@ from erpnext.selling.report.sales_tracker.sales_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
 	ITEM,
 	WAREHOUSE,
-	ItemTrackerTestCase,
+	OrderTrackerTestCase,
 	run_report,
 )
 from erpnext.tests.utils import insert_record
 
 CUSTOMER = "_Test Customer"
-PLACEHOLDER_ITEM = "_Test Item Tracker Placeholder"
+PLACEHOLDER_ITEM = "_Test Order Tracker Placeholder"
 
 test_dependencies = ["Customer"]
+# Before a test patches it
+get_hooks = frappe.get_hooks
 
 ITEM_TABLES = {
 	"Quotation": "Quotation Item",
@@ -24,7 +28,7 @@ ITEM_TABLES = {
 }
 
 
-class TestSalesTracker(ItemTrackerTestCase):
+class TestSalesTracker(OrderTrackerTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -478,3 +482,26 @@ class TestSalesTracker(ItemTrackerTestCase):
 			for d in run_report(execute, project="_Test Tracker Project", date_based_on="invoice", from_date="2026-11-03",
 				to_date="2026-11-30")],
 			[(earlier_order, earlier_billed), (None, project_billed), (None, line_billed)])
+
+	def test_link_filters(self):
+		# Other apps' documents the lines name: a warehouse field stands in for one here
+		patcher = patch("frappe.get_hooks", side_effect=get_hooks_with_link_filters)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+		order = self.make_sale("Sales Order", "2026-11-03", 2, target_warehouse=WAREHOUSE)
+		delivered = self.make_sale("Delivery Note", "2026-11-04", 2, **self.against("Sales Order", order))
+		self.make_sale("Sales Order", "2026-11-03", 1)
+		standalone = self.make_sale("Delivery Note", "2026-11-04", 1, target_warehouse=WAREHOUSE)
+		# Quotation lines have no such field
+		self.make_sale("Quotation", "2026-11-01", 1, document={"status": "Open"})
+
+		self.assertEqual([(d.order_document, d.delivery_document) for d in run_report(execute,
+			target_warehouse=WAREHOUSE, date_based_on="start", from_date="2026-11-01", to_date="2026-11-30")],
+			[(order, delivered), (None, standalone)])
+
+
+def get_hooks_with_link_filters(hook=None, *args, **kwargs):
+	if hook == "sales_tracker_link_filters":
+		return ["target_warehouse"]
+	return get_hooks(hook, *args, **kwargs)

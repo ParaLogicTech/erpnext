@@ -1,23 +1,23 @@
-frappe.provide("erpnext.item_tracker");
+frappe.provide("erpnext.order_tracker");
 
 // A tracker report's script is built from options: its report name, its later stages' dates, its stages and their
 // colours, the Material Request type it starts from (if any), and its own filters, shown after the Material Request
 // filter and the ones other apps add
-erpnext.item_tracker = {
+erpnext.order_tracker = {
 	// Filters for other apps' stages, by report name, added from their bundles with add_filters (labels translated
 	// when the report loads)
 	extra_filters: {},
 
 	add_filters: function(report_name, filters) {
-		let extra_filters = erpnext.item_tracker.extra_filters;
+		let extra_filters = erpnext.order_tracker.extra_filters;
 		extra_filters[report_name] = [...(extra_filters[report_name] || []), ...filters];
 	},
 
 	get_report: function(options) {
 		return {
-			filters: erpnext.item_tracker.get_filters(options),
+			filters: erpnext.order_tracker.get_filters(options),
 			formatter: function(value, row, column, data, default_formatter) {
-				return erpnext.item_tracker.format_value(value, row, column, data, default_formatter, options.stages);
+				return erpnext.order_tracker.format_value(value, row, column, data, default_formatter, options.stages);
 			},
 			initial_depth: 0,
 		};
@@ -121,7 +121,7 @@ erpnext.item_tracker = {
 					};
 				},
 			}] : []),
-			...(erpnext.item_tracker.extra_filters[options.report_name] || []).map((d) => ({...d, label: __(d.label)})),
+			...(erpnext.order_tracker.extra_filters[options.report_name] || []).map((d) => ({...d, label: __(d.label)})),
 			...(options.filters || []),
 			{
 				fieldname: "warehouse",

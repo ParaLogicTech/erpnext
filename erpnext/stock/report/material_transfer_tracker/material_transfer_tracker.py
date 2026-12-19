@@ -1,8 +1,8 @@
 import frappe
 from frappe import _
 
-from erpnext.stock.report.item_tracker import ItemTracker, get_dimension_fields, get_request_fields
 from erpnext.stock.report.material_issue_tracker.material_issue_tracker import get_stock_entry_fields
+from erpnext.stock.report.order_tracker import OrderTracker, get_dimension_fields, get_request_fields
 
 SEND_TARGET_WAREHOUSE = "if(p.purpose = 'Send to Warehouse', p.to_warehouse, i.t_warehouse)"
 
@@ -11,7 +11,7 @@ def execute(filters=None):
 	return MaterialTransferTracker(filters).run()
 
 
-class MaterialTransferTracker(ItemTracker):
+class MaterialTransferTracker(OrderTracker):
 	reference_fields = ("sales_order", "project", "cost_center")
 	line_fields = ("from_warehouse", "warehouse", "from_branch", "to_branch")
 

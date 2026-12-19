@@ -5,7 +5,7 @@ from erpnext.stock.report.material_transfer_tracker.test_material_transfer_track
 	ITEM,
 	SOURCE,
 	WAREHOUSE,
-	ItemTrackerTestCase,
+	OrderTrackerTestCase,
 	run_report,
 )
 from erpnext.tests.utils import insert_record, make_restricted_user
@@ -17,7 +17,7 @@ OTHER_PROJECT = "_Test Project 1"
 test_dependencies = ["Project", "Cost Center"]
 
 
-class TestMaterialIssueTracker(ItemTrackerTestCase):
+class TestMaterialIssueTracker(OrderTrackerTestCase):
 	def test_issues(self):
 		sales_order = insert_record("Sales Order", company="_Test Company", docstatus=1, transaction_date="2026-10-30")
 		partly = self.make_request("Material Issue", 5, project="_Test Project", sales_order=sales_order)

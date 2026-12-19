@@ -2,9 +2,9 @@ import frappe
 from frappe import _
 from frappe.utils import date_diff, flt, getdate
 
-from erpnext.stock.report.item_tracker import (
+from erpnext.stock.report.order_tracker import (
 	QTY_PRECISION,
-	ItemTracker,
+	OrderTracker,
 	get_dimension_fields,
 	get_line_field,
 	get_request_fields,
@@ -19,7 +19,7 @@ def execute(filters=None):
 	return ProductionTracker(filters).run()
 
 
-class ProductionTracker(ItemTracker):
+class ProductionTracker(OrderTracker):
 	reference_fields = ("customer", "customer_name", "sales_order", "project", "branch", "cost_center")
 	show_order_qty = False
 	stages_hook = "update_production_tracker_stages"

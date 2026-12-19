@@ -4,14 +4,14 @@ import frappe
 from frappe.utils import add_to_date, date_diff, getdate, today
 
 from erpnext.manufacturing.report.production_tracker.production_tracker import execute
-from erpnext.stock.report.item_tracker import get_dimension_fields
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
 	ITEM,
 	WAREHOUSE,
-	ItemTrackerTestCase,
+	OrderTrackerTestCase,
 	get_request_item,
 	run_report,
 )
+from erpnext.stock.report.order_tracker import get_dimension_fields
 from erpnext.tests.utils import insert_record
 
 CUSTOMER = "_Test Customer"
@@ -21,7 +21,7 @@ get_hooks = frappe.get_hooks
 test_dependencies = ["Customer"]
 
 
-class TestProductionTracker(ItemTrackerTestCase):
+class TestProductionTracker(OrderTrackerTestCase):
 	def make_work_order(self, date, qty, request=None, **values):
 		"""A Work Order as its status updates leave it: the report reads its quantities and statuses"""
 		self.creation = add_to_date(self.creation, seconds=1)
