@@ -1,7 +1,10 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.utils import add_to_date, date_diff, getdate, today
 
 from erpnext.manufacturing.report.production_tracker.production_tracker import execute
+from erpnext.stock.report.item_tracker import get_dimension_fields
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
 	ITEM,
 	WAREHOUSE,
@@ -12,6 +15,8 @@ from erpnext.stock.report.material_transfer_tracker.test_material_transfer_track
 from erpnext.tests.utils import insert_record
 
 CUSTOMER = "_Test Customer"
+# Before a test patches it
+get_hooks = frappe.get_hooks
 
 test_dependencies = ["Customer"]
 
@@ -30,6 +35,20 @@ class TestProductionTracker(ItemTrackerTestCase):
 			"fg_warehouse": WAREHOUSE, "production_status": "To Produce", "packing_status": "Not Applicable",
 			"subcontracting_status": "Not Applicable", "packing_slip_required": 1, **links, **values,
 		})
+
+	def make_order(self, qty, status="To Deliver and Bill"):
+		"""A Sales Order line, standing for another app's order"""
+		self.creation = add_to_date(self.creation, seconds=1)
+		name = insert_record("Sales Order", **{
+			"company": "_Test Company", "docstatus": 1, "status": status, "transaction_date": "2026-11-02",
+			"creation": self.creation, "customer": CUSTOMER,
+		})
+		line = insert_record("Sales Order Item", **{
+			"parent": name, "parenttype": "Sales Order", "parentfield": "items", "idx": 1, "docstatus": 1,
+			"item_code": ITEM, "item_name": ITEM, "warehouse": WAREHOUSE, "uom": "Nos", "stock_uom": "Nos",
+			"conversion_factor": 1, "qty": qty, "stock_qty": qty, "delivery_date": "2026-11-10",
+		})
+		return name, line
 
 	def make_manufacture_entry(self, work_order, date, purpose="Manufacture"):
 		insert_record("Stock Entry", **{
@@ -214,3 +233,120 @@ class TestProductionTracker(ItemTrackerTestCase):
 				sum(d.get(fieldname) or 0 for d in flat_data),
 				fieldname,
 			)
+
+	def test_orders_from_other_apps(self):
+		patcher = patch("frappe.get_hooks", side_effect=get_hooks_with_order_sources)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+		order, line = self.make_order(10)
+		producing = self.make_work_order("2026-11-03", 6, sales_order_item=line, status="In Process", completed_qty=2,
+			packed_qty=2)
+		# Another on the line (a sub-assembly, say): each counts its own quantity
+		second = self.make_work_order("2026-11-04", 6, sales_order_item=line)
+		unplanned, _ = self.make_order(5)
+		closed, _ = self.make_order(3, status="Closed")
+		completed, _ = self.make_order(2, status="Completed")
+
+		# An order of another type; a Work Order made from it and a request goes under the order
+		self.creation = add_to_date(self.creation, seconds=1)
+		plan = insert_record("Production Plan", **{"company": "_Test Company", "docstatus": 1, "status": "Submitted",
+			"posting_date": "2026-11-02", "creation": self.creation})
+		plan_line = insert_record("Production Plan Item", **{"parent": plan, "parenttype": "Production Plan",
+			"parentfield": "po_items", "idx": 1, "docstatus": 1, "item_code": ITEM, "planned_qty": 4, "stock_uom": "Nos",
+			"warehouse": WAREHOUSE})
+		requested = self.make_request("Manufacture", 4)
+		planned = self.make_work_order("2026-11-03", 4, request=requested, production_plan_item=plan_line)
+
+		data = run_report(execute)
+		self.assertEqual([(d.order_doctype, d.order_document, d.request_document, d.work_order_document, d.order_qty,
+			d.work_order_qty, d.pending_qty, d.stage) for d in data], [
+			("Sales Order", order, None, producing, 10, 6, 4, "To Produce"),
+			("Sales Order", order, None, second, None, 6, 6, "To Produce"),
+			("Sales Order", unplanned, None, None, 5, None, 5, "To Plan"),
+			("Sales Order", closed, None, None, 3, None, 0, "Closed"),
+			("Sales Order", completed, None, None, 2, None, 0, "Completed"),
+			("Production Plan", plan, None, planned, 4, 4, 4, "To Produce"),
+			(None, None, requested, None, None, None, 4, "To Plan"),
+		])
+
+		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		order_column = next(c for c in columns if c["fieldname"] == "order_document")
+		self.assertEqual((order_column["label"], order_column["fieldtype"], order_column["options"]),
+			("Order", "Dynamic Link", "order_doctype"))
+
+		self.assertEqual([(d.order_document, d.work_order_document) for d in run_report(execute, work_order=second)],
+			[(order, second)])
+		self.assertEqual([d.work_order_document for d in run_report(execute, test_order=order)], [producing, second])
+		self.assertEqual([(d.order_document, d.stage) for d in run_report(execute, stage="Pending")], [
+			(order, "To Produce"), (order, "To Produce"), (unplanned, "To Plan"), (plan, "To Produce"),
+			(None, "To Plan"),
+		])
+
+		tree = run_report(execute, tree_view=1)
+		self.assertEqual([(d.reference_type, d.reference, d.indent) for d in tree[:3]],
+			[("Sales Order", order, 0), ("Work Order", producing, 1), ("Work Order", second, 1)])
+
+
+def get_hooks_with_order_sources(hook=None, *args, **kwargs):
+	if hook == "update_production_tracker_stages":
+		return ["erpnext.manufacturing.report.production_tracker.test_production_tracker.add_order_sources"]
+	return get_hooks(hook, *args, **kwargs)
+
+
+def add_order_sources(stages):
+	"""Sales Order and Production Plan lines, standing for other apps' orders of two types"""
+	order = next(stage for stage in stages if stage["key"] == "order")
+	order["sources"] += [
+		{
+			"doctype": "Sales Order",
+			"item_doctype": "Sales Order Item",
+			"fields": {
+				"date": "p.transaction_date",
+				"qty": "i.stock_qty",
+				"item_code": "i.item_code",
+				"item_name": "i.item_name",
+				"warehouse": "i.warehouse",
+				"company": "p.company",
+				"uom": "i.uom",
+				"stock_uom": "i.stock_uom",
+				"conversion_factor": "i.conversion_factor",
+				"alt_uom": None,
+				"alt_uom_size": "1",
+				"schedule_date": "i.delivery_date",
+				"customer": "p.customer",
+				"customer_name": "p.customer_name",
+				"sales_order": "p.name",
+				**get_dimension_fields("Sales Order", "Sales Order Item"),
+				"stopped": "p.status = 'Closed'",
+				"status": "p.status",
+			},
+			"document_filter": "test_order",
+			"work_order_field": "sales_order_item",
+		},
+		{
+			"doctype": "Production Plan",
+			"item_doctype": "Production Plan Item",
+			"fields": {
+				"date": "p.posting_date",
+				"qty": "i.planned_qty",
+				"item_code": "i.item_code",
+				"item_name": None,
+				"warehouse": "i.warehouse",
+				"company": "p.company",
+				"uom": "i.stock_uom",
+				"stock_uom": "i.stock_uom",
+				"conversion_factor": "1",
+				"alt_uom": None,
+				"alt_uom_size": "1",
+				"schedule_date": None,
+				"customer": None,
+				"customer_name": None,
+				"sales_order": None,
+				**get_dimension_fields("Production Plan", "Production Plan Item"),
+				"stopped": "p.status = 'Closed'",
+				"status": "p.status",
+			},
+			"work_order_field": "production_plan_item",
+		},
+	]

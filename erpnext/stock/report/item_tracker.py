@@ -34,6 +34,10 @@ class ItemTracker:
 	- parent_links: (stage key, field) pairs holding its parent line, first set first, when it may skip a stage; the
 	  previous stage's link_field by default
 	- optional: its columns show only when a row has one of its documents, for a stage few chains use
+	- sources: stage-like dicts (doctype, item_doctype, fields, conditions, ...) for a stage whose lines come from
+	  documents of several types; a stage left with none (no app added one) is dropped
+
+	stages_hook names the hook whose functions get the stages to change, add or fill in (other apps' sources).
 
 	The date_based_on filter picks what the date range applies to: the chain's first line (start), a stage's lines, or
 	any line (activity). For stages, the chains are found from their lines in the range up, and only their parts
@@ -56,12 +60,13 @@ class ItemTracker:
 	# The stage whose date ends a delay (the item arriving), the last stage by default
 	arrival_stage = None
 	parallel_billing = False
+	stages_hook = None
 
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or dict())
 		self.filters.qty_field = self.filters.qty_field or "Stock Qty"
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
-		self.stages = [frappe._dict(stage) for stage in self.get_stages()]
+		self.stages = self.prepare_stages(self.get_stages())
 		self.stage_keys = [stage.key for stage in self.stages]
 		self.shown_fields = set()
 
@@ -79,6 +84,24 @@ class ItemTracker:
 
 	def get_stages(self):
 		raise NotImplementedError
+
+	def prepare_stages(self, stages):
+		for method in frappe.get_hooks(self.stages_hook) if self.stages_hook else []:
+			frappe.get_attr(method)(stages)
+
+		prepared = []
+		for stage in stages:
+			stage = frappe._dict(stage)
+			if stage.get("sources") is not None:
+				if not stage.sources:
+					continue
+				stage.sources = [frappe._dict(stage, sources=None, **source) for source in stage.sources]
+			prepared.append(stage)
+
+		return prepared
+
+	def get_sources(self, stage):
+		return stage.get("sources") or [stage]
 
 	def run(self):
 		self.get_lines()
@@ -114,6 +137,9 @@ class ItemTracker:
 			previous_stage = stage
 
 	def get_root_lines(self, stage):
+		if stage.get("sources"):
+			return [d for source in stage.sources for d in self.get_root_lines(source)]
+
 		pending_only = self.is_pending_stage_selected()
 		if pending_only and not stage.labels.get("pending"):
 			return []
@@ -144,6 +170,10 @@ class ItemTracker:
 		return self.filters.stage == "Pending" or self.filters.stage in pending_stages
 
 	def get_child_lines(self, stage, parent_lines):
+		if stage.get("sources"):
+			return [d for source in stage.sources if source.link_field
+				for d in self.get_child_lines(source, parent_lines)]
+
 		if not parent_lines:
 			return []
 
@@ -191,8 +221,9 @@ class ItemTracker:
 
 			lines = []
 			for key, names in parent_lines.items():
-				stage = self.stages[self.stage_keys.index(key)]
-				lines += self.query_parent_links(stage, [f"{get_line_field(stage)} in %(names)s"], {"names": list(names)})
+				for source in self.get_sources(self.stages[self.stage_keys.index(key)]):
+					lines += self.query_parent_links(source, [f"{get_line_field(source)} in %(names)s"],
+						{"names": list(names)})
 
 		return list(root_lines)
 
@@ -216,16 +247,15 @@ class ItemTracker:
 
 	def get_first_creation(self):
 		creations = []
-		for i, stage in enumerate(self.stages):
-			if i and not stage.can_start:
-				continue
-
-			conditions = ["p.docstatus = 1", f"{stage.fields['date']} between %(from_date)s and %(to_date)s"]
+		sources = [source for i, stage in enumerate(self.stages) if not i or stage.can_start
+			for source in self.get_sources(stage)]
+		for source in sources:
+			conditions = ["p.docstatus = 1", f"{source.fields['date']} between %(from_date)s and %(to_date)s"]
 			if self.filters.company:
-				conditions.append(f"{stage.fields['company']} = %(company)s")
+				conditions.append(f"{source.fields['company']} = %(company)s")
 			creations += frappe.db.sql_list(f"""
 				select min(p.creation)
-				from `tab{stage.doctype}` p
+				from `tab{source.doctype}` p
 				where {" and ".join(conditions)}
 			""", {
 				"from_date": self.filters.from_date,
@@ -261,12 +291,13 @@ class ItemTracker:
 			if doctype and frappe.get_meta(doctype).has_field(fieldname)]
 
 	def is_document_selected(self):
-		return any(self.filters.get(stage.document_filter) for stage in self.stages if stage.get("document_filter"))
+		return any(self.filters.get(source.document_filter) for stage in self.stages for source in self.get_sources(stage)
+			if source.get("document_filter"))
 
 	def get_date_stage_sources(self, stage):
 		"""The stage-like dicts whose lines are the stage's lines, for a subclass that finds them in more places. A source's
 		date_condition, when it has one, finds its lines within the dates in place of its date field."""
-		return [stage]
+		return self.get_sources(stage)
 
 	def query_parent_links(self, stage, conditions, values):
 		parent_links = stage.get("parent_links")
@@ -297,6 +328,7 @@ class ItemTracker:
 			"line": get_line_field(stage),
 			"parent_line": stage.link_field or "NULL",
 			"document": "p.name",
+			"doctype": frappe.db.escape(stage.doctype),
 			"creation": "p.creation",
 			"idx": "i.idx" if stage.item_doctype else "0",
 			"brand": "im.brand",
@@ -355,10 +387,10 @@ class ItemTracker:
 			]
 			conditions.append("({0})".format(" or ".join(warehouse_conditions)))
 
-		for document_stage in self.stages:
-			fieldname = document_stage.get("document_filter")
+		for document_source in [source for document_stage in self.stages for source in self.get_sources(document_stage)]:
+			fieldname = document_source.get("document_filter")
 			if fieldname and self.filters.get(fieldname):
-				conditions.append(f"p.name = %({fieldname})s" if document_stage is stage else "1 = 0")
+				conditions.append(f"p.name = %({fieldname})s" if document_source is stage else "1 = 0")
 
 		if match_conditions := get_report_match_conditions(stage.doctype, alias="p"):
 			conditions.append(match_conditions)
@@ -690,7 +722,7 @@ class ItemTracker:
 		if line.document:
 			row = self.get_row(root, line, ancestors, line_shares, line)
 			row.indent = indent
-			row.reference_type = self.stages[self.stage_keys.index(line.stage)].doctype
+			row.reference_type = line.doctype
 			row.reference = line.document
 			if has_parent_row:
 				row._excludeFromTotal = 1
@@ -769,9 +801,15 @@ class ItemTracker:
 
 	def set_document_values(self, row, line, previous_date):
 		row[f"{line.stage}_document"] = line.document
+		self.set_document_type(row, line)
 		row[f"{line.stage}_date"] = line.date
 		if previous_date:
 			row[f"{line.stage}_days"] = date_diff(line.date, previous_date)
+
+	def set_document_type(self, row, line):
+		# For a stage of several document types, whose document column links by it
+		if self.stages[self.stage_keys.index(line.stage)].get("sources"):
+			row[f"{line.stage}_doctype"] = line.doctype
 
 	def get_previous_date(self, stage_key, date, document_dates):
 		i = self.stage_keys.index(stage_key)
@@ -791,6 +829,7 @@ class ItemTracker:
 
 			if len(lines) == 1:
 				row[f"{key}_document"] = lines[0].document
+				self.set_document_type(row, lines[0])
 
 			date = max(getdate(d.date) for d in lines)
 			row[f"{key}_date"] = date
@@ -890,9 +929,12 @@ class ItemTracker:
 		]
 
 		for stage in stages:
+			doctypes = {source.doctype for source in self.get_sources(stage)}
+			document_column = {"fieldtype": "Link", "options": doctypes.pop()} if len(doctypes) == 1 \
+				else {"fieldtype": "Dynamic Link", "options": f"{stage.key}_doctype"}
 			columns += [
-				{"label": _(stage.labels["document"]), "fieldname": f"{stage.key}_document", "fieldtype": "Link",
-					"options": stage.doctype, "width": 115},
+				{"label": _(stage.labels["document"]), "fieldname": f"{stage.key}_document", **document_column,
+					"width": 115},
 				{"label": _(stage.labels["date"]), "fieldname": f"{stage.key}_date", "fieldtype": "Date", "width": 90},
 			]
 			# Days count from the stage before: none without the first

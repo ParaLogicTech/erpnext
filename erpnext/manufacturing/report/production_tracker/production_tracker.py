@@ -6,6 +6,7 @@ from erpnext.stock.report.item_tracker import (
 	QTY_PRECISION,
 	ItemTracker,
 	get_dimension_fields,
+	get_line_field,
 	get_request_fields,
 )
 
@@ -21,13 +22,22 @@ def execute(filters=None):
 class ProductionTracker(ItemTracker):
 	reference_fields = ("customer", "customer_name", "sales_order", "project", "branch", "cost_center")
 	show_order_qty = False
+	stages_hook = "update_production_tracker_stages"
 
 	def __init__(self, filters=None):
 		super().__init__(filters)
 		self.show_customer_name = frappe.defaults.get_global_default("cust_master_name") == "Naming Series"
 
-		# Work Orders with a material transfer, a Manufacture entry or a Packing Slip within the dates
+		# Made from an order (by the Work Order field its source names) or a request, the order first
 		work_order = self.stages[self.stage_keys.index("work_order")]
+		self.order_sources = self.stages[self.stage_keys.index("order")].sources if "order" in self.stage_keys else []
+		work_order.parent_links = [
+			*(("order", f"p.{source.work_order_field}") for source in self.order_sources),
+			("request", "p.material_request_item"),
+		]
+		work_order.root_conditions = [f"ifnull(p.{source.work_order_field}, '') = ''" for source in self.order_sources]
+
+		# Work Orders with a material transfer, a Manufacture entry or a Packing Slip within the dates
 		self.progress_sources = {
 			"transfer": frappe._dict(work_order, date_condition="""p.name in (select se.work_order
 				from `tabStock Entry` se
@@ -70,6 +80,24 @@ class ProductionTracker(ItemTracker):
 					from `tabWork Order` wo
 					where wo.material_request_item = i.name and wo.docstatus = 1
 						and wo.status in ('Not Started', 'In Process', 'To Pack')))"""],
+			},
+			{
+				# Customers' orders from other apps, added as sources by the stages hook. A source also names the Work
+				# Order field holding its line (work_order_field), and has a status field (Completed: its rest done).
+				"key": "order",
+				"doctype": None,
+				"item_doctype": None,
+				"labels": {
+					"document": "Order",
+					"date": "Ordered On",
+					"qty": "Ordered",
+					"days": "Days to Order",
+					"pending": "To Plan",
+					"stopped": "Closed",
+				},
+				"sources": [],
+				"optional": True,
+				"can_start": True,
 			},
 			{
 				"key": "work_order",
@@ -180,18 +208,43 @@ class ProductionTracker(ItemTracker):
 	def get_filter_conditions(self, stage):
 		conditions = super().get_filter_conditions(stage)
 
-		# The chains through the Work Order, from its request on
+		# The chains through the Work Order, from its order or request on
 		if self.filters.work_order:
 			if stage.key == "request":
 				conditions.append("""exists(select wo.name from `tabWork Order` wo
 					where wo.material_request_item = i.name and wo.name = %(work_order)s)""")
+			elif stage.key == "order":
+				conditions.append(f"""exists(select wo.name from `tabWork Order` wo
+					where wo.{stage.work_order_field} = {get_line_field(stage)} and wo.name = %(work_order)s)""")
 			else:
 				conditions.append("p.name = %(work_order)s")
 
 		return conditions
 
+	def get_child_lines(self, stage, parent_lines):
+		if stage.key != "work_order":
+			return super().get_child_lines(stage, parent_lines)
+
+		# Under its order, else its request
+		lines = []
+		linked_fields = []
+		for key, field in stage.parent_links:
+			link_stage = frappe._dict(stage, link_field=field,
+				link_document_field="p.material_request" if key == "request" else None,
+				conditions=[*(stage.get("conditions") or []), *(f"ifnull({d}, '') = ''" for d in linked_fields)])
+			for d in super().get_child_lines(link_stage, self.lines.get(key)):
+				d.parent_stage = key
+				lines.append(d)
+			linked_fields.append(field)
+
+		return lines
+
 	def set_share_status(self, share, root):
 		super().set_share_status(share, root)
+		# An order completed with a rest not planned: done, as the order counts it
+		if share.end_stage == "order" and not share.stopped and share.lines[-1].get("status") == "Completed":
+			share.pending_qty = 0
+			share.stage_label = "Completed"
 		if share.end_stage != "work_order":
 			return
 
@@ -214,7 +267,8 @@ class ProductionTracker(ItemTracker):
 			share.stage_label = "Completed"
 			return
 
-		share.pending_qty = max(flt(share.stage_qty.get(root.stage)) - done_qty, 0)
+		# Its own quantity, as the Work Order counts it: one made beyond its order or request, or one of several on a line
+		share.pending_qty = max(flt(work_order.qty) - done_qty, 0)
 
 	def get_done_qty(self, work_order):
 		if work_order.packing_slip_required:
@@ -230,7 +284,10 @@ class ProductionTracker(ItemTracker):
 		if share.stage_label != "Completed":
 			return None
 
-		work_order = share.path["work_order"]
+		work_order = share.path.get("work_order")
+		if not work_order:
+			return None
+
 		return getdate(work_order.packing_date or work_order.production_date or work_order.date)
 
 	def is_share_selected(self, share):

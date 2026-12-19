@@ -2,6 +2,7 @@
 // For license information, please see license.txt
 
 frappe.query_reports["Sales Tracker"] = erpnext.item_tracker.get_report({
+	report_name: "Sales Tracker",
 	date_options: [
 		{value: "order", label: __("Order Date")},
 		{value: "delivery", label: __("Delivered Date")},
