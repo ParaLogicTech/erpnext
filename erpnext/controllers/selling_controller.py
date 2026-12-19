@@ -31,7 +31,6 @@ from erpnext.stock.get_item_details import (
 )
 from erpnext.stock.utils import get_incoming_rate
 
-# Qty billed After Depreciation Amount that leaves the customer a share (depreciation or underinsurance) to be billed
 AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE = "After Depreciation Amount with Customer Share"
 
 
@@ -1257,7 +1256,7 @@ class SellingController(TransactionController):
 				billed_qty_map[item_row_name] += d.qty
 
 		for row_name, depreciation_types in depreciation_type_qty.items():
-			if not has_depreciation_invoices(depreciation_types):
+			if not is_depreciation_billing_complete(depreciation_types):
 				billed_qty_map[row_name] = 0
 
 		return billed_qty_map
@@ -1447,7 +1446,6 @@ def update_applies_to_details_from_master(doctype: str, name: str):
 
 
 def add_depreciation_type_qty(depreciation_type_qty, d):
-	"""Add an invoice row's qty to its depreciation type in depreciation_type_qty and return the type"""
 	depreciation_type = d.depreciation_type
 	if not depreciation_type or d.ignore_depreciation:
 		depreciation_type = "No Depreciation"
@@ -1465,10 +1463,7 @@ def add_depreciation_type_qty(depreciation_type_qty, d):
 	return depreciation_type
 
 
-def has_depreciation_invoices(depreciation_type_qty):
-	"""Whether a row billed with depreciation has both its invoices: the customer's depreciation amount and the
-	insurer's amount after depreciation. At 0% depreciation and underinsurance the customer's share is nothing,
-	so the insurer's invoice is enough."""
+def is_depreciation_billing_complete(depreciation_type_qty):
 	if "No Depreciation" in depreciation_type_qty:
 		return True
 
@@ -1477,4 +1472,5 @@ def has_depreciation_invoices(depreciation_type_qty):
 	if not after_depreciation_qty:
 		return False
 
+	# With no depreciation or underinsurance the customer has nothing to be billed
 	return bool(depreciation_qty) or not flt(depreciation_type_qty.get(AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE), 6)

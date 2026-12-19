@@ -16,7 +16,7 @@ from erpnext.accounts.general_ledger import process_gl_map
 from erpnext.controllers.selling_controller import (
 	SellingController,
 	add_depreciation_type_qty,
-	has_depreciation_invoices,
+	is_depreciation_billing_complete,
 )
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
@@ -886,7 +886,7 @@ def calculate_billed_qty_and_amount(billed_data, for_delivery_return=False, deli
 			if depreciation_type != "Depreciation Amount Only" and (not claim_customer or d.bill_to == claim_customer):
 				billed_qty += d.qty
 
-	if not has_depreciation_invoices(depreciation_type_qty):
+	if not is_depreciation_billing_complete(depreciation_type_qty):
 		billed_qty = 0
 
 	return billed_qty, billed_amt

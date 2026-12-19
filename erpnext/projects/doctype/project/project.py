@@ -17,7 +17,7 @@ from frappe.utils import ceil, cint, clean_whitespace, comma_or, cstr, flt, getd
 
 import erpnext
 from erpnext.accounts.party import _get_contact_details, render_address
-from erpnext.controllers.selling_controller import add_depreciation_type_qty, has_depreciation_invoices
+from erpnext.controllers.selling_controller import add_depreciation_type_qty, is_depreciation_billing_complete
 from erpnext.controllers.status_updater import StatusUpdaterERP
 from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_code
 from erpnext.permissions import check_form_permission
@@ -2269,7 +2269,7 @@ def filter_invoiced_items(inv_data, pfinv_data, dn_data, so_data):
 		if claim_customer and bill_to != claim_customer:
 			d.qty = 0
 
-		if not has_depreciation_invoices(depreciation_type_qty.get(item_row_name, {})):
+		if not is_depreciation_billing_complete(depreciation_type_qty.get(item_row_name, {})):
 			continue
 
 		if d.depreciation_type == "Depreciation Amount Only" and not d.ignore_depreciation:

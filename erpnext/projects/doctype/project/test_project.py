@@ -400,7 +400,6 @@ class TestProject(FrappeTestCase):
 		insurance_invoice.insert()
 		insurance_invoice.submit()
 
-		# With no depreciation the material is billed, the service waits for the customer's share
 		project.reload()
 		self.assertEqual(project.billing_status, "Partly Billed")
 		data = project.get_project_sales_data(cache=False)

@@ -763,7 +763,6 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 			si.insert()
 			si.submit()
 
-		# Billed from the Delivery Note: with no depreciation the insurance company's invoice is enough
 		dn = create_delivery_note()
 		make_insurance_invoice(dn, make_sales_invoice, 0)
 		dn.load_from_db()
@@ -774,7 +773,6 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.load_from_db()
 		self.assertEqual(dn.per_billed, 0)
 
-		# Billed from the Sales Order before delivery
 		so = make_sales_order(qty=1)
 		make_insurance_invoice(so, make_sales_invoice_from_so, 0)
 		dn = create_dn_against_so(so.name, delivered_qty=1)

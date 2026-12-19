@@ -1462,13 +1462,12 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 200, "warehouse": "_Test Warehouse - _TC"},
 			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 300, "warehouse": "_Test Warehouse - _TC"},
 		])
-		# (depreciation, underinsurance) per row: none, depreciation, underinsurance only
+		# (depreciation, underinsurance) per row
 		percentages = {so.items[0].name: (0, 0), so.items[1].name: (20, 0), so.items[2].name: (0, 10)}
 
 		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
 		so.load_from_db()
 
-		# With no share left for the customer, the insurance company's invoice is enough
 		self.assertEqual([d.billed_qty for d in so.items], [1, 0, 0])
 		self.assertEqual(so.billing_status, "To Bill")
 
@@ -1485,7 +1484,7 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
 		percentages = {so.items[0].name: (0, 0)}
 
-		# The customer's invoice for nothing, made as well
+		# Drafted together: once the insurer's invoice is submitted, the row is billed
 		insurance_invoice = make_depreciation_invoice(so.name, "After Depreciation Amount", percentages, do_not_submit=True)
 		customer_invoice = make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages, do_not_submit=True)
 		insurance_invoice.submit()
@@ -1493,7 +1492,6 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		self.assertEqual(customer_invoice.grand_total, 0)
 		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "Billed")
 
-		# Both invoices credited to reopen the order
 		for invoice in (insurance_invoice, customer_invoice):
 			credit_note = make_sales_return(invoice.name)
 			credit_note.reopen_order = 1
@@ -1502,7 +1500,6 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 
 		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "To Bill")
 
-		# Billed again to the insurance company only
 		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
 		so.load_from_db()
 		self.assertEqual(so.items[0].billed_qty, 1)
@@ -1520,7 +1517,6 @@ def make_depreciation_invoice(
 	insurance_company="_Test Customer 1",
 	do_not_submit=False,
 ):
-	"""Invoice a Sales Order with depreciation, percentages being {sales_order_item: (depreciation, underinsurance)}"""
 	si = make_sales_invoice(sales_order)
 	si.depreciation_type = depreciation_type
 	if depreciation_type == "After Depreciation Amount":

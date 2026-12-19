@@ -7,8 +7,6 @@ from erpnext.stock.doctype.delivery_note.delivery_note import (
 
 
 def execute():
-	# Lines billed to the insurance company with no depreciation or underinsurance left for the customer now count as
-	# billed without the customer's invoice
 	data = get_unbilled_zero_depreciation_lines()
 
 	delivery_notes = set(data.delivery_notes)
@@ -43,7 +41,7 @@ def execute():
 		doc.set_sales_amount(update=True, update_modified=False)
 		doc.set_gross_margin(update=True, update_modified=False)
 
-		# A status change runs other apps' hooks, which may refuse it: leave that project's status as it was
+		# Other apps' status hooks may refuse the change
 		frappe.db.savepoint("project_status")
 		try:
 			doc.set_status(update=True, update_modified=False)
@@ -90,7 +88,6 @@ def get_unbilled_zero_depreciation_lines():
 				out.delivery_notes.add(d.delivery_note)
 				out.delivery_note_items.add((d.delivery_note, d.delivery_note_item))
 		elif d.sales_order_item and (d.so_billing_status == "To Bill" or d.has_unbilled_delivery):
-			# Billing an order directly also bills its deliveries
 			out.sales_order_items.add(d.sales_order_item)
 
 		if d.sales_order_item and d.so_billing_status == "To Bill":
