@@ -372,6 +372,13 @@ class TestProject(FrappeTestCase):
 		insurance_invoice = make_sales_invoice(project.name, bill_to=INSURANCE_COMPANY)
 		self.assertEqual(insurance_invoice.depreciation_type, "After Depreciation Amount")
 		self.assertEqual(get_item_depreciation(insurance_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
+		insurance_invoice.insert()
+		insurance_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Partly Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([d.invoice for d in data.material_items["items"] + data.service_items["items"]], [[], []])
 
 		# The customer pays the depreciation
 		customer_invoice = make_sales_invoice(project.name, bill_to=CUSTOMER, bill_to_filter=CUSTOMER)
@@ -379,6 +386,49 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(customer_invoice.depreciation_type, "Depreciation Amount Only")
 		self.assertEqual(get_item_depreciation(customer_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
 		self.assertLess(customer_invoice.grand_total, insurance_invoice.grand_total)
+		customer_invoice.insert()
+		customer_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Fully Billed")
+
+	def test_insurance_billing_without_depreciation(self):
+		project = create_project(
+			insurance_company=INSURANCE_COMPANY,
+			bill_to=INSURANCE_COMPANY,
+			non_standard_depreciation=[{"depreciation_item_code": SERVICE_ITEM, "depreciation_percentage": 50}],
+		)
+
+		make_project_sales_order(project, [
+			{"item_code": STOCK_ITEM, "qty": 1, "rate": 100},
+			{"item_code": SERVICE_ITEM, "qty": 1, "rate": 500},
+		], bill_to=INSURANCE_COMPANY)
+		delivery = make_delivery_note(project.name)
+		delivery.insert()
+		delivery.submit()
+
+		insurance_invoice = make_sales_invoice(project.name, bill_to=INSURANCE_COMPANY)
+		self.assertEqual(get_item_depreciation(insurance_invoice), {STOCK_ITEM: 0, SERVICE_ITEM: 50})
+		insurance_invoice.insert()
+		insurance_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Partly Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([(d.item_code, d.invoice) for d in data.material_items["items"]],
+			[(STOCK_ITEM, [("Sales Invoice", insurance_invoice.name)])])
+		self.assertEqual([(d.item_code, d.invoice) for d in data.service_items["items"]], [(SERVICE_ITEM, [])])
+
+		customer_invoice = make_sales_invoice(project.name, bill_to=CUSTOMER, bill_to_filter=CUSTOMER)
+		self.assertEqual(get_item_depreciation(customer_invoice), {SERVICE_ITEM: 50})
+		customer_invoice.insert()
+		customer_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Fully Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([(d.item_code, d.invoice) for d in data.service_items["items"]],
+			[(SERVICE_ITEM, [("Sales Invoice", insurance_invoice.name), ("Sales Invoice", customer_invoice.name)])])
 
 	def test_billing_through_proforma_invoice(self):
 		project = create_project()
