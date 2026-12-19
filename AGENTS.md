@@ -114,6 +114,8 @@ runs. So each method checks what it returns or changes:
   Stock lookups that many forms share (Bin details, serial nos, batch qty) take the asking form's DocType from the
   client instead: `check_doctype_read_permission(doctype)` (read on it).
 - **Methods behind a desk page:** `check_page_permission(<page>)`.
+- **Methods behind a report's buttons:** `check_report_permission(<report>)` (allowed to run the report), plus
+  the checks above for what they change.
 - **Dropdown queries** (`doctype, txt, searchfield, start, page_len, filters`): set `doctype` to the table the query
   reads before calling `get_match_cond`/`get_filters_cond`, because the caller chooses that argument. Raw SQL adds
   `get_match_cond(<doctype>)`.
