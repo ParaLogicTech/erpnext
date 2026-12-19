@@ -170,8 +170,8 @@ class SalesInvoice(SellingController):
 			for dn_row in held_deliveries:
 				# Billed from the Delivery Note, as its billed qty counts it (a credit note only if it reopens the order)
 				billed_against_delivery = frappe.db.sql("""
-					select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order,
-						inv.depreciation_type, item.ignore_depreciation, inv.bill_to
+					select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order, inv.bill_to,
+						inv.depreciation_type, item.ignore_depreciation, item.depreciation_percentage, item.underinsurance_percentage
 					from `tabSales Invoice Item` item
 					inner join `tabSales Invoice` inv on inv.name = item.parent
 					where item.delivery_note_item = %s and item.docstatus = 1
