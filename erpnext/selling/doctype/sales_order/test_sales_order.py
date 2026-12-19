@@ -1456,9 +1456,84 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		target = make_sales_invoice(so.name)
 		self.assertEqual(len(make_sales_invoice(so.name, target).items), 2)
 
+	def test_depreciation_billing(self):
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 100, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 200, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 300, "warehouse": "_Test Warehouse - _TC"},
+		])
+		# (depreciation, underinsurance) per row: none, depreciation, underinsurance only
+		percentages = {so.items[0].name: (0, 0), so.items[1].name: (20, 0), so.items[2].name: (0, 10)}
+
+		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
+		so.load_from_db()
+
+		# With no share left for the customer, the insurance company's invoice is enough
+		self.assertEqual([d.billed_qty for d in so.items], [1, 0, 0])
+		self.assertEqual(so.billing_status, "To Bill")
+
+		customer_invoice = make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages)
+		self.assertEqual([d.sales_order_item for d in customer_invoice.items], [so.items[1].name, so.items[2].name])
+		so.load_from_db()
+
+		self.assertEqual([d.billed_qty for d in so.items], [1, 1, 1])
+		self.assertEqual(so.billing_status, "Billed")
+
+	def test_depreciation_billing_credited_and_billed_again(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+		percentages = {so.items[0].name: (0, 0)}
+
+		# The customer's invoice for nothing, made as well
+		insurance_invoice = make_depreciation_invoice(so.name, "After Depreciation Amount", percentages, do_not_submit=True)
+		customer_invoice = make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages, do_not_submit=True)
+		insurance_invoice.submit()
+		customer_invoice.submit()
+		self.assertEqual(customer_invoice.grand_total, 0)
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "Billed")
+
+		# Both invoices credited to reopen the order
+		for invoice in (insurance_invoice, customer_invoice):
+			credit_note = make_sales_return(invoice.name)
+			credit_note.reopen_order = 1
+			credit_note.insert()
+			credit_note.submit()
+
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "To Bill")
+
+		# Billed again to the insurance company only
+		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
+		so.load_from_db()
+		self.assertEqual(so.items[0].billed_qty, 1)
+		self.assertEqual(so.billing_status, "Billed")
+
 
 def names(results):
 	return [d[0] for d in results]
+
+
+def make_depreciation_invoice(
+	sales_order,
+	depreciation_type,
+	percentages,
+	insurance_company="_Test Customer 1",
+	do_not_submit=False,
+):
+	"""Invoice a Sales Order with depreciation, percentages being {sales_order_item: (depreciation, underinsurance)}"""
+	si = make_sales_invoice(sales_order)
+	si.depreciation_type = depreciation_type
+	if depreciation_type == "After Depreciation Amount":
+		si.bill_to = insurance_company
+
+	for d in si.items:
+		d.depreciation_percentage, d.underinsurance_percentage = percentages[d.sales_order_item]
+
+	si.insert()
+	if not do_not_submit:
+		si.submit()
+
+	return si
 
 
 def assert_cannot_cancel(test_case, sales_order):

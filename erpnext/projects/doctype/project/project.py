@@ -17,6 +17,7 @@ from frappe.utils import ceil, cint, clean_whitespace, comma_or, cstr, flt, getd
 
 import erpnext
 from erpnext.accounts.party import _get_contact_details, render_address
+from erpnext.controllers.selling_controller import add_depreciation_type_qty, has_depreciation_invoices
 from erpnext.controllers.status_updater import StatusUpdaterERP
 from erpnext.overrides.campaign.campaign_hooks import validate_campaign_voucher_code
 from erpnext.permissions import check_form_permission
@@ -1805,7 +1806,9 @@ def get_material_items(project):
 			i.item_tax_detail,
 			p.conversion_rate,
 			p.depreciation_type,
-			i.ignore_depreciation
+			i.ignore_depreciation,
+			i.depreciation_percentage,
+			i.underinsurance_percentage
 		from `tabSales Invoice Item` i
 		inner join `tabSales Invoice` p on p.name = i.parent
 		left join `tabProforma Invoice` pfi on pfi.name = i.proforma_invoice
@@ -1850,7 +1853,9 @@ def get_material_items(project):
 			i.item_tax_detail,
 			p.conversion_rate,
 			p.depreciation_type,
-			i.ignore_depreciation
+			i.ignore_depreciation,
+			i.depreciation_percentage,
+			i.underinsurance_percentage
 		from `tabProforma Invoice Item` i
 		inner join `tabProforma Invoice` p on p.name = i.parent
 		left join `tabDelivery Note` dn on dn.name = i.delivery_note
@@ -2038,7 +2043,9 @@ def get_service_items(project):
 			i.item_tax_detail,
 			p.conversion_rate,
 			p.depreciation_type,
-			i.ignore_depreciation
+			i.ignore_depreciation,
+			i.depreciation_percentage,
+			i.underinsurance_percentage
 		from `tabSales Invoice Item` i
 		inner join `tabSales Invoice` p on p.name = i.parent
 		left join `tabProforma Invoice` pfi on pfi.name = i.proforma_invoice
@@ -2083,7 +2090,9 @@ def get_service_items(project):
 			i.item_tax_detail,
 			p.conversion_rate,
 			p.depreciation_type,
-			i.ignore_depreciation
+			i.ignore_depreciation,
+			i.depreciation_percentage,
+			i.underinsurance_percentage
 		from `tabProforma Invoice Item` i
 		inner join `tabProforma Invoice` p on p.name = i.parent
 		left join `tabSales Order` so on so.name = i.sales_order
@@ -2229,12 +2238,7 @@ def filter_invoiced_items(inv_data, pfinv_data, dn_data, so_data):
 		else:
 			continue
 
-		depreciation_type = d.depreciation_type
-		if not depreciation_type or d.ignore_depreciation:
-			depreciation_type = "No Depreciation"
-
-		depreciation_type_qty.setdefault(item_row_name, {}).setdefault(depreciation_type, 0)
-		depreciation_type_qty[item_row_name][depreciation_type] += d.qty
+		add_depreciation_type_qty(depreciation_type_qty.setdefault(item_row_name, {}), d)
 
 	for d in inv_data:
 		if d.sales_invoice:
@@ -2265,12 +2269,8 @@ def filter_invoiced_items(inv_data, pfinv_data, dn_data, so_data):
 		if claim_customer and bill_to != claim_customer:
 			d.qty = 0
 
-		depreciation_types = depreciation_type_qty.get(item_row_name, {})
-		if "No Depreciation" not in depreciation_types:
-			depreciation_qty = flt(depreciation_types.get("Depreciation Amount Only"), 6)
-			after_depreciation_qty = flt(depreciation_types.get("After Depreciation Amount"), 6)
-			if not depreciation_qty or not after_depreciation_qty:
-				continue
+		if not has_depreciation_invoices(depreciation_type_qty.get(item_row_name, {})):
+			continue
 
 		if d.depreciation_type == "Depreciation Amount Only" and not d.ignore_depreciation:
 			d.qty = 0

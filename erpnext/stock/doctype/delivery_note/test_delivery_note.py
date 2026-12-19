@@ -752,6 +752,34 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		return_dn.submit()
 		self.assertRaises(frappe.ValidationError, make_proforma_invoice, return_dn.name)
 
+	def test_depreciation_billing(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_sales_invoice_from_so
+
+		def make_insurance_invoice(source, make_invoice, depreciation_percentage):
+			si = make_invoice(source.name)
+			si.depreciation_type = "After Depreciation Amount"
+			si.bill_to = "_Test Customer 1"
+			si.items[0].depreciation_percentage = depreciation_percentage
+			si.insert()
+			si.submit()
+
+		# Billed from the Delivery Note: with no depreciation the insurance company's invoice is enough
+		dn = create_delivery_note()
+		make_insurance_invoice(dn, make_sales_invoice, 0)
+		dn.load_from_db()
+		self.assertEqual(dn.per_billed, 100)
+
+		dn = create_delivery_note()
+		make_insurance_invoice(dn, make_sales_invoice, 20)
+		dn.load_from_db()
+		self.assertEqual(dn.per_billed, 0)
+
+		# Billed from the Sales Order before delivery
+		so = make_sales_order(qty=1)
+		make_insurance_invoice(so, make_sales_invoice_from_so, 0)
+		dn = create_dn_against_so(so.name, delivered_qty=1)
+		self.assertEqual(dn.per_billed, 100)
+
 	def test_close_and_reopen(self):
 		dn = create_delivery_note(qty=2)
 		self.assertEqual(dn.billing_status, "To Bill")
