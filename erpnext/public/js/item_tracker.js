@@ -1,7 +1,7 @@
 frappe.provide("erpnext.item_tracker");
 
 // A tracker report's script is built from options: its later stages' dates, its stages and their colours, the
-// Material Request type it starts from, and its own filters, shown after the Material Request filter
+// Material Request type it starts from (if any), and its own filters, shown after the Material Request filter
 erpnext.item_tracker = {
 	get_report: function(options) {
 		return {
@@ -97,7 +97,7 @@ erpnext.item_tracker = {
 				],
 				default: "Pending",
 			},
-			{
+			...(options.material_request_type ? [{
 				fieldname: "material_request",
 				label: __("Material Request"),
 				fieldtype: "Link",
@@ -111,7 +111,7 @@ erpnext.item_tracker = {
 						},
 					};
 				},
-			},
+			}] : []),
 			...(options.filters || []),
 			{
 				fieldname: "warehouse",
