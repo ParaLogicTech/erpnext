@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, getdate
 
+from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import get_item_or_document_field
 from erpnext.permissions import get_report_match_conditions
 
 
@@ -16,6 +18,8 @@ class ProductionTracker:
 		self.show_customer_name = frappe.defaults.get_global_default("cust_master_name") == "Naming Series"
 		self.has_process_loss = False
 		self.has_project = False
+		self.has_cost_center = False
+		self.cost_center_field = get_item_or_document_field("cost_center", "Work Order", None, "i", "o")
 		self.has_to_pack = False
 
 	def run(self):
@@ -41,6 +45,7 @@ class ProductionTracker:
 				o.customer_name,
 				o.sales_order,
 				o.project,
+				{self.cost_center_field or "NULL"} as cost_center,
 				o.production_item as item_code,
 				o.item_name,
 				o.fg_warehouse as warehouse,
@@ -103,6 +108,12 @@ class ProductionTracker:
 			conditions.append("""o.fg_warehouse in (select name from `tabWarehouse`
 				where lft >= {0} and rgt <= {1})""".format(lft, rgt))
 
+		if self.filters.cost_center:
+			if not self.cost_center_field:
+				frappe.throw(_("Cannot filter {0} by Cost Center").format(_("Work Order")))
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
+			conditions.append(f"{self.cost_center_field} in %(cost_centers)s")
+
 		if match_conditions := get_report_match_conditions("Work Order", alias="o"):
 			conditions.append(match_conditions)
 
@@ -125,6 +136,8 @@ class ProductionTracker:
 				self.has_to_pack = True
 			if d.project:
 				self.has_project = True
+			if d.get("cost_center"):
+				self.has_cost_center = True
 
 	def get_columns(self):
 		columns = [
@@ -238,6 +251,13 @@ class ProductionTracker:
 				"width": 100,
 			},
 			{
+				"label": _("Cost Center"),
+				"fieldname": "cost_center",
+				"fieldtype": "Link",
+				"options": "Cost Center",
+				"width": 120,
+			},
+			{
 				"label": _("Status"),
 				"fieldname": "status",
 				"fieldtype": "Data",
@@ -270,5 +290,7 @@ class ProductionTracker:
 			columns = [c for c in columns if c["fieldname"] != "to_pack_qty"]
 		if not self.has_project:
 			columns = [c for c in columns if c["fieldname"] != "project"]
+		if not self.has_cost_center:
+			columns = [c for c in columns if c["fieldname"] != "cost_center"]
 
 		return columns

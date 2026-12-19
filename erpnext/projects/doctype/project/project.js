@@ -282,7 +282,26 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			) {
 				me.frm.add_custom_button(__("Service Warranty"), () => me.create_service_warranties(), __("Sales"));
 			}
+
+			me.add_sales_tracker_button();
 		}
+	}
+
+	add_sales_tracker_button() {
+		// An order may be older than the project
+		let dates = [this.frm.doc.project_date, this.frm.doc.first_sales_order_date].filter((d) => d);
+
+		this.frm.add_custom_button(__("Sales Tracker"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				date_based_on: "start",
+				from_date: dates.sort()[0],
+				to_date: frappe.datetime.get_today(),
+				project: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", "Sales Tracker");
+		}, __("Sales"));
 	}
 
 	setup_dashboard() {

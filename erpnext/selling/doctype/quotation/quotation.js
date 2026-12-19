@@ -165,6 +165,27 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 			me.add_get_applicable_items_button();
 			me.add_get_service_template_items_button();
 		}
+
+		me.add_sales_tracker_button();
+	}
+
+	add_sales_tracker_button() {
+		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		// Its orders and invoices come later
+		this.frm.add_custom_button(__("Sales Tracker"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				date_based_on: "start",
+				from_date: this.frm.doc.transaction_date,
+				to_date: frappe.datetime.get_today(),
+				quotation: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", "Sales Tracker");
+		}, __("View"));
 	}
 
 	setup_dashboard() {
