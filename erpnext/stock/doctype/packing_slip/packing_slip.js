@@ -533,6 +533,10 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 	}
 
 	add_stock_ledger_report_button() {
+		if (!erpnext.utils.has_report_permission("Stock Ledger")) {
+			return;
+		}
+
 		let me = this;
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__("Stock Ledger"), function() {

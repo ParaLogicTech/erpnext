@@ -51,6 +51,10 @@ frappe.ui.form.on("Service Warranty", {
 	},
 
 	setup_buttons(frm) {
+		if (!erpnext.utils.has_report_permission("General Ledger")) {
+			return;
+		}
+
 		if (frm.doc.docstatus == 1) {
 			frm.add_custom_button(__("Accounting Ledger"), () => {
 				frappe.route_options = {

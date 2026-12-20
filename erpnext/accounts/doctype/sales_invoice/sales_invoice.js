@@ -233,6 +233,10 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 	}
 
 	add_gross_profit_report_button() {
+		if (!erpnext.utils.has_report_permission("Gross Profit")) {
+			return;
+		}
+
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__("Gross Profit"), () => {
 				frappe.route_options = {

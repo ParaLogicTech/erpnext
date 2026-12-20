@@ -501,6 +501,10 @@ frappe.ui.form.on("Payment Entry", {
 	},
 
 	add_general_ledger_report_button: function(frm) {
+		if (!erpnext.utils.has_report_permission("General Ledger")) {
+			return;
+		}
+
 		if (frm.doc.docstatus == 1) {
 			frm.add_custom_button(__("Ledger"), function() {
 				frappe.route_options = {

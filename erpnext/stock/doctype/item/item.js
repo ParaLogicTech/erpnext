@@ -27,46 +27,56 @@ frappe.ui.form.on("Item", {
 
 	refresh: function(frm) {
 		if (frm.doc.is_stock_item) {
-			frm.add_custom_button(__("Stock Balance"), function() {
-				frappe.route_options = {
-					"item_code": frm.doc.name,
-				};
-				frappe.set_route("query-report", "Stock Balance");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Stock Balance")) {
+				frm.add_custom_button(__("Stock Balance"), function() {
+					frappe.route_options = {
+						"item_code": frm.doc.name,
+					};
+					frappe.set_route("query-report", "Stock Balance");
+				}, __("View"));
+			}
 
-			frm.add_custom_button(__("Stock Ledger"), function() {
-				frappe.route_options = {
-					"item_code": frm.doc.name,
-					"from_date": frappe.defaults.get_user_default("year_start_date"),
-					"to_date": frappe.defaults.get_user_default("year_end_date"),
-				};
-				frappe.set_route("query-report", "Stock Ledger");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Stock Ledger")) {
+				frm.add_custom_button(__("Stock Ledger"), function() {
+					frappe.route_options = {
+						"item_code": frm.doc.name,
+						"from_date": frappe.defaults.get_user_default("year_start_date"),
+						"to_date": frappe.defaults.get_user_default("year_end_date"),
+					};
+					frappe.set_route("query-report", "Stock Ledger");
+				}, __("View"));
+			}
 
-			frm.add_custom_button(__("Projected Qty"), function() {
-				frappe.route_options = {
-					"item_code": frm.doc.name,
-				};
-				frappe.set_route("query-report", "Stock Projected Qty");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Stock Projected Qty")) {
+				frm.add_custom_button(__("Projected Qty"), function() {
+					frappe.route_options = {
+						"item_code": frm.doc.name,
+					};
+					frappe.set_route("query-report", "Stock Projected Qty");
+				}, __("View"));
+			}
 
-			frm.add_custom_button(__("Sales Details"), function() {
-				frappe.route_options = {
-					"item_code": frm.doc.name,
-					"from_date": frappe.defaults.get_user_default("year_start_date"),
-					"to_date": frappe.defaults.get_user_default("year_end_date"),
-				};
-				frappe.set_route("query-report", "Sales Details");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Sales Details")) {
+				frm.add_custom_button(__("Sales Details"), function() {
+					frappe.route_options = {
+						"item_code": frm.doc.name,
+						"from_date": frappe.defaults.get_user_default("year_start_date"),
+						"to_date": frappe.defaults.get_user_default("year_end_date"),
+					};
+					frappe.set_route("query-report", "Sales Details");
+				}, __("View"));
+			}
 
-			frm.add_custom_button(__("Purchase Details"), function() {
-				frappe.route_options = {
-					"item_code": frm.doc.name,
-					"from_date": frappe.defaults.get_user_default("year_start_date"),
-					"to_date": frappe.defaults.get_user_default("year_end_date"),
-				};
-				frappe.set_route("query-report", "Purchase Details");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Purchase Details")) {
+				frm.add_custom_button(__("Purchase Details"), function() {
+					frappe.route_options = {
+						"item_code": frm.doc.name,
+						"from_date": frappe.defaults.get_user_default("year_start_date"),
+						"to_date": frappe.defaults.get_user_default("year_end_date"),
+					};
+					frappe.set_route("query-report", "Purchase Details");
+				}, __("View"));
+			}
 		}
 
 		const cant_change_fields = (frm.doc.__onload && frm.doc.__onload.cant_change_fields) || [];
@@ -94,9 +104,11 @@ frappe.ui.form.on("Item", {
 				frappe.set_route("List", "Item", {"variant_of": frm.doc.name});
 			}, __("View"));
 
-			frm.add_custom_button(__("Variant Details Report"), function() {
-				frappe.set_route("query-report", "Item Variant Details", {"item": frm.doc.name});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Item Variant Details")) {
+				frm.add_custom_button(__("Variant Details Report"), function() {
+					frappe.set_route("query-report", "Item Variant Details", {"item": frm.doc.name});
+				}, __("View"));
+			}
 
 			if (frm.doc.variant_based_on === "Item Attribute") {
 				frm.add_custom_button(__("Single Variant"), function() {
@@ -372,6 +384,10 @@ $.extend(erpnext.item, {
 	},
 
 	edit_prices_button: function(frm) {
+		if (!erpnext.utils.has_report_permission("Item Prices")) {
+			return;
+		}
+
 		frm.add_custom_button(__("Add / Edit Prices"), function() {
 			frappe.set_route("query-report", "Item Prices", {"item_code": frm.doc.name});
 		}, __("View"));

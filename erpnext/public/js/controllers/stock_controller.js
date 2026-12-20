@@ -69,6 +69,10 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 	}
 
 	add_stock_ledger_report_button() {
+		if (!erpnext.utils.has_report_permission("Stock Ledger")) {
+			return;
+		}
+
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__("Stock Ledger"), () => {
 				frappe.route_options = {
@@ -84,6 +88,10 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 	}
 
 	add_general_ledger_report_button() {
+		if (!erpnext.utils.has_report_permission("General Ledger")) {
+			return;
+		}
+
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__("Accounting Ledger"), () => {
 				frappe.route_options = {
@@ -99,6 +107,10 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 	}
 
 	add_transaction_details_report_button(report_name) {
+		if (!erpnext.utils.has_report_permission(report_name)) {
+			return;
+		}
+
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__(report_name), () => {
 				let transaction_date = this.frm.doc.posting_date || this.frm.doc.transaction_date;

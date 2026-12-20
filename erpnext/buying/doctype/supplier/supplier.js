@@ -67,34 +67,42 @@ frappe.ui.form.on("Supplier", {
 			frappe.contacts.render_address_and_contact(frm);
 
 			// custom buttons
-			frm.add_custom_button(__("Accounting Ledger"), function() {
-				frappe.set_route("query-report", "General Ledger", {
-					party_type: "Supplier",
-					party: frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
+			if (erpnext.utils.has_report_permission("General Ledger")) {
+				frm.add_custom_button(__("Accounting Ledger"), function() {
+					frappe.set_route("query-report", "General Ledger", {
+						party_type: "Supplier",
+						party: frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
 				});
-			});
+			}
 
-			frm.add_custom_button(__("Accounts Payable"), function() {
-				frappe.set_route("query-report", "Accounts Payable", {supplier: frm.doc.name});
-			});
-
-			frm.add_custom_button(__("Ledger Summary"), function() {
-				frappe.set_route("query-report", "Supplier Ledger Summary", {
-					party: frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
+			if (erpnext.utils.has_report_permission("Accounts Payable")) {
+				frm.add_custom_button(__("Accounts Payable"), function() {
+					frappe.set_route("query-report", "Accounts Payable", {supplier: frm.doc.name});
 				});
-			});
+			}
 
-			frm.add_custom_button(__("Purchase Details"), function() {
-				frappe.set_route("query-report", "Purchase Details", {
-					supplier: frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
+			if (erpnext.utils.has_report_permission("Supplier Ledger Summary")) {
+				frm.add_custom_button(__("Ledger Summary"), function() {
+					frappe.set_route("query-report", "Supplier Ledger Summary", {
+						party: frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
 				});
-			});
+			}
+
+			if (erpnext.utils.has_report_permission("Purchase Details")) {
+				frm.add_custom_button(__("Purchase Details"), function() {
+					frappe.set_route("query-report", "Purchase Details", {
+						supplier: frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
+				});
+			}
 
 			// indicators
 			erpnext.utils.set_party_dashboard_indicators(frm);
