@@ -174,6 +174,10 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 			return;
 		}
 
+		if (!erpnext.utils.can_open_report("Sales Tracker")) {
+			return;
+		}
+
 		// Its orders and invoices come later
 		this.frm.add_custom_button(__("Sales Tracker"), () => {
 			frappe.route_options = {

@@ -225,6 +225,10 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 			return;
 		}
 
+		if (!erpnext.utils.can_open_report(report_name)) {
+			return;
+		}
+
 		this.frm.add_custom_button(__(report_name), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,

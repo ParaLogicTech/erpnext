@@ -256,6 +256,10 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 			return;
 		}
 
+		if (!erpnext.utils.can_open_report("Purchase Tracker")) {
+			return;
+		}
+
 		// By the order's date: its requests may be older
 		this.frm.add_custom_button(__("Purchase Tracker"), () => {
 			frappe.route_options = {

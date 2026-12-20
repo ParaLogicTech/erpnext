@@ -73,6 +73,7 @@ class Project(StatusUpdaterERP):
 		self.set_onload("contact_nos", get_all_contact_nos("Customer", self.customer))
 		self.set_onload("task_count", self.get_task_count())
 		self.set_onload("notification_count", get_all_notification_count(self.doctype, self.name))
+		self.set_onload("has_purchase_invoice", bool(frappe.db.exists("Purchase Invoice Item", {"project": self.name, "docstatus": 1})))
 
 		self.sales_data = self.get_project_sales_data(cache=True)
 		self.consumables_data = self.get_project_consumables_data()

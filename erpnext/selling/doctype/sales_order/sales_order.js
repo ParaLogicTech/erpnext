@@ -296,6 +296,10 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 			return;
 		}
 
+		if (!erpnext.utils.can_open_report("Sales Tracker")) {
+			return;
+		}
+
 		// By the order's date: its quotation may be older
 		this.frm.add_custom_button(__("Sales Tracker"), () => {
 			frappe.route_options = {

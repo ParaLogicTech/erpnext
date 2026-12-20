@@ -26,6 +26,11 @@ ITEM_TABLES = {
 	"Delivery Note": "Delivery Note Item",
 	"Proforma Invoice": "Proforma Invoice Item",
 	"Sales Invoice": "Sales Invoice Item",
+	"Material Request": "Material Request Item",
+	"Purchase Order": "Purchase Order Item",
+	"Purchase Receipt": "Purchase Receipt Item",
+	"Purchase Invoice": "Purchase Invoice Item",
+	"Stock Entry": "Stock Entry Detail",
 }
 
 
@@ -62,6 +67,13 @@ class TestSalesTracker(OrderTrackerTestCase):
 		for fieldname in ("name", "creation", "modified"):
 			line.pop(fieldname)
 		return insert_record(item_doctype, **{**line, "idx": idx, "qty": stock_qty, "stock_qty": stock_qty, **item})
+
+	def make_purchase(self, doctype, stock_qty, document=None, **item):
+		name = insert_record(doctype, **{"company": "_Test Company", "docstatus": 1, **(document or {})})
+		return insert_record(ITEM_TABLES[doctype], **{
+			"parent": name, "parenttype": doctype, "parentfield": "items", "idx": 1, "docstatus": 1, "item_code": ITEM,
+			"uom": "Nos", "stock_uom": "Nos", "conversion_factor": 1, "qty": stock_qty, "stock_qty": stock_qty, **item,
+		})
 
 	def against(self, doctype, name):
 		"""The link fields of a line made from the given document's line, as the mappers set them"""
@@ -470,6 +482,49 @@ class TestSalesTracker(OrderTrackerTestCase):
 		for fieldname in ("order_qty", "delivery_qty", "invoice_qty", "pending_qty"):
 			self.assertEqual(sum(d.get(fieldname) or 0 for d in tree if not d.get("_excludeFromTotal")),
 				sum(d.get(fieldname) or 0 for d in data), fieldname)
+
+	def test_supplies(self):
+		# Requested, on backorder and received for the order line, by purchase or transfer, of its own item, shown on
+		# its first row
+		order = self.make_sale("Sales Order", "2026-11-03", 6)
+		line = self.against("Sales Order", order)
+		request = self.make_purchase("Material Request", 4, document={"material_request_type": "Purchase"}, **line)
+		ordered = self.make_purchase("Purchase Order", 3, material_request_item=request, **line)
+		self.make_purchase("Purchase Receipt", 2, purchase_order_item=ordered)
+		self.make_purchase("Purchase Invoice", 2, purchase_order_item=ordered)
+		# Made from the order, closed: what it didn't receive won't come
+		ordered_directly = self.make_purchase("Purchase Order", 2, document={"status": "Closed"}, **line)
+		self.make_purchase("Purchase Invoice", 1, document={"update_stock": 1}, purchase_order_item=ordered_directly)
+		self.make_purchase("Purchase Order", 2, item_code=PLACEHOLDER_ITEM, **line)
+		self.make_sale("Delivery Note", "2026-11-10", 2, **line)
+
+		data = run_report(execute, sales_order=order)
+		self.assertEqual([(d.stage, d.requested_qty, d.backorder_qty, d.received_qty, d.get("requested_qty_repeated"),
+			d.get("received_qty_repeated")) for d in data], [
+			("To Bill", 4, 1, 3, None, None),
+			("To Deliver", None, None, None, 4, 3),
+		])
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM,
+			"sales_order": order})[0]]
+		i = fieldnames.index("order_qty")
+		self.assertEqual(fieldnames[i + 1:i + 4], ["requested_qty", "backorder_qty", "received_qty"])
+
+		tree = run_report(execute, sales_order=order, tree_view=1)
+		self.assertEqual([(d.requested_qty, d.backorder_qty, d.received_qty) for d in tree], [(4, 1, 3), (None, None, None)])
+
+		# Transferred from another warehouse: in transit until received, or at once
+		transferred_order = self.make_sale("Sales Order", "2026-11-03", 3)
+		transfer_line = self.against("Sales Order", transferred_order)
+		transfer_request = self.make_purchase("Material Request", 3, document={"material_request_type": "Material Transfer"},
+			**transfer_line)
+		request_links = {"material_request": frappe.db.get_value("Material Request Item", transfer_request, "parent"),
+			"material_request_item": transfer_request}
+		sent = self.make_purchase("Stock Entry", 2, document={"purpose": "Send to Warehouse"}, **request_links)
+		self.make_purchase("Stock Entry", 1, document={"purpose": "Receive at Warehouse"}, ste_detail=sent,
+			against_stock_entry=frappe.db.get_value("Stock Entry Detail", sent, "parent"))
+		self.make_purchase("Stock Entry", 1, document={"purpose": "Material Transfer"}, **request_links)
+		self.assertEqual([(d.requested_qty, d.backorder_qty, d.received_qty)
+			for d in run_report(execute, sales_order=transferred_order)], [(3, 1, 2)])
 
 	def test_references_and_packing(self):
 		packed = self.make_sale("Sales Order", "2026-11-03", 4, packed_qty=3)

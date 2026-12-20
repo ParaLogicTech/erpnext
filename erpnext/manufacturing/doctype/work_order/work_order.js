@@ -285,6 +285,10 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			return;
 		}
 
+		if (!erpnext.utils.can_open_report("Production Tracker")) {
+			return;
+		}
+
 		// By the Work Order's date: its request may be older
 		this.frm.add_custom_button(__("Production Tracker"), () => {
 			frappe.route_options = {
@@ -301,6 +305,10 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 
 	add_production_register_button() {
 		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		if (!erpnext.utils.can_open_report("Production Register")) {
 			return;
 		}
 

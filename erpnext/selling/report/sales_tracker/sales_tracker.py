@@ -14,6 +14,8 @@ BILLS_QTY = """(not (ifnull(p.depreciation_type, '') = 'Depreciation Amount Only
 		(select so.claim_customer from `tabSales Order Item` so where so.name = i.sales_order_item)), '')
 		in ('', if(ifnull(p.bill_to, '') = '', p.customer, p.bill_to)))"""
 QUOTATION_STATUS_LABELS = {"Lost": "Lost", "Expired": "Expired"}
+# The order line's own figures: on its first row, repeated greyed on the others
+ORDER_LINE_QTY_FIELDS = ("requested_qty", "backorder_qty", "received_qty", "packed_qty")
 
 
 def execute(filters=None):
@@ -229,6 +231,7 @@ class SalesTracker(OrderTracker):
 	def get_lines(self):
 		super().get_lines()
 		self.add_deliveries_from_invoices()
+		self.set_supply_quantities()
 		self.amount_only_invoices = self.get_amount_only_invoices()
 		self.shown_amount_only_invoices = set()
 
@@ -245,6 +248,46 @@ class SalesTracker(OrderTracker):
 			d.stage = "delivery"
 			d.parent_stage = "invoice"
 			self.lines["delivery"].append(d)
+
+	def set_supply_quantities(self):
+		"""Requested, on backorder and received for each order line, by purchase or transfer, of its own item"""
+		lines = {}
+		for d in self.lines["order"]:
+			if d.document:
+				lines.setdefault(d.line, []).append(d)
+		if not lines:
+			return
+
+		values = {"lines": list(lines), "orders": list({d[0].document for d in lines.values()})}
+		requests = frappe.db.sql("""
+			select i.name, i.parent, i.sales_order_item, i.item_code, i.stock_qty, p.material_request_type
+			from `tabMaterial Request Item` i
+			inner join `tabMaterial Request` p on p.name = i.parent
+			where p.docstatus = 1 and p.material_request_type in ('Purchase', 'Material Transfer')
+				and i.sales_order in %(orders)s and i.sales_order_item in %(lines)s
+		""", values, as_dict=1)
+		for d in requests:
+			add_line_qty(lines[d.sales_order_item], d.item_code, "requested_qty", d.stock_qty)
+
+		purchase_order_lines = frappe.db.sql("""
+			select i.name, i.sales_order_item, i.item_code, i.stock_qty, p.status
+			from `tabPurchase Order Item` i
+			inner join `tabPurchase Order` p on p.name = i.parent
+			where p.docstatus = 1 and i.sales_order_item in %(lines)s
+		""", values, as_dict=1)
+		received_qty = get_purchase_received_qty(purchase_order_lines)
+		for d in purchase_order_lines:
+			received = received_qty.get(d.name, 0)
+			# A closed order's rest won't come
+			backorder = max(flt(d.stock_qty) - received, 0) if d.status != "Closed" else 0
+			add_line_qty(lines[d.sales_order_item], d.item_code, "backorder_qty", backorder)
+			add_line_qty(lines[d.sales_order_item], d.item_code, "received_qty", received)
+
+		transfer_requests = [d for d in requests if d.material_request_type == "Material Transfer"]
+		in_transit_qty, transferred_qty = get_transferred_qty(transfer_requests)
+		for d in transfer_requests:
+			add_line_qty(lines[d.sales_order_item], d.item_code, "backorder_qty", in_transit_qty.get(d.name))
+			add_line_qty(lines[d.sales_order_item], d.item_code, "received_qty", transferred_qty.get(d.name))
 
 	def get_amount_only_invoices(self):
 		invoice = self.stages[self.stage_keys.index("invoice")]
@@ -403,9 +446,10 @@ class SalesTracker(OrderTracker):
 			if self.filters.tree_view and own_line is root:
 				self.set_once(row, "quotation_qty", root.quotation_line, self.convert_qty(root.quotation_qty, root))
 
-		order = root if root.stage == "order" else None
-		if order and order.packed_qty and own_line is root:
-			self.set_value(row, "packed_qty", self.convert_qty(order.packed_qty, root))
+		if root.stage == "order" and own_line is root:
+			for fieldname in ORDER_LINE_QTY_FIELDS:
+				if root.get(fieldname):
+					self.set_value(row, fieldname, self.convert_qty(root.get(fieldname), root))
 
 		return row
 
@@ -440,7 +484,7 @@ class SalesTracker(OrderTracker):
 			self.shown_amount_only_invoices.add(invoice.line)
 
 			row = frappe._dict(part_row)
-			for fieldname in [f"{key}_qty" for key in self.stage_keys] + ["packed_qty"]:
+			for fieldname in [f"{key}_qty" for key in self.stage_keys] + list(ORDER_LINE_QTY_FIELDS):
 				value = row.get(fieldname)
 				row[f"{fieldname}_repeated"] = value if value is not None else row.get(f"{fieldname}_repeated")
 				row[fieldname] = None
@@ -470,11 +514,14 @@ class SalesTracker(OrderTracker):
 		if root.quotation:
 			self.set_once(row, "quotation_qty", root.quotation_line, self.convert_qty(root.quotation_qty, root))
 
-		if root.stage == "order" and root.packed_qty:
-			packed_qty = self.convert_qty(root.packed_qty, root)
-			row.packed_qty = packed_qty if row.get("order_qty") is not None else None
-			if row.packed_qty is None:
-				row.packed_qty_repeated = packed_qty
+		if root.stage != "order":
+			return
+		for fieldname in ORDER_LINE_QTY_FIELDS:
+			if root.get(fieldname):
+				qty = self.convert_qty(root.get(fieldname), root)
+				row[fieldname] = qty if row.get("order_qty") is not None else None
+				if row[fieldname] is None:
+					row[f"{fieldname}_repeated"] = qty
 
 	def set_once(self, row, fieldname, key, value):
 		# A quotation line ordered by several order lines counts once
@@ -489,9 +536,14 @@ class SalesTracker(OrderTracker):
 	def get_columns(self):
 		columns = super().get_columns()
 
-		if "packed_qty" in self.shown_fields:
-			i = [c["fieldname"] for c in columns].index("order_qty") + 1
-			columns.insert(i, {"label": _("Packed"), "fieldname": "packed_qty", "fieldtype": "Float", "width": 80})
+		i = [c["fieldname"] for c in columns].index("order_qty") + 1
+		order_line_columns = [
+			{"label": _("Requested"), "fieldname": "requested_qty", "fieldtype": "Float", "width": 80},
+			{"label": _("Backorder"), "fieldname": "backorder_qty", "fieldtype": "Float", "width": 80},
+			{"label": _("Received"), "fieldname": "received_qty", "fieldtype": "Float", "width": 80},
+			{"label": _("Packed"), "fieldname": "packed_qty", "fieldtype": "Float", "width": 80},
+		]
+		columns[i:i] = [c for c in order_line_columns if c["fieldname"] in self.shown_fields]
 
 		return columns
 
@@ -563,6 +615,74 @@ def get_quotation_fields():
 			from `tabQuotation Item` q
 			where q.name = i.quotation_item and q.item_code = i.item_code)""",
 	}
+
+
+def add_line_qty(lines, item_code, fieldname, qty):
+	# Another item's quantity can't be compared with the line's
+	for d in lines:
+		if d.item_code == item_code and qty:
+			d[fieldname] = flt(d.get(fieldname)) + flt(qty)
+
+
+def get_purchase_received_qty(purchase_order_lines):
+	if not purchase_order_lines:
+		return {}
+
+	received = frappe.db.sql("""
+		select i.purchase_order_item, i.stock_qty
+		from `tabPurchase Receipt Item` i
+		where i.docstatus = 1 and i.purchase_order_item in %(purchase_order_lines)s
+		union all
+		select i.purchase_order_item, i.stock_qty
+		from `tabPurchase Invoice Item` i
+		inner join `tabPurchase Invoice` p on p.name = i.parent
+		where p.docstatus = 1 and p.update_stock = 1 and i.purchase_order_item in %(purchase_order_lines)s
+	""", {"purchase_order_lines": [d.name for d in purchase_order_lines]})
+
+	received_qty = {}
+	for purchase_order_line, qty in received:
+		received_qty[purchase_order_line] = received_qty.get(purchase_order_line, 0) + flt(qty)
+	return received_qty
+
+
+def get_transferred_qty(transfer_requests):
+	"""In transit (sent, not yet received) and received by each transfer request line, as the Material Transfer
+	Tracker counts them: a receipt against its send, or a one-step transfer"""
+	if not transfer_requests:
+		return {}, {}
+
+	entries = frappe.db.sql("""
+		select i.name, i.parent, i.material_request_item, i.stock_qty, p.purpose
+		from `tabStock Entry Detail` i
+		inner join `tabStock Entry` p on p.name = i.parent
+		where p.docstatus = 1 and p.purpose in ('Send to Warehouse', 'Material Transfer')
+			and i.material_request in %(requests)s and i.material_request_item in %(request_lines)s
+	""", {
+		"requests": list({d.parent for d in transfer_requests}),
+		"request_lines": [d.name for d in transfer_requests],
+	}, as_dict=1)
+	sends = [d for d in entries if d.purpose == "Send to Warehouse"]
+
+	received_by_send = {}
+	if sends:
+		receipts = frappe.db.sql("""
+			select i.ste_detail, i.stock_qty
+			from `tabStock Entry Detail` i
+			inner join `tabStock Entry` p on p.name = i.parent
+			where p.docstatus = 1 and p.purpose = 'Receive at Warehouse'
+				and i.against_stock_entry in %(send_entries)s and i.ste_detail in %(send_lines)s
+		""", {"send_entries": list({d.parent for d in sends}), "send_lines": [d.name for d in sends]})
+		for send_line, qty in receipts:
+			received_by_send[send_line] = received_by_send.get(send_line, 0) + flt(qty)
+
+	in_transit_qty, transferred_qty = {}, {}
+	for d in entries:
+		received = flt(d.stock_qty) if d.purpose == "Material Transfer" else received_by_send.get(d.name, 0)
+		transferred_qty[d.material_request_item] = transferred_qty.get(d.material_request_item, 0) + received
+		if d.purpose == "Send to Warehouse":
+			in_transit = max(flt(d.stock_qty) - received, 0)
+			in_transit_qty[d.material_request_item] = in_transit_qty.get(d.material_request_item, 0) + in_transit
+	return in_transit_qty, transferred_qty
 
 
 def get_deliveries_by_invoice(invoice_lines):
