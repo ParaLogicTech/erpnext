@@ -1542,7 +1542,6 @@ class Project(StatusUpdaterERP):
 			"data": sales_data.service_items,
 			"currency": currency,
 			"show_sales_order": True,
-			"show_procurement": any(d.get("procurement") for d in sales_data.service_items["items"]),
 			"show_invoice": True,
 			"show_amount": True,
 		})
@@ -1553,7 +1552,6 @@ class Project(StatusUpdaterERP):
 			"data": sales_data.material_items,
 			"currency": currency,
 			"show_sales_order": True,
-			"show_procurement": any(d.get("procurement") for d in sales_data.material_items["items"]),
 			"show_delivery_note": True,
 			"show_invoice": True,
 			"show_amount": True,
