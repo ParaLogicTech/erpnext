@@ -501,8 +501,12 @@ frappe.ui.form.on("Payment Entry", {
 	},
 
 	add_general_ledger_report_button: function(frm) {
+		if (!erpnext.utils.has_report_permission("General Ledger")) {
+			return;
+		}
+
 		if (frm.doc.docstatus == 1) {
-			frm.add_custom_button(__("Ledger"), function() {
+			frm.add_custom_button(__("General Ledger"), function() {
 				frappe.route_options = {
 					"voucher_no": frm.doc.name,
 					"from_date": frm.doc.posting_date,
@@ -511,7 +515,7 @@ frappe.ui.form.on("Payment Entry", {
 					"merge_similar_entries": 0,
 				};
 				frappe.set_route("query-report", "General Ledger");
-			}, "fa fa-table");
+			}, __("View"));
 		}
 	},
 

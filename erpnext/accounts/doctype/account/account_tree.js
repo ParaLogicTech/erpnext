@@ -105,7 +105,11 @@ frappe.treeview_settings["Account"] = {
 
 		// financial statements
 		for (let report of ["Trial Balance", "General Ledger", "Balance Sheet",
-			"Profit and Loss Statement", "Cash Flow Statement", "Accounts Payable", "Accounts Receivable"]) {
+			"Profit and Loss Statement", "Cash Flow", "Accounts Payable", "Accounts Receivable"]) {
+			if (!erpnext.utils.has_report_permission(report)) {
+				continue;
+			}
+
 			treeview.page.add_inner_button(__(report), function() {
 				frappe.set_route("query-report", report, {company: get_company()});
 			}, __("Financial Statements"));
@@ -159,7 +163,8 @@ frappe.treeview_settings["Account"] = {
 		},
 		{
 			condition: function(node) {
-				return !node.root && frappe.boot.user.can_read.indexOf("GL Entry") !== -1;
+				return !node.root && frappe.boot.user.can_read.indexOf("GL Entry") !== -1
+					&& erpnext.utils.has_report_permission("General Ledger");
 			},
 			label: __("View Ledger"),
 			click: function(node, btn) {

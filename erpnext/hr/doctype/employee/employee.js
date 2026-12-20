@@ -30,54 +30,68 @@ erpnext.hr.EmployeeController = class EmployeeController extends frappe.ui.form.
 		var me = this;
 
 		if (!me.frm.doc.__islocal) {
-			me.frm.add_custom_button(__("Salary Register"), function() {
-				frappe.set_route("query-report", "Salary Register", {
-					employee: me.frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Salary Register")) {
+				me.frm.add_custom_button(__("Salary Register"), function() {
+					frappe.set_route("query-report", "Salary Register", {
+						employee: me.frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Attendance Sheet"), function() {
-				frappe.set_route("query-report", "Employee Attendance Sheet", {
-					employee: me.frm.doc.name,
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Employee Attendance Sheet")) {
+				me.frm.add_custom_button(__("Employee Attendance Sheet"), function() {
+					frappe.set_route("query-report", "Employee Attendance Sheet", {
+						employee: me.frm.doc.name,
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Checkin Sheet"), function() {
-				frappe.set_route("query-report", "Employee Checkin Sheet", {
-					employee: me.frm.doc.name,
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Employee Checkin Sheet")) {
+				me.frm.add_custom_button(__("Employee Checkin Sheet"), function() {
+					frappe.set_route("query-report", "Employee Checkin Sheet", {
+						employee: me.frm.doc.name,
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Leave Balance"), function() {
-				frappe.set_route("query-report", "Employee Leave Balance", {
-					employee: me.frm.doc.name,
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Employee Leave Balance")) {
+				me.frm.add_custom_button(__("Employee Leave Balance"), function() {
+					frappe.set_route("query-report", "Employee Leave Balance", {
+						employee: me.frm.doc.name,
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Leave Balance Summary"), function() {
-				frappe.set_route("query-report", "Employee Leave Balance Summary", {
-					employee: me.frm.doc.name,
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Employee Leave Balance Summary")) {
+				me.frm.add_custom_button(__("Employee Leave Balance Summary"), function() {
+					frappe.set_route("query-report", "Employee Leave Balance Summary", {
+						employee: me.frm.doc.name,
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Accounting Ledger"), function() {
-				frappe.set_route("query-report", "General Ledger", {
-					party_type: "Employee",
-					party: me.frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("General Ledger")) {
+				me.frm.add_custom_button(__("General Ledger"), function() {
+					frappe.set_route("query-report", "General Ledger", {
+						party_type: "Employee",
+						party: me.frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
+				}, __("Report"));
+			}
 
-			me.frm.add_custom_button(__("Accounting Ledger Summary"), function() {
-				frappe.set_route("query-report", "Employee Ledger Summary", {
-					party: me.frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Employee Ledger Summary")) {
+				me.frm.add_custom_button(__("Employee Ledger Summary"), function() {
+					frappe.set_route("query-report", "Employee Ledger Summary", {
+						party: me.frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					});
+				}, __("Report"));
+			}
 		}
 	}
 
