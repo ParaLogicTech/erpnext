@@ -274,6 +274,20 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		])
 		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 600, 0, 600, {})])
 
+	def test_project_of_payment_entry(self):
+		# Its receivable entry has none: an advance for the project, and a payment for it against an invoice without one
+		advance = make_advance(500, "2026-11-06", project="_Test Project")
+		si = make_invoice(1000, "2026-11-01")
+		pe = make_payment(si, 1000, "2026-11-07")
+		pe.db_set("project", "_Test Project")
+		make_advance(200, "2026-11-08")
+
+		data = run_report(project="_Test Project")[1]
+		self.assertCountEqual([(d.voucher_no, d.project) for d in data], [
+			(advance.name, "_Test Project"),
+			(pe.name, "_Test Project"),
+		])
+
 	def test_partial_and_unallocated_payments(self):
 		si = make_invoice(1000, "2026-11-01")
 		# 600 to the invoice and 300 unallocated, with a deduction of 30
@@ -511,7 +525,7 @@ def make_order_advance(amount, posting_date, cost_center):
 	return pe
 
 
-def make_advance(amount, posting_date, deductions=None, cost_center=None, branch=None):
+def make_advance(amount, posting_date, deductions=None, cost_center=None, branch=None, project=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -527,6 +541,7 @@ def make_advance(amount, posting_date, deductions=None, cost_center=None, branch
 		"reference_date": posting_date,
 		"cost_center": cost_center,
 		"branch": branch,
+		"project": project,
 	})
 	for account, deduction_amount in deductions or []:
 		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})

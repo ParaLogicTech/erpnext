@@ -46,6 +46,7 @@ class PaymentAgeingReport:
 		self.set_account_currency()
 		self.get_payments_gl_data()
 		self.get_invoice_voucher_data()
+		self.get_payment_projects()
 		self.get_invoice_permissions()
 		self.get_adjustment_data()
 		self.get_payment_tax_data()
@@ -323,6 +324,17 @@ class PaymentAgeingReport:
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
 
+	def get_payment_projects(self):
+		# A Payment Entry's receivable or payable entry has no project of its own
+		payment_entries = {d.voucher_no for d in self.payment_gles if d.voucher_type == "Payment Entry"}
+		self.payment_projects = {}
+		if payment_entries:
+			self.payment_projects = dict(frappe.db.sql("""
+				select name, project
+				from `tabPayment Entry`
+				where name in %s and ifnull(project, '') != ''
+			""", [list(payment_entries)]))
+
 	def get_invoice_permissions(self):
 		# Whether the user's User Permissions allow each invoice's party entry, as in Accounts Receivable.
 		# Orders that payments are against have no entries, so those payments go by their own entry.
@@ -441,6 +453,9 @@ class PaymentAgeingReport:
 				for k, v in voucher_details.items():
 					if v or isinstance(v, (int, float)):
 						row[k] = v
+
+			if not row.project and row.voucher_type == "Payment Entry":
+				row.project = self.payment_projects.get(row.voucher_no)
 
 			# Remarks
 			row.invoice_remarks = row.invoice_user_remark or row.invoice_remarks

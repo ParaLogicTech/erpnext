@@ -366,18 +366,21 @@ class ReceivablePayableReport:
 	def get_projects_map(self):
 		self.projects_map = {}
 
-		invoice_doctype = self.get_invoice_doctype()
-		if invoice_doctype:
-			invoices = [voucher_no for voucher_type, voucher_no in self.vouchers_till_date if voucher_type == invoice_doctype]
-			if invoices:
+		# A Payment Entry's receivable or payable entry has no project of its own
+		for doctype in (self.get_invoice_doctype(), "Payment Entry"):
+			if not doctype:
+				continue
+
+			vouchers = [voucher_no for voucher_type, voucher_no in self.vouchers_till_date if voucher_type == doctype]
+			if vouchers:
 				data = frappe.db.sql(f"""
 					select name, project
-					from `tab{invoice_doctype}`
+					from `tab{doctype}`
 					where docstatus = 1 and project is not null and project != '' and name in %s
-				""", [invoices], as_dict=1)
+				""", [vouchers], as_dict=1)
 
 				for d in data:
-					self.projects_map[invoice_doctype, d.name] = d.project
+					self.projects_map[doctype, d.name] = d.project
 
 		return self.projects_map
 
