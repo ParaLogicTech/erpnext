@@ -34,7 +34,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 	setup_buttons() {
 		if (this.frm.doc.docstatus == 1) {
 			if (erpnext.utils.has_report_permission("General Ledger")) {
-				this.frm.add_custom_button(__("Ledger"), () => {
+				this.frm.add_custom_button(__("General Ledger"), () => {
 					frappe.route_options = {
 						"voucher_no": this.frm.doc.name,
 						"from_date": this.frm.doc.posting_date,

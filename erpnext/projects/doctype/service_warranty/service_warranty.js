@@ -56,7 +56,7 @@ frappe.ui.form.on("Service Warranty", {
 		}
 
 		if (frm.doc.docstatus == 1) {
-			frm.add_custom_button(__("Accounting Ledger"), () => {
+			frm.add_custom_button(__("General Ledger"), () => {
 				frappe.route_options = {
 					"voucher_no": frm.doc.name,
 					"from_date": frm.doc.posting_date,

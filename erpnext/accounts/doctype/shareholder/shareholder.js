@@ -27,7 +27,7 @@ frappe.ui.form.on("Shareholder", {
 						"shareholder": frm.doc.name,
 					};
 					frappe.set_route("query-report", "Share Balance");
-				});
+				}, __("Report"));
 			}
 			if (erpnext.utils.has_report_permission("Share Ledger")) {
 				frm.add_custom_button(__("Share Ledger"), function() {
@@ -35,7 +35,7 @@ frappe.ui.form.on("Shareholder", {
 						"shareholder": frm.doc.name,
 					};
 					frappe.set_route("query-report", "Share Ledger");
-				});
+				}, __("Report"));
 			}
 			let fields = ["title", "folio_no", "company"];
 			fields.forEach((fieldname) => {

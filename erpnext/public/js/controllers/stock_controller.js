@@ -93,7 +93,7 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		}
 
 		if (this.frm.doc.docstatus === 1) {
-			this.frm.add_custom_button(__("Accounting Ledger"), () => {
+			this.frm.add_custom_button(__("General Ledger"), () => {
 				frappe.route_options = {
 					voucher_no: this.frm.doc.name,
 					from_date: this.frm.doc.posting_date,

@@ -114,7 +114,7 @@ frappe.ui.form.on("Asset", {
 							"company": frm.doc.company,
 						};
 						frappe.set_route("query-report", "General Ledger");
-					});
+					}, __("Report"));
 				}
 			}
 

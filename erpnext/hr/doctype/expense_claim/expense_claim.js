@@ -135,7 +135,7 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 		if (me.frm.doc.docstatus === 1) {
 			if (frappe.model.can_read("GL Entry")) {
 				if (erpnext.utils.has_report_permission("General Ledger")) {
-					me.frm.add_custom_button(__("Accounting Ledger"), function() {
+					me.frm.add_custom_button(__("General Ledger"), function() {
 						frappe.route_options = {
 							voucher_no: me.frm.doc.name,
 							company: me.frm.doc.company,
