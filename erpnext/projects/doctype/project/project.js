@@ -317,7 +317,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 	}
 
 	add_report_button(report_name, filters) {
-		if (!erpnext.utils.can_open_report(report_name)) {
+		if (!erpnext.utils.has_report_permission(report_name)) {
 			return;
 		}
 

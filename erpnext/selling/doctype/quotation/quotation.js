@@ -174,7 +174,7 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 			return;
 		}
 
-		if (!erpnext.utils.can_open_report("Sales Tracker")) {
+		if (!erpnext.utils.has_report_permission("Sales Tracker")) {
 			return;
 		}
 

@@ -225,7 +225,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 			return;
 		}
 
-		if (!erpnext.utils.can_open_report(report_name)) {
+		if (!erpnext.utils.has_report_permission(report_name)) {
 			return;
 		}
 

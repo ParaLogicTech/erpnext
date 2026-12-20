@@ -256,7 +256,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 			return;
 		}
 
-		if (!erpnext.utils.can_open_report("Purchase Tracker")) {
+		if (!erpnext.utils.has_report_permission("Purchase Tracker")) {
 			return;
 		}
 

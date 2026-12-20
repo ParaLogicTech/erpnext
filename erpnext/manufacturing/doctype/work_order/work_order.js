@@ -285,7 +285,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			return;
 		}
 
-		if (!erpnext.utils.can_open_report("Production Tracker")) {
+		if (!erpnext.utils.has_report_permission("Production Tracker")) {
 			return;
 		}
 
@@ -308,7 +308,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			return;
 		}
 
-		if (!erpnext.utils.can_open_report("Production Register")) {
+		if (!erpnext.utils.has_report_permission("Production Register")) {
 			return;
 		}
 
