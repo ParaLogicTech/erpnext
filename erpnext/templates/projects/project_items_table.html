@@ -2,8 +2,6 @@
 	{{ title }}
 </h5>
 
-{% set show_procurement = data['items'] | selectattr("procurement") | list | length > 0 %}
-
 {% set colspan = 6 %}
 {% if show_amount %}
 	{% set colspan = colspan + 2 %}
