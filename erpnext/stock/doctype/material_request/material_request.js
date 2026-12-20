@@ -232,9 +232,8 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 		this.frm.add_custom_button(__(report_name), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				date_based_on: "start",
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.transaction_date,
+				from_date: "",
+				to_date: "",
 				material_request: this.frm.doc.name,
 				stage: "",
 			};

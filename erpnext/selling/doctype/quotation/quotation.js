@@ -178,13 +178,11 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 			return;
 		}
 
-		// Its orders and invoices come later
 		this.frm.add_custom_button(__("Sales Tracker"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				date_based_on: "start",
-				from_date: this.frm.doc.transaction_date,
-				to_date: frappe.datetime.get_today(),
+				from_date: "",
+				to_date: "",
 				quotation: this.frm.doc.name,
 				stage: "",
 			};

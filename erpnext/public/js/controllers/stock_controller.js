@@ -96,14 +96,17 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 			this.frm.add_custom_button(__("General Ledger"), () => {
 				frappe.route_options = {
 					voucher_no: this.frm.doc.name,
-					from_date: this.frm.doc.posting_date,
-					to_date: this.frm.doc.posting_date,
+					...this.get_general_ledger_dates(),
 					company: this.frm.doc.company,
 					merge_similar_entries: 0,
 				};
 				frappe.set_route("query-report", "General Ledger");
 			}, __("View"));
 		}
+	}
+
+	get_general_ledger_dates() {
+		return {from_date: this.frm.doc.posting_date, to_date: this.frm.doc.posting_date};
 	}
 
 	add_transaction_details_report_button(report_name) {

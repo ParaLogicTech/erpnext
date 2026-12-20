@@ -198,7 +198,9 @@ patching it. The main ones:
   adds their filters to a report.
 - **Project form**: `add_view_buttons` and `add_report_button` (`erpnext.projects.ProjectController`) add an app's
   reports to the View menu, and `get_button_group_order` places its button groups. `erpnext.utils.has_report_permission`
-  tells a form whether to show a report button.
+  tells a form whether to show a report button. The View menu opens reports by the project with empty dates: a report
+  allows that with `validate_date_range` (`erpnext/accounts/report/utils.py`), which leaves the dates out when a project
+  or document is picked and asks for From Date otherwise.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
   `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
 - **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales

@@ -2,6 +2,7 @@ import frappe
 
 from erpnext.stock.report.material_issue_tracker.material_issue_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
+	ALL_DATES,
 	ITEM,
 	SOURCE,
 	WAREHOUSE,
@@ -50,7 +51,7 @@ class TestMaterialIssueTracker(OrderTrackerTestCase):
 		# Chains starting at the request: not the issue made without one
 		self.assertEqual([d.issue_document for d in run_report(execute, material_request=partly)], [issued, None])
 
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company"})[0]]
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES})[0]]
 		for fieldname in ("sales_order", "project"):
 			self.assertIn(fieldname, fieldnames)
 		for fieldname in ("from_warehouse", "branch"):
@@ -79,7 +80,7 @@ class TestMaterialIssueTracker(OrderTrackerTestCase):
 		]:
 			self.assertEqual([d.issue_document for d in run_report(execute, **filters)], expected, filters)
 
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM})[0]]
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]]
 		self.assertEqual(fieldnames[fieldnames.index("branch") + 1], "cost_center")
 
 	def test_last_document_values(self):

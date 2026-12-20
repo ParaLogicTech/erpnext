@@ -390,8 +390,8 @@ class SalesTracker(OrderTracker):
 
 		return conditions
 
-	def is_document_selected(self):
-		return bool(self.filters.sales_order or self.filters.quotation) or super().is_document_selected()
+	def get_document_filters(self):
+		return ["quotation", *super().get_document_filters()]
 
 	def is_share_selected(self, share):
 		# The second invoice of a depreciation pair delivering again

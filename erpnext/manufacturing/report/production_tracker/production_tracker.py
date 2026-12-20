@@ -202,8 +202,8 @@ class ProductionTracker(OrderTracker):
 	def is_pending_stage_selected(self):
 		return self.filters.stage == "To Pack" or super().is_pending_stage_selected()
 
-	def is_document_selected(self):
-		return bool(self.filters.work_order) or super().is_document_selected()
+	def get_document_filters(self):
+		return ["work_order", *super().get_document_filters()]
 
 	def get_filter_conditions(self, stage):
 		conditions = super().get_filter_conditions(stage)
