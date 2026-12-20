@@ -313,8 +313,8 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		this.frm.add_custom_button(__("Production Register"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.actual_end_date || frappe.datetime.get_today(),
+				from_date: "",
+				to_date: "",
 				work_order: this.frm.doc.name,
 			};
 			frappe.set_route("query-report", "Production Register");

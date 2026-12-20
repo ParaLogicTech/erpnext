@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import getdate
 
 from erpnext.manufacturing.report.production_register.production_register import execute
 
@@ -64,6 +65,16 @@ class TestProductionRegister(FrappeTestCase):
 		self.assertIn("stock_entry", fieldnames)
 		for fieldname in ("operation", "workstation", "job_card", "reference", "customer_name"):
 			self.assertNotIn(fieldname, fieldnames)
+
+	def test_work_order_without_dates(self):
+		# All the Work Order's entries whatever their dates, charted over their days; anything else needs From Date
+		_columns, data, _message, chart = run_report(work_order=self.work_order, from_date=None, to_date=None)
+		self.assertEqual([(d.posting_date, d.qty) for d in data], [
+			(getdate("2026-11-03"), 5), (getdate("2026-11-04"), 3), (getdate("2026-11-06"), 7),
+		])
+		self.assertEqual(chart["data"]["datasets"], [{"name": "Total Production", "values": [5, 3, 0, 7]}])
+
+		self.assertRaises(frappe.ValidationError, run_report, from_date=None, to_date=None)
 
 	def test_operation_entries(self):
 		columns, data, _message, chart = run_report(based_on="Operation Entry")
