@@ -602,7 +602,7 @@ class OrderTracker:
 				continue
 
 			if self.filters.tree_view:
-				self.add_tree_rows(root, shares, root, 0)
+				self.add_tree_rows(root, shares, [root], 0)
 			else:
 				self.add_flat_rows(root, shares)
 
@@ -668,25 +668,50 @@ class OrderTracker:
 	def add_flat_rows(self, root, shares):
 		"""A row for each part of the chain's first line, by the furthest document it reached"""
 		counted_lines = set()
-		for share in shares:
-			*ancestors, line = share.lines
-			row = self.get_row(root, line, ancestors, [share], root)
-			self.set_document_quantities(row, root, share, counted_lines)
+		for row_shares in self.group_shares(shares):
+			*ancestors, line = row_shares[0].lines
+			row = self.get_row(root, line, ancestors, row_shares, root)
+			self.set_document_quantities(row, root, row_shares, counted_lines)
 			self.data.append(row)
 
-	def set_document_quantities(self, row, root, share, counted_lines):
+	def group_shares(self, shares):
+		# A document splitting a line into several (by packing slip, warehouse or batch) gives one row
+		groups = {}
+		for share in shares:
+			key = (share.stage_label, tuple(self.get_document_key(d) for d in share.lines))
+			groups.setdefault(key, []).append(share)
+		return list(groups.values())
+
+	def group_lines(self, lines):
+		groups = {}
+		for d in lines:
+			groups.setdefault(self.get_document_key(d), []).append(d)
+		return list(groups.values())
+
+	def get_document_key(self, line):
+		# A line without a document of its own comes from a document's line of the same date
+		return line.stage, line.doctype, line.document or getdate(line.date)
+
+	def set_document_quantities(self, row, root, shares, counted_lines):
 		"""A flat row shows its documents' own quantities, each on the first row that reaches it so totals count it
 		once. Later rows get it as {stage}_qty_repeated, which the report script shows greyed."""
 		for key in self.stage_keys:
 			row[f"{key}_qty"] = None
 
-		for line in share.lines:
-			qty = self.convert_qty(line.qty, root)
-			if id(line) in counted_lines:
-				row[f"{line.stage}_qty_repeated"] = qty
+		for key, lines in self.get_path_lines(shares).items():
+			new_lines = [d for d in lines if id(d) not in counted_lines]
+			if new_lines:
+				row[f"{key}_qty"] = self.convert_qty(sum(flt(d.qty) for d in new_lines), root)
 			else:
-				counted_lines.add(id(line))
-				row[f"{line.stage}_qty"] = qty
+				row[f"{key}_qty_repeated"] = self.convert_qty(sum(flt(d.qty) for d in lines), root)
+			counted_lines.update(id(d) for d in lines)
+
+	def get_path_lines(self, shares):
+		lines = {}
+		for share in shares:
+			for key, d in share.path.items():
+				lines.setdefault(key, {})[id(d)] = d
+		return {key: list(lines[key].values()) for key in self.stage_keys if key in lines}
 
 	def is_share_selected(self, share):
 		*ancestors, line = share.lines
@@ -731,13 +756,19 @@ class OrderTracker:
 			return bool(share.stopped)
 		return share.stage_label == self.filters.stage
 
-	def add_tree_rows(self, root, shares, line, indent, ancestors=(), has_parent_row=False):
-		line_shares = [share for share in shares if share.path.get(line.stage) is line]
+	def add_tree_rows(self, root, shares, lines, indent, ancestors=(), has_parent_row=False):
+		"""A row for a document's lines, and their children's rows below it"""
+		line = lines[0]
+		line_ids = {id(d) for d in lines}
+		line_shares = [share for share in shares if id(share.path.get(line.stage)) in line_ids]
 
 		# A line without a document of its own (a receipt made by its invoice) shows on its children's rows
 		child_indent = indent
 		if line.document:
 			row = self.get_row(root, line, ancestors, line_shares, line)
+			for fieldname in self.line_fields:
+				if len({self.get_line_value(root, d, fieldname) for d in lines}) > 1:
+					row[fieldname] = None
 			row.indent = indent
 			row.reference_type = line.doctype
 			row.reference = line.document
@@ -746,10 +777,11 @@ class OrderTracker:
 			self.data.append(row)
 			child_indent += 1
 
-		for child in line.children:
-			if any(share.path.get(child.stage) is child for share in line_shares):
-				self.add_tree_rows(root, shares, child, child_indent, (*ancestors, line),
-					has_parent_row or bool(line.document))
+		children = [child for d in lines for child in d.children
+			if any(share.path.get(child.stage) is child for share in line_shares)]
+		for child_lines in self.group_lines(children):
+			self.add_tree_rows(root, shares, child_lines, child_indent, (*ancestors, line),
+				has_parent_row or bool(line.document))
 
 	def get_row(self, root, line, ancestors, shares, own_line):
 		"""A row for a line: the documents above it, the line's own values else the nearest ones above, and a summary of
@@ -781,18 +813,11 @@ class OrderTracker:
 			self.set_value(row, fieldname, value)
 		row.schedule_date = self.get_inherited_value(line, ancestors, "schedule_date")
 
-		# The documents' own quantities: the line's, and the lines' under it
-		ancestor_stages = {d.stage for d in ancestors}
+		# The documents' own quantities: of the lines its parts went through, above it and under it as well
+		path_lines = self.get_path_lines(shares)
 		for key in self.stage_keys:
-			if key in ancestor_stages:
-				continue
-			lines = list({id(share.path[key]): share.path[key] for share in shares if key in share.path}.values())
+			lines = path_lines.get(key)
 			row[f"{key}_qty"] = self.convert_qty(sum(flt(d.qty) for d in lines), root) if lines else None
-
-		# A Tree View child row shows the quantities of the documents above it, as it shows their dates
-		for d in ancestors:
-			if d.stage != own_line.stage:
-				row[f"{d.stage}_qty"] = self.convert_qty(d.qty, root)
 
 		pending_qty = sum(share.pending_qty for share in shares)
 		row.pending_qty = self.convert_qty(pending_qty, root)
@@ -844,7 +869,7 @@ class OrderTracker:
 			if not lines:
 				continue
 
-			if len(lines) == 1:
+			if len({(d.doctype, d.document) for d in lines}) == 1:
 				row[f"{key}_document"] = lines[0].document
 				self.set_document_type(row, lines[0])
 

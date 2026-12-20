@@ -6,6 +6,7 @@ from frappe.utils import add_to_date, date_diff, getdate, today
 from erpnext.selling.report.sales_tracker.sales_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
 	ITEM,
+	SOURCE,
 	WAREHOUSE,
 	OrderTrackerTestCase,
 	run_report,
@@ -52,6 +53,15 @@ class TestSalesTracker(OrderTrackerTestCase):
 			"delivery_date": "2026-11-10", **item,
 		})
 		return name
+
+	def add_line(self, doctype, name, stock_qty, **item):
+		"""Another line of the document, copying its first line's values"""
+		item_doctype = ITEM_TABLES[doctype]
+		line = frappe.db.get_value(item_doctype, {"parent": name, "idx": 1}, "*", as_dict=1)
+		idx = frappe.db.count(item_doctype, {"parent": name}) + 1
+		for fieldname in ("name", "creation", "modified"):
+			line.pop(fieldname)
+		return insert_record(item_doctype, **{**line, "idx": idx, "qty": stock_qty, "stock_qty": stock_qty, **item})
 
 	def against(self, doctype, name):
 		"""The link fields of a line made from the given document's line, as the mappers set them"""
@@ -428,6 +438,38 @@ class TestSalesTracker(OrderTrackerTestCase):
 				sum(d.get(fieldname) or 0 for d in flat_data),
 				fieldname,
 			)
+
+	def test_split_lines(self):
+		# A Delivery Note splitting the order line (by packing slip or warehouse) and its invoice copying the split: one
+		# row while its parts reach the same documents
+		order = self.make_sale("Sales Order", "2026-11-03", 10)
+		delivered = self.make_sale("Delivery Note", "2026-11-04", 3, **self.against("Sales Order", order))
+		against_delivery = self.against("Delivery Note", delivered)
+		second_line = self.add_line("Delivery Note", delivered, 4, warehouse=SOURCE)
+		self.add_line("Delivery Note", delivered, 2)
+		billed = self.make_sale("Sales Invoice", "2026-11-05", 3, **against_delivery)
+		self.add_line("Sales Invoice", billed, 4, delivery_note_item=second_line, warehouse=SOURCE)
+
+		data = run_report(execute, sales_order=order)
+		self.assertEqual([(d.delivery_document, d.invoice_document, d.order_qty, d.delivery_qty, d.invoice_qty,
+			d.get("delivery_qty_repeated"), d.pending_qty, d.stage) for d in data], [
+			(delivered, billed, 10, 7, 7, None, 0, "Completed"),
+			(delivered, None, None, 2, None, None, 2, "To Bill"),
+			(None, None, None, None, None, None, 1, "To Deliver"),
+		])
+
+		# The Delivery Note's lines under the order, their invoice's under them
+		tree = run_report(execute, sales_order=order, tree_view=1)
+		self.assertEqual([(d.reference, d.indent, d.delivery_qty, d.invoice_qty, d.pending_qty, d.stage, d.warehouse)
+			for d in tree], [
+			(order, 0, 9, 7, 3, "To Deliver", WAREHOUSE),
+			(delivered, 1, 9, 7, 2, "To Bill", None),
+			(billed, 2, 7, 7, 0, "Completed", None),
+		])
+		self.assertEqual((tree[0].delivery_document, tree[0].invoice_document), (delivered, billed))
+		for fieldname in ("order_qty", "delivery_qty", "invoice_qty", "pending_qty"):
+			self.assertEqual(sum(d.get(fieldname) or 0 for d in tree if not d.get("_excludeFromTotal")),
+				sum(d.get(fieldname) or 0 for d in data), fieldname)
 
 	def test_references_and_packing(self):
 		packed = self.make_sale("Sales Order", "2026-11-03", 4, packed_qty=3)

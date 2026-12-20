@@ -411,24 +411,26 @@ class SalesTracker(OrderTracker):
 
 	def add_flat_rows(self, root, shares):
 		counted_lines = set()
-		for share in shares:
-			*ancestors, line = share.lines
-			row = self.get_row(root, line, ancestors, [share], root)
-			self.set_document_quantities(row, root, share, counted_lines)
+		for row_shares in self.group_shares(shares):
+			*ancestors, line = row_shares[0].lines
+			row = self.get_row(root, line, ancestors, row_shares, root)
+			self.set_document_quantities(row, root, row_shares, counted_lines)
 			self.data.append(row)
 
-			for d in share.lines:
-				self.data += self.get_amount_only_rows(row, root, d)
+			for lines in self.get_path_lines(row_shares).values():
+				for d in lines:
+					self.data += self.get_amount_only_rows(row, root, d)
 
-	def add_tree_rows(self, root, shares, line, indent, ancestors=(), has_parent_row=False):
+	def add_tree_rows(self, root, shares, lines, indent, ancestors=(), has_parent_row=False):
 		start = len(self.data)
-		super().add_tree_rows(root, shares, line, indent, ancestors, has_parent_row)
+		super().add_tree_rows(root, shares, lines, indent, ancestors, has_parent_row)
 
-		if line.document and len(self.data) > start:
-			for row in self.get_amount_only_rows(self.data[start], root, line):
-				row.update({"indent": indent + 1, "reference_type": "Sales Invoice", "reference": row.invoice_document,
-					"_excludeFromTotal": 1})
-				self.data.append(row)
+		if lines[0].document and len(self.data) > start:
+			for line in lines:
+				for row in self.get_amount_only_rows(self.data[start], root, line):
+					row.update({"indent": indent + 1, "reference_type": "Sales Invoice", "reference": row.invoice_document,
+						"_excludeFromTotal": 1})
+					self.data.append(row)
 
 	def get_amount_only_rows(self, part_row, root, line):
 		rows = []
@@ -462,8 +464,8 @@ class SalesTracker(OrderTracker):
 
 		return rows
 
-	def set_document_quantities(self, row, root, share, counted_lines):
-		super().set_document_quantities(row, root, share, counted_lines)
+	def set_document_quantities(self, row, root, shares, counted_lines):
+		super().set_document_quantities(row, root, shares, counted_lines)
 
 		if root.quotation:
 			self.set_once(row, "quotation_qty", root.quotation_line, self.convert_qty(root.quotation_qty, root))
