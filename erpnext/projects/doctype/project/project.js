@@ -298,6 +298,9 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		if (has_sales_invoice) {
 			this.add_report_button("Sales Details", dates);
 		}
+		if (this.frm.doc.__onload?.has_claim_items) {
+			this.add_report_button("Claim Items To Be Billed", dates);
+		}
 		if (this.frm.doc.__onload?.has_purchase_invoice) {
 			this.add_report_button("Purchase Details", dates);
 		}
@@ -307,6 +310,9 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		if (has_sales_invoice || flt(this.frm.doc.advance_received_amount)) {
 			this.add_report_button("Accounts Receivable");
 			this.add_report_button("Customer Payment Ageing", dates);
+		}
+		if (this.frm.doc.__onload?.has_purchase_invoice) {
+			this.add_report_button("Accounts Payable");
 		}
 	}
 
