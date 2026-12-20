@@ -115,6 +115,7 @@ class TestProductionRegister(FrappeTestCase):
 	def test_filters(self):
 		for filters, expected in [
 			({"customer": "_Test Customer"}, [ITEM, ITEM]),
+			({"work_order": self.other_work_order}, [OTHER_ITEM]),
 			({"production_item": OTHER_ITEM}, [OTHER_ITEM]),
 			({"item_group": "_Test Item Group Desktops"}, [OTHER_ITEM]),
 			({"brand": "_Test Production Register Brand"}, [ITEM, ITEM]),

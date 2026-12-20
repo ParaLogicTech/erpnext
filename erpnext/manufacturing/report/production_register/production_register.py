@@ -131,6 +131,9 @@ class ProductionRegister:
 		if self.filters.customer:
 			conditions.append("wo.customer = %(customer)s")
 
+		if self.filters.work_order:
+			conditions.append("wo.name = %(work_order)s")
+
 		if self.filters.production_item:
 			is_template = frappe.db.get_value("Item", self.filters.production_item, "has_variants")
 			if is_template:

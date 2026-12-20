@@ -84,6 +84,20 @@ frappe.query_reports["Production Register"] = {
 			options: "Customer",
 		},
 		{
+			fieldname: "work_order",
+			label: __("Work Order"),
+			fieldtype: "Link",
+			options: "Work Order",
+			get_query: function() {
+				return {
+					filters: {
+						"company": frappe.query_report.get_filter_value("company"),
+						"docstatus": 1,
+					},
+				};
+			},
+		},
+		{
 			fieldname: "operation",
 			label: __("Operation"),
 			fieldtype: "Link",

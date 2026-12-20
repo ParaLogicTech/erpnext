@@ -73,6 +73,8 @@ class Project(StatusUpdaterERP):
 		self.set_onload("contact_nos", get_all_contact_nos("Customer", self.customer))
 		self.set_onload("task_count", self.get_task_count())
 		self.set_onload("notification_count", get_all_notification_count(self.doctype, self.name))
+		self.set_onload("has_purchase_invoice", bool(frappe.db.exists("Purchase Invoice Item", {"project": self.name, "docstatus": 1})))
+		self.set_onload("has_claim_items", self.has_claim_items())
 
 		self.sales_data = self.get_project_sales_data(cache=True)
 		self.consumables_data = self.get_project_consumables_data()
@@ -1071,6 +1073,22 @@ class Project(StatusUpdaterERP):
 				frappe.throw(_("Row #{0}: Cannot change Service Template because it has transactions against it").format(
 					curr.idx,
 				))
+
+	def has_claim_items(self):
+		# Claim customers come from service templates, pricing rules and campaigns, not from the project
+		claim_items = frappe.db.sql("""
+			select 1
+			from `tabSales Order Item` i
+			inner join `tabSales Order` p on p.name = i.parent
+			where p.project = %(project)s and p.docstatus = 1 and ifnull(i.claim_customer, '') != ''
+			union all
+			select 1
+			from `tabDelivery Note Item` i
+			inner join `tabDelivery Note` p on p.name = i.parent
+			where p.project = %(project)s and p.docstatus = 1 and ifnull(i.claim_customer, '') != ''
+			limit 1
+		""", {"project": self.name})
+		return bool(claim_items)
 
 	def get_cant_change_fields(self, for_onload=False):
 		has_sales_transaction = self.has_sales_transaction()

@@ -101,6 +101,10 @@ class TestProductionItemsToBeConsumed(FrappeTestCase):
 		make_restricted_user(self, ["Manufacturing User"], "Warehouse", SOURCE)
 		self.assertEqual([d.work_order for d in run_report()], [allowed])
 
+	def test_cost_center_needs_the_field(self):
+		# Standard orders, requests and Work Orders have no cost center: some sites add one as a custom field
+		self.assertRaises(frappe.ValidationError, run_report, cost_center="_Test Cost Center - _TC")
+
 	def make_work_order(self, items, docstatus=1, **values):
 		# Inserted as they are: the report only reads them
 		self.creation = add_to_date(self.creation, seconds=1)

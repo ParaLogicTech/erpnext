@@ -396,9 +396,9 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Procurement Tracker",
+   "label": "Purchase Tracker",
    "link_count": 0,
-   "link_to": "Procurement Tracker",
+   "link_to": "Purchase Tracker",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -582,7 +582,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-06-09 19:18:04.746415",
+ "modified": "2026-12-18 21:10:33.364584",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Buying",
