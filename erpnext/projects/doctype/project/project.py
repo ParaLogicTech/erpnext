@@ -1534,6 +1534,7 @@ class Project(StatusUpdaterERP):
 
 	def set_items_and_totals_html_onload(self, sales_data, consumables_data):
 		currency = erpnext.get_company_currency(self.company)
+		set_procurement_documents(sales_data.service_items["items"] + sales_data.material_items["items"])
 
 		service_items_html = frappe.render_template("templates/projects/project_items_table.html", {
 			"title": _("Service Sales"),
@@ -1541,6 +1542,7 @@ class Project(StatusUpdaterERP):
 			"data": sales_data.service_items,
 			"currency": currency,
 			"show_sales_order": True,
+			"show_procurement": any(d.get("procurement") for d in sales_data.service_items["items"]),
 			"show_invoice": True,
 			"show_amount": True,
 		})
@@ -1551,6 +1553,7 @@ class Project(StatusUpdaterERP):
 			"data": sales_data.material_items,
 			"currency": currency,
 			"show_sales_order": True,
+			"show_procurement": any(d.get("procurement") for d in sales_data.material_items["items"]),
 			"show_delivery_note": True,
 			"show_invoice": True,
 			"show_amount": True,
@@ -2358,6 +2361,125 @@ def get_consumable_items(project):
 		consumables_data.total_qty += d.qty
 
 	return consumables_data
+
+
+def set_procurement_documents(rows):
+	"""Open requests, then purchase orders and sends, then receipts, for each row's sales order line, of its own item"""
+	rows_by_line = {}
+	for d in rows:
+		if d.sales_order and d.sales_order_item:
+			rows_by_line.setdefault(d.sales_order_item, []).append(d)
+	if not rows_by_line:
+		return
+
+	values = {
+		"orders": list({d.sales_order for lines in rows_by_line.values() for d in lines}),
+		"lines": list(rows_by_line),
+	}
+	requests = frappe.db.sql("""
+		select i.name, i.parent, i.sales_order_item, i.item_code, p.material_request_type
+		from `tabMaterial Request Item` i
+		inner join `tabMaterial Request` p on p.name = i.parent
+		where p.docstatus = 1 and p.material_request_type in ('Purchase', 'Material Transfer')
+			and i.sales_order in %(orders)s and i.sales_order_item in %(lines)s
+		order by p.transaction_date, p.creation
+	""", values, as_dict=1)
+
+	purchase_order_lines = frappe.db.sql("""
+		select i.name, i.parent, i.sales_order_item, i.item_code, i.material_request_item
+		from `tabPurchase Order Item` i
+		inner join `tabPurchase Order` p on p.name = i.parent
+		where p.docstatus = 1 and i.sales_order_item in %(lines)s
+		order by p.transaction_date, p.creation
+	""", values, as_dict=1)
+	purchase_receipts = get_purchase_receipts(purchase_order_lines)
+
+	transfer_requests = [d for d in requests if d.material_request_type == "Material Transfer"]
+	transfer_sends, transfer_receipts = get_transfer_entries(transfer_requests)
+
+	ordered_requests = {d.material_request_item for d in purchase_order_lines} | set(transfer_sends)
+
+	for line, line_rows in rows_by_line.items():
+		for row in line_rows:
+			requested, ordered, received = [], [], []
+			for d in requests:
+				if d.sales_order_item != line or d.item_code != row.item_code:
+					continue
+				if d.name not in ordered_requests:
+					requested.append(("Material Request", d.parent))
+				ordered += [("Stock Entry", name) for name in transfer_sends.get(d.name, [])]
+				received += [("Stock Entry", name) for name in transfer_receipts.get(d.name, [])]
+
+			for d in purchase_order_lines:
+				if d.sales_order_item != line or d.item_code != row.item_code:
+					continue
+				ordered.append(("Purchase Order", d.parent))
+				received += purchase_receipts.get(d.name, [])
+
+			row.procurement = list(dict.fromkeys(requested + ordered + received))
+
+
+def get_purchase_receipts(purchase_order_lines):
+	"""Purchase Receipts and Update Stock Purchase Invoices by purchase order line"""
+	if not purchase_order_lines:
+		return {}
+
+	receipts = frappe.db.sql("""
+		select i.purchase_order_item, 'Purchase Receipt' as doctype, p.name, p.posting_date, p.creation
+		from `tabPurchase Receipt Item` i
+		inner join `tabPurchase Receipt` p on p.name = i.parent
+		where p.docstatus = 1 and i.purchase_order_item in %(purchase_order_lines)s
+		union all
+		select i.purchase_order_item, 'Purchase Invoice' as doctype, p.name, p.posting_date, p.creation
+		from `tabPurchase Invoice Item` i
+		inner join `tabPurchase Invoice` p on p.name = i.parent
+		where p.docstatus = 1 and p.update_stock = 1 and i.purchase_order_item in %(purchase_order_lines)s
+		order by posting_date, creation
+	""", {"purchase_order_lines": [d.name for d in purchase_order_lines]}, as_dict=1)
+
+	out = {}
+	for d in receipts:
+		out.setdefault(d.purchase_order_item, []).append((d.doctype, d.name))
+	return out
+
+
+def get_transfer_entries(transfer_requests):
+	"""Send (or one-step transfer) and receive entries by transfer request line, matched as the Material Transfer
+	Tracker matches them"""
+	if not transfer_requests:
+		return {}, {}
+
+	entries = frappe.db.sql("""
+		select i.name, i.parent, i.material_request_item, p.purpose
+		from `tabStock Entry Detail` i
+		inner join `tabStock Entry` p on p.name = i.parent
+		where p.docstatus = 1 and p.purpose in ('Send to Warehouse', 'Material Transfer')
+			and i.material_request in %(requests)s and i.material_request_item in %(request_lines)s
+		order by p.posting_date, p.posting_time, p.creation
+	""", {
+		"requests": list({d.parent for d in transfer_requests}),
+		"request_lines": [d.name for d in transfer_requests],
+	}, as_dict=1)
+	sends = [d for d in entries if d.purpose == "Send to Warehouse"]
+
+	receipts_by_send = {}
+	if sends:
+		receipts = frappe.db.sql("""
+			select i.ste_detail, i.parent
+			from `tabStock Entry Detail` i
+			inner join `tabStock Entry` p on p.name = i.parent
+			where p.docstatus = 1 and p.purpose = 'Receive at Warehouse'
+				and i.against_stock_entry in %(send_entries)s and i.ste_detail in %(send_lines)s
+			order by p.posting_date, p.posting_time, p.creation
+		""", {"send_entries": list({d.parent for d in sends}), "send_lines": [d.name for d in sends]}, as_dict=1)
+		for d in receipts:
+			receipts_by_send.setdefault(d.ste_detail, []).append(d.parent)
+
+	sent, received = {}, {}
+	for d in entries:
+		sent.setdefault(d.material_request_item, []).append(d.parent)
+		received.setdefault(d.material_request_item, []).extend(receipts_by_send.get(d.name, []))
+	return sent, received
 
 
 def get_items_data_template():
