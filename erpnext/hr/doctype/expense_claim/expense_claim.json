@@ -14,7 +14,6 @@
   "email_id",
   "designation",
   "department",
-  "branch",
   "column_break_pegxa",
   "expense_approver",
   "approval_status",
@@ -38,6 +37,7 @@
   "advances",
   "accounting_dimensions_section",
   "cost_center",
+  "branch",
   "dimension_col_break",
   "more_information",
   "status",
@@ -305,14 +305,6 @@
    "read_only": 1
   },
   {
-   "fetch_from": "employee.branch",
-   "fieldname": "branch",
-   "fieldtype": "Link",
-   "label": "Branch",
-   "options": "Branch",
-   "read_only": 1
-  },
-  {
    "fieldname": "column_break_lsbwk",
    "fieldtype": "Column Break"
   },
@@ -327,6 +319,14 @@
    "fieldtype": "Column Break"
   },
   {
+   "fetch_from": "employee.branch",
+   "fetch_if_empty": 1,
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch"
+  },
+  {
    "fieldname": "dimension_col_break",
    "fieldtype": "Column Break"
   }
@@ -336,7 +336,7 @@
  "idx": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 16:27:29.500676",
+ "modified": "2026-12-21 13:05:35.081574",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim",

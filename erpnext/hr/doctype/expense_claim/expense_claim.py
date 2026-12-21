@@ -484,4 +484,47 @@ def get_expense_claim(dt: str, dn: str):
 		"advance_date": doc.get("advance_date") or doc.get("posting_date") or doc.get("transaction_date"),
 	})
 
+	if dt == "Employee Advance":
+		expense_claim.update(get_advance_dimensions(doc, "Expense Claim"))
+		if doc.get("purchase_invoice"):
+			add_employee_reimburse_expense(expense_claim, doc)
+
 	return expense_claim
+
+
+def get_advance_dimensions(advance, doctype):
+	from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
+
+	meta = frappe.get_meta(doctype)
+	fieldnames = ["cost_center", "branch"] + get_accounting_dimensions()
+
+	return {
+		fieldname: advance.get(fieldname)
+		for fieldname in fieldnames
+		if advance.get(fieldname) and meta.has_field(fieldname)
+	}
+
+
+def add_employee_reimburse_expense(expense_claim, advance):
+	expense_type = frappe.db.get_single_value("HR Settings", "default_expense_claim_type")
+	if not expense_type:
+		return
+
+	invoice_details = get_purchase_invoice_details(advance.purchase_invoice)
+
+	expense_claim.append("expenses", {
+		**get_advance_dimensions(advance, "Expense Claim Detail"),
+		"expense_date": advance.posting_date,
+		"expense_type": expense_type,
+		"requires_purchase_invoice": cint(frappe.get_cached_value(
+			"Expense Claim Type", expense_type, "requires_purchase_invoice",
+		)),
+		"description": advance.purpose,
+		"claim_amount": flt(advance.advance_amount),
+		"purchase_invoice": advance.purchase_invoice,
+		"expense_account": invoice_details.account,
+		"party_type": invoice_details.party_type,
+		"party": invoice_details.party,
+		"cost_center": advance.cost_center,
+		"project": advance.project or invoice_details.project,
+	})

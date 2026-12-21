@@ -796,7 +796,7 @@ class PurchaseInvoice(BuyingController):
 				"purpose": _("Reimbursement against Purchase Invoice {0} Row #{1}: {2}").format(
 					self.name, item.idx, item.item_name or item.item_code),
 				"purchase_invoice": self.name,
-				"purchase_invoice_item_detail": item.name
+				"purchase_invoice_item_detail": item.name,
 			})
 
 			# Dimensions from the item row, falling back to the invoice
@@ -810,9 +810,64 @@ class PurchaseInvoice(BuyingController):
 			advance.insert()
 			advance.submit()
 
+			self.make_employee_reimburse_journal_entry(item, advance, dimension_fields)
+
 		frappe.msgprint(_("{0} Employee Advance(s) created").format(len(reimburse_items)), alert=True)
 
+	def make_employee_reimburse_journal_entry(self, item, advance, dimension_fields):
+		row_meta = frappe.get_meta("Journal Entry Account")
+		dimensions = {
+			fieldname: advance.get(fieldname)
+			for fieldname in dimension_fields
+			if advance.get(fieldname) and row_meta.has_field(fieldname)
+		}
+
+		je = frappe.new_doc("Journal Entry")
+		je.update({
+			"voucher_type": "Journal Entry",
+			"company": self.company,
+			"posting_date": self.posting_date,
+			"cost_center": advance.cost_center,
+			"project": advance.project,
+			"branch": advance.branch,
+			"is_system_generated": 1,
+			"user_remark": _("Employee Reimbursement against Purchase Invoice {0} Row #{1}: {2}").format(
+				self.name,
+				item.idx,
+				item.item_name or item.item_code,
+			),
+		})
+
+		je.append("accounts", dict(dimensions, **{
+			"account": advance.advance_account,
+			"party_type": "Employee",
+			"party": advance.employee,
+			"reference_type": "Employee Advance",
+			"reference_name": advance.name,
+			"debit_in_account_currency": advance.advance_amount,
+		}))
+
+		je.append("accounts", dict(dimensions, **{
+			"account": item.expense_account,
+			"credit_in_account_currency": advance.advance_amount,
+		}))
+
+		je.flags.ignore_permissions = True
+		je.insert()
+		je.submit()
+
 	def cancel_employee_advances(self):
+		advance_names = frappe.get_all("Employee Advance",
+			filters={"purchase_invoice": self.name, "docstatus": 1},
+			pluck="name",
+		)
+
+		# Reimbursement Journal Entries first, so the advances no longer show them as paid
+		for je_name in get_employee_reimburse_journal_entries(advance_names):
+			je = frappe.get_doc("Journal Entry", je_name)
+			je.flags.ignore_permissions = True
+			je.cancel()
+
 		advances = frappe.get_all("Employee Advance",
 			filters={"purchase_invoice": self.name, "docstatus": ("<", 2)},
 			fields=["name", "docstatus", "paid_amount", "claimed_amount", "returned_amount"])
@@ -827,8 +882,6 @@ class PurchaseInvoice(BuyingController):
 			advance.flags.ignore_permissions = True
 			if advance.docstatus == 1:
 				advance.cancel()
-			else:
-				advance.delete()
 
 	def validate_expense_account(self):
 		for item in self.get("items"):
@@ -1404,6 +1457,40 @@ class PurchaseInvoice(BuyingController):
 @erpnext.allow_regional
 def make_regional_gl_entries(gl_entries, doc):
 	return gl_entries
+
+
+@frappe.whitelist()
+def get_employee_reimburse_linked_docs_for_form(purchase_invoice: str):
+	frappe.has_permission("Purchase Invoice", "cancel", purchase_invoice, throw=True)
+	return get_employee_reimburse_linked_docs(purchase_invoice)
+
+
+def get_employee_reimburse_linked_docs(purchase_invoice):
+	advances = frappe.get_all("Employee Advance",
+		filters={"purchase_invoice": purchase_invoice, "docstatus": 1},
+		pluck="name",
+	)
+	journal_entries = get_employee_reimburse_journal_entries(advances)
+
+	return (
+		[{"doctype": "Employee Advance", "name": name} for name in advances]
+		+ [{"doctype": "Journal Entry", "name": name} for name in journal_entries]
+	)
+
+
+def get_employee_reimburse_journal_entries(advances):
+	if not advances:
+		return []
+
+	journal_entries = frappe.get_all("Journal Entry Account",
+		filters={"reference_type": "Employee Advance", "reference_name": ("in", advances)},
+		pluck="parent",
+	)
+
+	return frappe.get_all("Journal Entry",
+		filters={"name": ("in", journal_entries), "docstatus": 1, "is_system_generated": 1},
+		pluck="name",
+	)
 
 
 @frappe.whitelist()
