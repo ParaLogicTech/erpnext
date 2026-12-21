@@ -289,13 +289,11 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			return;
 		}
 
-		// By the Work Order's date: its request may be older
 		this.frm.add_custom_button(__("Production Tracker"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				date_based_on: "work_order",
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.transaction_date,
+				from_date: "",
+				to_date: "",
 				work_order: this.frm.doc.name,
 				stage: "",
 			};
@@ -315,8 +313,8 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		this.frm.add_custom_button(__("Production Register"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.actual_end_date || frappe.datetime.get_today(),
+				from_date: "",
+				to_date: "",
 				work_order: this.frm.doc.name,
 			};
 			frappe.set_route("query-report", "Production Register");

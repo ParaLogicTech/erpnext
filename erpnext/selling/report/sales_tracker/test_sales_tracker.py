@@ -5,6 +5,7 @@ from frappe.utils import add_to_date, date_diff, getdate, today
 
 from erpnext.selling.report.sales_tracker.sales_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
+	ALL_DATES,
 	ITEM,
 	SOURCE,
 	WAREHOUSE,
@@ -163,7 +164,7 @@ class TestSalesTracker(OrderTrackerTestCase):
 			for d in run_report(execute, sales_order=s.billed_order)],
 			[(s.delivered_after, s.billed_first, "Completed"), (None, s.billed_first, "To Deliver (Billed)")])
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		fieldnames = [c["fieldname"] for c in columns]
 		# Quotations and proforma invoices show when a row has one
 		for fieldname in ("quotation_document", "quotation_qty", "order_days", "proforma_document", "proforma_qty"):
@@ -201,7 +202,7 @@ class TestSalesTracker(OrderTrackerTestCase):
 		self.assertEqual([d.stage for d in run_report(execute, stage="Pending")], ["To Order", "To Deliver", "To Deliver"])
 		self.assertEqual([d.stage for d in run_report(execute, stage="Closed")], ["Lost", "Expired"])
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		self.assertEqual([c["label"] for c in columns if c["fieldname"] in ("quotation_qty", "order_qty", "order_days")],
 			["Quoted", "Ordered", "Days to Order"])
 
@@ -504,7 +505,7 @@ class TestSalesTracker(OrderTrackerTestCase):
 			("To Bill", 4, 1, 3, None, None),
 			("To Deliver", None, None, None, 4, 3),
 		])
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM,
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM,
 			"sales_order": order})[0]]
 		i = fieldnames.index("order_qty")
 		self.assertEqual(fieldnames[i + 1:i + 4], ["requested_qty", "backorder_qty", "received_qty"])
@@ -562,9 +563,9 @@ class TestSalesTracker(OrderTrackerTestCase):
 
 		data = run_report(execute)
 		self.assertEqual([(d.customer, d.packed_qty) for d in data][:2], [(CUSTOMER, 3), ("_Test Customer 1", None)])
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM})[0]]
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]]
 		self.assertEqual(fieldnames[fieldnames.index("order_qty") + 1], "packed_qty")
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM,
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM,
 			"customer": "_Test Customer 1"})[0]]
 		self.assertNotIn("packed_qty", fieldnames)
 		self.assertEqual(packed, data[0].order_document)
@@ -579,6 +580,19 @@ class TestSalesTracker(OrderTrackerTestCase):
 			for d in run_report(execute, project="_Test Tracker Project", date_based_on="invoice", from_date="2026-11-03",
 				to_date="2026-11-30")],
 			[(earlier_order, earlier_billed), (None, project_billed), (None, line_billed)])
+
+	def test_without_dates(self):
+		# A project's or document's chains whatever their dates; anything else needs From Date
+		project = {"project": "_Test Tracker Project"}
+		quoted = self.make_sale("Quotation", "2020-01-01", 2, document={"status": "Open", **project})
+		order = self.make_sale("Sales Order", "2026-11-03", 1, document=project)
+		self.make_sale("Sales Order", "2026-11-03", 1)
+
+		no_dates = {"from_date": None, "to_date": None}
+		self.assertEqual([(d.quotation_document, d.order_document) for d in run_report(execute, **no_dates, **project)],
+			[(quoted, None), (None, order)])
+		self.assertEqual([d.order_document for d in run_report(execute, **no_dates, sales_order=order)], [order])
+		self.assertRaises(frappe.ValidationError, run_report, execute, **no_dates)
 
 	def test_link_filters(self):
 		# Other apps' documents the lines name: a warehouse field stands in for one here

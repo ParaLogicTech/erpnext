@@ -280,6 +280,12 @@ class TestGeneralLedger(FrappeTestCase):
 		rows = get_rows(run_report(voucher_no=si.name, voucher_filter_method="Posted By and Against Voucher", account="Debtors - _TC")[1])
 		self.assertEqual({r.account for r in rows if r.voucher_no}, {"Debtors - _TC"})
 
+		# A voucher needs no dates: all its entries, also those dated after today
+		rows = get_rows(run_report(voucher_no=si.name, voucher_filter_method="Posted By and Against Voucher", from_date=None,
+			to_date=None)[1])
+		self.assertEqual({r.voucher_no for r in rows if r.voucher_no}, {si.name, pe.name})
+		self.assertRaises(frappe.ValidationError, run_report, from_date=None)
+
 	def test_invoice_details(self):
 		si = make_invoice(1000, "2033-01-05", po_no="_TEST-GL-PO")
 		with patch("erpnext.accounts.report.general_ledger.general_ledger.get_additional_sales_invoice_no_fields", return_value=["po_no"]):

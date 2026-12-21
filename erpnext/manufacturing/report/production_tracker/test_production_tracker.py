@@ -5,6 +5,7 @@ from frappe.utils import add_to_date, date_diff, getdate, today
 
 from erpnext.manufacturing.report.production_tracker.production_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
+	ALL_DATES,
 	ITEM,
 	WAREHOUSE,
 	OrderTrackerTestCase,
@@ -114,14 +115,14 @@ class TestProductionTracker(OrderTrackerTestCase):
 		])
 		self.assertEqual(data[1].request_qty_repeated, 10)
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		self.assertEqual([c["label"] for c in columns if c["fieldname"].endswith("_qty")], [
 			"Requested", "Planned", "Transferred", "Produced", "Process Loss", "Packed", "Rejected", "Reconciled",
 			"Pending",
 		])
 
 		# Request columns only when a row has a request
-		columns = execute({"company": "_Test Company", "item_code": ITEM, "work_order": p.packing})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM, "work_order": p.packing})[0]
 		self.assertEqual([c["label"] for c in columns if c["fieldname"].startswith(("request_", "work_order_"))],
 			["Planned", "Work Order", "Planned On"])
 		# Transfer columns only when a row has a transfer
@@ -270,7 +271,7 @@ class TestProductionTracker(OrderTrackerTestCase):
 			(None, None, requested, None, None, None, 4, "To Plan"),
 		])
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		order_column = next(c for c in columns if c["fieldname"] == "order_document")
 		self.assertEqual((order_column["label"], order_column["fieldtype"], order_column["options"]),
 			("Order", "Dynamic Link", "order_doctype"))

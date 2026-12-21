@@ -289,10 +289,11 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 	}
 
 	add_view_buttons() {
-		let dates = this.get_report_dates();
+		// By the project alone: its documents may be older than the project
+		let dates = {from_date: "", to_date: ""};
 		let has_sales_invoice = this.has_sales_invoice();
 		for (let report_name of ["Sales Tracker", "Purchase Tracker", "Material Issue Tracker", "Material Transfer Tracker"]) {
-			this.add_report_button(report_name, {...dates, date_based_on: "start", stage: ""});
+			this.add_report_button(report_name, {...dates, stage: ""});
 		}
 
 		if (has_sales_invoice) {
@@ -329,12 +330,6 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			};
 			frappe.set_route("query-report", report_name);
 		}, __("View"));
-	}
-
-	get_report_dates() {
-		// An order may be older than the project
-		let dates = [this.frm.doc.project_date, this.frm.doc.first_sales_order_date].filter((d) => d);
-		return {from_date: dates.sort()[0], to_date: frappe.datetime.get_today()};
 	}
 
 	has_sales_invoice() {

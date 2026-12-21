@@ -149,8 +149,8 @@ class PurchaseTracker(OrderTracker):
 
 		return lines
 
-	def is_document_selected(self):
-		return bool(self.filters.purchase_order) or super().is_document_selected()
+	def get_document_filters(self):
+		return ["purchase_order", *super().get_document_filters()]
 
 	def get_date_stage_sources(self, stage):
 		if stage.key == "receipt":

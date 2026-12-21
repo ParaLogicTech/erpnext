@@ -300,13 +300,11 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 			return;
 		}
 
-		// By the order's date: its quotation may be older
 		this.frm.add_custom_button(__("Sales Tracker"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				date_based_on: "order",
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.transaction_date,
+				from_date: "",
+				to_date: "",
 				sales_order: this.frm.doc.name,
 				stage: "",
 			};

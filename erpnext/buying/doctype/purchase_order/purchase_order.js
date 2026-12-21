@@ -260,13 +260,11 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 			return;
 		}
 
-		// By the order's date: its requests may be older
 		this.frm.add_custom_button(__("Purchase Tracker"), () => {
 			frappe.route_options = {
 				company: this.frm.doc.company,
-				date_based_on: "order",
-				from_date: this.frm.doc.transaction_date,
-				to_date: this.frm.doc.transaction_date,
+				from_date: "",
+				to_date: "",
 				purchase_order: this.frm.doc.name,
 				stage: "",
 			};

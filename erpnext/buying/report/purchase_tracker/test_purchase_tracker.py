@@ -3,6 +3,7 @@ from frappe.utils import add_to_date, date_diff, getdate, today
 
 from erpnext.buying.report.purchase_tracker.purchase_tracker import execute
 from erpnext.stock.report.material_transfer_tracker.test_material_transfer_tracker import (
+	ALL_DATES,
 	ITEM,
 	WAREHOUSE,
 	OrderTrackerTestCase,
@@ -109,7 +110,7 @@ class TestPurchaseTracker(OrderTrackerTestCase):
 			(None, None, None, p.bare_invoice, None, None, None, 2, 2, "To Receive (Billed)"),
 		])
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		fieldnames = [c["fieldname"] for c in columns]
 		self.assertNotIn("first_qty", fieldnames)
 		self.assertEqual(columns[0]["label"], "Start Date")
@@ -311,7 +312,7 @@ class TestPurchaseTracker(OrderTrackerTestCase):
 		self.assertEqual(data[2].supplier_name, frappe.db.get_value("Supplier", OTHER_SUPPLIER, "supplier_name"))
 		# Reference columns show when a row has a value
 		for supplier, shown in [(SUPPLIER, False), (OTHER_SUPPLIER, True)]:
-			columns = execute({"company": "_Test Company", "item_code": ITEM, "supplier": supplier})[0]
+			columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM, "supplier": supplier})[0]
 			fieldnames = [c["fieldname"] for c in columns]
 			self.assertEqual("supplier_quotation" in fieldnames, shown, supplier)
 			# Request columns when a row has a request
@@ -323,7 +324,7 @@ class TestPurchaseTracker(OrderTrackerTestCase):
 		self.addCleanup(frappe.db.set_default, "supp_master_name", frappe.db.get_default("supp_master_name"))
 		for value, shown in [("Supplier Name", False), ("Naming Series", True)]:
 			frappe.db.set_default("supp_master_name", value)
-			columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+			columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 			self.assertEqual("supplier_name" in [c["fieldname"] for c in columns], shown, value)
 
 	def test_user_permissions(self):

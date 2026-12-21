@@ -7,6 +7,8 @@ from erpnext.tests.utils import insert_record, make_restricted_user
 
 test_dependencies = ["Project"]
 
+# The reports need From Date unless a project or document is picked; documents of any date
+ALL_DATES = {"from_date": "2000-01-01", "to_date": "2099-12-31"}
 ITEM = "_Test Order Tracker Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 SOURCE = "_Test Warehouse 1 - _TC"
@@ -125,7 +127,7 @@ class TestMaterialTransferTracker(OrderTrackerTestCase):
 			(r.over_sent, r.sent_more, r.received_more, 2, 3, 3, 0, "Received"),
 			(None, r.unrequested, r.unrequested_received, 4, 4, 4, 0, "Received"),
 		])
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		self.assertNotIn("request_qty", [c["fieldname"] for c in columns])
 		self.assertEqual(next(c for c in columns if c["fieldname"] == "first_qty")["disable_total"], 1)
 
@@ -212,12 +214,12 @@ class TestMaterialTransferTracker(OrderTrackerTestCase):
 			("Stock Entry", r.first_received, getdate("2026-11-05")),
 		])
 
-		columns = execute({"company": "_Test Company", "tree_view": 1})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "tree_view": 1})[0]
 		self.assertEqual([(c["fieldname"], c["label"]) for c in columns[:2]], [("reference", "Reference"), ("date", "Date")])
-		self.assertNotIn("reference", [c["fieldname"] for c in execute({"company": "_Test Company"})[0]])
+		self.assertNotIn("reference", [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES})[0]])
 
 		# Order Qty is totalled in Tree View, where it shows once per chain
-		columns = execute({"company": "_Test Company", "item_code": ITEM, "tree_view": 1})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM, "tree_view": 1})[0]
 		self.assertEqual(next(c for c in columns if c["fieldname"] == "first_qty")["disable_total"], 0)
 
 		flat_data = run_report(execute)
@@ -291,7 +293,7 @@ class TestMaterialTransferTracker(OrderTrackerTestCase):
 
 		self.assertEqual(run_report(execute, from_date="2026-11-03")[0].send_document, unrequested)
 
-		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM})[0]]
+		fieldnames = [c["fieldname"] for c in execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]]
 		for fieldname in ("from_warehouse", "project"):
 			self.assertIn(fieldname, fieldnames)
 		for fieldname in ("sales_order", "from_branch", "to_branch"):
@@ -320,7 +322,7 @@ class TestMaterialTransferTracker(OrderTrackerTestCase):
 		]:
 			self.assertEqual([d.request_document for d in run_report(execute, branch=branch)], expected, branch)
 
-		columns = execute({"company": "_Test Company", "item_code": ITEM})[0]
+		columns = execute({"company": "_Test Company", **ALL_DATES, "item_code": ITEM})[0]
 		branch_columns = [c for c in columns if c["fieldname"] in ("from_branch", "to_branch")]
 		self.assertEqual([c.get("ignore_user_permissions") for c in branch_columns], [1, 1])
 
@@ -340,4 +342,4 @@ def get_entry_item(stock_entry):
 
 
 def run_report(execute, **filters):
-	return execute({"company": "_Test Company", "item_code": ITEM, "qty_field": "Stock Qty", **filters})[1]
+	return execute({"company": "_Test Company", "item_code": ITEM, "qty_field": "Stock Qty", **ALL_DATES, **filters})[1]

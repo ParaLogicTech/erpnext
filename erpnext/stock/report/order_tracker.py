@@ -1,11 +1,11 @@
 from functools import partial
 
 import frappe
-from frappe import _
+from frappe import _, unscrub
 from frappe.utils import cint, date_diff, flt, getdate
 
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
-from erpnext.accounts.report.utils import get_item_or_document_field
+from erpnext.accounts.report.utils import get_item_or_document_field, validate_date_range
 from erpnext.permissions import get_report_match_conditions
 
 QTY_PRECISION = 9
@@ -79,7 +79,12 @@ class OrderTracker:
 		if self.filters.cost_center:
 			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
 
-		self.date_range = (getdate(self.filters.from_date or "1900-01-01"), getdate(self.filters.to_date or "2999-12-31"))
+		# A project's or document's chains are few enough to read whatever their dates
+		validate_date_range(self.filters, {
+			"project": "Project",
+			**{fieldname: unscrub(fieldname) for fieldname in self.get_document_filters()},
+		})
+		self.date_range = (self.filters.from_date or getdate("1900-01-01"), self.filters.to_date or getdate("2999-12-31"))
 		self.date_stages = []
 		if self.filters.date_based_on == "activity" and not self.is_pending_stage_selected():
 			self.date_stages = self.stages
@@ -238,7 +243,7 @@ class OrderTracker:
 		"""The chains through a line with each filter's value. By start date, of the lines created since the first chain
 		in the dates started: a document is created after the one it was made from, whatever its date."""
 		self.filters.from_creation = None
-		if not self.date_stages:
+		if not self.date_stages and self.filters.from_date:
 			self.filters.from_creation = self.get_first_creation()
 			if not self.filters.from_creation:
 				return []
@@ -271,7 +276,7 @@ class OrderTracker:
 
 	def get_reference_filters(self):
 		# Pending rows and a picked document are checked once read
-		if not self.filters.from_date or self.is_pending_stage_selected() or self.is_document_selected():
+		if self.is_pending_stage_selected() or self.is_document_selected():
 			return []
 
 		filters = [("project", "in %(project)s", self.filters.get("project"))]
@@ -295,10 +300,12 @@ class OrderTracker:
 			if doctype and frappe.get_meta(doctype).has_field(fieldname)]
 
 	def is_document_selected(self):
-		if any(self.filters.get(fieldname) for fieldname in self.link_filters):
-			return True
-		return any(self.filters.get(source.document_filter) for stage in self.stages for source in self.get_sources(stage)
-			if source.get("document_filter"))
+		return any(self.filters.get(fieldname) for fieldname in self.get_document_filters())
+
+	def get_document_filters(self):
+		document_filters = [source.document_filter for stage in self.stages for source in self.get_sources(stage)
+			if source.get("document_filter")]
+		return [*document_filters, *self.link_filters]
 
 	def get_date_stage_sources(self, stage):
 		"""The stage-like dicts whose lines are the stage's lines, for a subclass that finds them in more places. A source's

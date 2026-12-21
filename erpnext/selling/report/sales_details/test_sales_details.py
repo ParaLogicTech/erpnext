@@ -97,6 +97,14 @@ class TestSalesDetails(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, execute, {})
 		self.assertRaises(frappe.ValidationError, SalesPurchaseDetailsReport, {}, doctype="Quotation")
 
+		# Without dates, an invoice's or project's rows whatever their dates; anything else needs From Date
+		si.db_set({"posting_date": "2020-01-01", "project": "_Test Project"})
+		no_dates = {"from_date": None, "to_date": None}
+		self.assertEqual(item_codes(name=si.name, **no_dates), [ITEM, OTHER_ITEM])
+		self.assertEqual(item_codes(project="_Test Project", **no_dates), [ITEM, OTHER_ITEM])
+		self.assertEqual(item_codes(project="_Test Project"), [])
+		self.assertRaises(frappe.ValidationError, run_report, **no_dates)
+
 	def test_qty_fields(self):
 		frappe.db.set_value("Item", ITEM, {"alt_uom": "_Test UOM 1", "alt_uom_size": 5})
 		# Item caches outlive the rollback
@@ -198,7 +206,7 @@ class TestSalesDetails(FrappeTestCase):
 
 		data = execute_purchase_details({
 			"doctype": "Purchase Invoice", "company": "_Test Company", "supplier_group": "_Test Supplier Group",
-			"item_code": ITEM, "group_by_1": "Group by Supplier Group", "totals_only": 1,
+			"item_code": ITEM, "group_by_1": "Group by Supplier Group", "totals_only": 1, "from_date": nowdate(),
 		})[1]
 		self.assertEqual([(d.reference_type, d.qty) for d in data[0].rows], [("Supplier Group", 3)])
 
