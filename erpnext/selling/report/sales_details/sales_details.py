@@ -4,10 +4,11 @@
 import frappe
 from frappe import _, scrub, unscrub
 from frappe.desk.query_report import group_report_data
-from frappe.utils import cint, cstr, flt, getdate, nowdate
+from frappe.utils import cint, cstr, flt
 
 from erpnext import get_default_currency
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import validate_date_range
 from erpnext.accounts.utils import get_additional_sales_invoice_no_fields
 from erpnext.permissions import get_report_match_conditions
 
@@ -56,11 +57,7 @@ class SalesPurchaseDetailsReport:
 		return columns, data, None, None, None, skip_total_row
 
 	def validate_filters(self):
-		self.filters.from_date = getdate(self.filters.from_date or nowdate())
-		self.filters.to_date = getdate(self.filters.to_date or nowdate())
-
-		if self.filters.from_date > self.filters.to_date:
-			frappe.throw(_("From Date must be before To Date"))
+		validate_date_range(self.filters, {"project": "Project", "name": self.filters.doctype})
 
 		if self.filters.cost_center and not self.item_meta.has_field("cost_center") and not self.doc_meta.has_field("cost_center"):
 			frappe.throw(_("Cannot filter {0} by Cost Center").format(self.filters.doctype))
@@ -156,7 +153,7 @@ class SalesPurchaseDetailsReport:
 			from `tab{self.filters.doctype} Item` i
 			inner join `tab{self.filters.doctype}` s on i.parent = s.name
 			{joins_str}
-			where s.docstatus = 1 and {self.date_field} between %(from_date)s and %(to_date)s
+			where s.docstatus = 1
 				{conditions_str}
 			group by s.name, i.name
 			order by {order_by}
@@ -245,6 +242,11 @@ class SalesPurchaseDetailsReport:
 
 	def get_conditions(self):
 		conditions = []
+
+		if self.filters.from_date:
+			conditions.append(f"{self.date_field} >= %(from_date)s")
+		if self.filters.to_date:
+			conditions.append(f"{self.date_field} <= %(to_date)s")
 
 		if self.filters.get("name"):
 			conditions.append("s.name = %(name)s")

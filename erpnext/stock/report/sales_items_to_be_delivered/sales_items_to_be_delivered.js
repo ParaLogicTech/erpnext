@@ -44,6 +44,17 @@ frappe.query_reports["Sales Items To Be Delivered"] = {
 			options: "Branch"
 		},
 		{
+			fieldname: "cost_center",
+			label: __("Cost Center"),
+			fieldtype: "Link",
+			options: "Cost Center",
+			get_query: function() {
+				return {
+					filters: {"company": frappe.query_report.get_filter_value("company")},
+				};
+			},
+		},
+		{
 			fieldname: "transaction_type",
 			label: __("Transaction Type"),
 			fieldtype: "Link",
@@ -132,6 +143,8 @@ frappe.query_reports["Sales Items To Be Delivered"] = {
 		if (column.fieldname == "completed_qty") {
 			if (flt(value)) {
 				style['color'] = 'blue';
+			} else {
+				value = null;
 			}
 		}
 

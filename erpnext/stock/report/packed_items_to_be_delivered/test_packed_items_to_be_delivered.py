@@ -6,12 +6,14 @@ from erpnext.stock.report.packed_items_to_be_delivered.packed_items_to_be_delive
 from erpnext.stock.stock_balance import get_packed_qty_for_customers
 from erpnext.tests.utils import insert_record, make_restricted_user
 
-test_dependencies = ["Project"]
+test_dependencies = ["Project", "Cost Center"]
 
 ITEM = "_Test Packed Report Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 CUSTOMER = "_Test Customer"
+COST_CENTER = "_Test Cost Center - _TC"
+OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
 class TestPackedItemsToBeDelivered(FrappeTestCase):
@@ -73,6 +75,14 @@ class TestPackedItemsToBeDelivered(FrappeTestCase):
 			({"warehouse": OTHER_WAREHOUSE}, [other]),
 		]:
 			self.assertEqual([d.packing_slip for d in run_report(**filters)], expected, filters)
+
+	def test_cost_centers(self):
+		with_cost_center = self.make_packing_slip(cost_center=OTHER_COST_CENTER)
+		self.make_packing_slip()
+
+		self.assertEqual([d.packing_slip for d in run_report(cost_center="_Test Company - _TC")], [with_cost_center])
+		self.assertEqual(run_report(cost_center=COST_CENTER), [])
+		self.assertIn("cost_center", [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM})[0]])
 
 	def test_user_permissions(self):
 		self.make_packing_slip(warehouse=OTHER_WAREHOUSE)

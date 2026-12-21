@@ -136,11 +136,13 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 			this.frm.fields_dict.items.grid.add_custom_button(__("Round Up Qty"), () => this.round_up_qty());
 		}
 
+		this.add_tracker_report_button();
+
 		if (this.frm.doc.docstatus == 1 && this.frm.has_perm("write")) {
 			if (this.frm.doc.status == "Stopped") {
-				this.frm.add_custom_button(__("Re-Open"), () => this.update_status("Submitted"));
+				this.frm.add_custom_button(__("Re-Open"), () => this.update_status("Submitted"), __("Status"));
 			} else if (this.frm.doc.order_status == "To Order" || this.frm.doc.receipt_status == "To Receive") {
-				this.frm.add_custom_button(__("Stop"), () => this.update_status("Stopped"));
+				this.frm.add_custom_button(__("Stop"), () => this.update_status("Stopped"), __("Status"));
 			}
 		}
 
@@ -209,6 +211,34 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 				this.frm.page.set_inner_btn_group_as_primary(__("Create"));
 			}
 		}
+	}
+
+	add_tracker_report_button() {
+		let report_name = {
+			"Purchase": "Purchase Tracker",
+			"Material Transfer": "Material Transfer Tracker",
+			"Material Issue": "Material Issue Tracker",
+			"Manufacture": "Production Tracker",
+		}[this.frm.doc.material_request_type];
+
+		if (this.frm.doc.docstatus != 1 || !report_name) {
+			return;
+		}
+
+		if (!erpnext.utils.has_report_permission(report_name)) {
+			return;
+		}
+
+		this.frm.add_custom_button(__(report_name), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				from_date: "",
+				to_date: "",
+				material_request: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", report_name);
+		}, __("View"));
 	}
 
 	schedule_date(doc, cdt, cdn) {

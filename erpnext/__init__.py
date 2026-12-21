@@ -5,7 +5,7 @@ from frappe.utils import cint
 
 from erpnext.hooks import regional_overrides
 
-__version__ = "15.1.0"
+__version__ = "15.2.0"
 
 
 def get_default_company(user=None):

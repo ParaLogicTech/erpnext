@@ -2143,6 +2143,48 @@ class TestSalesInvoiceForkCode(FrappeTestCase):
 		rebill.insert()
 		self.assertRaisesRegex(frappe.ValidationError, "Invoice the delivered qty from the Delivery Note", rebill.submit)
 
+	def test_unbilled_delivery_billed_to_insurance_company(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_invoice_from_sales_order
+		from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
+
+		frappe.db.savepoint("before_test_unbilled_delivery_insurance")
+		self.addCleanup(frappe.db.rollback, save_point="before_test_unbilled_delivery_insurance")
+		account = frappe.db.exists("Account", {"account_name": "_Test Stock Delivered But Not Billed", "company": "_Test Company"})
+		if not account:
+			account = frappe.get_doc({"doctype": "Account", "account_name": "_Test Stock Delivered But Not Billed",
+				"parent_account": "Current Assets - _TC", "company": "_Test Company"}).insert().name
+		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
+		frappe.clear_document_cache("Company", "_Test Company")
+		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+
+		def bill_delivery_then_order(depreciation_percentage):
+			so = make_sales_order(item_code="_Test Item", qty=2)
+			dn = make_delivery_note(so.name)
+			dn.items[0].qty = 1
+			dn.insert()
+			dn.submit()
+			self.assertEqual(dn.items[0].unbilled_stock_account, account)
+
+			insurance_invoice = make_sales_invoice(dn.name)
+			insurance_invoice.depreciation_type = "After Depreciation Amount"
+			insurance_invoice.bill_to = "_Test Customer 1"
+			insurance_invoice.items[0].depreciation_percentage = depreciation_percentage
+			insurance_invoice.insert()
+			insurance_invoice.submit()
+
+			si = make_invoice_from_sales_order(so.name)
+			si.insert()
+			return si
+
+		# The customer's share of the delivery is still to be invoiced from the Delivery Note
+		si = bill_delivery_then_order(20)
+		self.assertRaisesRegex(frappe.ValidationError, "Invoice the delivered qty from the Delivery Note", si.submit)
+
+		si = bill_delivery_then_order(0)
+		si.submit()
+
 	def test_make_delivery_note(self):
 		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_delivery_note, make_sales_return
 

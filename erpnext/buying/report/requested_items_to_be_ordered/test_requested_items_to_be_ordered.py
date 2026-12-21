@@ -98,6 +98,10 @@ class TestRequestedItemsToBeOrdered(FrappeTestCase):
 		make_restricted_user(self, ["Purchase User"], "Warehouse", WAREHOUSE)
 		self.assertEqual([d.material_request for d in run_report()], [allowed])
 
+	def test_cost_center_needs_the_field(self):
+		# Standard orders, requests and Work Orders have no cost center: some sites add one as a custom field
+		self.assertRaises(frappe.ValidationError, run_report, cost_center="_Test Cost Center - _TC")
+
 	def make_request(
 		self,
 		request_type,

@@ -227,7 +227,7 @@ class TestGrossProfit(FrappeTestCase):
 		self.assertTrue(other.name)
 
 	def test_filters(self):
-		make_invoice(ITEM, 2, 100, update_stock=1)
+		si = make_invoice(ITEM, 2, 100, update_stock=1)
 
 		for filters in [
 			{"customer": "_Test Customer"},
@@ -250,6 +250,11 @@ class TestGrossProfit(FrappeTestCase):
 			self.assertEqual(run_report(**filters)[1], [], filters)
 
 		self.assertRaises(frappe.ValidationError, run_report, from_date="2026-11-12", to_date=DATE)
+
+		# Without dates, an invoice's or project's rows whatever their dates; anything else needs From Date
+		no_dates = {"from_date": None, "to_date": None}
+		self.assertEqual(len(run_report(sales_invoice=si.name, **no_dates)[1]), 1)
+		self.assertRaises(frappe.ValidationError, run_report, **no_dates)
 
 	def test_user_permissions(self):
 		make_invoice(ITEM, 2, 100, update_stock=1).db_set("cost_center", "_Test Cost Center - _TC")

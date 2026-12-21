@@ -194,6 +194,15 @@ patching it. The main ones:
   `item_cant_change_fields_based_on_*`.
 - **Manufacturing**: `update_work_order_default_settings`, `update_work_order_on_create`, `update_job_card_on_create`,
   `update_stock_entry_from_work_order`.
+- **Order trackers**: `update_production_tracker_stages` adds an app's orders as sources of the Production Tracker's
+  Order stage (the Work Order field holding their line), `sales_tracker_link_filters` lists link fields on sales lines
+  that filter the Sales Tracker by the document they name, and `erpnext.order_tracker.add_filters` in an app's script
+  adds their filters to a report.
+- **Project form**: `add_view_buttons` and `add_report_button` (`erpnext.projects.ProjectController`) add an app's
+  reports to the View menu, and `get_button_group_order` places its button groups. `erpnext.utils.has_report_permission`
+  tells a form whether to show a report button. The View menu opens reports by the project with empty dates: a report
+  allows that with `validate_date_range` (`erpnext/accounts/report/utils.py`), which leaves the dates out when a project
+  or document is picked and asks for From Date otherwise.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
   `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
 - **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales

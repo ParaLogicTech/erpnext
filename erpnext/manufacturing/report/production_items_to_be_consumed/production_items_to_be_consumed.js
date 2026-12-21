@@ -75,6 +75,17 @@ frappe.query_reports["Production Items To Be Consumed"] = {
 			fieldtype: "Link",
 			options: "Project",
 		},
+		{
+			fieldname: "cost_center",
+			label: __("Cost Center"),
+			fieldtype: "Link",
+			options: "Cost Center",
+			get_query: function() {
+				return {
+					filters: {"company": frappe.query_report.get_filter_value("company")},
+				};
+			},
+		},
 	],
 	formatter: function(value, row, column, data, default_formatter) {
 		let style = {};
@@ -86,6 +97,8 @@ frappe.query_reports["Production Items To Be Consumed"] = {
 		if (column.fieldname == "consumed_qty") {
 			if (flt(value)) {
 				style["color"] = "blue";
+			} else {
+				value = null;
 			}
 		}
 

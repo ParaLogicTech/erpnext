@@ -103,6 +103,12 @@ $.extend(erpnext, {
 
 
 $.extend(erpnext.utils, {
+	has_report_permission: function(report_name) {
+		// As the server checks before running it: the report's roles, and Report permission on its DocType
+		let report = frappe.boot.user.all_reports?.[report_name];
+		return Boolean(report) && frappe.model.can_get_report(report.ref_doctype);
+	},
+
 	set_party_dashboard_indicators: function(frm) {
 		if (frm.doc.__onload && frm.doc.__onload.dashboard_info) {
 			var company_wise_info = frm.doc.__onload.dashboard_info;

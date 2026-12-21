@@ -503,7 +503,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Tracking Reports",
-   "link_count": 8,
+   "link_count": 9,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -578,9 +578,20 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Requested Items To Be Transferred",
+   "label": "Material Transfer Tracker",
    "link_count": 0,
-   "link_to": "Requested Items To Be Transferred",
+   "link_to": "Material Transfer Tracker",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Material Issue Tracker",
+   "link_count": 0,
+   "link_to": "Material Issue Tracker",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -698,7 +709,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-18 13:30:36.456403",
+ "modified": "2026-12-18 16:34:16.143982",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock",

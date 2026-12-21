@@ -15,6 +15,7 @@ import "./controllers/applies_to_common.js";
 import "./utils/manufacturing.js";
 import "./utils/task_actions.js";
 import "./financial_statements.js";
+import "./order_tracker.js";
 
 // Item Selector
 import "./templates/item_selector.html";

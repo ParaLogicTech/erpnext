@@ -32,14 +32,14 @@ frappe.query_reports["Production Register"] = {
 			label: __("From Date"),
 			fieldtype: "Date",
 			default: frappe.datetime.month_start(),
-			reqd: 1,
+			bold: 1,
 		},
 		{
 			fieldname: "to_date",
 			label: __("To Date"),
 			fieldtype: "Date",
 			default: frappe.datetime.month_end(),
-			reqd: 1,
+			bold: 1,
 		},
 		{
 			fieldname: "production_item",
@@ -82,6 +82,20 @@ frappe.query_reports["Production Register"] = {
 			label: __("Customer"),
 			fieldtype: "Link",
 			options: "Customer",
+		},
+		{
+			fieldname: "work_order",
+			label: __("Work Order"),
+			fieldtype: "Link",
+			options: "Work Order",
+			get_query: function() {
+				return {
+					filters: {
+						"company": frappe.query_report.get_filter_value("company"),
+						"docstatus": 1,
+					},
+				};
+			},
 		},
 		{
 			fieldname: "operation",

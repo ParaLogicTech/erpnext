@@ -12,11 +12,15 @@ frappe.ui.form.on("Quick Stock Balance", {
 	},
 
 	make_custom_stock_report_button: (frm) => {
+		if (!erpnext.utils.has_report_permission("Stock Balance")) {
+			return;
+		}
+
 		if (frm.doc.item) {
 			frm.add_custom_button(__("Stock Balance Report"), () => {
 				frappe.set_route("query-report", "Stock Balance",
 					{"item_code": frm.doc.item, "warehouse": frm.doc.warehouse});
-			});
+			}, __("View"));
 		}
 	},
 

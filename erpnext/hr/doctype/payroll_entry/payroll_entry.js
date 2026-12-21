@@ -204,6 +204,10 @@ frappe.ui.form.on("Payroll Entry", {
 	},
 
 	show_salary_register: (frm) => {
+		if (!erpnext.utils.has_report_permission("Salary Register")) {
+			return;
+		}
+
 		if (frm.doc.salary_slips_created && frm.doc.docstatus != 2) {
 			frm.add_custom_button(__("Salary Register"), function() {
 				frappe.route_options = {

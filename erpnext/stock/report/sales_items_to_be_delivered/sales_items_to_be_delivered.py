@@ -5,6 +5,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
+from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import get_item_or_document_field
 from erpnext.permissions import get_report_match_conditions
 from erpnext.stock.stock_availability import get_sales_order_items_covered_by_production
 
@@ -20,12 +22,14 @@ class OrderItemFulfilmentTracker:
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.show_party_name = False
 		self.has_branch = False
+		self.has_cost_center = False
 		self.has_project = False
 		self.has_planned_qty = False
 		self.has_product_bundle = False
 
 	def run(self, doctype):
 		self.filters.doctype = doctype
+		self.cost_center_field = get_item_or_document_field("cost_center", doctype, doctype + " Item", "i", "o")
 		self.filters.party_type = "Customer" if doctype == "Sales Order" else "Supplier"
 
 		if self.filters.party_type == "Customer":
@@ -69,7 +73,7 @@ class OrderItemFulfilmentTracker:
 				o.name, i.name as order_item, o.company, o.status, o.transaction_date, o.creation, i.idx, 0 as bundle_idx,
 				i.{fieldnames.schedule_date} as schedule_date, NULL as product_bundle,
 				o.{fieldnames.party} as party, o.{fieldnames.party_name} as party_name, {project_field}, o.currency,
-				i.item_code, i.item_name, i.warehouse, o.branch,
+				i.item_code, i.item_name, i.warehouse, o.branch, {self.cost_center_field or "NULL"} as cost_center,
 				i.{fieldnames.qty} as qty, i.{fieldnames.completed_qty} as completed_qty,
 				i.rate, i.amount, i.uom, i.stock_uom, i.alt_uom,
 				i.conversion_factor, i.alt_uom_size,
@@ -109,7 +113,7 @@ class OrderItemFulfilmentTracker:
 				o.name, b.name as order_item, o.company, o.status, o.transaction_date, o.creation, i.idx,
 				b.idx as bundle_idx, i.delivery_date as schedule_date, i.item_code as product_bundle,
 				o.customer as party, o.customer_name as party_name, {project_field}, o.currency,
-				b.item_code, b.item_name, b.warehouse, o.branch,
+				b.item_code, b.item_name, b.warehouse, o.branch, {self.cost_center_field or "NULL"} as cost_center,
 				b.qty * {contents_factor} as qty, b.qty * i.delivered_qty / i.qty as completed_qty,
 				0 as rate, 0 as amount, im.stock_uom as uom, im.stock_uom, im.alt_uom,
 				1 as conversion_factor, {contents_factor} as alt_uom_size,
@@ -164,6 +168,12 @@ class OrderItemFulfilmentTracker:
 
 		if self.filters.branch:
 			conditions.append("o.branch = %(branch)s")
+
+		if self.filters.cost_center:
+			if not self.cost_center_field:
+				frappe.throw(_("Cannot filter {0} by Cost Center").format(_(self.filters.doctype)))
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
+			conditions.append(f"{self.cost_center_field} in %(cost_centers)s")
 
 		if self.filters.name:
 			conditions.append("o.name = %(name)s")
@@ -283,6 +293,8 @@ class OrderItemFulfilmentTracker:
 				self.has_project = True
 			if d.get("branch"):
 				self.has_branch = True
+			if d.get("cost_center"):
+				self.has_cost_center = True
 			if d.planned_qty:
 				self.has_planned_qty = True
 			if d.product_bundle:
@@ -368,6 +380,13 @@ class OrderItemFulfilmentTracker:
 				"fieldtype": "Link",
 				"options": "Branch",
 				"width": 100,
+			},
+			{
+				"label": _("Cost Center"),
+				"fieldname": "cost_center",
+				"fieldtype": "Link",
+				"options": "Cost Center",
+				"width": 120,
 			},
 			{
 				"label": _("Warehouse"),
@@ -497,5 +516,7 @@ class OrderItemFulfilmentTracker:
 			columns = [c for c in columns if c["fieldname"] != "project"]
 		if not self.has_branch:
 			columns = [c for c in columns if c["fieldname"] != "branch"]
+		if not self.has_cost_center:
+			columns = [c for c in columns if c["fieldname"] != "cost_center"]
 
 		return columns

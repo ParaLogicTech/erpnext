@@ -45,9 +45,11 @@ frappe.treeview_settings["Cost Center"] = {
 			frappe.set_route("List", "Monthly Distribution", {company: get_company()});
 		}, __("Budget"));
 
-		treeview.page.add_inner_button(__("Budget Variance Report"), function() {
-			frappe.set_route("query-report", "Budget Variance Report", {company: get_company()});
-		}, __("Budget"));
+		if (erpnext.utils.has_report_permission("Budget Variance Report")) {
+			treeview.page.add_inner_button(__("Budget Variance Report"), function() {
+				frappe.set_route("query-report", "Budget Variance Report", {company: get_company()});
+			}, __("Budget"));
+		}
 
 	},
 

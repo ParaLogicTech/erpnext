@@ -31,6 +31,8 @@ from erpnext.stock.get_item_details import (
 )
 from erpnext.stock.utils import get_incoming_rate
 
+AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE = "After Depreciation Amount with Customer Share"
+
 
 class SellingController(TransactionController):
 	selling_or_buying = "selling"
@@ -1243,12 +1245,7 @@ class SellingController(TransactionController):
 			so_row = self.getone("items", {"name": item_row_name})
 			claim_customer = so_row.claim_customer if so_row else None
 
-			depreciation_type = d.depreciation_type
-			if not depreciation_type or d.ignore_depreciation:
-				depreciation_type = "No Depreciation"
-
-			depreciation_type_qty.setdefault(item_row_name, {}).setdefault(depreciation_type, 0)
-			depreciation_type_qty[item_row_name][depreciation_type] += d.qty
+			depreciation_type = add_depreciation_type_qty(depreciation_type_qty.setdefault(item_row_name, {}), d)
 
 			if (
 				depreciation_type != "Depreciation Amount Only"
@@ -1258,13 +1255,9 @@ class SellingController(TransactionController):
 				billed_qty_map.setdefault(item_row_name, 0)
 				billed_qty_map[item_row_name] += d.qty
 
-		# Do not mark as billed if both depreciation type invoices not created
 		for row_name, depreciation_types in depreciation_type_qty.items():
-			if "No Depreciation" not in depreciation_types:
-				depreciation_qty = flt(depreciation_types.get("Depreciation Amount Only"), 6)
-				after_depreciation_qty = flt(depreciation_types.get("After Depreciation Amount"), 6)
-				if not depreciation_qty or not after_depreciation_qty:
-					billed_qty_map[row_name] = 0
+			if not is_depreciation_billing_complete(depreciation_types):
+				billed_qty_map[row_name] = 0
 
 		return billed_qty_map
 
@@ -1450,3 +1443,34 @@ def update_applies_to_details_from_master(doctype: str, name: str):
 
 	doc.notify_update()
 	doc.save_version()
+
+
+def add_depreciation_type_qty(depreciation_type_qty, d):
+	depreciation_type = d.depreciation_type
+	if not depreciation_type or d.ignore_depreciation:
+		depreciation_type = "No Depreciation"
+
+	depreciation_type_qty.setdefault(depreciation_type, 0)
+	depreciation_type_qty[depreciation_type] += d.qty
+
+	if (
+		depreciation_type == "After Depreciation Amount"
+		and (flt(d.depreciation_percentage) or flt(d.underinsurance_percentage))
+	):
+		depreciation_type_qty.setdefault(AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE, 0)
+		depreciation_type_qty[AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE] += d.qty
+
+	return depreciation_type
+
+
+def is_depreciation_billing_complete(depreciation_type_qty):
+	if "No Depreciation" in depreciation_type_qty:
+		return True
+
+	depreciation_qty = flt(depreciation_type_qty.get("Depreciation Amount Only"), 6)
+	after_depreciation_qty = flt(depreciation_type_qty.get("After Depreciation Amount"), 6)
+	if not after_depreciation_qty:
+		return False
+
+	# With no depreciation or underinsurance the customer has nothing to be billed
+	return bool(depreciation_qty) or not flt(depreciation_type_qty.get(AFTER_DEPRECIATION_WITH_CUSTOMER_SHARE), 6)

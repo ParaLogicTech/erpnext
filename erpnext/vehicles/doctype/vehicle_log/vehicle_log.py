@@ -81,6 +81,10 @@ class VehicleLog(Document):
 			sr_no.save(ignore_permissions=True)
 
 
+def on_doctype_update():
+	frappe.db.add_index("Vehicle Log", ["customer", "vehicle", "date"])
+
+
 @frappe.whitelist()
 def make_odometer_log(vehicle: str, odometer: int, date: str | None = None, project: str | None = None,
 		reference_type: str | None = None, reference_name: str | None = None):

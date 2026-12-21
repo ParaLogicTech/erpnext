@@ -27,7 +27,7 @@ from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice a
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order as make_test_sales_order
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry as make_test_stock_entry
-from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
+from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles, insert_record
 
 test_records = frappe.get_test_records("Project")
 test_ignore = ["Sales Order"]
@@ -372,6 +372,13 @@ class TestProject(FrappeTestCase):
 		insurance_invoice = make_sales_invoice(project.name, bill_to=INSURANCE_COMPANY)
 		self.assertEqual(insurance_invoice.depreciation_type, "After Depreciation Amount")
 		self.assertEqual(get_item_depreciation(insurance_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
+		insurance_invoice.insert()
+		insurance_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Partly Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([d.invoice for d in data.material_items["items"] + data.service_items["items"]], [[], []])
 
 		# The customer pays the depreciation
 		customer_invoice = make_sales_invoice(project.name, bill_to=CUSTOMER, bill_to_filter=CUSTOMER)
@@ -379,6 +386,49 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(customer_invoice.depreciation_type, "Depreciation Amount Only")
 		self.assertEqual(get_item_depreciation(customer_invoice), {STOCK_ITEM: 20, SERVICE_ITEM: 50})
 		self.assertLess(customer_invoice.grand_total, insurance_invoice.grand_total)
+		customer_invoice.insert()
+		customer_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Fully Billed")
+
+	def test_insurance_billing_without_depreciation(self):
+		project = create_project(
+			insurance_company=INSURANCE_COMPANY,
+			bill_to=INSURANCE_COMPANY,
+			non_standard_depreciation=[{"depreciation_item_code": SERVICE_ITEM, "depreciation_percentage": 50}],
+		)
+
+		make_project_sales_order(project, [
+			{"item_code": STOCK_ITEM, "qty": 1, "rate": 100},
+			{"item_code": SERVICE_ITEM, "qty": 1, "rate": 500},
+		], bill_to=INSURANCE_COMPANY)
+		delivery = make_delivery_note(project.name)
+		delivery.insert()
+		delivery.submit()
+
+		insurance_invoice = make_sales_invoice(project.name, bill_to=INSURANCE_COMPANY)
+		self.assertEqual(get_item_depreciation(insurance_invoice), {STOCK_ITEM: 0, SERVICE_ITEM: 50})
+		insurance_invoice.insert()
+		insurance_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Partly Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([(d.item_code, d.invoice) for d in data.material_items["items"]],
+			[(STOCK_ITEM, [("Sales Invoice", insurance_invoice.name)])])
+		self.assertEqual([(d.item_code, d.invoice) for d in data.service_items["items"]], [(SERVICE_ITEM, [])])
+
+		customer_invoice = make_sales_invoice(project.name, bill_to=CUSTOMER, bill_to_filter=CUSTOMER)
+		self.assertEqual(get_item_depreciation(customer_invoice), {SERVICE_ITEM: 50})
+		customer_invoice.insert()
+		customer_invoice.submit()
+
+		project.reload()
+		self.assertEqual(project.billing_status, "Fully Billed")
+		data = project.get_project_sales_data(cache=False)
+		self.assertEqual([(d.item_code, d.invoice) for d in data.service_items["items"]],
+			[(SERVICE_ITEM, [("Sales Invoice", insurance_invoice.name), ("Sales Invoice", customer_invoice.name)])])
 
 	def test_billing_through_proforma_invoice(self):
 		project = create_project()
@@ -591,6 +641,63 @@ class TestProject(FrappeTestCase):
 		self.assertEqual(project.procurement_status, "Fully Received")
 		self.assertEqual(project.to_receive_materials, 0)
 
+	def test_procurement_documents(self):
+		project = create_project()
+		so = make_project_sales_order(project, [{"item_code": STOCK_ITEM, "qty": 2, "rate": 100}] * 6)
+		requested, ordered, ordered_directly, sent, transferred, not_procured = [
+			{"sales_order": so.name, "sales_order_item": d.name} for d in so.items]
+
+		# Requested only
+		request, _ = make_procurement_record("Material Request", {"material_request_type": "Purchase"}, **requested)
+
+		# Ordered from a request, even in part, then received
+		_, request_line = make_procurement_record("Material Request", {"material_request_type": "Purchase"}, **ordered)
+		po, po_line = make_procurement_record("Purchase Order", material_request_item=request_line, **ordered)
+		pr, _ = make_procurement_record("Purchase Receipt", purchase_order_item=po_line)
+
+		# Ordered straight from the sales order and received through an Update Stock invoice; another item's order
+		# and an invoice that doesn't update stock aren't listed
+		direct_po, direct_po_line = make_procurement_record("Purchase Order", **ordered_directly)
+		pi, _ = make_procurement_record("Purchase Invoice", {"update_stock": 1}, purchase_order_item=direct_po_line)
+		make_procurement_record("Purchase Invoice", purchase_order_item=direct_po_line)
+		make_procurement_record("Purchase Order", item_code="_Test Item", **ordered_directly)
+
+		# Transferred: sent, then received at the warehouse, or in one step
+		transfer_request, transfer_line = make_procurement_record("Material Request",
+			{"material_request_type": "Material Transfer"}, **sent)
+		send, send_line = make_procurement_record("Stock Entry", {"purpose": "Send to Warehouse"},
+			material_request=transfer_request, material_request_item=transfer_line)
+		receive, _ = make_procurement_record("Stock Entry", {"purpose": "Receive at Warehouse"},
+			against_stock_entry=send, ste_detail=send_line)
+		transfer_request, transfer_line = make_procurement_record("Material Request",
+			{"material_request_type": "Material Transfer"}, **transferred)
+		transfer, _ = make_procurement_record("Stock Entry", {"purpose": "Material Transfer"},
+			material_request=transfer_request, material_request_item=transfer_line)
+
+		# A line delivered in part shows its documents on both rows
+		dn = make_delivery_note_from_sales_order(so.name)
+		dn.items = [d for d in dn.items if d.sales_order_item == ordered["sales_order_item"]]
+		dn.items[0].qty = 1
+		dn.insert()
+		dn.submit()
+
+		project = frappe.get_doc("Project", project.name)
+		project.run_method("onload")
+		rows = sorted(project.sales_data.material_items["items"], key=lambda d: (d.sales_order_item, d.qty))
+		self.assertEqual([(d.sales_order_item, d.qty, d.procurement) for d in rows], sorted([
+			(requested["sales_order_item"], 2, [("Material Request", request)]),
+			(ordered["sales_order_item"], 1, [("Purchase Order", po), ("Purchase Receipt", pr)]),
+			(ordered["sales_order_item"], 1, [("Purchase Order", po), ("Purchase Receipt", pr)]),
+			(ordered_directly["sales_order_item"], 2, [("Purchase Order", direct_po), ("Purchase Invoice", pi)]),
+			(sent["sales_order_item"], 2, [("Stock Entry", send), ("Stock Entry", receive)]),
+			(transferred["sales_order_item"], 2, [("Stock Entry", transfer)]),
+			(not_procured["sales_order_item"], 2, []),
+		], key=lambda d: (d[0], d[1])))
+
+		# The column shows only in a table with procured rows
+		self.assertIn("Procurement", project.get_onload().material_items_html)
+		self.assertNotIn("Procurement", project.get_onload().service_items_html)
+
 	@change_settings("Projects Settings", {"validate_gross_margin": 1})
 	def test_margin_check_on_ready_to_close(self):
 		project = create_project()
@@ -712,6 +819,24 @@ def make_project_sales_order(project, items, bill_to=None, taxes=False):
 	so.insert()
 	so.submit()
 	return so
+
+
+def make_procurement_record(doctype, document=None, **item):
+	"""A submitted document with one line, inserted without validations; returns its name and its line's name"""
+	item_doctype = {
+		"Material Request": "Material Request Item",
+		"Purchase Order": "Purchase Order Item",
+		"Purchase Receipt": "Purchase Receipt Item",
+		"Purchase Invoice": "Purchase Invoice Item",
+		"Stock Entry": "Stock Entry Detail",
+	}[doctype]
+	name = insert_record(doctype, company=COMPANY, docstatus=1, **(document or {}))
+	line = insert_record(item_doctype, **{
+		"parent": name, "parenttype": doctype, "parentfield": "items", "idx": 1, "docstatus": 1,
+		"item_code": STOCK_ITEM, "qty": 1, "stock_qty": 1, "uom": "Nos", "stock_uom": "Nos", "conversion_factor": 1,
+		**item,
+	})
+	return name, line
 
 
 def make_project_type(name, **args):

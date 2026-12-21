@@ -4,9 +4,10 @@
 import frappe
 from frappe import _, scrub, unscrub
 from frappe.desk.query_report import group_report_data
-from frappe.utils import cint, cstr, flt, getdate, nowdate
+from frappe.utils import cint, cstr, flt, getdate
 
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import validate_date_range
 from erpnext.permissions import check_valuation_read_permission, get_report_match_conditions
 
 
@@ -19,8 +20,7 @@ def execute(filters=None):
 class GrossProfitGenerator:
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or {})
-		self.filters.from_date = getdate(self.filters.from_date or nowdate())
-		self.filters.to_date = getdate(self.filters.to_date or nowdate())
+		validate_date_range(self.filters, {"project": "Project", "sales_invoice": "Sales Invoice"})
 
 		self.has_split_billing = False
 		self.has_project = False
@@ -35,9 +35,6 @@ class GrossProfitGenerator:
 		self.data = []
 
 	def run(self):
-		if self.filters.from_date > self.filters.to_date:
-			frappe.throw(_("From Date must be before To Date"))
-
 		self.load_invoice_items()
 		self.prepare_data()
 		self.get_cogs()

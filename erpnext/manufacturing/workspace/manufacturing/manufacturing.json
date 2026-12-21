@@ -228,7 +228,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Reports",
-   "link_count": 5,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -286,9 +286,20 @@
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Production Tracker",
+   "link_count": 0,
+   "link_to": "Production Tracker",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-12-18 13:25:40.015371",
+ "modified": "2026-12-19 00:00:50.205620",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing",

@@ -1,6 +1,7 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
+import json
 from contextlib import contextmanager
 
 import frappe
@@ -8,6 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, cstr
 from frappe.utils.caching import request_cache
+from frappe.utils.response import json_handler
 
 
 @request_cache
@@ -250,13 +252,19 @@ def get_condition_cache_key(filters_cache_key, item, transaction):
 	if isinstance(item, Document):
 		item = item.name
 
+	# filled while a document's rows are processed, and keyed by tuples
+	if isinstance(transaction, dict) and "stock_availability_cache" in transaction:
+		transaction = {k: v for k, v in transaction.items() if k != "stock_availability_cache"}
+
+	# not frappe.as_json: its TypeError fallback fails for a list
 	try:
-		return frappe.as_json(
+		return json.dumps(
 			[filters_cache_key, item, transaction, frappe.session.user],
-			indent=None,
+			sort_keys=True,
+			default=json_handler,
 			separators=(",", ":"),
 		)
-	except TypeError:
+	except (TypeError, ValueError):
 		return None
 
 

@@ -752,6 +752,47 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		return_dn.submit()
 		self.assertRaises(frappe.ValidationError, make_proforma_invoice, return_dn.name)
 
+	def test_depreciation_billing(self):
+		dn = create_delivery_note()
+		make_depreciation_invoice(dn, make_sales_invoice, "After Depreciation Amount", 20)
+		dn.load_from_db()
+		self.assertEqual(dn.per_billed, 0)
+
+		make_depreciation_invoice(dn, make_sales_invoice, "Depreciation Amount Only", 20)
+		dn.load_from_db()
+		self.assertEqual(dn.per_billed, 100)
+
+	def test_depreciation_billing_without_customer_share(self):
+		dn = create_delivery_note()
+		make_depreciation_invoice(dn, make_sales_invoice, "After Depreciation Amount", 0)
+		dn.load_from_db()
+		self.assertEqual(dn.per_billed, 100)
+
+	def test_depreciation_billing_through_sales_order_without_customer_share(self):
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as make_sales_invoice_from_so
+
+		so = make_sales_order(qty=1)
+		make_depreciation_invoice(so, make_sales_invoice_from_so, "After Depreciation Amount", 0)
+		dn = create_dn_against_so(so.name, delivered_qty=1)
+		self.assertEqual(dn.per_billed, 100)
+
+	def test_depreciation_proforma(self):
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_proforma_invoice
+
+		dn = create_delivery_note()
+		make_depreciation_invoice(dn, make_proforma_invoice, "After Depreciation Amount", 20)
+		dn.load_from_db()
+		self.assertEqual(dn.items[0].proforma_qty, 0)
+
+		make_depreciation_invoice(dn, make_proforma_invoice, "Depreciation Amount Only", 20)
+		dn.load_from_db()
+		self.assertEqual(dn.items[0].proforma_qty, 1)
+
+		dn = create_delivery_note()
+		make_depreciation_invoice(dn, make_proforma_invoice, "After Depreciation Amount", 0)
+		dn.load_from_db()
+		self.assertEqual(dn.items[0].proforma_qty, 1)
+
 	def test_close_and_reopen(self):
 		dn = create_delivery_note(qty=2)
 		self.assertEqual(dn.billing_status, "To Bill")
@@ -1168,6 +1209,17 @@ def make_split_bundle_delivery(fixed_qty=False):
 	dn.append("bundled_items", row.as_dict(no_default_fields=True)).update({"qty": 1, "warehouse": "_Test Warehouse - _TC"})
 	dn.save()
 	return dn
+
+
+def make_depreciation_invoice(source, make_invoice, depreciation_type, depreciation_percentage):
+	invoice = make_invoice(source.name)
+	invoice.depreciation_type = depreciation_type
+	if depreciation_type == "After Depreciation Amount":
+		invoice.bill_to = "_Test Customer 1"
+
+	invoice.items[0].depreciation_percentage = depreciation_percentage
+	invoice.insert()
+	invoice.submit()
 
 
 def create_delivery_note(**args):

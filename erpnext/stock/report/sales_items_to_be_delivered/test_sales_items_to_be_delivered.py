@@ -232,6 +232,10 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		frappe.db.set_value("Purchase Order", order, "project", "_Test Project 1")
 		self.assertEqual([d.project for d in execute_purchase({"company": "_Test Company", "name": order})[1]], ["_Test Project 1"])
 
+	def test_cost_center_needs_the_field(self):
+		# Standard orders, requests and Work Orders have no cost center: some sites add one as a custom field
+		self.assertRaises(frappe.ValidationError, run_report, cost_center="_Test Cost Center - _TC")
+
 	def make_order(self, doctype, date, items, sales_team=None, docstatus=1, **values):
 		# Inserted as they are: the report only reads them
 		party = {"customer": CUSTOMER, "customer_name": CUSTOMER} if doctype == "Sales Order" else {"supplier": "_Test Supplier", "supplier_name": "_Test Supplier"}
