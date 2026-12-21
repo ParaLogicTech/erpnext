@@ -75,7 +75,8 @@ PLAN_FIELDS = (
 	+ [f"m{i:02}" for i in range(1, MONTHS + 1)]
 	+ [f"p{i:02}" for i in range(1, MONTHS + 1)]
 	+ ["forecast", "lead_time_days", "lead_time_source", "default_supplier",
-		"default_supplier_name", "valuation_rate", "extra_cover_months", "min_cover_months", "safety_stock",
+		"default_supplier_name", "valuation_rate", "extra_cover_months", "min_cover_months", "max_cover_months",
+		"safety_stock",
 		"reorder_level", "max_level", "target_cover_months", "excluded_from_reordering", "calculated_on",
 		"dismissed_until_movement", "dismissed_on"]
 )
@@ -258,13 +259,13 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	plan.default_supplier = get_default_supplier(item, area.company)
 	plan.lead_time_days, plan.lead_time_source = get_lead_time(item, plan.default_supplier, policy)
 	plan.extra_cover_months = policy.get_extra_cover_months(plan.valuation_rate)
-	plan.min_cover_months = flt(policy.min_cover_months)
 
 	life_months = max(get_months_between(period.from_date, period.to_date), 0)
 	if first_stocked:
 		life_months = min(max(get_months_between(first_stocked, period.to_date), 0), life_months)
 
-	is_new = bool(first_stocked) and getdate(first_stocked) > add_months(period.to_date, -cint(policy.new_item_months))
+	new_after = add_months(period.to_date, -cint(policy.new_item_months))
+	is_new = bool(first_stocked) and getdate(first_stocked) > new_after
 	actual_qty = flt(stock.actual_qty) if stock else 0
 
 	if picks <= 0 and actual_qty <= 0:
@@ -290,6 +291,8 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 	):
 		return set_no_levels(plan, keep_forecast=True)
 
+	plan.min_cover_months = flt(policy_class.min_cover_months)
+	plan.max_cover_months = flt(policy_class.max_cover_months)
 	set_levels(plan, policy, policy_class, area, pack=get_purchase_pack(item))
 	return plan
 
@@ -312,9 +315,11 @@ def set_levels(plan, policy, policy_class, area, pack=1):
 	plan.reorder_level = flt(math.ceil(flt(reorder_level / pack, 6)) * pack, 6)
 	# Not rounded up: a whole pack of a costly item for a few days' cover
 	extra_cover_packs = flt(plan.forecast * plan.extra_cover_months / pack, 0, "Commercial Rounding")
-	plan.max_level = flt(plan.reorder_level + extra_cover_packs * pack, 6)
+	max_cover_packs = math.ceil(flt(plan.forecast * flt(plan.max_cover_months) / pack, 6))
+	plan.max_level = flt(max(plan.reorder_level + extra_cover_packs * pack, max_cover_packs * pack), 6)
 	# A forecast shown as 0 would give thousands of months
-	shown_forecast = flt(plan.forecast, get_field_precision(frappe.get_meta("Item Reorder Plan").get_field("forecast")))
+	forecast_precision = get_field_precision(frappe.get_meta("Item Reorder Plan").get_field("forecast"))
+	shown_forecast = flt(plan.forecast, forecast_precision)
 	plan.target_cover_months = flt(plan.max_level / plan.forecast, 1) if shown_forecast > 0 else 0
 	return plan
 

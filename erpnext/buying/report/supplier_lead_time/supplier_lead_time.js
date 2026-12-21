@@ -187,9 +187,12 @@ frappe.query_reports["Supplier Lead Time"] = {
 		let options = {css: {}};
 
 		if (data && column.fieldname == "current_days" && cint(data.suggested_days)) {
+			let suggested_days = cint(data.suggested_days);
+			let difference = Math.abs(cint(value) - suggested_days);
+			let tolerance = Math.max(2, suggested_days / 2);
 			if (!cint(value)) {
 				options.css["color"] = "var(--gray-500)";
-			} else if (Math.abs(cint(value) - cint(data.suggested_days)) > Math.max(2, cint(data.suggested_days) / 2)) {
+			} else if (difference > tolerance) {
 				options.css["color"] = "var(--orange-600)";
 			}
 		}

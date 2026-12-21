@@ -21,7 +21,7 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	get_lapsed_dismissals,
 	get_lead_time,
 )
-from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, get_class_colors, set_status
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, set_status
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.utilities.transaction_base import TransactionBase
 
@@ -37,8 +37,6 @@ class ReorderProposal(TransactionBase):
 		if self.docstatus == 0:
 			self.set_missing_values()
 			self.calculate_totals()
-
-		self.set_onload("class_colors", get_class_colors())
 
 	def before_print(self, print_settings=None):
 		self.company_address_doc = erpnext.get_company_address_doc(self)
@@ -232,7 +230,9 @@ class ReorderProposal(TransactionBase):
 		dismissed_items = {d.item_code for d in dismissed}
 		# Not in projected qty yet
 		in_draft_requests = get_items_in_draft_requests(self.reorder_area, [d.item_code for d in plans])
-		backorders = [] if cint(self.include_backorders) else [d.item_code for d in plans if d.reorder_status == "Backorder"]
+		backorders = []
+		if not cint(self.include_backorders):
+			backorders = [d.item_code for d in plans if d.reorder_status == "Backorder"]
 		left_out = dismissed_items | set(in_draft_requests) | set(backorders)
 		to_order = {d.item_code for d in plans if d.item_code not in left_out}
 
@@ -272,7 +272,7 @@ class ReorderProposal(TransactionBase):
 		if backorders:
 			left_out.append(_("{0} backordered").format(len(backorders)))
 		if left_out:
-			parts.append(_("left out: {0}").format(", ".join(left_out)))
+			parts.append(_("Left out: {0}").format(", ".join(left_out)))
 
 		if parts:
 			frappe.msgprint(" · ".join(parts), alert=True, indicator="blue")
@@ -400,8 +400,13 @@ def get_row_details(row, item, plan, stock, area, policy, receiving_rate, availa
 
 	details.reserved_qty = flt(stock.get("total_reserved_qty"))
 	details.projected_qty = flt(stock.get("projected_qty"))
-	status = frappe._dict(details, actual_qty=flt(stock.get("actual_qty")), available_qty=flt(stock.get("available_qty")),
-		valuation_rate=valuation_rate, excluded_from_reordering=plan.excluded_from_reordering if plan else 0)
+	status = frappe._dict(details)
+	status.update({
+		"actual_qty": flt(stock.get("actual_qty")),
+		"available_qty": flt(stock.get("available_qty")),
+		"valuation_rate": valuation_rate,
+		"excluded_from_reordering": plan.excluded_from_reordering if plan else 0,
+	})
 	set_status(status)
 	details.reorder_status = status.status
 	details.suggested_qty = status.suggested_qty

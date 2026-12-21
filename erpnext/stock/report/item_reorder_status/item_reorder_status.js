@@ -30,16 +30,24 @@ frappe.query_reports["Item Reorder Status"] = {
 			},
 		},
 		{
-			fieldname: "branch",
-			label: __("Branch"),
-			fieldtype: "Link",
-			options: "Branch",
-		},
-		{
 			fieldname: "movement_class",
 			label: __("Movement Class"),
 			fieldtype: "Link",
 			options: "Item Movement Class",
+		},
+		{
+			fieldname: "status",
+			label: __("Status"),
+			fieldtype: "Select",
+			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
+				.map((status) => (status ? {value: status, label: __(status)} : "")),
+		},
+		{
+			fieldname: "show_only",
+			label: __("Show Only"),
+			fieldtype: "Select",
+			options: ["", "Stocked", "With Stock", "To Order", "With Excess", "Excluded from Reordering"]
+				.map((option) => (option ? {value: option, label: __(option)} : "")),
 		},
 		{
 			fieldname: "item_code",
@@ -69,18 +77,10 @@ frappe.query_reports["Item Reorder Status"] = {
 			options: "Supplier",
 		},
 		{
-			fieldname: "status",
-			label: __("Status"),
-			fieldtype: "Select",
-			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
-				.map((status) => (status ? {value: status, label: __(status)} : "")),
-		},
-		{
-			fieldname: "items_filter",
-			label: __("Items Filter"),
-			fieldtype: "Select",
-			options: ["", "Stocked", "With Stock", "To Order", "With Excess", "Excluded from Reordering"]
-				.map((option) => (option ? {value: option, label: __(option)} : "")),
+			fieldname: "branch",
+			label: __("Branch"),
+			fieldtype: "Link",
+			options: "Branch",
 		},
 		{
 			fieldname: "group_by_1",
@@ -117,7 +117,8 @@ frappe.query_reports["Item Reorder Status"] = {
 			value = data.status ? __(data.status) : value;
 		}
 
-		if (data && data.name && data.status && ["movement_class", "picks_12m", "qty_12m", "status", "suggested_qty"].includes(column.fieldname)) {
+		let plan_link_fields = ["movement_class", "picks_12m", "qty_12m", "status", "suggested_qty"];
+		if (data && data.name && data.status && plan_link_fields.includes(column.fieldname)) {
 			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
 			options.link_target = "_blank";
 		}
@@ -139,7 +140,8 @@ frappe.query_reports["Item Reorder Status"] = {
 			style["color"] = theme_color(data.movement_class_color);
 		}
 
-		if (data && ["forecast", "safety_stock", "reorder_level", "max_level"].includes(column.fieldname) && !flt(value)) {
+		let level_fields = ["forecast", "safety_stock", "reorder_level", "max_level"];
+		if (data && level_fields.includes(column.fieldname) && !flt(value)) {
 			style["color"] = "var(--gray-500)";
 		}
 
@@ -148,13 +150,15 @@ frappe.query_reports["Item Reorder Status"] = {
 			style["color"] = is_shortage ? "var(--red-600)" : "var(--gray-500)";
 		}
 
-		if (data && ["total_ordered_qty", "indented_qty", "in_transit_qty", "total_reserved_qty", "projected_qty", "available_qty",
-			"suggested_qty"].includes(column.fieldname)) {
+		let incoming_fields = ["total_ordered_qty", "indented_qty", "in_transit_qty"];
+		let balance_fields = ["projected_qty", "available_qty"];
+		let quantity_fields = [...incoming_fields, "total_reserved_qty", ...balance_fields, "suggested_qty"];
+		if (data && quantity_fields.includes(column.fieldname)) {
 			if (!flt(value)) {
 				style["color"] = "var(--gray-500)";
-			} else if (["projected_qty", "available_qty"].includes(column.fieldname) && flt(value) < 0) {
+			} else if (balance_fields.includes(column.fieldname) && flt(value) < 0) {
 				style["color"] = "var(--red-600)";
-			} else if (["total_ordered_qty", "indented_qty", "in_transit_qty"].includes(column.fieldname) && flt(value) > 0) {
+			} else if (incoming_fields.includes(column.fieldname) && flt(value) > 0) {
 				style["color"] = erpnext.stock.reorder.theme_color("blue");
 			} else if (column.fieldname == "indented_qty" && flt(value) < 0) {
 				style["color"] = "var(--yellow-700)";
@@ -210,12 +214,18 @@ frappe.query_reports["Item Reorder Status"] = {
 			}],
 		};
 
-		// A total opens its only part's report
-		let parts = {
+		let total_parts = {
 			total_ordered_qty: ["ordered_qty", "planned_qty"],
-			total_reserved_qty: ["reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production",
-				"reserved_qty_for_sub_contract"],
-		}[fieldname];
+			total_reserved_qty: [
+				"reserved_qty",
+				"packed_qty_for_customers",
+				"reserved_qty_for_production",
+				"reserved_qty_for_sub_contract",
+			],
+		};
+
+		// A total opens its only part's report
+		let parts = total_parts[fieldname];
 		if (parts) {
 			let used_parts = parts.filter((part) => flt(data[part]));
 			fieldname = used_parts.length == 1 ? used_parts[0] : "projected_qty";

@@ -83,7 +83,7 @@ class ItemReorderStatus:
 			set_status(row)
 			if self.filters.status and row.status != self.filters.status:
 				continue
-			if not self.matches_items_filter(row):
+			if not self.matches_show_only(row):
 				continue
 
 			self.data.append(row)
@@ -109,17 +109,17 @@ class ItemReorderStatus:
 		return frappe.get_list("Item Reorder Plan", filters=plan_filters, fields=fields,
 			order_by="reorder_area, item_code")
 
-	def matches_items_filter(self, row):
-		items_filter = self.filters.items_filter
-		if items_filter == "Stocked":
+	def matches_show_only(self, row):
+		show_only = self.filters.show_only
+		if show_only == "Stocked":
 			return flt(row.reorder_level) > 0
-		if items_filter == "With Stock":
+		if show_only == "With Stock":
 			return flt(row.actual_qty) > 0
-		if items_filter == "To Order":
+		if show_only == "To Order":
 			return flt(row.suggested_qty) > 0
-		if items_filter == "With Excess":
+		if show_only == "With Excess":
 			return flt(row.excess_qty) > 0
-		if items_filter == "Excluded from Reordering":
+		if show_only == "Excluded from Reordering":
 			return cint(row.excluded_from_reordering)
 		return True
 

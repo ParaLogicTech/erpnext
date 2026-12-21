@@ -24,10 +24,16 @@ DEFAULT_MOVEMENT_CLASSES = [
 
 
 class ItemMovementClass(Document):
+	def on_update(self):
+		# Colours are sent with boot
+		frappe.cache.delete_key("bootinfo")
+
 	def on_trash(self):
 		if self.is_system_generated:
 			frappe.throw(_("Movement Class {0} is assigned by the system and can't be deleted")
 				.format(frappe.bold(self.name)))
+
+		frappe.cache.delete_key("bootinfo")
 
 
 def create_default_movement_classes():

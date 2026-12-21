@@ -59,8 +59,8 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 				return color ? {color: theme_color(color)} : {};
 			}
 			case "movement_class": {
-				let color = (this.frm.doc.__onload?.class_colors || {})[row.movement_class];
-				return color ? {color: theme_color(color)} : {};
+				let color = erpnext.stock.reorder.class_color(row.movement_class);
+				return color ? {color} : {};
 			}
 			case "projected_qty":
 				return flt(row.projected_qty) < 0 ? {color: "var(--red-600)"} : gray_if_zero(row.projected_qty);

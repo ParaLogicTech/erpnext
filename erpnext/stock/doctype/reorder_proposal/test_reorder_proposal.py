@@ -286,7 +286,7 @@ class TestReorderProposal(FrappeTestCase):
 		# Left out, and said so
 		frappe.clear_messages()
 		self.assertEqual(make_proposal().items, [])
-		self.assertIn("left out: 1 dismissed", str(frappe.message_log))
+		self.assertIn("Left out: 1 dismissed", str(frappe.message_log))
 
 		# A customer's return after the dismissal isn't demand: still out
 		delivery = create_delivery_note(item_code=FAST_ITEM, warehouse=WAREHOUSE, qty=1, posting_date=add_days(nowdate(), -1))

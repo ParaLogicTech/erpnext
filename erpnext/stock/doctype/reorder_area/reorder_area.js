@@ -10,9 +10,11 @@ frappe.ui.form.on("Reorder Area", {
 			}
 			return {filters};
 		});
-		frm.set_query("receiving_warehouse", () => erpnext.queries.warehouse(frm.doc, (filters) => {
-			filters.push(["Warehouse", "stock_type", "=", "Available"]);
-		}));
+		frm.set_query("receiving_warehouse", () => {
+			return erpnext.queries.warehouse(frm.doc, (filters) => {
+				filters.push(["Warehouse", "stock_type", "=", "Available"]);
+			});
+		});
 		frm.set_query("warehouse", "excluded_warehouses", () => {
 			return {filters: {company: frm.doc.company}};
 		});

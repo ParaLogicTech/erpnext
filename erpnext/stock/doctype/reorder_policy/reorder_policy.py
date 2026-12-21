@@ -31,6 +31,10 @@ class ReorderPolicy(Document):
 				frappe.throw(_("Row #{0}: Another class already starts at {1} picks").format(d.idx, cint(d.min_picks)))
 			if flt(d.safety_factor) < 0:
 				frappe.throw(_("Row #{0}: Safety Factor can't be negative").format(d.idx))
+			if flt(d.min_cover_months) < 0 or flt(d.max_cover_months) < 0:
+				frappe.throw(_("Row #{0}: Min and Max Cover can't be negative").format(d.idx))
+			if flt(d.max_cover_months) and flt(d.max_cover_months) < flt(d.min_cover_months):
+				frappe.throw(_("Row #{0}: Max Cover can't be less than Min Cover").format(d.idx))
 
 			seen_classes.add(d.movement_class)
 			seen_min_picks.add(cint(d.min_picks))

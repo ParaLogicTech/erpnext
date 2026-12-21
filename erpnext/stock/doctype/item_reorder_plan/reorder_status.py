@@ -49,7 +49,10 @@ def set_status(row):
 
 	# Float leftovers round to 0
 	precision = frappe.get_precision("Item Reorder Plan", "suggested_qty")
-	row.suggested_qty = flt(max(flt(row.max_level) - flt(row.projected_qty), 0), precision) if needs_order else 0
+	row.suggested_qty = 0
+	if needs_order:
+		shortfall = flt(row.max_level) - flt(row.projected_qty)
+		row.suggested_qty = flt(max(shortfall, 0), precision)
 	needs_order = needs_order and row.suggested_qty > 0
 
 	# Their stock isn't excess

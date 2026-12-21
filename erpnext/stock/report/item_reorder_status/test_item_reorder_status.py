@@ -85,8 +85,8 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual((rows[FAST_ITEM].actual_qty, rows[FAST_ITEM].suggested_qty), (3, 5))
 		self.assertEqual((rows[SLOW_ITEM].excess_qty, rows[SLOW_ITEM].excess_value), (7, 14000))
 
-		self.assertEqual([d.item_code for d in run_report(items_filter="To Order")[1]], [FAST_ITEM])
-		self.assertEqual([d.item_code for d in run_report(items_filter="With Excess")[1]], [SLOW_ITEM])
+		self.assertEqual([d.item_code for d in run_report(show_only="To Order")[1]], [FAST_ITEM])
+		self.assertEqual([d.item_code for d in run_report(show_only="With Excess")[1]], [SLOW_ITEM])
 		self.assertEqual([d.item_code for d in run_report(status="No Levels")[1]], [NEW_ITEM])
 		self.assertEqual([d.item_code for d in run_report(movement_class="Slow")[1]], [SLOW_ITEM])
 

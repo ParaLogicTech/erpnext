@@ -160,7 +160,8 @@ class ItemDefaultSupplier:
 
 		for d in rows:
 			d.supplier_names = {s: names.get(s) for f in SUPPLIER_FIELDS if (s := d.get(f))}
-			d.supplier_shares = ", ".join(f"{names.get(s) or s} {flt(share, 0):g}%" for s, share in d.pop("top_suppliers"))
+			shares = [f"{names.get(s) or s} {flt(share, 0):g}%" for s, share in d.pop("top_suppliers")]
+			d.supplier_shares = ", ".join(shares)
 
 	def sort_rows(self, data):
 		for d in data:
@@ -169,7 +170,8 @@ class ItemDefaultSupplier:
 
 		def sort_key(d):
 			row = d.totals if d.get("_isGroup") else d
-			return (STATUS_ORDER.index(row.status) if row.status in STATUS_ORDER else 99, -flt(row.share), -row.receipts)
+			status_order = STATUS_ORDER.index(row.status) if row.status in STATUS_ORDER else len(STATUS_ORDER)
+			return (status_order, -flt(row.share), -row.receipts)
 
 		return sorted(data, key=sort_key)
 

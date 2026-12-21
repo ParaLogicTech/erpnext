@@ -135,10 +135,20 @@ frappe.ui.form.on("Item Reorder Plan", {
 		}
 
 		let headers = months.map((d) => `<th class="text-right">${frappe.utils.escape_html(d.label)}</th>`).join("");
-		let get_cells = (fieldname, decimals) => months.map((d) => {
-			let color = d[fieldname] < 0 ? "var(--red-600)" : (d[fieldname] ? "" : "var(--gray-500)");
-			return `<td class="text-right" style="color: ${color}">${format_number(d[fieldname], null, decimals)}</td>`;
-		}).join("");
+		let get_color = (value) => {
+			if (value < 0) {
+				return "var(--red-600)";
+			}
+			return value ? "" : "var(--gray-500)";
+		};
+
+		let get_cells = (fieldname, decimals) => {
+			let cells = months.map((d) => {
+				let value = d[fieldname];
+				return `<td class="text-right" style="color: ${get_color(value)}">${format_number(value, null, decimals)}</td>`;
+			});
+			return cells.join("");
+		};
 
 		$(`<div class="table-responsive">
 			<table class="table table-bordered table-sm">

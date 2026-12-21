@@ -10,4 +10,17 @@ erpnext.stock.reorder.status_colors = {
 };
 
 // Darker green and blue to read as text
-erpnext.stock.reorder.theme_color = (color) => `var(--${color}-${{green: 800, blue: 700}[color] || 600})`;
+erpnext.stock.reorder.text_shades = {
+	green: 800,
+	blue: 700,
+};
+
+erpnext.stock.reorder.theme_color = function(color) {
+	let shade = erpnext.stock.reorder.text_shades[color] || 600;
+	return `var(--${color}-${shade})`;
+};
+
+erpnext.stock.reorder.class_color = function(movement_class) {
+	let color = locals[":Item Movement Class"]?.[movement_class]?.indicator_color;
+	return color ? erpnext.stock.reorder.theme_color(color) : null;
+};

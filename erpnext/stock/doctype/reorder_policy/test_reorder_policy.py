@@ -39,6 +39,12 @@ class TestReorderPolicy(FrappeTestCase):
 		policy.classes[0].min_picks = 1
 		self.assertRaisesRegex(frappe.ValidationError, "already starts at 1 picks", policy.validate)
 
+		policy = frappe.copy_doc(self.policy)
+		policy.classes[0].update({"min_cover_months": 3, "max_cover_months": 2})
+		self.assertRaisesRegex(frappe.ValidationError, "can't be less than Min Cover", policy.validate)
+		policy.classes[0].max_cover_months = 0
+		policy.validate()
+
 	def test_coverage(self):
 		self.assertEqual(self.policy.get_extra_cover_months(999.99), 2)
 		self.assertEqual(self.policy.get_extra_cover_months(1000), 1)

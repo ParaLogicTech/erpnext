@@ -125,7 +125,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 				filters.status = data.status;
 			}
 
-			let items_filter_by_column = {
+			let show_only_by_column = {
 				stocked_items: "Stocked",
 				items_with_stock: "With Stock",
 				stock_value: "With Stock",
@@ -134,8 +134,8 @@ frappe.query_reports["Item Reorder Summary"] = {
 				suggested_value: "To Order",
 				excess_value: "With Excess",
 			};
-			if (items_filter_by_column[column.fieldname]) {
-				filters.items_filter = items_filter_by_column[column.fieldname];
+			if (show_only_by_column[column.fieldname]) {
+				filters.show_only = show_only_by_column[column.fieldname];
 			}
 
 			let status_by_column = {

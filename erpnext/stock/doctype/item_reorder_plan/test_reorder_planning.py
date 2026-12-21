@@ -103,6 +103,14 @@ class TestReorderPlanning(FrappeTestCase):
 			self.policy, fast, area)
 		self.assertEqual((plan.reorder_level, plan.max_level), (8, 12))
 
+		# 3 to 6 months: the max level is at least 6 months (12), unless extra cover gives more
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, extra_cover_months=0, min_cover_months=3,
+			max_cover_months=6), self.policy, fast, area)
+		self.assertEqual((plan.reorder_level, plan.max_level, plan.target_cover_months), (6, 12, 6))
+		plan = set_levels(frappe._dict(forecast=2, lead_time_days=30, extra_cover_months=2, min_cover_months=3,
+			max_cover_months=4), self.policy, fast, area)
+		self.assertEqual((plan.reorder_level, plan.max_level), (6, 10))
+
 	def test_levels_in_packs(self):
 		fast = frappe._dict(safety_factor=0.5, keep_min_reorder_level=1)
 		area = frappe._dict(order_cycle_days=15)
@@ -196,6 +204,14 @@ class TestReorderPlanning(FrappeTestCase):
 		self.assertEqual((slow.movement_class, slow.forecast, slow.reorder_level, slow.extra_cover_months), ("Slow", 0.3, 0, 1))
 
 		self.assertEqual(plans[NEW_ITEM].movement_class, "New")
+
+		# The class's cover: 3 to 6 months for Fast
+		policy = frappe.get_doc("Reorder Policy", POLICY)
+		policy.get("classes", {"movement_class": "Fast"})[0].update({"min_cover_months": 3, "max_cover_months": 6})
+		policy.save()
+		fast = {d.item_code: d for d in calculate_area(AREA, as_of_date=AS_OF_DATE)}[FAST_ITEM]
+		self.assertEqual((fast.min_cover_months, fast.max_cover_months, fast.reorder_level, fast.max_level),
+			(3, 6, 6, 12))
 
 		# Recalculating keeps a plan's name, creation and dismissal
 		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
