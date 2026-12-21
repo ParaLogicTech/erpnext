@@ -857,7 +857,7 @@ class PurchaseInvoice(BuyingController):
 		je.submit()
 
 	def cancel_employee_advances(self):
-		advance_names = frappe.get_all("Employee Advance",
+		advance_names = frappe.get_list("Employee Advance",
 			filters={"purchase_invoice": self.name, "docstatus": 1},
 			pluck="name",
 		)
@@ -868,7 +868,7 @@ class PurchaseInvoice(BuyingController):
 			je.flags.ignore_permissions = True
 			je.cancel()
 
-		advances = frappe.get_all("Employee Advance",
+		advances = frappe.get_list("Employee Advance",
 			filters={"purchase_invoice": self.name, "docstatus": ("<", 2)},
 			fields=["name", "docstatus", "paid_amount", "claimed_amount", "returned_amount"])
 
@@ -1466,7 +1466,7 @@ def get_employee_reimburse_linked_docs_for_form(purchase_invoice: str):
 
 
 def get_employee_reimburse_linked_docs(purchase_invoice):
-	advances = frappe.get_all("Employee Advance",
+	advances = frappe.get_list("Employee Advance",
 		filters={"purchase_invoice": purchase_invoice, "docstatus": 1},
 		pluck="name",
 	)
@@ -1482,12 +1482,13 @@ def get_employee_reimburse_journal_entries(advances):
 	if not advances:
 		return []
 
-	journal_entries = frappe.get_all("Journal Entry Account",
+	journal_entries = frappe.get_list("Journal Entry Account",
 		filters={"reference_type": "Employee Advance", "reference_name": ("in", advances)},
 		pluck="parent",
+		parent_doctype="Journal Entry",
 	)
 
-	return frappe.get_all("Journal Entry",
+	return frappe.get_list("Journal Entry",
 		filters={"name": ("in", journal_entries), "docstatus": 1, "is_system_generated": 1},
 		pluck="name",
 	)
