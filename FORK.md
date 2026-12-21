@@ -96,8 +96,8 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Stock rejection**: rejected quantities are moved to a rejected warehouse and tracked on the Work Order, alongside
   reconciled quantities.
 - Process loss against operations.
-- **Job Card switches per Operation**: planning Job Cards ahead, time tracking and auto submit are set on each
-  Operation and copied onto its Job Cards, instead of site-wide in Manufacturing Settings.
+- **Job Card settings per Operation**: planning Job Cards ahead, time tracking and auto submit are set on each
+  Operation and copied onto Work Order operations and Job Cards, instead of site-wide in Manufacturing Settings.
 - Subcontracting from the Work Order.
 - Operating, packaging and additional costs per unit in the BOM and Work Order; production warehouses and settings
   from Item Default Rules.

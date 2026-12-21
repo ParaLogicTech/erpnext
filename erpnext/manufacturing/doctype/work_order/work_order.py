@@ -82,7 +82,6 @@ class WorkOrder(StatusUpdaterERP):
 	def onload(self):
 		ms = frappe.get_cached_doc("Manufacturing Settings", None)
 		self.set_onload("backflush_raw_materials_based_on", ms.backflush_raw_materials_based_on)
-		self.set_onload("planned_operations", self.get_planned_operations())
 
 		if self.docstatus == 0 or self.status in ("Not Started", "In Process"):
 			self.set_available_qty()
@@ -95,6 +94,7 @@ class WorkOrder(StatusUpdaterERP):
 		self.validate_production_item()
 		self.validate_bom()
 		self.validate_required_operations()
+		self.set_operation_settings()
 		self.validate_sales_order()
 		self.validate_item_carton_type()
 
@@ -455,6 +455,26 @@ class WorkOrder(StatusUpdaterERP):
 		# Additional costs
 		additional_costs = get_bom_additional_costs(self.bom_no, self.use_multi_level_bom)
 		self.set("additional_costs", additional_costs)
+
+	def set_operation_settings(self):
+		# Copied while a draft, so a running Work Order keeps one mode if the Operation changes
+		if self.docstatus != 0 and not self.is_new():
+			return
+
+		operations = list({d.operation for d in self.operations if d.operation})
+		if not operations:
+			return
+
+		settings = frappe.get_all("Operation",
+			filters={"name": ["in", operations]},
+			fields=["name", "plan_job_cards", "track_time", "auto_submit_job_card"],
+		)
+		settings_map = {d.name: d for d in settings}
+
+		for row in self.operations:
+			operation_settings = settings_map.get(row.operation) or {}
+			for field in ("plan_job_cards", "track_time", "auto_submit_job_card"):
+				row.set(field, cint(operation_settings.get(field)))
 
 	def set_operations_from_bom(self):
 		operations = self.get_work_order_operations(self.get_operation_bom_list())
@@ -1065,13 +1085,6 @@ class WorkOrder(StatusUpdaterERP):
 		under_production_allowance = flt(frappe.db.get_single_value("Manufacturing Settings", "under_production_allowance"))
 		qty = flt(qty)
 		return qty - (qty * under_production_allowance / 100)
-
-	def get_planned_operations(self):
-		operations = list({d.operation for d in self.operations if d.operation})
-		if not operations:
-			return []
-
-		return frappe.get_all("Operation", filters={"name": ["in", operations], "plan_job_cards": 1}, pluck="name")
 
 	def get_producible_qty(self):
 		return max(flt(self.qty) - flt(self.subcontract_order_qty), 0)
@@ -1894,17 +1907,17 @@ def create_job_cards(work_order: str, operations: str | list):
 		operations = json.loads(operations)
 
 	work_order = frappe.get_doc("Work Order", work_order)
-	planned_operations = work_order.get_planned_operations()
+	planned_rows = [d.name for d in work_order.operations if d.plan_job_cards]
 	for row in operations:
-		validate_operation_data(row, planned_operations)
+		validate_operation_data(row, planned_rows)
 		doc = _make_job_card(work_order, row, row.get("qty"))
 		doc.flags.ignore_mandatory = True
 		doc.insert()
 		frappe.msgprint(_("Job card {0} created").format(get_link_to_form("Job Card", doc.name)))
 
 
-def validate_operation_data(row, planned_operations):
-	if row.get("operation") not in planned_operations:
+def validate_operation_data(row, planned_rows):
+	if row.get("name") not in planned_rows:
 		frappe.throw(_("Job Cards for operation {0} can't be created ahead, because it isn't planned").format(
 			frappe.bold(row.get("operation")),
 		))
@@ -1929,7 +1942,12 @@ def make_job_card(
 	process_loss_qty: float = 0,
 	auto_submit: bool = False,
 ):
-	for_submit = auto_submit or cint(frappe.get_cached_value("Operation", operation, "auto_submit_job_card"))
+	operation_auto_submit = frappe.db.get_value("Work Order Operation",
+		{"parent": work_order, "parenttype": "Work Order", "operation": operation},
+		"auto_submit_job_card",
+		order_by="idx",
+	)
+	for_submit = auto_submit or cint(operation_auto_submit)
 
 	pro_doc = frappe.get_doc("Work Order", work_order, for_update=for_submit)
 	pro_doc.check_permission("read")

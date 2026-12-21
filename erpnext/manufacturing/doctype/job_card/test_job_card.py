@@ -208,9 +208,11 @@ class TestJobCardFlow(FrappeTestCase):
 		job_card.operation_row_number = wo.operations[1].name
 		self.assertRaises(OperationMismatchError, job_card.save)
 
-	def test_operation_switches(self):
-		self.set_operation_switches(OPERATION, plan_job_cards=0, track_time=0, auto_submit_job_card=1)
+	def test_operation_settings(self):
+		self.set_operation_settings(OPERATION, plan_job_cards=0, track_time=0, auto_submit_job_card=1)
 		wo = make_flow_work_order(10, skip_transfer=1)
+		self.assertEqual([(d.plan_job_cards, d.track_time, d.auto_submit_job_card) for d in wo.operations[:2]],
+			[(0, 0, 1), (1, 1, 0)])
 
 		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 3, process_loss_qty=1)
 		self.assertEqual(job_card.docstatus, 1)
@@ -221,23 +223,22 @@ class TestJobCardFlow(FrappeTestCase):
 
 		job_card = make_job_card(wo.name, OPERATION_2, WORKSTATION, 3)
 		self.assertEqual(job_card.docstatus, 0)
+		self.assertEqual((job_card.is_planned, job_card.track_time), (1, 1))
 		job_card.insert()
 		self.assert_fails("Time logs are required", job_card.submit)
 
-		# Job Cards keep the switches they were created with
-		self.set_operation_switches(OPERATION_2, track_time=0)
-		job_card.reload()
-		job_card.save()
-		self.assertEqual(job_card.track_time, 1)
-
-		wo.run_method("onload")
-		self.assertEqual(wo.get_onload().planned_operations, [OPERATION_2])
 		self.assert_fails("isn't planned", create_job_cards, wo.name, [
 			{"operation": OPERATION, "name": wo.operations[0].name, "qty": 1, "pending_qty": 7},
 		])
 
-	def set_operation_switches(self, operation, **switches):
-		frappe.db.set_value("Operation", operation, switches)
+		# A running Work Order keeps the settings it was submitted with
+		self.set_operation_settings(OPERATION_2, plan_job_cards=0, track_time=0, auto_submit_job_card=1)
+		job_card = make_job_card(wo.name, OPERATION_2, WORKSTATION, 2)
+		self.assertEqual(job_card.docstatus, 0)
+		self.assertEqual((job_card.is_planned, job_card.track_time), (1, 1))
+
+	def set_operation_settings(self, operation, **settings):
+		frappe.db.set_value("Operation", operation, settings)
 		self.addCleanup(frappe.clear_document_cache, "Operation", operation)
 
 	def test_material_consumption(self):

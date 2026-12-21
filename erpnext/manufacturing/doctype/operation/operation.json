@@ -47,21 +47,22 @@
    "fieldtype": "Section Break"
   },
   {
-   "default": "1",
+   "default": "0",
    "description": "Job Cards can be created ahead and scheduled before the work starts",
    "fieldname": "plan_job_cards",
    "fieldtype": "Check",
    "label": "Plan Job Cards"
   },
   {
-   "default": "1",
+   "default": "0",
    "description": "Job Cards need time logs. Without time tracking, a submitted Job Card counts its whole quantity as completed",
    "fieldname": "track_time",
    "fieldtype": "Check",
    "label": "Track Time in Job Card"
   },
   {
-   "default": "0",
+   "default": "1",
+   "depends_on": "eval:!doc.plan_job_cards && !doc.track_time",
    "description": "Finish Operation submits the Job Card it creates straight away",
    "fieldname": "auto_submit_job_card",
    "fieldtype": "Check",
@@ -71,7 +72,7 @@
  "grid_page_length": 500,
  "icon": "fa fa-wrench",
  "links": [],
- "modified": "2026-12-18 15:43:00.432751",
+ "modified": "2026-12-21 18:29:22.659538",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Operation",

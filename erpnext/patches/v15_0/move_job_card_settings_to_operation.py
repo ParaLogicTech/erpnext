@@ -19,16 +19,25 @@ def execute():
 	old_settings = dict(rows)
 
 	planning = 0 if cint(old_settings.get("disable_capacity_planning")) else 1
+	# Auto submit only works without time tracking: with it, Finish Operation failed on missing time logs
+	auto_submit = cint(old_settings.get("auto_submit_job_card")) if not planning else 0
 	frappe.db.sql("""
 		update `tabOperation`
 		set plan_job_cards = %(planning)s, track_time = %(planning)s, auto_submit_job_card = %(auto_submit)s
-	""", {"planning": planning, "auto_submit": cint(old_settings.get("auto_submit_job_card"))})
+	""", {"planning": planning, "auto_submit": auto_submit})
+
+	frappe.db.sql("""
+		update `tabWork Order Operation` woo
+		inner join `tabOperation` op on op.name = woo.operation
+		set woo.plan_job_cards = op.plan_job_cards, woo.track_time = op.track_time,
+			woo.auto_submit_job_card = op.auto_submit_job_card
+		where woo.parenttype = 'Work Order'
+	""")
 
 	frappe.db.sql("""
 		update `tabJob Card` jc
 		inner join `tabOperation` op on op.name = jc.operation
-		set jc.plan_job_cards = op.plan_job_cards, jc.track_time = op.track_time,
-			jc.auto_submit_job_card = op.auto_submit_job_card
+		set jc.is_planned = op.plan_job_cards, jc.track_time = op.track_time
 	""")
 
 	frappe.db.sql("""

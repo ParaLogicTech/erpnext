@@ -45,20 +45,22 @@ class JobCard(Document):
 			"material_consumption_required")
 		self.material_consumption_required = cint(bool(work_order_details.allow_material_consumption and operation_material_consumption_required))
 
-		# Copied once, so changing the Operation later doesn't change Job Cards already in progress
-		if self.is_new() or self.has_value_changed("operation"):
-			self.set_operation_switches()
+		if self.is_new() or self.has_value_changed("operation_id") or self.has_value_changed("operation"):
+			self.set_operation_settings()
 
 		if not self.get("items"):
 			self.set_required_items()
 
-	def set_operation_switches(self):
-		switches = frappe.get_cached_value("Operation", self.operation,
-			["plan_job_cards", "track_time", "auto_submit_job_card"], as_dict=True) or {}
+	def set_operation_settings(self):
+		fields = ["plan_job_cards", "track_time"]
+		settings = None
+		if self.operation_id:
+			settings = frappe.db.get_value("Work Order Operation", self.operation_id, fields, as_dict=True)
+		if not settings:
+			settings = frappe.get_cached_value("Operation", self.operation, fields, as_dict=True) or {}
 
-		self.plan_job_cards = cint(switches.get("plan_job_cards"))
-		self.track_time = cint(switches.get("track_time"))
-		self.auto_submit_job_card = cint(switches.get("auto_submit_job_card"))
+		self.is_planned = cint(settings.get("plan_job_cards"))
+		self.track_time = cint(settings.get("track_time"))
 
 	def validate_qty(self):
 		if flt(self.for_quantity) <= 0:

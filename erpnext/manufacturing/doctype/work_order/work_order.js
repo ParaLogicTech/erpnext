@@ -200,13 +200,12 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		}
 
 		// Create Job Card
-		let planned_operations = doc.__onload?.planned_operations || [];
 		if (
 			doc.docstatus === 1
-			&& planned_operations.length
+			&& doc.operations && doc.operations.length
 			&& flt(doc.completed_qty) < flt(doc.qty)
 		) {
-			const not_completed = doc.operations.some(d => d.status != "Completed" && planned_operations.includes(d.operation));
+			const not_completed = doc.operations.some(d => d.status != "Completed" && d.plan_job_cards);
 			if (not_completed) {
 				this.frm.add_custom_button(__("Create Job Card"), () => {
 					this.create_job_cards();
@@ -763,9 +762,8 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		dialog.fields_dict["operations"].grid.wrapper.find(".grid-add-row").hide();
 
 		let pending_qty = 0;
-		let planned_operations = this.frm.doc.__onload?.planned_operations || [];
 		this.frm.doc.operations.forEach(data => {
-			if (data.completed_qty != this.frm.doc.qty && planned_operations.includes(data.operation)) {
+			if (data.completed_qty != this.frm.doc.qty && data.plan_job_cards) {
 				pending_qty = this.frm.doc.qty - flt(data.completed_qty);
 
 				dialog.fields_dict.operations.df.data.push({
