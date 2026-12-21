@@ -50,13 +50,12 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 	}
 
 	get_row_style(fieldname, row) {
-		let theme_color = erpnext.stock.reorder.theme_color;
 		let gray_if_zero = (value) => (flt(value) ? {} : {color: "var(--gray-500)"});
 
 		switch (fieldname) {
 			case "reorder_status": {
 				let color = erpnext.stock.reorder.status_colors[row.reorder_status];
-				return color ? {color: theme_color(color)} : {};
+				return color ? {color: erpnext.stock.reorder.theme_color(color)} : {};
 			}
 			case "movement_class": {
 				let color = erpnext.stock.reorder.class_color(row.movement_class);
@@ -74,7 +73,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 					return {color: "var(--orange-600)"};
 				}
 				if (flt(row.qty) && this.is_ordering_more(row, stock_qty, suggested_qty)) {
-					return {color: theme_color("purple")};
+					return {color: erpnext.stock.reorder.theme_color("purple")};
 				}
 				return gray_if_zero(row.qty);
 			}

@@ -106,12 +106,11 @@ frappe.query_reports["Item Reorder Status"] = {
 	formatter(value, row, column, data, default_formatter) {
 		let style = {};
 		let options = {};
-		let theme_color = erpnext.stock.reorder.theme_color;
 
 		if (data && column.fieldname == "status") {
 			let color = erpnext.stock.reorder.status_colors[data.status];
 			if (color) {
-				style["color"] = theme_color(color);
+				style["color"] = erpnext.stock.reorder.theme_color(color);
 			}
 
 			value = data.status ? __(data.status) : value;
@@ -137,7 +136,7 @@ frappe.query_reports["Item Reorder Status"] = {
 		}
 
 		if (data && column.fieldname == "movement_class" && data.movement_class_color) {
-			style["color"] = theme_color(data.movement_class_color);
+			style["color"] = erpnext.stock.reorder.theme_color(data.movement_class_color);
 		}
 
 		let level_fields = ["forecast", "safety_stock", "reorder_level", "max_level"];

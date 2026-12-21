@@ -82,18 +82,17 @@ frappe.query_reports["Item Reorder Summary"] = {
 		};
 		let is_data_row = data && !data.is_total_row;
 
-		let theme_color = erpnext.stock.reorder.theme_color;
 
 		if (column.fieldname == "group_value" && is_data_row) {
 			if (data.group_field == "movement_class") {
 				if (data.indicator_color) {
-					options.css["color"] = theme_color(data.indicator_color);
+					options.css["color"] = erpnext.stock.reorder.theme_color(data.indicator_color);
 				}
 				options.link_href = `/app/item-movement-class/${encodeURIComponent(data.group_value)}`;
 			} else if (data.group_field == "status") {
 				let color = erpnext.stock.reorder.status_colors[data.group_value];
 				if (color) {
-					options.css["color"] = theme_color(color);
+					options.css["color"] = erpnext.stock.reorder.theme_color(color);
 				}
 				value = __(data.group_value);
 			}

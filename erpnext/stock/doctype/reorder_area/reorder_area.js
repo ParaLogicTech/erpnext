@@ -1,90 +1,91 @@
 // Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 // For license information, please see license.txt
 
-frappe.ui.form.on("Reorder Area", {
-	setup(frm) {
-		frm.set_query("planning_warehouse", () => {
-			let filters = {company: frm.doc.company};
-			if (frm.doc.branch) {
-				filters.branch = ["in", [frm.doc.branch, ""]];
+frappe.provide("erpnext.stock");
+
+erpnext.stock.ReorderAreaController = class ReorderAreaController extends frappe.ui.form.Controller {
+	setup() {
+		this.frm.set_query("planning_warehouse", () => {
+			let filters = {company: this.frm.doc.company};
+			if (this.frm.doc.branch) {
+				filters.branch = ["in", [this.frm.doc.branch, ""]];
 			}
 			return {filters};
 		});
-		frm.set_query("receiving_warehouse", () => {
-			return erpnext.queries.warehouse(frm.doc, (filters) => {
+		this.frm.set_query("receiving_warehouse", () => {
+			return erpnext.queries.warehouse(this.frm.doc, (filters) => {
 				filters.push(["Warehouse", "stock_type", "=", "Available"]);
 			});
 		});
-		frm.set_query("warehouse", "excluded_warehouses", () => {
-			return {filters: {company: frm.doc.company}};
+		this.frm.set_query("warehouse", "excluded_warehouses", () => {
+			return {filters: {company: this.frm.doc.company}};
 		});
 
-		frm.events.setup_progress(frm);
-	},
+		this.setup_progress();
+	}
 
-	refresh(frm) {
-		erpnext.hide_company(frm);
-		frm.events.setup_buttons(frm);
+	refresh() {
+		erpnext.hide_company(this.frm);
+		this.setup_buttons();
 
-		// The filters need Item's meta
 		frappe.model.with_doctype("Item", () => {
-			frm.events.render_item_filters(frm, "item_filters");
-			frm.events.render_item_filters(frm, "reorder_item_filters");
+			this.render_item_filters("item_filters");
+			this.render_item_filters("reorder_item_filters");
 		});
-	},
+	}
 
-	setup_buttons(frm) {
-		if (frm.is_new()) {
+	setup_buttons() {
+		if (this.frm.is_new()) {
 			return;
 		}
 
-		frm.add_custom_button(__("Item Reorder Status"), () => {
-			frappe.set_route("query-report", "Item Reorder Status", {reorder_area: frm.doc.name});
+		this.frm.add_custom_button(__("Item Reorder Status"), () => {
+			frappe.set_route("query-report", "Item Reorder Status", {reorder_area: this.frm.doc.name});
 		}, __("View"));
-		frm.add_custom_button(__("Item Reorder Summary"), () => {
-			frappe.set_route("query-report", "Item Reorder Summary", {reorder_area: frm.doc.name});
+		this.frm.add_custom_button(__("Item Reorder Summary"), () => {
+			frappe.set_route("query-report", "Item Reorder Summary", {reorder_area: this.frm.doc.name});
 		}, __("View"));
 
-		if (frm.doc.disabled || !frm.has_perm("write")) {
+		if (this.frm.doc.disabled || !this.frm.has_perm("write")) {
 			return;
 		}
 
-		frm.add_custom_button(__("Recalculate Plans"), () => {
-			let area = frappe.utils.escape_html(frm.doc.name).bold();
+		this.frm.add_custom_button(__("Recalculate Plans"), () => {
+			let area = frappe.utils.escape_html(this.frm.doc.name).bold();
 			frappe.confirm(
 				__("Recalculate the reorder plans of {0} from the last 12 closed months?", [area]),
 				() => frappe.call({
 					method: "erpnext.stock.doctype.reorder_area.reorder_area.recalculate",
-					args: {area: frm.doc.name},
+					args: {area: this.frm.doc.name},
 				}),
 			);
 		});
-	},
+	}
 
-	setup_progress(frm) {
+	setup_progress() {
 		frappe.realtime.on("reorder_plan_progress", (data) => {
-			if (data.doctype != frm.doctype || data.name != frm.doc.name) {
+			if (data.doctype != this.frm.doctype || data.name != this.frm.doc.name) {
 				return;
 			}
 
 			let title = __("Recalculating Plans");
 			if (data.error) {
-				frm.dashboard.hide_progress(title);
+				this.frm.dashboard.hide_progress(title);
 				frappe.msgprint({message: data.error, indicator: "red", title: __("Recalculate Plans")});
 			} else if (data.done) {
-				frm.dashboard.hide_progress(title);
+				this.frm.dashboard.hide_progress(title);
 				frappe.show_alert({message: __("Reorder plans recalculated"), indicator: "green"});
-				frm.reload_doc();
+				this.frm.reload_doc();
 			} else {
-				frm.dashboard.show_progress(title, data.percent, data.description);
+				this.frm.dashboard.show_progress(title, data.percent, data.description);
 			}
 		});
-	},
+	}
 
-	render_item_filters(frm, fieldname) {
-		let wrapper = frm.get_field(`${fieldname}_html`).$wrapper.empty();
-		let df = frm.fields_dict[fieldname].df;
-		let filters = JSON.parse(frm.doc[fieldname] || "[]");
+	render_item_filters(fieldname) {
+		let wrapper = this.frm.get_field(`${fieldname}_html`).$wrapper.empty();
+		let df = this.frm.fields_dict[fieldname].df;
+		let filters = JSON.parse(this.frm.doc[fieldname] || "[]");
 
 		$(`<label class="control-label">${__(df.label)}</label>`).appendTo(wrapper);
 		let table = $(`<table class="table table-bordered" style="cursor: pointer; margin: 0;">
@@ -109,34 +110,36 @@ frappe.ui.form.on("Reorder Area", {
 
 		if (!filters.length) {
 			$(`<tr><td colspan="3" class="text-muted text-center">
-				${frm.has_perm("write") ? __("All stock items. Click to set filters") : __("All stock items")}
+				${this.frm.has_perm("write") ? __("All stock items. Click to set filters") : __("All stock items")}
 			</td></tr>`).appendTo(table.find("tbody"));
 		}
 
 		table.on("click", () => {
-			if (!frm.has_perm("write")) {
+			if (!this.frm.has_perm("write")) {
 				return;
 			}
 
 			let dialog = new frappe.ui.Dialog({
-				title: __(frm.fields_dict[fieldname].df.label),
+				title: __(df.label),
 				fields: [{fieldtype: "HTML", fieldname: "filter_area"}],
 				primary_action_label: __("Set"),
-				primary_action() {
-					frm.set_value(fieldname, JSON.stringify(frm.item_filter_group.get_filters()));
-					frm.events.render_item_filters(frm, fieldname);
+				primary_action: () => {
+					this.frm.set_value(fieldname, JSON.stringify(this.item_filter_group.get_filters()));
+					this.render_item_filters(fieldname);
 					dialog.hide();
 				},
 			});
 
-			frm.item_filter_group = new frappe.ui.FilterGroup({
+			this.item_filter_group = new frappe.ui.FilterGroup({
 				parent: dialog.get_field("filter_area").$wrapper,
 				doctype: "Item",
 				on_change: () => {},
 			});
-			frm.item_filter_group.add_filters_to_filter_group(filters);
+			this.item_filter_group.add_filters_to_filter_group(filters);
 
 			dialog.show();
 		});
-	},
-});
+	}
+};
+
+cur_frm.script_manager.make(erpnext.stock.ReorderAreaController);
