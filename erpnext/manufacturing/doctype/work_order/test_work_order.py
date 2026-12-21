@@ -1061,6 +1061,7 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "not in Work Order", make_job_card, wo.name, "_Test Operation 2",
 			None, 1)
 
+		frappe.db.set_value("Work Order Operation", operation.name, "plan_job_cards", 1)
 		row = {"name": operation.name, "operation": operation.operation, "pending_qty": 2}
 		self.assertRaisesRegex(frappe.ValidationError, "can not be zero", create_job_cards, wo.name, [{**row, "qty": 0}])
 		self.assertRaisesRegex(frappe.ValidationError, "can not be greter than pending", create_job_cards, wo.name,
@@ -1419,6 +1420,9 @@ def make_job_cards(work_order):
 	for row in work_order.operations:
 		pending_qty = flt(work_order.qty) - flt(row.completed_qty)
 		if pending_qty > 0:
+			# The button only creates Job Cards ahead for planned operations
+			frappe.db.set_value("Work Order Operation", row.name, "plan_job_cards", 1)
+			row.plan_job_cards = 1
 			operations.append({
 				"name": row.name,
 				"operation": row.operation,
