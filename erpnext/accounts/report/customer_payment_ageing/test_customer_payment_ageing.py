@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
@@ -294,7 +294,7 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 		])
 
 	def test_project_without_party(self):
-		# Read by the parties of the project's documents: the invoice's customer and the advance's
+		# Another customer's payment against the project's invoice
 		si = make_invoice(1000, "2026-11-01", project="_Test Project", customer=OTHER_CUSTOMER)
 		pe = make_payment(si, 1000, "2026-11-05")
 		advance = make_advance(500, "2026-11-06", project="_Test Project")
@@ -302,6 +302,31 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 
 		data = run_report(project="_Test Project", customer=None)[1]
 		self.assertCountEqual([d.voucher_no for d in data if d.get("voucher_no")], [pe.name, advance.name])
+
+	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})
+	def test_project_rows_match_unfiltered(self):
+		# The setting keeps the journal entry's project on its receivable entry
+		si = make_invoice(1000, "2026-11-01", project="_Test Project")
+		payment = make_payment(si, 400, "2026-11-05", references=[(si, 400)])
+		order_advance = make_order_advance(300, "2026-11-06", "_Test Cost Center - _TC")
+		frappe.db.set_value("Sales Order", order_advance.references[0].reference_name, "project", "_Test Project")
+		advance = make_advance(200, "2026-11-07", project="_Test Project")
+		jv = make_journal_entry("2026-11-08", [
+			{"account": "Debtors - _TC", "party_type": "Customer", "party": CUSTOMER, "credit": 100, "project": "_Test Project"},
+			{"account": "_Test Bank - _TC", "debit": 100},
+		])
+		make_payment(make_invoice(500, "2026-11-02"), 500, "2026-11-09")
+
+		rows = [d for d in run_report(project="_Test Project")[1] if d.get("voucher_no")]
+		self.assertCountEqual([d.voucher_no for d in rows], [payment.name, order_advance.name, advance.name, jv.name])
+
+		unfiltered = [d for d in run_report()[1] if d.get("voucher_no") and d.project == "_Test Project"]
+		# Each run has its own deduction columns
+		rows, unfiltered = [
+			[{k: v for k, v in d.items() if not k.startswith("adj_") or v} for d in data]
+			for data in (rows, unfiltered)
+		]
+		self.assertEqual(rows, unfiltered)
 
 	def test_partial_and_unallocated_payments(self):
 		si = make_invoice(1000, "2026-11-01")
@@ -578,6 +603,7 @@ def make_journal_entry(posting_date, rows):
 			"credit_in_account_currency": row.get("credit", 0),
 			"cost_center": "_Test Cost Center - _TC",
 			"branch": row.get("branch"),
+			"project": row.get("project"),
 		})
 	jv.insert()
 	jv.submit()

@@ -16,7 +16,7 @@ from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary imp
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
 from erpnext.accounts.report.utils import validate_date_range
-from erpnext.accounts.utils import get_currency_precision
+from erpnext.accounts.utils import get_advance_against_voucher_types, get_currency_precision
 from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
@@ -74,8 +74,7 @@ class PaymentAgeingReport:
 		if self.filters.get("project"):
 			if isinstance(self.filters.get("project"), str):
 				self.filters.project = [self.filters.project]
-			if not self.filters.party:
-				self.filters.project_parties = self.get_project_parties() or [""]
+			self.filters.project_vouchers = self.get_project_vouchers() or [""]
 
 		if self.filters.get("sales_person"):
 			sales_person = self.filters.sales_person
@@ -219,9 +218,11 @@ class PaymentAgeingReport:
 
 		if self.filters.party:
 			conditions.append("gle.party = %(party)s")
-		elif self.filters.project_parties:
-			# A project's rows are its parties' rows, picked by project in prepare_rows: much fewer to read
-			conditions.append("gle.party in %(project_parties)s")
+
+		if self.filters.project:
+			# Rows that can have the project, picked in prepare_rows
+			conditions.append("""(gle.project in %(project)s or gle.voucher_no in %(project_vouchers)s
+				or gle.against_voucher in %(project_vouchers)s)""")
 
 		if self.filters.sales_person:
 			conditions.append("""exists(select sp.name from `tabSales Team` sp
@@ -327,33 +328,17 @@ class PaymentAgeingReport:
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
 
-	def get_project_parties(self):
-		"""The parties of the project's documents: those its payments can be against, its own Payment Entries and
-		Journal Entry rows, and the project's customer"""
-		project_filter = {"project": ["in", self.filters.project], "docstatus": 1}
-		party_field = scrub(self.filters.party_type)
-		documents = {
-			"Customer": ["Sales Order", "Proforma Invoice", "Sales Invoice"],
-			"Supplier": ["Purchase Order", "Purchase Invoice"],
-		}.get(self.filters.party_type, [])
+	def get_project_vouchers(self):
+		"""Documents a row can take its project from"""
+		invoice_doctype = {"Customer": "Sales Invoice", "Supplier": "Purchase Invoice"}.get(self.filters.party_type)
+		doctypes = [invoice_doctype, "Journal Entry", "Payment Entry", *get_advance_against_voucher_types()]
 
-		parties = set()
-		for doctype in documents:
-			meta = frappe.get_meta(doctype)
-			for fieldname in (party_field, "bill_to"):
-				if meta.has_field(fieldname):
-					parties.update(frappe.get_all(doctype, filters=project_filter, pluck=fieldname, distinct=True))
+		vouchers = []
+		for doctype in doctypes:
+			if doctype and frappe.get_meta(doctype).has_field("project"):
+				vouchers += frappe.get_all(doctype, filters={"project": ["in", self.filters.project]}, pluck="name")
 
-		for doctype in ("Payment Entry", "Journal Entry Account"):
-			parties.update(frappe.get_all(doctype, filters={**project_filter, "party_type": self.filters.party_type},
-				pluck="party", distinct=True))
-
-		if self.filters.party_type == "Customer":
-			for fieldname in ("customer", "bill_to"):
-				if frappe.get_meta("Project").has_field(fieldname):
-					parties.update(frappe.get_all("Project", filters={"name": ["in", self.filters.project]}, pluck=fieldname))
-
-		return [party for party in parties if party]
+		return vouchers
 
 	def get_payment_projects(self):
 		# A Payment Entry's receivable or payable entry has no project of its own
