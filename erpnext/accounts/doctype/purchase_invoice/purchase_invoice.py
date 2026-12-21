@@ -806,7 +806,6 @@ class PurchaseInvoice(BuyingController):
 					if value:
 						advance.set(fieldname, value)
 
-			advance.flags.ignore_permissions = True
 			advance.insert()
 			advance.submit()
 
@@ -852,7 +851,6 @@ class PurchaseInvoice(BuyingController):
 			"credit_in_account_currency": advance.advance_amount,
 		}))
 
-		je.flags.ignore_permissions = True
 		je.insert()
 		je.submit()
 
@@ -865,7 +863,6 @@ class PurchaseInvoice(BuyingController):
 		# Reimbursement Journal Entries first, so the advances no longer show them as paid
 		for je_name in get_employee_reimburse_journal_entries(advance_names):
 			je = frappe.get_doc("Journal Entry", je_name)
-			je.flags.ignore_permissions = True
 			je.cancel()
 
 		advances = frappe.get_list("Employee Advance",
@@ -879,7 +876,6 @@ class PurchaseInvoice(BuyingController):
 
 		for d in advances:
 			advance = frappe.get_doc("Employee Advance", d.name)
-			advance.flags.ignore_permissions = True
 			if advance.docstatus == 1:
 				advance.cancel()
 
