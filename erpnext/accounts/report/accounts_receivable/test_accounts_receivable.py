@@ -163,13 +163,7 @@ class TestAccountsReceivableReport(FrappeTestCase):
 
 	def test_project_of_payment_entry(self):
 		# Its receivable entry has none
-		advance = frappe.get_doc({
-			"doctype": "Payment Entry", "payment_type": "Receive", "company": "_Test Company", "posting_date": "2025-02-01",
-			"party_type": "Customer", "party": CUSTOMER, "paid_from": "Debtors - _TC", "paid_to": "_Test Bank - _TC",
-			"paid_amount": 50, "received_amount": 50, "reference_no": "_TEST-AR-ADVANCE", "reference_date": "2025-02-01",
-			"project": "_Test Project",
-		}).insert()
-		advance.submit()
+		advance = make_advance(50, "2025-02-01", project="_Test Project")
 		pay(None, 30, "2025-02-02")
 
 		rows = get_rows(project="_Test Project")
@@ -181,28 +175,40 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		# The setting keeps the journal entry's project on its receivable entry
 		si = make_invoice(1000, "2025-01-10", project="_Test Project")
 		pay(si, 300, "2025-02-01")
-		other_si = make_invoice(500, "2025-01-11", sales_person="_Test Sales Person 1")
 		make_invoice(200, "2025-01-12")
+		advance = make_advance(200, "2025-02-02", project="_Test Project")
+		# Later reconciled with an invoice outside the project
+		reconcile(advance, make_invoice(500, "2025-03-01"))
+		jv = make_journal_entry("2025-03-05", [{"credit_in_account_currency": 100, "project": "_Test Project"}])
 
-		pe = get_payment_entry("Sales Invoice", other_si.name, bank_account="_Test Bank - _TC")
+		for report_date, expected in [
+			("2025-02-15", {si.name: 700, advance.name: -200}),
+			(REPORT_DATE, {si.name: 700, jv.name: -100}),
+		]:
+			rows = get_rows(project="_Test Project", report_date=report_date)
+			self.assertEqual({name: row.outstanding_amount for name, row in rows.items()}, expected)
+
+			unfiltered = {
+				name: row for name, row in get_rows(report_date=report_date).items() if row.project == "_Test Project"
+			}
+			for row in [*rows.values(), *unfiltered.values()]:
+				del row["cumulative_outstanding"]
+			self.assertEqual(rows, unfiltered)
+
+	def test_sales_person_of_unallocated_amount(self):
+		# Not the sales person of the invoice the payment partly pays
+		si = make_invoice(500, "2025-01-11", sales_person="_Test Sales Person 1")
+		pe = get_payment_entry("Sales Invoice", si.name, bank_account="_Test Bank - _TC")
 		pe.update({
-			"posting_date": "2025-02-02", "reference_no": "_TEST-AR-PROJECT", "reference_date": "2025-02-02",
-			"paid_amount": 700, "received_amount": 700, "project": "_Test Project",
+			"posting_date": "2025-02-02", "reference_no": "_TEST-AR-UNALLOCATED", "reference_date": "2025-02-02",
+			"paid_amount": 700, "received_amount": 700,
 		})
 		pe.references[0].allocated_amount = 500
 		pe.insert()
 		pe.submit()
-		jv = make_journal_entry("2025-03-01", [{"credit_in_account_currency": 100, "project": "_Test Project"}])
 
-		rows = get_rows(project="_Test Project")
-		self.assertCountEqual(list(rows), [si.name, pe.name, jv.name])
-		self.assertEqual([rows[name].outstanding_amount for name in (si.name, pe.name, jv.name)], [700, -200, -100])
-		self.assertEqual(list(get_rows(project="_Test Project", sales_person="_Test Sales Person 1")), [pe.name])
-
-		unfiltered = {name: row for name, row in get_rows().items() if row.project == "_Test Project"}
-		for row in [*rows.values(), *unfiltered.values()]:
-			del row["cumulative_outstanding"]
-		self.assertEqual(rows, unfiltered)
+		self.assertEqual(get_rows()[pe.name].sales_person, "")
+		self.assertEqual(list(get_rows(sales_person="_Test Sales Person 1")), [])
 
 	def test_user_permissions(self):
 		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
@@ -428,6 +434,29 @@ def pay(invoice, amount, posting_date):
 		jv.accounts[0].update({"reference_type": "Sales Invoice", "reference_name": invoice.name})
 	jv.submit()
 	return jv
+
+
+def make_advance(amount, posting_date, project=None):
+	pe = frappe.get_doc({
+		"doctype": "Payment Entry", "payment_type": "Receive", "company": "_Test Company", "posting_date": posting_date,
+		"party_type": "Customer", "party": CUSTOMER, "paid_from": "Debtors - _TC", "paid_to": "_Test Bank - _TC",
+		"paid_amount": amount, "received_amount": amount, "reference_no": "_TEST-AR-ADVANCE", "reference_date": posting_date,
+		"project": project,
+	}).insert()
+	pe.submit()
+	return pe
+
+
+def reconcile(payment, invoice):
+	from erpnext.accounts.doctype.payment_reconciliation.test_payment_reconciliation import make_reconciliation_tool
+
+	tool = make_reconciliation_tool(CUSTOMER)
+	tool.get_unreconciled_entries()
+	tool.allocate_entries({
+		"payments": [d.as_dict() for d in tool.payments if d.reference_name == payment.name],
+		"invoices": [d.as_dict() for d in tool.invoices if d.invoice_number == invoice.name],
+	})
+	tool.reconcile()
 
 
 def make_journal_entry(posting_date, party_rows, branch=None):

@@ -621,10 +621,7 @@ class ReceivablePayableReport:
 
 	def is_in_sales_person(self, gle):
 		if self.filters.get("sales_person"):
-			sales_persons = (
-				self.get_sales_persons(gle.voucher_type, gle.voucher_no)
-				or self.get_sales_persons(gle.against_voucher_type, gle.against_voucher)
-			)
+			sales_persons = self.get_row_sales_persons(gle)
 			return bool([sp for sp in sales_persons if sp in self.filters.sales_person])
 		else:
 			return True
@@ -789,10 +786,7 @@ class ReceivablePayableReport:
 			row["territory"] = self.get_territory(gle.party, gle.voucher_type, gle.voucher_no)
 			row["contact"] = self.get_contact_person(gle.party, gle.voucher_type, gle.voucher_no)
 
-			row["sales_person"] = ", ".join(
-				self.get_sales_persons(gle.voucher_type, gle.voucher_no)
-				or self.get_sales_persons(gle.against_voucher_type, gle.against_voucher),
-			)
+			row["sales_person"] = ", ".join(self.get_row_sales_persons(gle))
 
 		if self.filters.get("party_type") == "Supplier":
 			row["supplier_group"] = self.get_supplier_group(gle.party)
@@ -1060,6 +1054,14 @@ class ReceivablePayableReport:
 
 	def get_supplier_group(self, party):
 		return self.party_map.get(party, {}).get("supplier_group")
+
+	def get_row_sales_persons(self, gle):
+		sales_persons = self.get_sales_persons(gle.voucher_type, gle.voucher_no)
+		# Not a payment's line against an invoice: the row is its unallocated amount
+		if not sales_persons and self.is_receivable_or_payable(gle):
+			sales_persons = self.get_sales_persons(gle.against_voucher_type, gle.against_voucher)
+
+		return sales_persons
 
 	def get_sales_persons(self, voucher_type, voucher_no):
 		if not voucher_type or not voucher_no:
