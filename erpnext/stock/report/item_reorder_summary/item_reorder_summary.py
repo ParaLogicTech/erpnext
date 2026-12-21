@@ -12,7 +12,6 @@ from erpnext.stock.report.utils import get_group_by, remove_value_columns
 
 GROUP_FIELDS = {"Group by Class": "movement_class", "Group by Status": "status"}
 
-# Columns that only read well with a class level
 CLASS_ONLY_COLUMNS = ("stocked_items", "out_of_stock", "backorders", "stock_cover_months")
 
 
@@ -23,7 +22,7 @@ def execute(filters=None):
 class ItemReorderSummary:
 	def __init__(self, filters=None):
 		self.filters = frappe._dict(filters or {})
-		# Every class and status is summarised, so these filters don't apply
+		# Every class and status is summarised
 		self.filters.pop("status", None)
 		self.filters.pop("movement_class", None)
 		self.group_by = get_group_by(self.filters, GROUP_FIELDS, "movement_class")
@@ -43,7 +42,6 @@ class ItemReorderSummary:
 		for d in rows:
 			d.movement_class = d.movement_class or _("Not Set")
 
-		# Groups keep the order rows are first seen in
 		def sort_key(d):
 			return [
 				cint(class_details.get(d.movement_class, {}).get("sort_order", 999)) if f == "movement_class"
@@ -61,7 +59,6 @@ class ItemReorderSummary:
 		for d in flatten_grouped_report_data(grouped):
 			d.picks_percent = flt(d.picks / total_picks * 100, 2) if total_picks else 0
 			d.stock_value_percent = flt(d.stock_value / total_value * 100, 2) if total_value else 0
-			# How long the stock lasts at the forecast usage: blank when there is no usage
 			d.stock_cover_months = flt(d.stock_value / d.usage_value, 1) if d.usage_value else None
 			if d.group_field == "movement_class":
 				d.indicator_color = class_details.get(d.group_value, {}).get("indicator_color")

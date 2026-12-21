@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from erpnext.stock.doctype.item_reorder_plan.reorder_planning import BIN_FIELDS
 from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, get_class_colors, set_status
 
-# Virtual fields: filled in when the form opens only, so loading plans elsewhere doesn't read stock
+# Filled only when the form opens
 STOCK_FIELDS = (
 	"actual_qty", "total_ordered_qty", "indented_qty", "in_transit_qty", "total_reserved_qty", "projected_qty",
 	"available_qty", "stock_value", "suggested_qty", "excess_qty", "excess_value", "stock_cover_months", "status",
@@ -26,7 +26,6 @@ def on_doctype_update():
 
 
 def has_permission(doc, ptype=None, user=None, debug=False):
-	"""A plan is visible to users who can read its area"""
 	return frappe.has_permission("Reorder Area", "read", doc.reorder_area, user=user)
 
 
@@ -41,7 +40,7 @@ def get_permission_query_conditions(user=None):
 
 
 def get_permitted_areas(user=None):
-	"""Areas the user can read, or None when that's all of them"""
+	# None: every area
 	user = user or frappe.session.user
 
 	def generator():

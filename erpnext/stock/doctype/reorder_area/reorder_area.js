@@ -24,7 +24,7 @@ frappe.ui.form.on("Reorder Area", {
 		erpnext.hide_company(frm);
 		frm.events.setup_buttons(frm);
 
-		// Filters are on Item fields, so Item's meta must be loaded to show and edit them
+		// The filters need Item's meta
 		frappe.model.with_doctype("Item", () => {
 			frm.events.render_item_filters(frm, "item_filters");
 			frm.events.render_item_filters(frm, "reorder_item_filters");
@@ -60,7 +60,6 @@ frappe.ui.form.on("Reorder Area", {
 	},
 
 	setup_progress(frm) {
-		// Background recalculation progress
 		frappe.realtime.on("reorder_plan_progress", (data) => {
 			if (data.doctype != frm.doctype || data.name != frm.doc.name) {
 				return;

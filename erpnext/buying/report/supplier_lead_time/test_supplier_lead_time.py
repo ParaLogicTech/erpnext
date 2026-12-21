@@ -77,13 +77,12 @@ class TestSupplierLeadTime(FrappeTestCase):
 		self.assertEqual(frappe.db.count("Version", {"ref_doctype": "Supplier", "docname": SUPPLIER}), versions + 1)
 		self.assertEqual(frappe.parse_json(version.data).changed, [["lead_time_days", "0", "14"]])
 
-		# Unchanged: nothing to do
 		self.assertEqual(set_lead_times("Supplier", frappe.as_json([{"name": SUPPLIER, "lead_time_days": 14}])), 0)
 
 		self.assertRaises(frappe.ValidationError, set_lead_times, "Supplier", [{"name": SUPPLIER, "lead_time_days": -1}])
 		self.assertRaises(frappe.ValidationError, set_lead_times, "Customer", [{"name": "_Test Customer", "lead_time_days": 1}])
 
-		# Not allowed to run the report
+		# No report permission
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, set_lead_times, "Item", [{"name": ITEM, "lead_time_days": 3}])

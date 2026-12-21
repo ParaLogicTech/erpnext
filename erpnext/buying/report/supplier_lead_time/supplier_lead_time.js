@@ -110,7 +110,6 @@ frappe.query_reports["Supplier Lead Time"] = {
 		let filters = report.get_filter_values();
 		let group_by = filters.group_by_1 == "Group by Item" ? "Item" : "Supplier";
 
-		// Only the first level: suppliers, or items when grouped by item first
 		let rows = (report.data || [])
 			.map((d) => (d._isGroup ? d.totals : d))
 			.filter((d) => d && d.reference && cint(d.suggested_days) != cint(d.current_days));
@@ -187,7 +186,6 @@ frappe.query_reports["Supplier Lead Time"] = {
 	formatter(value, row, column, data, default_formatter) {
 		let options = {css: {}};
 
-		// Set lead time far from what the receipts show
 		if (data && column.fieldname == "current_days" && cint(data.suggested_days)) {
 			if (!cint(value)) {
 				options.css["color"] = "var(--gray-500)";

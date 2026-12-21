@@ -60,7 +60,7 @@ class TestReorderPlanning(FrappeTestCase):
 		weights = [0.3, 0.2, 0.2, 0.2, 0.1]
 		# The highest (20) and lowest (0) months are dropped, then the most recent five are weighted
 		self.assertAlmostEqual(get_forecast([20, 2, 4, 6, 8, 10, 0, 1], weights), 0.3 * 2 + 0.2 * 4 + 0.2 * 6 + 0.2 * 8 + 0.1 * 10)
-		# Fewer than 5 months: nothing dropped, weights normalised over the months used
+		# Fewer than 5 months: nothing dropped
 		self.assertAlmostEqual(get_forecast([4, 2], weights), (0.3 * 4 + 0.2 * 2) / 0.5)
 		# Returns can't make a negative forecast
 		self.assertEqual(get_forecast([-5, -1], weights), 0)
@@ -91,7 +91,7 @@ class TestReorderPlanning(FrappeTestCase):
 		plan = set_levels(frappe._dict(forecast=0.3, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
 		self.assertEqual((plan.reorder_level, plan.max_level, plan.target_cover_months), (1, 1, 3.3))
 
-		# A forecast that shows as 0 gives no cover, not thousands of months
+		# A forecast shown as 0: no cover
 		plan = set_levels(frappe._dict(forecast=0.00003, lead_time_days=30, extra_cover_months=1), self.policy, slow, area)
 		self.assertEqual((plan.max_level, plan.target_cover_months), (1, 0))
 
@@ -128,7 +128,7 @@ class TestReorderPlanning(FrappeTestCase):
 			item.save()
 			return get_purchase_pack(frappe._dict(name=item.name, stock_uom=item.stock_uom, purchase_uom="Box"))
 
-		# A box of half a unit is a pack, even if its UOM allows fractions: levels in half units
+		# A half-unit box is a pack: levels in half units
 		self.assertEqual(get_pack(2, 1), 0.5)
 		# A box of 4 units: levels stay in units, orders are rounded to boxes
 		self.assertEqual(get_pack(1, 4), 1)
@@ -234,13 +234,11 @@ class TestReorderPlanning(FrappeTestCase):
 		self.assertEqual((fast.picks_12m, fast.qty_12m, fast.m05, fast.m06), (6, 12, 2, 0))
 		self.assertEqual((fast.movement_class, fast.forecast), ("Fast", 2))
 
-		# Nothing counted yet: no forecast, no levels
 		self.area.db_set("demand_from", "2026-07-01")
 		fast = next(d for d in calculate_area(AREA, as_of_date=AS_OF_DATE) if d.item_code == FAST_ITEM)
 		self.assertEqual((fast.picks_12m, fast.forecast, fast.max_level), (0, 0, 0))
 
 	def test_item_filter_with_percent(self):
-		# Not a query parameter
 		make_demand()
 		filters = [*self.area.get_item_filters(), ["Item", "item_name", "!=", "50% Off"]]
 		frappe.db.set_value("Reorder Area", AREA, "item_filters", frappe.as_json(filters))
@@ -301,7 +299,7 @@ class TestReorderPlanning(FrappeTestCase):
 		for item_code in (reserved, on_order, returned):
 			make_item(item_code, {"is_stock_item": 1})
 
-		# Delivered and returned, then moved out of the area: demand that nets to 0 still shows the year's activity
+		# Demand netting to 0 still counts as activity
 		make_stock_entry(item_code=returned, target=WAREHOUSE, qty=1, rate=10, posting_date="2026-03-01")
 		delivery = create_delivery_note(item_code=returned, warehouse=WAREHOUSE, qty=1, posting_date="2026-03-05")
 		sales_return = make_sales_return(delivery.name)
@@ -480,7 +478,6 @@ def make_reorder_setup():
 
 
 def make_demand():
-	"""Backdated stock for the area: see the expected plans in test_calculate_area"""
 	make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=100, rate=10, posting_date="2025-06-10")
 	make_stock_entry(item_code=FAST_ITEM, target=EXCLUDED_WAREHOUSE, qty=60, rate=10, posting_date="2025-06-10")
 	for month in range(12):

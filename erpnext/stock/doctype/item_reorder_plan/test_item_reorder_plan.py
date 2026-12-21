@@ -32,10 +32,9 @@ class TestItemReorderPlan(FrappeTestCase):
 		make_report_data()
 		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
 
-		# Loading the plan computes nothing for its virtual fields (their options would be run as code)
+		# Virtual fields stay empty on load
 		frappe.get_doc("Item Reorder Plan", name).as_dict()
 
-		# Opening the form fills them in, and sends the class colours
 		plan = frappe.get_doc("Item Reorder Plan", name)
 		plan.run_method("onload")
 		self.assertEqual(plan.status, "Low Stock")
@@ -56,7 +55,7 @@ class TestItemReorderPlan(FrappeTestCase):
 			self.assertEqual(in_report, in_list)
 			return in_list
 
-		# Allowed only another warehouse: the area isn't readable, nor are its plans
+		# Area not readable
 		make_restricted_user(self, ["Stock User"], "Warehouse", OUTSIDE_WAREHOUSE)
 		self.assertFalse(can_see_plan())
 

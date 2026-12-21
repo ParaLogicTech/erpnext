@@ -121,7 +121,7 @@ frappe.query_reports["Item Default Supplier"] = {
 	show_set_default_suppliers_dialog(report) {
 		let filters = report.get_filter_values();
 
-		// With two levels the inner rows act; the outer ones only summarise
+		// Outer rows only summarise
 		let rows = [];
 		for (let d of report.data || []) {
 			if (d._isGroup) {

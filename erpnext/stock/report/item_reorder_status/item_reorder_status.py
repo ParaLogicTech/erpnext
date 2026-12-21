@@ -26,7 +26,6 @@ GROUP_FIELDS = {
 	"Group by Default Supplier": "default_supplier",
 }
 
-# The DocType a group row's Reference links to: none for statuses
 GROUP_DOCTYPES = {
 	"reorder_area": "Reorder Area",
 	"movement_class": "Item Movement Class",
@@ -36,7 +35,6 @@ GROUP_DOCTYPES = {
 	"default_supplier": "Supplier",
 }
 
-# Copied onto an item's group row, so it reads like the item's own rows
 ITEM_FIELDS = (
 	"item_name", "stock_uom", "item_group", "brand", "default_supplier", "default_supplier_name",
 	"disable_item_formatter",
@@ -93,7 +91,7 @@ class ItemReorderStatus:
 		return self.data
 
 	def get_plans(self):
-		"""Item group, brand and supplier name as stored on the plans: Item keeps them current"""
+		# Item keeps these current on the plans
 		plan_filters = {}
 		for f in ("company", "branch", "reorder_area", "item_code", "movement_class", "default_supplier", "brand"):
 			if self.filters.get(f):
@@ -126,12 +124,11 @@ class ItemReorderStatus:
 		return True
 
 	def get_chart(self):
-		"""Monthly demand of the items shown, only when they share a unit: different units don't add up"""
+		# Different units don't add up
 		data = self.data
 		if not data or len({d.stock_uom for d in data}) != 1:
 			return None
 
-		# Month names when every plan was calculated in the same month, so their months line up
 		calculation_months = {getdate(d.calculated_on).replace(day=1) for d in data if d.calculated_on}
 		if len(calculation_months) == 1:
 			calculation_month = calculation_months.pop()
@@ -144,7 +141,7 @@ class ItemReorderStatus:
 
 		return {
 			"title": _("Monthly Demand ({0})").format(_(data[0].stock_uom)),
-			# A bar chart, with the forecast drawn as a line: "axis-mixed" is a line chart, whose axis doesn't start at 0
+			# axis-mixed's axis doesn't start at 0
 			"type": "bar",
 			"fieldtype": "Float",
 			"colors": ["blue", "orange"],
@@ -169,7 +166,7 @@ class ItemReorderStatus:
 			for f in total_fields:
 				totals[f] = sum(flt(d.get(f)) for d in rows)
 
-			# Cover from values, so it reads across items with different units
+			# From values: units differ
 			usage_value = sum(flt(d.forecast) * flt(d.valuation_rate) for d in rows)
 			totals.stock_cover_months = flt(totals.get("stock_value") / usage_value, 1) if usage_value else None
 
@@ -177,7 +174,6 @@ class ItemReorderStatus:
 			if group_value and totals.reference_type:
 				totals.reference = group_value
 			else:
-				# Plain text: statuses and empty groups. Statuses are fixed keys, shown translated
 				totals.reference = "'{0}'".format(_(group_value) if group_value else _("Not Set"))
 
 			if group_field == "item_code":
@@ -187,7 +183,6 @@ class ItemReorderStatus:
 				totals.movement_class_color = rows[0].get("movement_class_color")
 			return totals
 
-		# Groups keep the order their rows are first seen in
 		class_order = dict(frappe.get_all("Item Movement Class", fields=["name", "sort_order"], as_list=1))
 
 		def sort_key(d):
@@ -210,7 +205,6 @@ class ItemReorderStatus:
 		return group_report_data(data, self.group_by, calculate_totals=calculate_group_totals)
 
 	def get_columns(self):
-		# Supplier codes need a short column and a name column beside them, as in other reports
 		supplier_by_code = frappe.defaults.get_global_default("supp_master_name") == "Naming Series"
 
 		columns = [

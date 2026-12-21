@@ -9,7 +9,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 
 	refresh(frm) {
 		erpnext.hide_company(frm);
-		// Only the calculation writes plans: no role can, but Administrator has every permission
+		// Only the calculation writes plans, but Administrator has every permission
 		frm.disable_save();
 		frm.events.setup_buttons(frm);
 		frm.events.setup_dashboard(frm);
@@ -18,7 +18,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 	},
 
 	setup_currency_fields(frm) {
-		// Virtual fields can't have it on the server, where options compute their value: set it for display only
+		// Display only: on the server, options compute virtual fields
 		for (let fieldname of ["stock_value", "excess_value"]) {
 			frappe.meta.get_docfield(frm.doctype, fieldname).options = "Company:company:default_currency";
 		}
@@ -42,7 +42,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 		}
 	},
 
-	// Field colours as in Item Reorder Status, without greys for zeros
 	get_field_style(frm, fieldname, doc) {
 		let theme_color = erpnext.stock.reorder.theme_color;
 		let red_if_not_positive = (value) => (flt(value) <= 0 ? {color: "var(--red-600)"} : {});
@@ -57,17 +56,14 @@ frappe.ui.form.on("Item Reorder Plan", {
 				return color ? {color: theme_color(color)} : {};
 			}
 			case "lead_time_source":
-				// A fallback: neither the item nor its supplier has a lead time
 				return doc.lead_time_source == "Policy" ? {color: "var(--yellow-700)"} : {};
 			case "returned_picks_12m":
-				// Customer returns, already taken off the picks
 				return flt(doc.returned_picks_12m) > 0 ? {color: "var(--red-600)"} : {};
 			case "picks_12m":
 			case "qty_12m":
 			case "valuation_rate":
 				return red_if_not_positive(doc[fieldname]);
 			case "actual_qty": {
-				// An empty shelf matters only for items that should be stocked
 				let is_shortage = flt(doc.actual_qty) < 0 || (flt(doc.actual_qty) == 0 && flt(doc.reorder_level) > 0);
 				return is_shortage ? {color: "var(--red-600)"} : {};
 			}
@@ -79,7 +75,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 			case "excess_value":
 				return flt(doc[fieldname]) > 0 ? {color: "var(--orange-600)"} : {};
 			case "stock_value":
-				// Stock without value means a missing rate
 				return flt(doc.stock_value) < 0 || (flt(doc.stock_value) == 0 && flt(doc.actual_qty) > 0)
 					? {color: "var(--red-600)"} : {};
 		}
@@ -106,7 +101,7 @@ frappe.ui.form.on("Item Reorder Plan", {
 		let section = frm.dashboard.add_section("", __("Monthly Demand"));
 		let chart_wrapper = $("<div>").appendTo(section);
 		new frappe.Chart(chart_wrapper[0], {
-			// A bar chart, with the forecast drawn as a line: "axis-mixed" is a line chart, whose axis doesn't start at 0
+			// axis-mixed's axis doesn't start at 0
 			type: "bar",
 			height: 220,
 			colors: ["blue", "orange"],
@@ -140,7 +135,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 		}
 
 		let headers = months.map((d) => `<th class="text-right">${frappe.utils.escape_html(d.label)}</th>`).join("");
-		// No demand fades out, net returns stand out
 		let get_cells = (fieldname, decimals) => months.map((d) => {
 			let color = d[fieldname] < 0 ? "var(--red-600)" : (d[fieldname] ? "" : "var(--gray-500)");
 			return `<td class="text-right" style="color: ${color}">${format_number(d[fieldname], null, decimals)}</td>`;
@@ -158,7 +152,6 @@ frappe.ui.form.on("Item Reorder Plan", {
 	},
 
 	get_months(frm) {
-		// M-1 is the last closed month before the calculation: oldest month first
 		if (!frm.doc.calculated_on) {
 			return [];
 		}

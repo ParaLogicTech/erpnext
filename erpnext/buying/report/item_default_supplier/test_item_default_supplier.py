@@ -41,7 +41,7 @@ class TestItemDefaultSupplier(FrappeTestCase):
 		old = [receipt(SUPPLIER, 10, f"2025-{month:02}-10") for month in range(6, 12)]
 		recent = [receipt(OTHER_SUPPLIER, 1, date) for date in ("2026-05-10", "2026-06-10", "2026-06-20")]
 
-		# Three recent receipts decide, so a change of supplier shows even against more qty bought before
+		# Recent receipts decide
 		row = get_totals(old + recent)
 		self.assertEqual((row.main_supplier, row.main_share, row.recent_supplier, row.recent_share), (SUPPLIER, 95.2, OTHER_SUPPLIER, 100))
 		self.assertEqual((row.based_on_recent, row.suggested_supplier), (True, OTHER_SUPPLIER))
@@ -49,7 +49,7 @@ class TestItemDefaultSupplier(FrappeTestCase):
 		set_status([row])
 		self.assertEqual(row.status, "Changed")
 
-		# Two aren't enough: the whole period decides
+		# Too few recent ones: the whole period decides
 		row = get_totals(old + recent[:2])
 		self.assertEqual((row.based_on_recent, row.suggested_supplier), (False, SUPPLIER))
 		set_status([row])
@@ -83,7 +83,7 @@ class TestItemDefaultSupplier(FrappeTestCase):
 			("Update Rule", None), ("Create Rule", None), (None, "Too few items (4)"),
 		])
 
-		# The parent item group's rule already gives the supplier
+		# The parent group's rule already sets it
 		row = suggest(item_group=ITEM_GROUP, items=10)
 		set_actions([row], ["item_group"])
 		self.assertEqual((row.action, row.status, row.current_supplier), (None, "Matches", SUPPLIER))
@@ -114,7 +114,7 @@ class TestItemDefaultSupplier(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, set_default_suppliers, COMPANY, [{"supplier": SUPPLIER}])
 		self.assertRaises(frappe.ValidationError, set_default_suppliers, COMPANY, [{"item_code": ITEM, "supplier": "_No Such Supplier"}])
 
-		# Not allowed to run the report: nothing is set, even on documents the user could edit
+		# No report permission
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, set_default_suppliers, COMPANY, [{"item_code": ITEM, "supplier": OTHER_SUPPLIER}])

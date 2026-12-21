@@ -72,7 +72,6 @@ frappe.query_reports["Item Reorder Status"] = {
 			fieldname: "status",
 			label: __("Status"),
 			fieldtype: "Select",
-			// Values stay fixed keys for the server; only the labels are translated
 			options: ["", "Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Excess", "No Levels"]
 				.map((status) => (status ? {value: status, label: __(status)} : "")),
 		},
@@ -118,7 +117,6 @@ frappe.query_reports["Item Reorder Status"] = {
 			value = data.status ? __(data.status) : value;
 		}
 
-		// Group rows have no single plan
 		if (data && data.name && data.status && ["movement_class", "picks_12m", "qty_12m", "status", "suggested_qty"].includes(column.fieldname)) {
 			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
 			options.link_target = "_blank";
@@ -131,7 +129,6 @@ frappe.query_reports["Item Reorder Status"] = {
 		}
 
 		if (data && column.fieldname == "lead_time_source" && data.lead_time_source) {
-			// A fallback: neither the item nor its supplier has a lead time
 			if (data.lead_time_source == "Policy") {
 				style["color"] = "var(--yellow-700)";
 			}
@@ -146,7 +143,6 @@ frappe.query_reports["Item Reorder Status"] = {
 			style["color"] = "var(--gray-500)";
 		}
 
-		// An empty shelf matters only for items that should be stocked
 		if (data && column.fieldname == "actual_qty" && flt(value) <= 0) {
 			let is_shortage = flt(value) < 0 || flt(data.reorder_level) > 0;
 			style["color"] = is_shortage ? "var(--red-600)" : "var(--gray-500)";
@@ -167,12 +163,10 @@ frappe.query_reports["Item Reorder Status"] = {
 			}
 		}
 
-		// Without a rate the item gets the cheapest cost band and its stock and orders have no value
 		if (data && column.fieldname == "valuation_rate" && flt(value) <= 0) {
 			style["color"] = "var(--red-600)";
 		}
 
-		// Stock without value means a missing rate; no stock means no value
 		if (data && column.fieldname == "stock_value" && flt(value) <= 0) {
 			let is_missing = flt(value) < 0 || flt(data.actual_qty) > 0;
 			style["color"] = is_missing ? "var(--red-600)" : "var(--gray-500)";
@@ -182,7 +176,6 @@ frappe.query_reports["Item Reorder Status"] = {
 			style["color"] = flt(value) > 0 ? "var(--orange-600)" : "var(--gray-500)";
 		}
 
-		// Monthly demand: no demand fades out, net returns stand out
 		if (data && /^m\d{2}$/.test(column.fieldname) && flt(value) <= 0) {
 			style["color"] = flt(value) < 0 ? "var(--red-600)" : "var(--gray-500)";
 		}
@@ -217,7 +210,7 @@ frappe.query_reports["Item Reorder Status"] = {
 			}],
 		};
 
-		// A total opens the report of its only part, else Stock Projected Qty, which shows each part
+		// A total opens its only part's report
 		let parts = {
 			total_ordered_qty: ["ordered_qty", "planned_qty"],
 			total_reserved_qty: ["reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production",

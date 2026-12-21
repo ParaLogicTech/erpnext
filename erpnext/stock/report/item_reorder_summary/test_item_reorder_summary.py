@@ -30,7 +30,6 @@ class TestItemReorderSummary(FrappeTestCase):
 		columns, data = execute({"company": COMPANY, "reorder_area": AREA})
 
 		# In the classes' sort order
-		# One level: the totals rows themselves
 		rows = data
 		self.assertEqual([d.group_value for d in rows], ["New", "Fast", "Slow"])
 		new, fast, slow = rows

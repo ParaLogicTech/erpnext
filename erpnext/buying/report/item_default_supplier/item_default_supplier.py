@@ -20,7 +20,7 @@ STATUS_ORDER = ["Changed", "Suggest", "Mixed", "Matches"]
 SUPPLIER_FIELDS = ("suggested_supplier", "current_supplier")
 GROUP_DOCTYPES = {"item_code": "Item", "brand": "Brand", "item_group": "Item Group"}
 
-# Fewer items than this are exceptions for the items themselves, not a rule
+# Fewer items are exceptions, not a rule
 MIN_RULE_ITEMS = 5
 
 
@@ -75,7 +75,7 @@ class ItemDefaultSupplier:
 		last = max(lines, key=lambda d: d.posting_date)
 		totals.last_supplier, totals.last_receipt = last.supplier, last.posting_date
 
-		# Recent purchases decide once there are enough of them, so a change of supplier shows up
+		# So a change of supplier shows up
 		totals.based_on_recent = totals.recent_receipts >= 3
 		totals.share = totals.recent_share if totals.based_on_recent else main_share
 		if totals.share >= self.threshold:
@@ -84,7 +84,6 @@ class ItemDefaultSupplier:
 		return totals
 
 	def set_current_defaults(self):
-		"""Items: the Item's own default supplier, else its rules'. Brands and item groups: a rule for exactly that group"""
 		rows = flatten_grouped_report_data(self.data)
 
 		item_codes = [d.item_code for d in rows if d.reference_type == "Item"]
@@ -120,7 +119,6 @@ class ItemDefaultSupplier:
 				d.status = "Suggest"
 
 	def set_actions(self):
-		"""What applying the suggestion would do. With two levels, only the inner rows act: the outer ones summarise"""
 		rows = [r for d in self.data for r in d.rows] if len(self.group_by) > 1 else self.data
 		rules = get_supplier_rules(self.filters.company)
 
@@ -145,7 +143,7 @@ class ItemDefaultSupplier:
 			if exact:
 				d.action, d.action_rule = "Update Rule", exact.name
 			elif broader:
-				# Already gets the suggested supplier through the broader rule
+				# Already set by the broader rule
 				d.status, d.current_supplier = "Matches", broader.default_supplier
 				d.action_note = _("Covered by {0}").format(broader.name)
 			elif d.get("items", 0) < MIN_RULE_ITEMS:
@@ -154,7 +152,6 @@ class ItemDefaultSupplier:
 				d.action = "Create Rule"
 
 	def set_supplier_names(self):
-		"""Names for the supplier columns, shown in place of the codes, and names in the shares"""
 		rows = flatten_grouped_report_data(self.data)
 		codes = {s for d in rows for f in SUPPLIER_FIELDS if (s := d.get(f))}
 		codes.update(s for d in rows for s, _share in d.top_suppliers)
@@ -166,7 +163,6 @@ class ItemDefaultSupplier:
 			d.supplier_shares = ", ".join(f"{names.get(s) or s} {flt(share, 0):g}%" for s, share in d.pop("top_suppliers"))
 
 	def sort_rows(self, data):
-		"""What needs action first (Changed, Suggest, Mixed, then Matches); within each, the clearest share first"""
 		for d in data:
 			if d.get("_isGroup"):
 				d.rows = self.sort_rows(d.rows)
@@ -198,7 +194,6 @@ class ItemDefaultSupplier:
 			{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 85},
 			{"label": _("Action"), "fieldname": "action", "fieldtype": "Data", "width": 160},
 			*supplier_columns("suggested_supplier", _("Suggested")),
-			# The share that decided the suggestion: of recent receipts once there are enough, else of all of them
 			{"label": _("Share"), "fieldname": "share", "fieldtype": "Percent", "width": 110},
 			*supplier_columns("current_supplier", _("Current Default")),
 			{"label": _("Last Receipt"), "fieldname": "last_receipt", "fieldtype": "Date", "width": 95},
@@ -208,7 +203,6 @@ class ItemDefaultSupplier:
 
 @frappe.whitelist()
 def set_default_suppliers(company: str, rows: str | list) -> dict:
-	"""From the report's dialog: an Item's own default supplier, or an Item Default Rule for a brand / item group"""
 	check_report_permission("Item Default Supplier")
 	rows = frappe.parse_json(rows)
 	rules = get_supplier_rules(company)
@@ -223,7 +217,7 @@ def set_default_suppliers(company: str, rows: str | list) -> dict:
 			item = frappe.get_doc("Item", d["item_code"])
 			item.check_permission("write")
 			if item.default_supplier != supplier:
-				# Only this field: a full save would fail on older items missing fields made mandatory later
+				# A full save fails on older items
 				item.db_set("default_supplier", supplier)
 				item.save_version()
 				result["items"] += 1
@@ -261,7 +255,7 @@ def get_rule_name(company, group_filters):
 
 
 def get_supplier_rules(company):
-	"""The company's plain rules (no other filters or condition), with the brand and item group they apply to"""
+	# Rules without other filters or a condition
 	group_fields = ("brand", "item_group")
 	other_filters = [f for f in get_filter_fields() if f not in ("company", *group_fields)]
 	rules = frappe.get_all("Item Default Rule", filters={"company": company},
@@ -277,7 +271,6 @@ def get_supplier_rules(company):
 
 
 def is_broader_rule(rule_filters, group_filters):
-	"""The rule applies to the whole group and more: fewer filters, and an item group at or above the group's"""
 	if rule_filters == group_filters:
 		return False
 	if rule_filters.get("brand") and rule_filters.get("brand") != group_filters.get("brand"):
@@ -293,7 +286,6 @@ def is_broader_rule(rule_filters, group_filters):
 
 
 def get_main_supplier(lines):
-	"""The supplier with the most received qty, its share, and every supplier's share, largest first"""
 	qty = defaultdict(float)
 	for d in lines:
 		qty[d.supplier] += flt(d.qty)

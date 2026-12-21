@@ -99,7 +99,7 @@ def recalculate(policy: str):
 
 
 def parse_forecast_weights(value):
-	# float, not flt: flt reads text that isn't a number as 0
+	# Not flt: it reads text as 0
 	try:
 		weights = [float(w.strip()) for w in (value or "").split(",") if w.strip()]
 	except ValueError:

@@ -37,7 +37,6 @@ class TestReorderProposal(FrappeTestCase):
 		make_report_data()
 
 	def test_get_items(self):
-		# A new form starts with an empty row: it goes
 		proposal = make_proposal(get_items=False)
 		proposal.append("items", {})
 		proposal.get_items()
@@ -52,7 +51,7 @@ class TestReorderProposal(FrappeTestCase):
 		self.assertTrue(row.item_reorder_plan)
 
 	def test_items_filter(self):
-		# Item group and brand as stored on the plans: a parent group includes its children
+		# A parent group includes its children
 		proposal = make_proposal(get_items=False)
 		proposal.item_group = "All Item Groups"
 		proposal.get_items()
@@ -91,8 +90,7 @@ class TestReorderProposal(FrappeTestCase):
 		self.assertEqual(get_order_qty(frappe._dict(suggested_qty=5, conversion_factor=4, uom="Box")), 1.25)
 
 	def test_qty_rounding_to_zero(self):
-		# A qty that rounds to 0 is saved as 0 and makes no Material Request line. In a UOM that allows fractions:
-		# others refuse it already.
+		# A qty rounding to 0 makes no Material Request line
 		frappe.db.set_value("UOM", "Nos", "must_be_whole_number", 0)
 		proposal = make_proposal()
 		proposal.append("items", {"item_code": SLOW_ITEM, "qty": 0.0002})
@@ -118,7 +116,6 @@ class TestReorderProposal(FrappeTestCase):
 		first = make_proposal()
 		first.insert()
 
-		# Refresh the area's draft instead, whatever the filters
 		second = make_proposal()
 		second.movement_class = "Fast"
 		self.assertRaisesRegex(frappe.ValidationError, "is already the draft proposal", second.insert)
@@ -155,7 +152,6 @@ class TestReorderProposal(FrappeTestCase):
 		self.assertEqual([d.item_code for d in proposal.items], [SLOW_ITEM])
 		self.assertIn("1 removed", str(frappe.message_log))
 
-		# Numbered again: a row added after a removal follows on
 		make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=10)
 		proposal.get_items()
 		self.assertEqual([(d.idx, d.item_code) for d in proposal.items], [(1, SLOW_ITEM), (2, FAST_ITEM)])
@@ -166,7 +162,7 @@ class TestReorderProposal(FrappeTestCase):
 		row = proposal.items[0]
 		self.assertEqual((row.projected_qty, row.rate, proposal.total_value), (3, 10, 50))
 
-		# Opened later: today's stock and rate, the buyer's qty kept, nothing saved
+		# Live values, the buyer's qty kept
 		make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=1, rate=20)
 		loaded = frappe.get_doc("Reorder Proposal", proposal.name)
 		loaded.run_method("onload")
@@ -249,7 +245,7 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.submit()
 		request = frappe.get_doc("Material Request", {"reorder_proposal": proposal.name})
 
-		# The request is cancelled first: the proposal waits for it (a request rolls back the failed cancel)
+		# The request is cancelled first
 		frappe.db.savepoint("before_cancel")
 		self.assertRaises(frappe.LinkExistsError, proposal.cancel)
 		frappe.db.rollback(save_point="before_cancel")
@@ -353,7 +349,7 @@ class TestReorderProposal(FrappeTestCase):
 		frappe.clear_document_cache("Item", FAST_ITEM)
 		self.addCleanup(frappe.clear_document_cache, "Item", FAST_ITEM)
 
-		# Disabled since: the draft still opens, with its details, for the buyer to remove the row
+		# Disabled since: the draft still opens
 		loaded = frappe.get_doc("Reorder Proposal", proposal.name)
 		loaded.run_method("onload")
 		self.assertEqual((loaded.items[0].projected_qty, loaded.total_value), (3, 50))

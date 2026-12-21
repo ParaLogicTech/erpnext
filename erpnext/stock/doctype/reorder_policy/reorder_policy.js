@@ -54,7 +54,6 @@ frappe.ui.form.on("Reorder Policy", {
 	},
 
 	setup_progress(frm) {
-		// Background recalculation progress
 		frappe.realtime.on("reorder_plan_progress", (data) => {
 			if (data.doctype != frm.doctype || data.name != frm.doc.name) {
 				return;

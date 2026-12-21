@@ -90,7 +90,7 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual([d.item_code for d in run_report(status="No Levels")[1]], [NEW_ITEM])
 		self.assertEqual([d.item_code for d in run_report(movement_class="Slow")[1]], [SLOW_ITEM])
 
-		# Item group and brand as stored on the plans: a parent group includes its children
+		# A parent group includes its children
 		self.assertEqual(len(run_report(item_group="All Item Groups")[1]), 3)
 		self.assertEqual(run_report(brand="_Test Brand")[1], [])
 
@@ -113,8 +113,7 @@ class TestItemReorderStatus(FrappeTestCase):
 	def test_ordered_and_reserved_totals(self):
 		make_report_data()
 
-		# A Work Order on top of a Purchase Order, and stock reserved for production and packed for a customer as well as
-		# reserved for an order
+		# Every kind of incoming and reserved qty
 		bin = get_bin(SLOW_ITEM, WAREHOUSE)
 		bin.db_set({
 			"ordered_qty": 2, "planned_qty": 4, "reserved_qty": 1, "packed_qty_for_customers": 2,
@@ -141,7 +140,6 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual(fieldnames[0], "reference")
 		self.assertNotIn("item_code", fieldnames)
 
-		# Statuses in their own order, as text; classes link to their class
 		self.assertEqual([d.totals.reference for d in data], ["'Low Stock'", "'Excess'", "'No Levels'"])
 		excess = data[1]
 		self.assertEqual(excess.totals.stock_value, 14000)
@@ -196,7 +194,6 @@ def get_chart(rows):
 
 
 def make_report_data():
-	"""Plans for the test area, then stock taken out after the demand period: Fast drops to 3"""
 	make_demand()
 	calculate_area(AREA, as_of_date=AS_OF_DATE)
 	make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=63)

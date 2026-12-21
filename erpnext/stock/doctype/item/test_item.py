@@ -182,7 +182,7 @@ class TestItem(FrappeTestCase):
 		frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": FAST_ITEM, "reorder_area": AREA,
 			"reorder_policy": POLICY}).insert()
 
-		# Name, group and brand follow the item between monthly calculations, as on Item Prices
+		# Name, group and brand follow the item
 		item = frappe.get_doc("Item", FAST_ITEM)
 		item.item_name = "_Test Reorder Item Fast Renamed"
 		item.brand = "_Test Brand"
@@ -202,7 +202,6 @@ class TestItem(FrappeTestCase):
 
 		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2"):
 			create_item(item_code)
-		# Without the default rule create_item adds, which would itself block deleting the item
 		frappe.get_doc({"doctype": "Item", "item_code": "_Test Reorder Delete", "item_group": "_Test Item Group",
 			"stock_uom": "Nos"}).insert()
 		for item_code in ("_Test Reorder Merge 1", "_Test Reorder Merge 2", "_Test Reorder Delete"):
@@ -215,12 +214,12 @@ class TestItem(FrappeTestCase):
 		other_plan = frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": "_Test Reorder Merge 1",
 			"reorder_area": other_area.name, "reorder_policy": POLICY}).insert()
 
-		# Both items have a plan in the area: the merged item keeps its own, to be recalculated
+		# The merged item keeps its own plan
 		rename_doc("Item", "_Test Reorder Merge 1", "_Test Reorder Merge 2", merge=True)
 		self.assertEqual(frappe.get_all("Item Reorder Plan", filters={"reorder_area": AREA,
 			"item_code": ["in", ["_Test Reorder Merge 1", "_Test Reorder Merge 2"]]}, pluck="item_code"),
 			["_Test Reorder Merge 2"])
-		# Only the old item has a plan in the other area: it carries over
+		# The old item's only plan carries over
 		self.assertEqual(frappe.db.get_value("Item Reorder Plan", other_plan.name, "item_code"), "_Test Reorder Merge 2")
 
 		frappe.delete_doc("Item", "_Test Reorder Delete")

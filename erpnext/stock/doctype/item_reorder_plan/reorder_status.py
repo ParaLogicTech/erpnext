@@ -8,7 +8,6 @@ STATUS_ORDER = ["Backorder", "Out of Stock", "Low Stock", "On Order", "OK", "Exc
 
 
 def get_area_stock(plans):
-	"""Stock by (area, item_code), with totals and available qty as in Stock Projected Qty"""
 	items_by_area = {}
 	for plan in plans:
 		items_by_area.setdefault(plan.reorder_area, set()).add(plan.item_code)
@@ -48,19 +47,18 @@ def set_status(row):
 		or (has_levels and flt(row.projected_qty) <= flt(row.reorder_level))
 	)
 
-	# As shown: a shortfall that rounds to 0 (float leftovers in stock quantities) is nothing to order
+	# Float leftovers round to 0
 	precision = frappe.get_precision("Item Reorder Plan", "suggested_qty")
 	row.suggested_qty = flt(max(flt(row.max_level) - flt(row.projected_qty), 0), precision) if needs_order else 0
 	needs_order = needs_order and row.suggested_qty > 0
 
-	# New items have no levels yet, and filtered-out items are kept on purpose: their stock isn't excess
+	# Their stock isn't excess
 	is_excess_possible = row.movement_class != FIXED_NEW and not cint(row.excluded_from_reordering)
 	row.excess_qty = max(flt(row.available_qty) - flt(row.max_level), 0) if is_excess_possible else 0
 	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
 	row.stock_cover_months = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
 
 	if needs_order and not has_levels:
-		# Reserved for customers but not covered by stock or open orders: ordered only against these
 		row.status = "Backorder"
 	elif needs_order:
 		row.status = "Out of Stock" if flt(row.actual_qty) <= 0 else "Low Stock"
@@ -75,7 +73,6 @@ def set_status(row):
 
 
 def is_on_order(row, has_levels):
-	"""Nothing more to order only because open orders and requests will cover the shelf"""
 	if has_levels:
 		return flt(row.actual_qty) <= flt(row.reorder_level) and flt(row.projected_qty) > flt(row.actual_qty)
 

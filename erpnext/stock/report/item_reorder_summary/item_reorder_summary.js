@@ -102,7 +102,6 @@ frappe.query_reports["Item Reorder Summary"] = {
 		}
 
 		if (column.fieldname == "out_of_stock" && is_data_row && !flt(value) && cint(data.stocked_items)) {
-			// Every stocked item has stock: only meaningful where items are kept on the shelf
 			options.css["color"] = "var(--green-800)";
 		} else if (is_data_row && !flt(value)) {
 			options.css["color"] = "var(--gray-500)";
@@ -114,13 +113,11 @@ frappe.query_reports["Item Reorder Summary"] = {
 			options.css["font-weight"] = "bold";
 		}
 
-		// Each value opens the Item Reorder Status rows it counts
 		if (is_data_row && data.group_field && column.fieldname) {
 			let filters = frappe.query_report.get_filter_values();
 			delete filters.group_by_1;
 			delete filters.group_by_2;
 
-			// A row under a group carries both its own and its parent's group value
 			if (data.movement_class) {
 				filters.movement_class = data.movement_class;
 			}

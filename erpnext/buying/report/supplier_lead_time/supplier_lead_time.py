@@ -50,7 +50,7 @@ class SupplierLeadTime:
 		totals.receipts = len(lines)
 		totals.qty = sum(flt(d.qty) for d in lines)
 
-		# Each order counts once, at the days by which half its qty arrived, so one big order doesn't decide alone
+		# Each order once, so one big order doesn't decide alone
 		order_lines = defaultdict(list)
 		for d in lines:
 			order_lines[d.purchase_order].append(d)
@@ -62,13 +62,11 @@ class SupplierLeadTime:
 		totals.average_days = flt(sum(d.days for d in orders) / len(orders), 1)
 		totals.min_days = min(d.days for d in orders)
 		totals.max_days = max(d.days for d in orders)
-		# For comparison: every received line weighted by its qty
 		totals.median_days_by_qty = get_weighted_percentile(lines, 0.5)
 		totals.suggested_days = totals.median_days
 		return totals
 
 	def sort_by_receipts(self, data):
-		"""Busiest suppliers and items first"""
 		for d in data:
 			if d.get("_isGroup"):
 				d.rows = self.sort_by_receipts(d.rows)
@@ -91,7 +89,6 @@ class SupplierLeadTime:
 	def get_columns(self):
 		labels = {"supplier": _("Supplier"), "item_code": _("Item")}
 
-		# Codes need a short column and a name column beside them; names are shown in full
 		named_by_code = {
 			"supplier": frappe.defaults.get_global_default("supp_master_name") == "Naming Series",
 			"item_code": frappe.defaults.get_global_default("item_naming_by") != "Item Name",
@@ -142,7 +139,7 @@ def set_lead_times(doctype: str, lead_times: str | list) -> int:
 		if cint(doc.lead_time_days) == lead_time_days:
 			continue
 
-		# Only this field: a full save would fail on older records missing fields made mandatory later
+		# A full save fails on older records
 		doc.db_set("lead_time_days", lead_time_days)
 		doc.save_version()
 		updated += 1
@@ -151,7 +148,6 @@ def set_lead_times(doctype: str, lead_times: str | list) -> int:
 
 
 def get_receipt_lines(filters):
-	"""One row per received purchase line: days from the order to the receipt, weighted by stock qty"""
 	conditions = []
 	values = {
 		"company": filters.company,
@@ -212,7 +208,6 @@ def get_receipt_lines(filters):
 
 
 def get_weighted_percentile(lines, fraction):
-	"""Days by which this fraction of the received qty had arrived"""
 	lines = sorted(lines, key=lambda d: d.days)
 	total_qty = sum(flt(d.qty) for d in lines)
 	received = 0

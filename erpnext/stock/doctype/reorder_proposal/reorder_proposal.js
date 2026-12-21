@@ -24,7 +24,6 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 					value = __(value);
 				}
 
-				// The plan explains the suggested qty. Rows added by hand may have none.
 				if (df.fieldname == "suggested_qty" && row && row.item_reorder_plan) {
 					options.link_href = `/app/item-reorder-plan/${encodeURIComponent(row.item_reorder_plan)}`;
 					options.link_target = "_blank";
@@ -50,7 +49,6 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 		}
 	}
 
-	// Row colours as in Item Reorder Status: the grid is rows to scan, so zeros fade out
 	get_row_style(fieldname, row) {
 		let theme_color = erpnext.stock.reorder.theme_color;
 		let gray_if_zero = (value) => (flt(value) ? {} : {color: "var(--gray-500)"});
@@ -69,7 +67,6 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 			case "suggested_qty":
 				return flt(row.suggested_qty) ? {"font-weight": "bold"} : {color: "var(--gray-500)"};
 			case "qty": {
-				// In stock qty, at the precision both are shown in
 				let qty_precision = precision("stock_qty", row);
 				let stock_qty = flt(row.stock_qty, qty_precision);
 				let suggested_qty = flt(row.suggested_qty, qty_precision);
@@ -82,10 +79,8 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 				return gray_if_zero(row.qty);
 			}
 			case "available_in_other_areas":
-				// A transfer may be possible
 				return flt(row.available_in_other_areas) > 0 ? {color: "var(--green-800)"} : {color: "var(--gray-500)"};
 			case "rate":
-				// No known cost
 				return flt(row.rate) <= 0 ? {color: "var(--red-600)"} : {};
 			case "amount":
 				return gray_if_zero(row.amount);
@@ -93,7 +88,6 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 		return {};
 	}
 
-	// Anything when nothing is suggested, else a whole order unit or more above the suggested qty
 	is_ordering_more(row, stock_qty, suggested_qty) {
 		if (suggested_qty <= 0) {
 			return true;
@@ -119,7 +113,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 	item_code(doc, cdt, cdn) {
 		let row = locals[cdt][cdn];
 		if (row.item_code) {
-			// The item's own request type, not the row's default
+			// The item's own request type
 			this.get_row_details(row);
 		}
 	}
@@ -127,7 +121,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 	uom(doc, cdt, cdn) {
 		let row = locals[cdt][cdn];
 		if (row.item_code && row.uom && row.uom != row.__details_uom) {
-			// As on transactions, the order qty stays as entered: the stock qty and rate follow the new UOM
+			// As on transactions: stock qty and rate follow the UOM
 			this.get_row_details(row, row.material_request_type, row.uom, true);
 		}
 	}
@@ -158,7 +152,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 			if (keep_qty) {
 				delete details.qty;
 			}
-			// The UOM set here comes with its details: its trigger needn't fetch them again
+			// Details come with the UOM
 			row.__details_uom = details.uom;
 			return frappe.model.set_value(row.doctype, row.name, details);
 		}).then(() => this.calculate_row_amount(row));

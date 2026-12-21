@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-# Fixed classes are assigned by the calculation itself, not by picks thresholds in a policy
+# Assigned by the calculation, not by picks
 FIXED_MOVEMENT_CLASSES = [
 	{"movement_class": "New", "sort_order": 10, "is_system_generated": 1, "indicator_color": "cyan",
 		"description": "First stocked recently, without enough months of demand to plan from"},
