@@ -77,15 +77,17 @@ frappe.ui.form.on("Account", {
 			}, __("Manage"));
 		} else if (cint(frm.doc.is_group) == 0
 			&& frappe.boot.user.can_read.indexOf("GL Entry") !== -1) {
-			frm.add_custom_button(__("Ledger"), function() {
-				frappe.route_options = {
-					"account": frm.doc.name,
-					"from_date": frappe.sys_defaults.year_start_date,
-					"to_date": frappe.sys_defaults.year_end_date,
-					"company": frm.doc.company,
-				};
-				frappe.set_route("query-report", "General Ledger");
-			});
+			if (erpnext.utils.has_report_permission("General Ledger")) {
+				frm.add_custom_button(__("General Ledger"), function() {
+					frappe.route_options = {
+						"account": frm.doc.name,
+						"from_date": frappe.sys_defaults.year_start_date,
+						"to_date": frappe.sys_defaults.year_end_date,
+						"company": frm.doc.company,
+					};
+					frappe.set_route("query-report", "General Ledger");
+				}, __("Report"));
+			}
 
 			frm.add_custom_button(__("Non-Group to Group"), function() {
 				return frappe.call({

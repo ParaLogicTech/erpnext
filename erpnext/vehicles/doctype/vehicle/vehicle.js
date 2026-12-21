@@ -68,14 +68,16 @@ erpnext.VehicleController = class VehicleController extends frappe.ui.form.Contr
 
 	setup_buttons() {
 		if (!this.frm.is_new()) {
-			this.frm.add_custom_button(__("View Ledger"), () => {
-				frappe.route_options = {
-					serial_no: this.frm.doc.name,
-					from_date: frappe.defaults.get_user_default("year_start_date"),
-					to_date: frappe.defaults.get_user_default("year_end_date"),
-				};
-				frappe.set_route("query-report", "Stock Ledger");
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("Stock Ledger")) {
+				this.frm.add_custom_button(__("Stock Ledger"), () => {
+					frappe.route_options = {
+						serial_no: this.frm.doc.name,
+						from_date: frappe.defaults.get_user_default("year_start_date"),
+						to_date: frappe.defaults.get_user_default("year_end_date"),
+					};
+					frappe.set_route("query-report", "Stock Ledger");
+				}, __("Report"));
+			}
 
 			this.frm.add_custom_button(__("Update Odometer"), () => this.make_vehicle_odometer_log(),
 				__("Update"));

@@ -127,6 +127,11 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 
 		self.assertRaises(frappe.ValidationError, run_report, from_date=TO_DATE, to_date=FROM_DATE)
 
+		# Without dates, a project's payments whatever their dates; anything else needs From Date
+		no_dates = {"from_date": None, "to_date": None}
+		self.assertEqual(len(run_report(project="_Test Project", **no_dates)[1]), 1)
+		self.assertRaises(frappe.ValidationError, run_report, **no_dates)
+
 		data = run_report(group_by="Group by Customer", group_by_2="Group by Territory")[1]
 		total = data[0].totals
 		self.assertEqual((total["voucher_no"], total["payment_amount"]), ("'Total'", 1000))
@@ -273,6 +278,30 @@ class TestCustomerPaymentAgeing(FrappeTestCase):
 			{"account": RESERVES, "debit": 20},
 		])
 		self.assertEqual(get_deduction_values(run_report()[1], jv.name), [(si.name, 600, 0, 600, {})])
+
+	def test_project_of_payment_entry(self):
+		# Its receivable entry has none: an advance for the project, and a payment for it against an invoice without one
+		advance = make_advance(500, "2026-11-06", project="_Test Project")
+		si = make_invoice(1000, "2026-11-01")
+		pe = make_payment(si, 1000, "2026-11-07")
+		pe.db_set("project", "_Test Project")
+		make_advance(200, "2026-11-08")
+
+		data = run_report(project="_Test Project")[1]
+		self.assertCountEqual([(d.voucher_no, d.project) for d in data], [
+			(advance.name, "_Test Project"),
+			(pe.name, "_Test Project"),
+		])
+
+	def test_project_without_party(self):
+		# Read by the parties of the project's documents: the invoice's customer and the advance's
+		si = make_invoice(1000, "2026-11-01", project="_Test Project", customer=OTHER_CUSTOMER)
+		pe = make_payment(si, 1000, "2026-11-05")
+		advance = make_advance(500, "2026-11-06", project="_Test Project")
+		make_advance(200, "2026-11-08")
+
+		data = run_report(project="_Test Project", customer=None)[1]
+		self.assertCountEqual([d.voucher_no for d in data if d.get("voucher_no")], [pe.name, advance.name])
 
 	def test_partial_and_unallocated_payments(self):
 		si = make_invoice(1000, "2026-11-01")
@@ -511,7 +540,7 @@ def make_order_advance(amount, posting_date, cost_center):
 	return pe
 
 
-def make_advance(amount, posting_date, deductions=None, cost_center=None, branch=None):
+def make_advance(amount, posting_date, deductions=None, cost_center=None, branch=None, project=None):
 	pe = frappe.get_doc({
 		"doctype": "Payment Entry",
 		"payment_type": "Receive",
@@ -527,6 +556,7 @@ def make_advance(amount, posting_date, deductions=None, cost_center=None, branch
 		"reference_date": posting_date,
 		"cost_center": cost_center,
 		"branch": branch,
+		"project": project,
 	})
 	for account, deduction_amount in deductions or []:
 		pe.append("deductions", {"account": account, "cost_center": "_Test Cost Center - _TC", "amount": deduction_amount})

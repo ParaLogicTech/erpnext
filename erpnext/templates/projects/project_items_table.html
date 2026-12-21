@@ -9,6 +9,9 @@
 {% if show_sales_order %}
 	{% set colspan = colspan + 1 %}
 {% endif %}
+{% if show_procurement %}
+	{% set colspan = colspan + 1 %}
+{% endif %}
 {% if show_delivery_note %}
 	{% set colspan = colspan + 1 %}
 {% endif %}
@@ -43,7 +46,8 @@
 			<th class="text-right">{{ _("Amount") }}</th>
 			{% endif %}
 			{% if show_sales_order %}<th>{{ _("Sales Order") }}</th>{% endif %}
-			{% if show_delivery_note %}<th>{{ _("Delivery Note") }}</th>{% endif %}
+			{% if show_procurement %}<th>{{ _("Procurement") }}</th>{% endif %}
+			{% if show_delivery_note %}<th>{{ _("Delivery") }}</th>{% endif %}
 			{% if show_proforma_invoice %}<th>{{ _("Proforma Invoice") }}</th>{% endif %}
 			{% if show_sales_invoice %}<th>{{ _("Sales Invoice") }}</th>{% endif %}
 			{% if show_invoice %}<th>{{ _("Invoice") }}</th>{% endif %}
@@ -95,6 +99,14 @@
 			{% if show_sales_order %}
 			<td class="text-nowrap">
 				{{ frappe.utils.get_link_to_form('Sales Order', d.sales_order, target='_blank') if d.sales_order else '' }}
+			</td>
+			{% endif %}
+
+			{% if show_procurement %}
+			<td class="text-nowrap">
+				{% for doctype, name in d.procurement or [] %}
+					<div>{{ frappe.utils.get_link_to_form(doctype, name, target='_blank') }}</div>
+				{% endfor %}
 			</td>
 			{% endif %}
 
@@ -168,6 +180,7 @@
 			</td>
 			{% endif %}
 			{% if show_sales_order %}<td></td>{% endif %}
+			{% if show_procurement %}<td></td>{% endif %}
 			{% if show_delivery_note %}<td></td>{% endif %}
 			{% if show_proforma_invoice %}<td></td>{% endif %}
 			{% if show_sales_invoice %}<td></td>{% endif %}

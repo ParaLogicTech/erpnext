@@ -183,6 +183,9 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 		// Start / Finish
 		this.setup_start_finish_buttons();
 
+		this.add_production_tracker_button();
+		this.add_production_register_button();
+
 		// Stop / Resume
 		if (doc.docstatus === 1) {
 			if (doc.status != "Stopped" && doc.status != "Completed") {
@@ -275,6 +278,47 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			// 	}, __("Create"));
 			// }
 		}
+	}
+
+	add_production_tracker_button() {
+		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		if (!erpnext.utils.has_report_permission("Production Tracker")) {
+			return;
+		}
+
+		this.frm.add_custom_button(__("Production Tracker"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				from_date: "",
+				to_date: "",
+				work_order: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", "Production Tracker");
+		}, __("View"));
+	}
+
+	add_production_register_button() {
+		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		if (!erpnext.utils.has_report_permission("Production Register")) {
+			return;
+		}
+
+		this.frm.add_custom_button(__("Production Register"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				from_date: "",
+				to_date: "",
+				work_order: this.frm.doc.name,
+			};
+			frappe.set_route("query-report", "Production Register");
+		}, __("View"));
 	}
 
 	setup_start_finish_buttons() {

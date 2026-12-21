@@ -132,6 +132,7 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 		}
 
 		me.add_transaction_details_report_button("Sales Details");
+		me.add_sales_tracker_button();
 
 		if (me.frm.doc.docstatus == 1) {
 			if (me.frm.has_perm("submit")) {
@@ -288,6 +289,27 @@ erpnext.selling.SalesOrderController = class SalesOrderController extends erpnex
 			me.add_get_applicable_items_button();
 			me.add_get_service_template_items_button();
 		}
+	}
+
+	add_sales_tracker_button() {
+		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		if (!erpnext.utils.has_report_permission("Sales Tracker")) {
+			return;
+		}
+
+		this.frm.add_custom_button(__("Sales Tracker"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				from_date: "",
+				to_date: "",
+				sales_order: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", "Sales Tracker");
+		}, __("View"));
 	}
 
 	customer() {

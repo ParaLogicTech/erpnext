@@ -1456,9 +1456,103 @@ class TestSalesOrderStatusAndMappers(FrappeTestCase):
 		target = make_sales_invoice(so.name)
 		self.assertEqual(len(make_sales_invoice(so.name, target).items), 2)
 
+	def test_depreciation_billing(self):
+		so = make_sales_order(item_list=[
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 200, "warehouse": "_Test Warehouse - _TC"},
+			{"item_code": "_Test SO Service Item", "qty": 1, "rate": 300, "warehouse": "_Test Warehouse - _TC"},
+		])
+		# (depreciation, underinsurance) per row
+		percentages = {so.items[0].name: (20, 0), so.items[1].name: (0, 10)}
+
+		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
+		so.load_from_db()
+		self.assertEqual([d.billed_qty for d in so.items], [0, 0])
+		self.assertEqual(so.billing_status, "To Bill")
+
+		make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages)
+		so.load_from_db()
+		self.assertEqual([d.billed_qty for d in so.items], [1, 1])
+		self.assertEqual(so.billing_status, "Billed")
+
+	def test_depreciation_billing_without_customer_share(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+
+		make_depreciation_invoice(so.name, "After Depreciation Amount", {so.items[0].name: (0, 0)})
+		so.load_from_db()
+		self.assertEqual(so.items[0].billed_qty, 1)
+		self.assertEqual(so.billing_status, "Billed")
+
+	def test_depreciation_proforma(self):
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=200)
+		percentages = {so.items[0].name: (20, 0)}
+
+		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages, doctype="Proforma Invoice")
+		so.load_from_db()
+		self.assertEqual(so.items[0].proforma_qty, 0)
+
+		make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages, doctype="Proforma Invoice")
+		so.load_from_db()
+		self.assertEqual(so.items[0].proforma_qty, 1)
+
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+		make_depreciation_invoice(so.name, "After Depreciation Amount", {so.items[0].name: (0, 0)}, doctype="Proforma Invoice")
+		so.load_from_db()
+		self.assertEqual(so.items[0].proforma_qty, 1)
+
+	def test_depreciation_billing_credited_and_billed_again(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+
+		so = make_sales_order(item_code="_Test SO Service Item", qty=1, rate=100)
+		percentages = {so.items[0].name: (0, 0)}
+
+		# Drafted together: once the insurer's invoice is submitted, the row is billed
+		insurance_invoice = make_depreciation_invoice(so.name, "After Depreciation Amount", percentages, do_not_submit=True)
+		customer_invoice = make_depreciation_invoice(so.name, "Depreciation Amount Only", percentages, do_not_submit=True)
+		insurance_invoice.submit()
+		customer_invoice.submit()
+		self.assertEqual(customer_invoice.grand_total, 0)
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "Billed")
+
+		for invoice in (insurance_invoice, customer_invoice):
+			credit_note = make_sales_return(invoice.name)
+			credit_note.reopen_order = 1
+			credit_note.insert()
+			credit_note.submit()
+
+		self.assertEqual(frappe.db.get_value("Sales Order", so.name, "billing_status"), "To Bill")
+
+		make_depreciation_invoice(so.name, "After Depreciation Amount", percentages)
+		so.load_from_db()
+		self.assertEqual(so.items[0].billed_qty, 1)
+		self.assertEqual(so.billing_status, "Billed")
+
 
 def names(results):
 	return [d[0] for d in results]
+
+
+def make_depreciation_invoice(
+	sales_order,
+	depreciation_type,
+	percentages,
+	insurance_company="_Test Customer 1",
+	doctype="Sales Invoice",
+	do_not_submit=False,
+):
+	make_invoice = make_proforma_invoice if doctype == "Proforma Invoice" else make_sales_invoice
+	invoice = make_invoice(sales_order)
+	invoice.depreciation_type = depreciation_type
+	if depreciation_type == "After Depreciation Amount":
+		invoice.bill_to = insurance_company
+
+	for d in invoice.items:
+		d.depreciation_percentage, d.underinsurance_percentage = percentages[d.sales_order_item]
+
+	invoice.insert()
+	if not do_not_submit:
+		invoice.submit()
+
+	return invoice
 
 
 def assert_cannot_cancel(test_case, sales_order):

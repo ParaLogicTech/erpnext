@@ -5,6 +5,8 @@ import frappe
 from frappe import _, scrub
 from frappe.utils import cint, getdate
 
+from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import get_item_or_document_field
 from erpnext.permissions import get_report_match_conditions
 
 
@@ -18,7 +20,11 @@ class ItemsToBeBilled:
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.show_party_name = False
 		self.has_branch = False
+		self.has_cost_center = False
 		self.has_project = False
+
+		if self.filters.cost_center:
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
 
 	def run(self, party_type):
 		self.filters.party_type = party_type
@@ -112,8 +118,10 @@ class ItemsToBeBilled:
 		else:
 			project_field = "o.project"
 
+		cost_center_field = get_item_or_document_field("cost_center", doctype, doctype + " Item", "i", "o")
+
 		select_fields = [
-			"o.name", "o.company", "o.branch",
+			"o.name", "o.company", "o.branch", f"{cost_center_field or 'NULL'} as cost_center",
 			"o.creation", "o.currency", project_field,
 			f"o.{fieldnames.party} as party", f"o.{fieldnames.party_name} as party_name",
 			"i.item_code", "i.item_name", "i.warehouse", "i.name as row_name",
@@ -167,6 +175,11 @@ class ItemsToBeBilled:
 
 		if self.filters.branch:
 			conditions.append("o.branch = %(branch)s")
+
+		# Orders have no cost center unless a site adds the field: their rows don't match then
+		if self.filters.cost_center:
+			cost_center_field = get_item_or_document_field("cost_center", doctype, doctype + " Item", "i", "o")
+			conditions.append(f"{cost_center_field} in %(cost_centers)s" if cost_center_field else "1 = 0")
 
 		if self.filters.name:
 			conditions.append("o.name = %(name)s")
@@ -282,6 +295,8 @@ class ItemsToBeBilled:
 				self.has_project = True
 			if d.get("branch"):
 				self.has_branch = True
+			if d.get("cost_center"):
+				self.has_cost_center = True
 
 	def get_columns(self):
 		columns = [
@@ -423,6 +438,13 @@ class ItemsToBeBilled:
 				"width": 100,
 			},
 			{
+				"label": _("Cost Center"),
+				"fieldname": "cost_center",
+				"fieldtype": "Link",
+				"options": "Cost Center",
+				"width": 120,
+			},
+			{
 				"label": _("Warehouse"),
 				"fieldname": "warehouse",
 				"fieldtype": "Link",
@@ -443,5 +465,7 @@ class ItemsToBeBilled:
 			columns = [c for c in columns if c["fieldname"] != "project"]
 		if not self.has_branch:
 			columns = [c for c in columns if c["fieldname"] != "branch"]
+		if not self.has_cost_center:
+			columns = [c for c in columns if c["fieldname"] != "cost_center"]
 
 		return columns

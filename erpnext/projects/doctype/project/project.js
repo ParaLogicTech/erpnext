@@ -20,6 +20,7 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 		this.setup_route_options();
 		this.setup_naming_series();
 		this.setup_buttons();
+		this.sort_button_groups();
 		this.set_status_read_only();
 		this.set_percent_complete_read_only();
 		this.set_cant_change_read_only();
@@ -282,7 +283,68 @@ erpnext.projects.ProjectController = class ProjectController extends crm.QuickCo
 			) {
 				me.frm.add_custom_button(__("Service Warranty"), () => me.create_service_warranties(), __("Sales"));
 			}
+
+			me.add_view_buttons();
 		}
+	}
+
+	add_view_buttons() {
+		// By the project alone: its documents may be older than the project
+		let dates = {from_date: "", to_date: ""};
+		let has_sales_invoice = this.has_sales_invoice();
+		for (let report_name of ["Sales Tracker", "Purchase Tracker", "Material Issue Tracker", "Material Transfer Tracker"]) {
+			this.add_report_button(report_name, {...dates, stage: ""});
+		}
+
+		if (has_sales_invoice) {
+			this.add_report_button("Sales Details", dates);
+		}
+		if (this.frm.doc.__onload?.has_claim_items) {
+			this.add_report_button("Claim Items To Be Billed", dates);
+		}
+		if (this.frm.doc.__onload?.has_purchase_invoice) {
+			this.add_report_button("Purchase Details", dates);
+		}
+		if (has_sales_invoice) {
+			this.add_report_button("Gross Profit", dates);
+		}
+		if (has_sales_invoice || flt(this.frm.doc.advance_received_amount)) {
+			this.add_report_button("Accounts Receivable");
+			this.add_report_button("Customer Payment Ageing", dates);
+		}
+		if (this.frm.doc.__onload?.has_purchase_invoice) {
+			this.add_report_button("Accounts Payable");
+		}
+	}
+
+	add_report_button(report_name, filters) {
+		if (!erpnext.utils.has_report_permission(report_name)) {
+			return;
+		}
+
+		this.frm.add_custom_button(__(report_name), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				project: this.frm.doc.name,
+				...filters,
+			};
+			frappe.set_route("query-report", report_name);
+		}, __("View"));
+	}
+
+	has_sales_invoice() {
+		return flt(this.frm.doc.total_billed_amount) != 0;
+	}
+
+	sort_button_groups() {
+		// A group shows where its first button was added, which varies with the project's stage
+		for (let label of this.get_button_group_order()) {
+			this.frm.page.get_inner_group_button(__(label)).appendTo(this.frm.page.inner_toolbar);
+		}
+	}
+
+	get_button_group_order() {
+		return ["View", "Status", "Sales", "Material", "Tasks"];
 	}
 
 	setup_dashboard() {

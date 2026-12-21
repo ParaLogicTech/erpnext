@@ -232,7 +232,16 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		});
 	}
 
+	get_general_ledger_dates() {
+		// Deferred revenue and expense post the invoice's entries in later months
+		return {from_date: "", to_date: ""};
+	}
+
 	add_gross_profit_report_button() {
+		if (!erpnext.utils.has_report_permission("Gross Profit")) {
+			return;
+		}
+
 		if (this.frm.doc.docstatus === 1) {
 			this.frm.add_custom_button(__("Gross Profit"), () => {
 				frappe.route_options = {

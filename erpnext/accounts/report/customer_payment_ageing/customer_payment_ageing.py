@@ -4,7 +4,7 @@
 import frappe
 from frappe import _, scrub
 from frappe.desk.query_report import group_report_data
-from frappe.utils import cint, cstr, flt, getdate
+from frappe.utils import cint, cstr, flt
 
 import erpnext
 from erpnext import get_default_currency
@@ -15,6 +15,7 @@ from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary imp
 	get_adjustment_voucher_entries,
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import validate_date_range
 from erpnext.accounts.utils import get_currency_precision
 from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
@@ -46,6 +47,7 @@ class PaymentAgeingReport:
 		self.set_account_currency()
 		self.get_payments_gl_data()
 		self.get_invoice_voucher_data()
+		self.get_payment_projects()
 		self.get_invoice_permissions()
 		self.get_adjustment_data()
 		self.get_payment_tax_data()
@@ -59,10 +61,7 @@ class PaymentAgeingReport:
 		return columns, grouped_data, None, chart
 
 	def validate_filters(self):
-		self.filters.from_date = getdate(self.filters.from_date)
-		self.filters.to_date = getdate(self.filters.to_date)
-		if self.filters.from_date > self.filters.to_date:
-			frappe.throw(_("From Date must be before To Date"))
+		validate_date_range(self.filters, {"project": "Project"})
 
 		self.validate_ageing_filter()
 
@@ -75,6 +74,8 @@ class PaymentAgeingReport:
 		if self.filters.get("project"):
 			if isinstance(self.filters.get("project"), str):
 				self.filters.project = [self.filters.project]
+			if not self.filters.party:
+				self.filters.project_parties = self.get_project_parties() or [""]
 
 		if self.filters.get("sales_person"):
 			sales_person = self.filters.sales_person
@@ -218,6 +219,9 @@ class PaymentAgeingReport:
 
 		if self.filters.party:
 			conditions.append("gle.party = %(party)s")
+		elif self.filters.project_parties:
+			# A project's rows are its parties' rows, picked by project in prepare_rows: much fewer to read
+			conditions.append("gle.party in %(project_parties)s")
 
 		if self.filters.sales_person:
 			conditions.append("""exists(select sp.name from `tabSales Team` sp
@@ -322,6 +326,45 @@ class PaymentAgeingReport:
 
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
+
+	def get_project_parties(self):
+		"""The parties of the project's documents: those its payments can be against, its own Payment Entries and
+		Journal Entry rows, and the project's customer"""
+		project_filter = {"project": ["in", self.filters.project], "docstatus": 1}
+		party_field = scrub(self.filters.party_type)
+		documents = {
+			"Customer": ["Sales Order", "Proforma Invoice", "Sales Invoice"],
+			"Supplier": ["Purchase Order", "Purchase Invoice"],
+		}.get(self.filters.party_type, [])
+
+		parties = set()
+		for doctype in documents:
+			meta = frappe.get_meta(doctype)
+			for fieldname in (party_field, "bill_to"):
+				if meta.has_field(fieldname):
+					parties.update(frappe.get_all(doctype, filters=project_filter, pluck=fieldname, distinct=True))
+
+		for doctype in ("Payment Entry", "Journal Entry Account"):
+			parties.update(frappe.get_all(doctype, filters={**project_filter, "party_type": self.filters.party_type},
+				pluck="party", distinct=True))
+
+		if self.filters.party_type == "Customer":
+			for fieldname in ("customer", "bill_to"):
+				if frappe.get_meta("Project").has_field(fieldname):
+					parties.update(frappe.get_all("Project", filters={"name": ["in", self.filters.project]}, pluck=fieldname))
+
+		return [party for party in parties if party]
+
+	def get_payment_projects(self):
+		# A Payment Entry's receivable or payable entry has no project of its own
+		payment_entries = {d.voucher_no for d in self.payment_gles if d.voucher_type == "Payment Entry"}
+		self.payment_projects = {}
+		if payment_entries:
+			self.payment_projects = dict(frappe.db.sql("""
+				select name, project
+				from `tabPayment Entry`
+				where name in %s and ifnull(project, '') != ''
+			""", [list(payment_entries)]))
 
 	def get_invoice_permissions(self):
 		# Whether the user's User Permissions allow each invoice's party entry, as in Accounts Receivable.
@@ -441,6 +484,9 @@ class PaymentAgeingReport:
 				for k, v in voucher_details.items():
 					if v or isinstance(v, (int, float)):
 						row[k] = v
+
+			if not row.project and row.voucher_type == "Payment Entry":
+				row.project = self.payment_projects.get(row.voucher_no)
 
 			# Remarks
 			row.invoice_remarks = row.invoice_user_remark or row.invoice_remarks

@@ -44,7 +44,35 @@ frappe.ui.form.on("Bank Account", {
 				frappe.confirm(__("This action will unlink this account from any external service integrating ERPNext with your bank accounts. It cannot be undone. Are you certain ?"), function() {
 					frm.set_value("integration_id", "");
 				});
-			});
+			}, __("Manage"));
+		}
+
+		frm.events.add_report_buttons(frm);
+	},
+
+	add_report_buttons: function(frm) {
+		if (frm.is_new()) {
+			return;
+		}
+		if (!frm.doc.is_company_account) {
+			return;
+		}
+
+		if (erpnext.utils.has_report_permission("Bank Reconciliation Statement")) {
+			frm.add_custom_button(__("Bank Reconciliation Statement"), function() {
+				frappe.set_route("query-report", "Bank Reconciliation Statement", {bank_account: frm.doc.name});
+			}, __("Report"));
+		}
+
+		if (erpnext.utils.has_report_permission("General Ledger")) {
+			frm.add_custom_button(__("General Ledger"), function() {
+				frappe.set_route("query-report", "General Ledger", {
+					company: frm.doc.company,
+					account: frm.doc.account,
+					from_date: frappe.defaults.get_user_default("year_start_date"),
+					to_date: frappe.defaults.get_user_default("year_end_date"),
+				});
+			}, __("Report"));
 		}
 	},
 

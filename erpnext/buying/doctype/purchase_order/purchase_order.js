@@ -130,6 +130,7 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 		}
 
 		this.add_transaction_details_report_button("Purchase Details");
+		this.add_purchase_tracker_button();
 
 		if (doc.docstatus == 1) {
 			if (!in_list(["Closed", "Delivered"], doc.status)) {
@@ -248,6 +249,27 @@ erpnext.buying.PurchaseOrderController = class PurchaseOrderController extends e
 				}
 			}
 		});
+	}
+
+	add_purchase_tracker_button() {
+		if (this.frm.doc.docstatus != 1) {
+			return;
+		}
+
+		if (!erpnext.utils.has_report_permission("Purchase Tracker")) {
+			return;
+		}
+
+		this.frm.add_custom_button(__("Purchase Tracker"), () => {
+			frappe.route_options = {
+				company: this.frm.doc.company,
+				from_date: "",
+				to_date: "",
+				purchase_order: this.frm.doc.name,
+				stage: "",
+			};
+			frappe.set_route("query-report", "Purchase Tracker");
+		}, __("View"));
 	}
 
 	validate() {

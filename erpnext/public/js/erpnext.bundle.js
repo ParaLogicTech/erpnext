@@ -16,6 +16,7 @@ import "./utils/manufacturing.js";
 import "./utils/task_actions.js";
 import "./utils/reorder.js";
 import "./financial_statements.js";
+import "./order_tracker.js";
 
 // Item Selector
 import "./templates/item_selector.html";

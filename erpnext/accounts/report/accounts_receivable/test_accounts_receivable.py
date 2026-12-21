@@ -161,6 +161,21 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		self.assertEqual(list(get_rows(cost_center="_Test Cost Center 2 - _TC")), [cost_center_si.name])
 		self.assertEqual(get_rows()[si.name].sales_person, "_Test Sales Person 1")
 
+	def test_project_of_payment_entry(self):
+		# Its receivable entry has none
+		advance = frappe.get_doc({
+			"doctype": "Payment Entry", "payment_type": "Receive", "company": "_Test Company", "posting_date": "2025-02-01",
+			"party_type": "Customer", "party": CUSTOMER, "paid_from": "Debtors - _TC", "paid_to": "_Test Bank - _TC",
+			"paid_amount": 50, "received_amount": 50, "reference_no": "_TEST-AR-ADVANCE", "reference_date": "2025-02-01",
+			"project": "_Test Project",
+		}).insert()
+		advance.submit()
+		pay(None, 30, "2025-02-02")
+
+		rows = get_rows(project="_Test Project")
+		self.assertEqual(list(rows), [advance.name])
+		self.assertEqual((rows[advance.name].project, rows[advance.name].outstanding_amount), ("_Test Project", -50))
+
 	def test_user_permissions(self):
 		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"
 		frappe.db.set_single_value("Accounts Settings", "allow_cost_center_in_entry_of_bs_account", 1)

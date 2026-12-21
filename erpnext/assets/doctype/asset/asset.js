@@ -104,16 +104,18 @@ frappe.ui.form.on("Asset", {
 				}, __("Manage"));
 			}
 
-			if (frm.doc.purchase_receipt || !frm.doc.is_existing_asset) {
+			// With its depreciation and disposal, posted against it over the years, also for an existing asset
+			if (erpnext.utils.has_report_permission("General Ledger")) {
 				frm.add_custom_button(__("General Ledger"), function() {
 					frappe.route_options = {
 						"voucher_no": frm.doc.name,
-						"from_date": frm.doc.available_for_use_date,
-						"to_date": frm.doc.available_for_use_date,
+						"voucher_filter_method": "Posted By and Against Voucher",
+						"from_date": "",
+						"to_date": "",
 						"company": frm.doc.company,
 					};
 					frappe.set_route("query-report", "General Ledger");
-				});
+				}, __("Report"));
 			}
 
 			if (frm.doc.maintenance_required && !frm.doc.maintenance_schedule) {

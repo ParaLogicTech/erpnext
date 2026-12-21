@@ -13,7 +13,11 @@ from frappe.utils import cint, flt
 
 import erpnext
 from erpnext.accounts.general_ledger import process_gl_map
-from erpnext.controllers.selling_controller import SellingController
+from erpnext.controllers.selling_controller import (
+	SellingController,
+	add_depreciation_type_qty,
+	is_depreciation_billing_complete,
+)
 from erpnext.stock.doctype.bundled_item.bundled_item import (
 	is_product_bundle,
 	make_bundled_item_list,
@@ -406,7 +410,7 @@ class DeliveryNote(SellingController):
 				billed_by_pfinv = frappe.db.sql("""
 					select i.delivery_note_item, i.qty, i.amount,
 						p.customer, p.bill_to,
-						p.depreciation_type, i.ignore_depreciation
+						p.depreciation_type, i.ignore_depreciation, i.depreciation_percentage, i.underinsurance_percentage
 					from `tabProforma Invoice Item` i
 					inner join `tabProforma Invoice` p on p.name = i.parent
 					where p.docstatus = 1 and i.delivery_note_item in %s and p.status != 'Closed'
@@ -417,7 +421,8 @@ class DeliveryNote(SellingController):
 					billed_by_sinv = frappe.db.sql("""
 						select i.delivery_note_item, i.qty, i.amount, p.is_return, p.reopen_order,
 							p.customer, p.bill_to,
-							p.depreciation_type, i.ignore_depreciation, 1 as for_depreciation_qty
+							p.depreciation_type, i.ignore_depreciation, i.depreciation_percentage,
+							i.underinsurance_percentage, 1 as for_depreciation_qty
 						from `tabSales Invoice Item` i
 						inner join `tabSales Invoice` p on p.name = i.parent
 						where p.docstatus = 1 and (p.is_return = 0 or p.reopen_order = 1)
@@ -780,8 +785,8 @@ def update_directly_billed_qty_for_dn(delivery_note, delivery_note_item, update_
 		is_delivery_return = delivery_note.get("is_return")
 
 	billed = frappe.db.sql("""
-		select i.qty, i.amount, inv.is_return, inv.update_stock, inv.reopen_order,
-			inv.depreciation_type, i.ignore_depreciation, inv.bill_to
+		select i.qty, i.amount, inv.is_return, inv.update_stock, inv.reopen_order, inv.bill_to,
+			inv.depreciation_type, i.ignore_depreciation, i.depreciation_percentage, i.underinsurance_percentage
 		from `tabSales Invoice Item` i
 		inner join `tabSales Invoice` inv on inv.name = i.parent
 		where i.delivery_note_item=%s and inv.docstatus = 1
@@ -796,8 +801,8 @@ def update_directly_billed_qty_for_dn(delivery_note, delivery_note_item, update_
 def update_indirectly_billed_qty_for_dn_against_so(sales_order_item, update_modified=True):
 	# Billed against Sales Order directly
 	billed_against_so = frappe.db.sql("""
-		select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order,
-			inv.depreciation_type, item.ignore_depreciation, inv.bill_to
+		select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order, inv.bill_to,
+			inv.depreciation_type, item.ignore_depreciation, item.depreciation_percentage, item.underinsurance_percentage
 		from `tabSales Invoice Item` item, `tabSales Invoice` inv
 		where inv.name = item.parent and inv.docstatus = 1
 			and item.sales_order_item = %s and (item.delivery_note_item is null or item.delivery_note_item = '')
@@ -830,8 +835,8 @@ def update_indirectly_billed_qty_for_dn_against_so(sales_order_item, update_modi
 		else:
 			# Get billed qty directly against Delivery Note
 			billed_against_dn = frappe.db.sql("""
-				select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order,
-					inv.depreciation_type, item.ignore_depreciation, inv.bill_to
+				select item.qty, item.amount, inv.is_return, inv.update_stock, inv.reopen_order, inv.bill_to,
+					inv.depreciation_type, item.ignore_depreciation, item.depreciation_percentage, item.underinsurance_percentage
 				from `tabSales Invoice Item` item, `tabSales Invoice` inv
 				where inv.name = item.parent and item.delivery_note_item = %s and item.docstatus = 1
 			""", dnd.name, as_dict=1)
@@ -876,21 +881,13 @@ def calculate_billed_qty_and_amount(billed_data, for_delivery_return=False, deli
 		if for_delivery_return or not d.is_return or (d.reopen_order and not d.update_stock):
 			billed_amt += d.amount
 
-			depreciation_type = d.depreciation_type
-			if not depreciation_type or d.ignore_depreciation:
-				depreciation_type = "No Depreciation"
-
-			depreciation_type_qty.setdefault(depreciation_type, 0)
-			depreciation_type_qty[depreciation_type] += d.qty
+			depreciation_type = add_depreciation_type_qty(depreciation_type_qty, d)
 
 			if depreciation_type != "Depreciation Amount Only" and (not claim_customer or d.bill_to == claim_customer):
 				billed_qty += d.qty
 
-	if "No Depreciation" not in depreciation_type_qty:
-		depreciation_qty = flt(depreciation_type_qty.get("Depreciation Amount Only"), 6)
-		after_depreciation_qty = flt(depreciation_type_qty.get("After Depreciation Amount"), 6)
-		if not depreciation_qty or not after_depreciation_qty:
-			billed_qty = 0
+	if not is_depreciation_billing_complete(depreciation_type_qty):
+		billed_qty = 0
 
 	return billed_qty, billed_amt
 
