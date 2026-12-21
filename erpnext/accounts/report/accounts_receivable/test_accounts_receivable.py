@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, today
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -175,6 +175,34 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		rows = get_rows(project="_Test Project")
 		self.assertEqual(list(rows), [advance.name])
 		self.assertEqual((rows[advance.name].project, rows[advance.name].outstanding_amount), ("_Test Project", -50))
+
+	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})
+	def test_project_rows_match_unfiltered(self):
+		# The setting keeps the journal entry's project on its receivable entry
+		si = make_invoice(1000, "2025-01-10", project="_Test Project")
+		pay(si, 300, "2025-02-01")
+		other_si = make_invoice(500, "2025-01-11", sales_person="_Test Sales Person 1")
+		make_invoice(200, "2025-01-12")
+
+		pe = get_payment_entry("Sales Invoice", other_si.name, bank_account="_Test Bank - _TC")
+		pe.update({
+			"posting_date": "2025-02-02", "reference_no": "_TEST-AR-PROJECT", "reference_date": "2025-02-02",
+			"paid_amount": 700, "received_amount": 700, "project": "_Test Project",
+		})
+		pe.references[0].allocated_amount = 500
+		pe.insert()
+		pe.submit()
+		jv = make_journal_entry("2025-03-01", [{"credit_in_account_currency": 100, "project": "_Test Project"}])
+
+		rows = get_rows(project="_Test Project")
+		self.assertCountEqual(list(rows), [si.name, pe.name, jv.name])
+		self.assertEqual([rows[name].outstanding_amount for name in (si.name, pe.name, jv.name)], [700, -200, -100])
+		self.assertEqual(list(get_rows(project="_Test Project", sales_person="_Test Sales Person 1")), [pe.name])
+
+		unfiltered = {name: row for name, row in get_rows().items() if row.project == "_Test Project"}
+		for row in [*rows.values(), *unfiltered.values()]:
+			del row["cumulative_outstanding"]
+		self.assertEqual(rows, unfiltered)
 
 	def test_user_permissions(self):
 		# Receivable entries only have a cost center with "Allow Cost Center in Entry of Balance Sheet Account"

@@ -288,7 +288,48 @@ class ReceivablePayableReport:
 		conditions.append("gle.account in (%s)" % ",".join(["%s"] * len(accounts)))
 		values += accounts
 
+		if self.filters.get("project"):
+			# Only the project's vouchers can be rows
+			vouchers = self.get_project_vouchers(accounts) or [""]
+			conditions.append("(gle.voucher_no in %s or gle.against_voucher in %s)")
+			values += [vouchers, vouchers]
+
 		return " and ".join(conditions), values
+
+	def get_project_vouchers(self, accounts):
+		"""The project's vouchers and the vouchers they're against"""
+		values = {
+			"party_type": self.filters.party_type,
+			"company": self.filters.company,
+			"accounts": accounts,
+			"project": self.filters.project,
+		}
+
+		vouchers = set(frappe.db.sql_list("""
+			select distinct voucher_no
+			from `tabGL Entry`
+			where party_type = %(party_type)s and company = %(company)s and account in %(accounts)s
+				and project in %(project)s
+		""", values))
+
+		doctypes = [self.get_invoice_doctype(), "Payment Entry"]
+		if self.filters.party_type == "Employee":
+			doctypes.append("Employee Advance")
+
+		for doctype in doctypes:
+			if doctype:
+				vouchers.update(frappe.get_all(doctype, filters={"project": ["in", self.filters.project], "docstatus": 1},
+					pluck="name"))
+
+		if vouchers:
+			against_vouchers = frappe.db.sql_list("""
+				select distinct against_voucher
+				from `tabGL Entry`
+				where voucher_no in %(vouchers)s and party_type = %(party_type)s and ifnull(against_voucher, '') != ''
+			""", {**values, "vouchers": list(vouchers)})
+			vouchers.update(against_vouchers)
+
+		return list(vouchers)
 
 	def get_gl_entries_for(self, party, against_voucher_type, against_voucher):
 		key = (party, against_voucher_type, against_voucher)
