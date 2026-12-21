@@ -469,3 +469,6 @@ erpnext.patches.v15_0.set_bin_packed_qty_for_customers
 erpnext.patches.v15_0.set_bin_packed_qty
 erpnext.patches.v15_0.recalculate_deduplicated_bins
 erpnext.patches.v15_0.create_employee_advance_dimension_fields
+erpnext.patches.v15_0.update_billing_status_of_zero_depreciation_lines
+erpnext.patches.v15_0.delete_requested_items_to_be_transferred_report
+erpnext.patches.v15_0.delete_procurement_tracker_report

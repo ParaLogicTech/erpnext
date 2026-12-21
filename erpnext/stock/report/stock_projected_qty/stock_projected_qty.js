@@ -145,37 +145,21 @@ frappe.query_reports["Stock Projected Qty"] = {
 	get_link: function(fieldname, data) {
 		let item_code = data.item_code;
 		let warehouse = data.warehouse;
-		let open_work_order = ["not in", ["Completed", "Stopped"]];
-		let packages = {
-			"Packing Slip Item.item_code": item_code,
-			warehouse: warehouse,
-			docstatus: 1,
-			status: ["in", ["In Stock", "Rejected"]],
-		};
+		let company = frappe.query_report.get_filter_value("company");
+		let item_warehouse = {company: company, item_code: item_code, warehouse: warehouse};
 
 		let links = {
 			actual_qty: ["query-report/Stock Balance", {item_code: item_code, warehouse: warehouse}],
-			reserved_qty: ["query-report/Sales Items To Be Delivered", {item_code: item_code, warehouse: warehouse}],
-			ordered_qty: ["query-report/Purchase Items To Be Received", {item_code: item_code, warehouse: warehouse}],
-			in_transit_qty: ["query-report/Transit Items To Be Received", {item_code: item_code, to_warehouse: warehouse}],
-			planned_qty: ["work-order", {
-				production_item: item_code,
-				fg_warehouse: warehouse,
-				docstatus: 1,
-				status: open_work_order,
+			reserved_qty: ["query-report/Sales Items To Be Delivered", item_warehouse],
+			reserved_qty_covered_by_production: ["query-report/Sales Items To Be Delivered", {
+				...item_warehouse,
+				planned_by_work_orders: 1,
 			}],
-			reserved_qty_for_production: ["work-order", {
-				"Work Order Item.item_code": item_code,
-				docstatus: 1,
-				status: open_work_order,
-			}],
-			indented_qty: ["material-request", {
-				"Material Request Item.item_code": item_code,
-				"Material Request Item.warehouse": warehouse,
-				docstatus: 1,
-				status: ["!=", "Stopped"],
-				per_ordered: ["<", 100],
-			}],
+			ordered_qty: ["query-report/Purchase Items To Be Received", item_warehouse],
+			in_transit_qty: ["query-report/Transit Items To Be Received", {company: company, item_code: item_code, to_warehouse: warehouse}],
+			indented_qty: ["query-report/Requested Items To Be Ordered", item_warehouse],
+			planned_qty: ["query-report/Production Items To Be Produced", item_warehouse],
+			reserved_qty_for_production: ["query-report/Production Items To Be Consumed", item_warehouse],
 			reserved_qty_for_sub_contract: ["purchase-order", {
 				"Purchase Order Item Supplied.rm_item_code": item_code,
 				"Purchase Order Item Supplied.reserve_warehouse": warehouse,
@@ -183,8 +167,8 @@ frappe.query_reports["Stock Projected Qty"] = {
 				status: ["!=", "Closed"],
 				receipt_status: "To Receive",
 			}],
-			packed_qty: ["packing-slip", packages],
-			packed_qty_for_customers: ["packing-slip", packages],
+			packed_qty: ["query-report/Packed Items To Be Delivered", item_warehouse],
+			packed_qty_for_customers: ["query-report/Packed Items To Be Delivered", {...item_warehouse, packed_for_customers: 1}],
 		};
 
 		let link = links[fieldname];

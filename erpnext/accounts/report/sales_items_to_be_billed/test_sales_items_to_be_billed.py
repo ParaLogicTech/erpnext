@@ -9,7 +9,7 @@ from erpnext.accounts.report.purchase_items_to_be_billed.purchase_items_to_be_bi
 from erpnext.accounts.report.sales_items_to_be_billed.sales_items_to_be_billed import execute
 from erpnext.tests.utils import make_restricted_user
 
-test_dependencies = ["Project"]
+test_dependencies = ["Project", "Cost Center"]
 
 STOCK_ITEM = "_Test To Be Billed Stock Item"
 SERVICE_ITEM = "_Test To Be Billed Service Item"
@@ -17,6 +17,8 @@ BUNDLE_ITEM = "_Test To Be Billed Bundle Item"
 BRAND = "_Test To Be Billed Brand"
 FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-10"
+COST_CENTER = "_Test Cost Center - _TC"
+OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
 class TestItemsToBeBilled(FrappeTestCase):
@@ -83,6 +85,32 @@ class TestItemsToBeBilled(FrappeTestCase):
 		self.assertEqual([d.doctype for d in run_report(doctype="Sales Order")[1]], ["Sales Order"])
 		self.assertEqual(len(run_report(doctype="Delivery Note")[1]), 5)
 		self.assertRaises(frappe.ValidationError, run_report, from_date=TO_DATE, to_date=FROM_DATE)
+
+	def test_cost_centers(self):
+		# A delivery's item row over its header. Orders have no cost center field, so they don't match a filter.
+		order = self.make_order("Sales Order", "2026-11-02", [
+			{"item_code": SERVICE_ITEM, "qty": 1, "rate": 100, "skip_delivery_note": 1},
+		])
+		item_cost_center = self.make_order("Delivery Note", "2026-11-03", [
+			{"item_code": STOCK_ITEM, "qty": 1, "rate": 100, "cost_center": OTHER_COST_CENTER},
+		], cost_center=COST_CENTER)
+		document_cost_center = self.make_order("Delivery Note", "2026-11-04", [{"item_code": STOCK_ITEM, "qty": 1, "rate": 100}],
+			cost_center=COST_CENTER)
+
+		columns, data = run_report()
+		self.assertEqual([(d.name, d.cost_center) for d in data], [
+			(order, None),
+			(item_cost_center, OTHER_COST_CENTER),
+			(document_cost_center, COST_CENTER),
+		])
+		self.assertIn("cost_center", [c["fieldname"] for c in columns])
+
+		for cost_center, expected in [
+			(COST_CENTER, [document_cost_center]),
+			(OTHER_COST_CENTER, [item_cost_center]),
+			("_Test Company - _TC", [item_cost_center, document_cost_center]),
+		]:
+			self.assertEqual([d.name for d in run_report(cost_center=cost_center)[1]], expected, cost_center)
 
 	def test_user_permissions(self):
 		self.make_order("Sales Order", "2026-11-02", [{"item_code": SERVICE_ITEM, "qty": 1, "skip_delivery_note": 1}], set_warehouse="_Test Warehouse - _TC")

@@ -5,12 +5,14 @@ from frappe.utils import add_days, nowdate
 from erpnext.stock.report.transit_items_to_be_received.transit_items_to_be_received import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
-test_dependencies = ["Project"]
+test_dependencies = ["Project", "Cost Center"]
 
 ITEM = "_Test Transit Report Item"
 SOURCE = "_Test Warehouse - _TC"
 DESTINATION = "_Test Warehouse 1 - _TC"
 OTHER_DESTINATION = "_Test Warehouse 2 - _TC"
+COST_CENTER = "_Test Cost Center - _TC"
+OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
 def get_rows(**filters):
@@ -89,6 +91,24 @@ class TestTransitItemsToBeReceived(FrappeTestCase):
 		self.assertEqual(entries(from_warehouse=SOURCE), [self.partly_received.name, self.not_received.name])
 		self.assertEqual(entries(project="_Test Project"), [self.partly_received.name])
 		self.assertEqual(entries(item_group="All Item Groups", company="_Test Company 1"), [])
+
+	def test_cost_centers(self):
+		# A line's own cost center over its entry's
+		for entry, item_cost_center in ((self.partly_received.name, OTHER_COST_CENTER), (self.not_received.name, "")):
+			frappe.db.set_value("Stock Entry", entry, "cost_center", COST_CENTER)
+			frappe.db.sql("update `tabStock Entry Detail` set cost_center = %s where parent = %s", (item_cost_center, entry))
+
+		self.assertEqual([(d.stock_entry, d.cost_center) for d in get_rows(item_code=ITEM)], [
+			(self.partly_received.name, OTHER_COST_CENTER),
+			(self.not_received.name, COST_CENTER),
+		])
+		for cost_center, expected in [
+			(COST_CENTER, [self.not_received.name]),
+			(OTHER_COST_CENTER, [self.partly_received.name]),
+			("_Test Company - _TC", [self.partly_received.name, self.not_received.name]),
+		]:
+			self.assertEqual([d.stock_entry for d in get_rows(item_code=ITEM, cost_center=cost_center)], expected, cost_center)
+		self.assertIn("cost_center", [c["fieldname"] for c in execute({"company": "_Test Company", "item_code": ITEM})[0]])
 
 	def test_user_permissions(self):
 		make_transfer("_Test Warehouse - _TC")

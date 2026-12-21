@@ -95,15 +95,17 @@ frappe.ui.form.on("Bank Reconciliation", {
 			frm.events.get_payment_entries(frm);
 		});
 
-		frm.add_custom_button(__("Bank Reconciliation Statement"), () => {
-			frappe.route_options = {
-				bank_account: frm.doc.bank_account,
-				from_date: frm.doc.from_date,
-				to_date: frm.doc.to_date,
-			};
-			frappe.open_in_new_tab = true;
-			frappe.set_route("query-report", "Bank Reconciliation Statement");
-		}, __("Report"));
+		if (erpnext.utils.has_report_permission("Bank Reconciliation Statement")) {
+			frm.add_custom_button(__("Bank Reconciliation Statement"), () => {
+				frappe.route_options = {
+					bank_account: frm.doc.bank_account,
+					from_date: frm.doc.from_date,
+					to_date: frm.doc.to_date,
+				};
+				frappe.open_in_new_tab = true;
+				frappe.set_route("query-report", "Bank Reconciliation Statement");
+			}, __("Report"));
+		}
 	},
 
 	onload(frm) {

@@ -168,6 +168,28 @@ class TestCompany(FrappeTestCase):
 			company.default_warehouse_for_sales_return = warehouse
 			self.assertRaisesRegex(frappe.ValidationError, error, company.validate_default_warehouses)
 
+	def test_default_inventory_account_change(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse, get_warehouse_account
+
+		# stock entries post to the default inventory account only with perpetual inventory
+		fields = ["enable_perpetual_inventory", "default_inventory_account"]
+		previous = frappe.db.get_value("Company", "_Test Company", fields, as_dict=1)
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+		self.addCleanup(frappe.db.set_value, "Company", "_Test Company", previous)
+		frappe.db.set_value("Company", "_Test Company", {
+			"enable_perpetual_inventory": 1,
+			"default_inventory_account": get_warehouse_account("_Test Inventory Account Default", "_Test Company"),
+		})
+		frappe.local.enable_perpetual_inventory = {}
+
+		company = frappe.get_doc("Company", "_Test Company")
+		inheriting = create_warehouse("_Test Inventory Account Inheriting", {"account": None})
+		make_stock_entry(item_code="_Test Item", target=inheriting, qty=1, basic_rate=100)
+
+		company.default_inventory_account = get_warehouse_account("_Test Inventory Account Change", "_Test Company")
+		self.assertRaisesRegex(frappe.ValidationError, "Default Inventory Account cannot be changed", company.save)
+
 	def test_monthly_sales_history(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 		from erpnext.setup.doctype.company.company import update_company_monthly_sales

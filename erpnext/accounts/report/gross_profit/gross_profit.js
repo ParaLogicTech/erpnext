@@ -35,14 +35,14 @@ frappe.query_reports["Gross Profit"] = {
 			"label": __("From Date"),
 			"fieldtype": "Date",
 			"default": frappe.datetime.add_months(frappe.datetime.get_today(), -1),
-			"reqd": 1,
+			"bold": 1,
 		},
 		{
 			"fieldname": "to_date",
 			"label": __("To Date"),
 			"fieldtype": "Date",
 			"default": frappe.datetime.get_today(),
-			"reqd": 1,
+			"bold": 1,
 		},
 		{
 			"fieldname": "sales_invoice",

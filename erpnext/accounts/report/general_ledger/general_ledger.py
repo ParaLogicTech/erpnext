@@ -12,7 +12,7 @@ from erpnext.accounts.doctype.account_group.account_group import get_accounts_in
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.party import set_party_name_in_list
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
-from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency
+from erpnext.accounts.report.utils import convert_to_presentation_currency, get_currency, validate_date_range
 from erpnext.accounts.utils import get_account_currency, get_additional_sales_invoice_no_fields, get_fiscal_year
 from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
@@ -43,8 +43,12 @@ def execute(filters=None):
 
 
 def validate_filters(filters, account_details):
-	if not filters.get("from_date") and not filters.get("to_date"):
-		frappe.throw(_("{0} and {1} are mandatory").format(frappe.bold(_("From Date")), frappe.bold(_("To Date"))))
+	validate_date_range(filters, {"voucher_no": "Voucher No", "against_voucher": "Against Voucher"})
+	if not filters.from_date or not filters.to_date:
+		# A voucher's entries whatever their dates: its first and last entry's, so that none is an opening
+		first_date, last_date = get_selection_dates(filters)
+		filters.from_date = filters.from_date or first_date or getdate()
+		filters.to_date = filters.to_date or max(filters.from_date, getdate(last_date or filters.from_date))
 
 	if not filters.account_filter:
 		filters.account_filter = "Account"
@@ -66,9 +70,6 @@ def validate_filters(filters, account_details):
 			frappe.throw(_("Account {0} does not exists").format(account))
 
 	filters.account_list = get_accounts_with_children(filters.account_list)
-
-	if filters.from_date > filters.to_date:
-		frappe.throw(_("From Date must be before To Date"))
 
 	# if filters.get('project'):
 	# 	filters.project = frappe.parse_json(filters.get('project'))
@@ -333,6 +334,35 @@ def merge_similar_entries(filters, gl_entries, supplier_invoice_details):
 	return out
 
 
+def get_selection_dates(filters):
+	conditions = get_selection_conditions(filters)
+	if filters.get("company"):
+		conditions.append("gle.company = %(company)s")
+
+	return frappe.db.sql(f"""
+		select min(gle.posting_date), max(gle.posting_date)
+		from `tabGL Entry` gle
+		where {" and ".join(conditions)}
+	""", filters)[0]
+
+
+def get_selection_conditions(filters):
+	conditions = []
+	if filters.get("voucher_no"):
+		voucher_filter_method = filters.get("voucher_filter_method")
+		if voucher_filter_method == "Posted Against Voucher":
+			conditions.append("gle.against_voucher = %(voucher_no)s")
+		elif voucher_filter_method == "Posted By and Against Voucher":
+			conditions.append("(gle.voucher_no = %(voucher_no)s or gle.against_voucher = %(voucher_no)s)")
+		else:
+			conditions.append("gle.voucher_no = %(voucher_no)s")
+
+	if filters.get("against_voucher"):
+		conditions.append("gle.against_voucher = %(against_voucher)s")
+
+	return conditions
+
+
 def get_conditions(filters, accounting_dimensions):
 	conditions = []
 
@@ -349,17 +379,7 @@ def get_conditions(filters, accounting_dimensions):
 		filters.cost_center = get_cost_centers_with_children(filters.cost_center)
 		conditions.append("gle.cost_center in %(cost_center)s")
 
-	if filters.get("voucher_no"):
-		voucher_filter_method = filters.get("voucher_filter_method")
-		if voucher_filter_method == "Posted Against Voucher":
-			conditions.append("gle.against_voucher = %(voucher_no)s")
-		elif voucher_filter_method == "Posted By and Against Voucher":
-			conditions.append("(gle.voucher_no = %(voucher_no)s or gle.against_voucher = %(voucher_no)s)")
-		else:
-			conditions.append("gle.voucher_no = %(voucher_no)s")
-
-	if filters.get("against_voucher"):
-		conditions.append("gle.against_voucher = %(against_voucher)s")
+	conditions += get_selection_conditions(filters)
 
 	if filters.get("reference_no"):
 		filters["_reference_no"] = "%%{0}%%".format(filters.get("reference_no"))

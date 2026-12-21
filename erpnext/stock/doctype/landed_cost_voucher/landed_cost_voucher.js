@@ -104,13 +104,15 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 		me.add_general_ledger_report_button();
 
 		if (me.frm.doc.docstatus < 2 && !me.frm.doc.__islocal) {
-			me.frm.add_custom_button(__("Costing Report"), () => {
-				frappe.set_route("query-report", "LC Costing", {
-					landed_cost_voucher: me.frm.doc.name,
-					from_date: me.frm.doc.posting_date,
-					to_date: me.frm.doc.posting_date,
-				});
-			}, __("View"));
+			if (erpnext.utils.has_report_permission("LC Costing")) {
+				me.frm.add_custom_button(__("Costing Report"), () => {
+					frappe.set_route("query-report", "LC Costing", {
+						landed_cost_voucher: me.frm.doc.name,
+						from_date: me.frm.doc.posting_date,
+						to_date: me.frm.doc.posting_date,
+					});
+				}, __("View"));
+			}
 		}
 
 		if (me.frm.doc.docstatus === 1 && me.frm.doc.outstanding_amount != 0 && frappe.model.can_create("Payment Entry")) {

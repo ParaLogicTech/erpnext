@@ -4,7 +4,7 @@
 import frappe
 from frappe import _, scrub
 from frappe.desk.query_report import group_report_data
-from frappe.utils import cint, cstr, flt, getdate
+from frappe.utils import cint, cstr, flt
 
 import erpnext
 from erpnext import get_default_currency
@@ -15,7 +15,8 @@ from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary imp
 	get_adjustment_voucher_entries,
 )
 from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
-from erpnext.accounts.utils import get_currency_precision
+from erpnext.accounts.report.utils import validate_date_range
+from erpnext.accounts.utils import get_advance_against_voucher_types, get_currency_precision
 from erpnext.permissions import check_gl_report_permission, get_report_match_conditions
 
 
@@ -46,6 +47,7 @@ class PaymentAgeingReport:
 		self.set_account_currency()
 		self.get_payments_gl_data()
 		self.get_invoice_voucher_data()
+		self.get_payment_projects()
 		self.get_invoice_permissions()
 		self.get_adjustment_data()
 		self.get_payment_tax_data()
@@ -59,10 +61,7 @@ class PaymentAgeingReport:
 		return columns, grouped_data, None, chart
 
 	def validate_filters(self):
-		self.filters.from_date = getdate(self.filters.from_date)
-		self.filters.to_date = getdate(self.filters.to_date)
-		if self.filters.from_date > self.filters.to_date:
-			frappe.throw(_("From Date must be before To Date"))
+		validate_date_range(self.filters, {"project": "Project"})
 
 		self.validate_ageing_filter()
 
@@ -75,6 +74,7 @@ class PaymentAgeingReport:
 		if self.filters.get("project"):
 			if isinstance(self.filters.get("project"), str):
 				self.filters.project = [self.filters.project]
+			self.filters.project_vouchers = self.get_project_vouchers() or [""]
 
 		if self.filters.get("sales_person"):
 			sales_person = self.filters.sales_person
@@ -219,6 +219,11 @@ class PaymentAgeingReport:
 		if self.filters.party:
 			conditions.append("gle.party = %(party)s")
 
+		if self.filters.project:
+			# Rows that can have the project, picked in prepare_rows
+			conditions.append("""(gle.project in %(project)s or gle.voucher_no in %(project_vouchers)s
+				or gle.against_voucher in %(project_vouchers)s)""")
+
 		if self.filters.sales_person:
 			conditions.append("""exists(select sp.name from `tabSales Team` sp
 				where sp.parenttype = gle.against_voucher_type and sp.parent = gle.against_voucher and sp.sales_person in %(sales_person)s)""")
@@ -322,6 +327,29 @@ class PaymentAgeingReport:
 
 			for d in vouchers_data:
 				self.invoice_voucher_map[voucher_type][d.against_voucher] = d
+
+	def get_project_vouchers(self):
+		"""Documents a row can take its project from"""
+		invoice_doctype = {"Customer": "Sales Invoice", "Supplier": "Purchase Invoice"}.get(self.filters.party_type)
+		doctypes = [invoice_doctype, "Journal Entry", "Payment Entry", *get_advance_against_voucher_types()]
+
+		vouchers = []
+		for doctype in doctypes:
+			if doctype and frappe.get_meta(doctype).has_field("project"):
+				vouchers += frappe.get_all(doctype, filters={"project": ["in", self.filters.project]}, pluck="name")
+
+		return vouchers
+
+	def get_payment_projects(self):
+		# A Payment Entry's receivable or payable entry has no project of its own
+		payment_entries = {d.voucher_no for d in self.payment_gles if d.voucher_type == "Payment Entry"}
+		self.payment_projects = {}
+		if payment_entries:
+			self.payment_projects = dict(frappe.db.sql("""
+				select name, project
+				from `tabPayment Entry`
+				where name in %s and ifnull(project, '') != ''
+			""", [list(payment_entries)]))
 
 	def get_invoice_permissions(self):
 		# Whether the user's User Permissions allow each invoice's party entry, as in Accounts Receivable.
@@ -441,6 +469,9 @@ class PaymentAgeingReport:
 				for k, v in voucher_details.items():
 					if v or isinstance(v, (int, float)):
 						row[k] = v
+
+			if not row.project and row.voucher_type == "Payment Entry":
+				row.project = self.payment_projects.get(row.voucher_no)
 
 			# Remarks
 			row.invoice_remarks = row.invoice_user_remark or row.invoice_remarks

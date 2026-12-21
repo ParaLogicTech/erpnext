@@ -237,6 +237,35 @@ class TestAccountValidations(FrappeTestCase):
 		account.account_currency = "USD"
 		self.assertRaisesRegex(frappe.ValidationError, "Currency can not be changed", account.save)
 
+	def test_account_type_after_entries(self):
+		from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+
+		def change_type(account, account_type):
+			doc = frappe.get_doc("Account", account)
+			doc.account_type = account_type
+			doc.save()
+
+		account = create_account(account_name="_Test Type Change", parent_account="Current Assets - _TC",
+			company="_Test Company")
+		make_journal_entry(account, "_Test Bank - _TC", 100, submit=True)
+		self.assertRaisesRegex(frappe.ValidationError, "Account Type .* cannot be changed", change_type, account, "Receivable")
+		self.assertRaisesRegex(frappe.ValidationError, "Account Type .* cannot be changed", change_type, account, "Stock")
+
+		change_type(account, "Chargeable")
+		self.assertEqual(frappe.db.get_value("Account", account, "account_type"), "Chargeable")
+
+		receivable = create_account(account_name="_Test Type Change Receivable", parent_account="Current Assets - _TC",
+			company="_Test Company", account_type="Receivable")
+		jv = make_journal_entry(receivable, "_Test Bank - _TC", 100, save=False)
+		jv.accounts[0].update({"party_type": "Customer", "party": "_Test Customer"})
+		jv.submit()
+		self.assertRaisesRegex(frappe.ValidationError, "Account Type .* cannot be changed", change_type, receivable, "")
+
+		without_entries = create_account(account_name="_Test Type Change Without Entries",
+			parent_account="Current Assets - _TC", company="_Test Company")
+		change_type(without_entries, "Payable")
+		self.assertEqual(frappe.db.get_value("Account", without_entries, "account_type"), "Payable")
+
 	def test_child_company_accounts(self):
 		parent = create_account(account_name="_Test Synced Account", parent_account="Temporary Accounts - _TC3",
 			company="_Test Company 3")

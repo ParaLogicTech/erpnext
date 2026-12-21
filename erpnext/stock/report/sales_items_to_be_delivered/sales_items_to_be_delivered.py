@@ -5,7 +5,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate
 
+from erpnext.accounts.report.financial_statements import get_cost_centers_with_children
+from erpnext.accounts.report.utils import get_item_or_document_field
 from erpnext.permissions import get_report_match_conditions
+from erpnext.stock.stock_availability import get_sales_order_items_covered_by_production
 
 
 def execute(filters=None):
@@ -19,10 +22,14 @@ class OrderItemFulfilmentTracker:
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
 		self.show_party_name = False
 		self.has_branch = False
+		self.has_cost_center = False
 		self.has_project = False
+		self.has_planned_qty = False
+		self.has_product_bundle = False
 
 	def run(self, doctype):
 		self.filters.doctype = doctype
+		self.cost_center_field = get_item_or_document_field("cost_center", doctype, doctype + " Item", "i", "o")
 		self.filters.party_type = "Customer" if doctype == "Sales Order" else "Supplier"
 
 		if self.filters.party_type == "Customer":
@@ -63,9 +70,10 @@ class OrderItemFulfilmentTracker:
 
 		self.data = frappe.db.sql(f"""
 			SELECT
-				o.name, o.company, o.status, o.transaction_date, i.{fieldnames.schedule_date} as schedule_date,
+				o.name, i.name as order_item, o.company, o.status, o.transaction_date, o.creation, i.idx, 0 as bundle_idx,
+				i.{fieldnames.schedule_date} as schedule_date, NULL as product_bundle,
 				o.{fieldnames.party} as party, o.{fieldnames.party_name} as party_name, {project_field}, o.currency,
-				i.item_code, i.item_name, i.warehouse, o.branch,
+				i.item_code, i.item_name, i.warehouse, o.branch, {self.cost_center_field or "NULL"} as cost_center,
 				i.{fieldnames.qty} as qty, i.{fieldnames.completed_qty} as completed_qty,
 				i.rate, i.amount, i.uom, i.stock_uom, i.alt_uom,
 				i.conversion_factor, i.alt_uom_size,
@@ -83,6 +91,47 @@ class OrderItemFulfilmentTracker:
 				{conditions}
 			GROUP BY o.name, i.name
 			ORDER BY o.transaction_date, o.creation, i.idx
+		""", self.filters, as_dict=1)
+
+		if self.filters.doctype == "Sales Order":
+			bundled_items = self.get_bundled_items(party_join, sales_person_field, sales_person_join, project_field)
+			self.data = sorted(
+				self.data + bundled_items,
+				key=lambda d: (d.transaction_date, d.creation, d.idx, d.bundle_idx),
+			)
+
+	def get_bundled_items(self, party_join, sales_person_field, sales_person_join, project_field):
+		# As in the Bin's Reserved Qty: a product bundle's stock items are reserved, in their stock UOM, for the share
+		# of the bundle row still to be delivered
+		conditions = self.get_conditions("b.item_code", "b.warehouse")
+		contents_factor = "1"
+		if self.filters.qty_field == "Contents Qty":
+			contents_factor = "if(ifnull(im.alt_uom, '') != '', im.alt_uom_size, 1)"
+
+		return frappe.db.sql(f"""
+			SELECT
+				o.name, b.name as order_item, o.company, o.status, o.transaction_date, o.creation, i.idx,
+				b.idx as bundle_idx, i.delivery_date as schedule_date, i.item_code as product_bundle,
+				o.customer as party, o.customer_name as party_name, {project_field}, o.currency,
+				b.item_code, b.item_name, b.warehouse, o.branch, {self.cost_center_field or "NULL"} as cost_center,
+				b.qty * {contents_factor} as qty, b.qty * i.delivered_qty / i.qty as completed_qty,
+				0 as rate, 0 as amount, im.stock_uom as uom, im.stock_uom, im.alt_uom,
+				1 as conversion_factor, {contents_factor} as alt_uom_size,
+				im.brand, im.item_group
+				{sales_person_field}, o.territory
+			FROM `tabSales Order` o
+			INNER JOIN `tabSales Order Item` i ON i.parent = o.name
+			INNER JOIN `tabBundled Item` b ON b.parent_detail_docname = i.name AND b.parenttype = 'Sales Order'
+			INNER JOIN `tabItem` im on im.name = b.item_code
+			{party_join}
+			{sales_person_join}
+			WHERE o.docstatus = 1
+				AND o.status != 'Closed'
+				AND i.delivered_qty < i.qty
+				AND b.item_code != b.parent_item
+				AND im.is_stock_item = 1
+				{conditions}
+			GROUP BY o.name, b.name
 		""", self.filters, as_dict=1)
 
 	def get_fieldnames(self):
@@ -111,7 +160,7 @@ class OrderItemFulfilmentTracker:
 		}
 		return filter_to_field.get(self.filters.qty_field) or "stock_qty"
 
-	def get_conditions(self):
+	def get_conditions(self, item_field="i.item_code", warehouse_field="i.warehouse"):
 		conditions = []
 
 		if self.filters.company:
@@ -119,6 +168,12 @@ class OrderItemFulfilmentTracker:
 
 		if self.filters.branch:
 			conditions.append("o.branch = %(branch)s")
+
+		if self.filters.cost_center:
+			if not self.cost_center_field:
+				frappe.throw(_("Cannot filter {0} by Cost Center").format(_(self.filters.doctype)))
+			self.filters.cost_centers = get_cost_centers_with_children(self.filters.cost_center)
+			conditions.append(f"{self.cost_center_field} in %(cost_centers)s")
 
 		if self.filters.name:
 			conditions.append("o.name = %(name)s")
@@ -156,7 +211,7 @@ class OrderItemFulfilmentTracker:
 			if frappe.db.get_value("Item", self.filters.item_code, "has_variants"):
 				conditions.append("im.variant_of = %(item_code)s")
 			else:
-				conditions.append("i.item_code = %(item_code)s")
+				conditions.append(f"{item_field} = %(item_code)s")
 
 		if self.filters.item_group:
 			lft, rgt = frappe.db.get_value("Item Group", self.filters.item_group, ["lft", "rgt"])
@@ -182,13 +237,17 @@ class OrderItemFulfilmentTracker:
 
 		if self.filters.get("warehouse"):
 			lft, rgt = frappe.db.get_value("Warehouse", self.filters.warehouse, ["lft", "rgt"])
-			conditions.append("""i.warehouse in (select name from `tabWarehouse`
-				where lft >= {0} and rgt <= {1})""".format(lft, rgt))
+			conditions.append("""{0} in (select name from `tabWarehouse`
+				where lft >= {1} and rgt <= {2})""".format(warehouse_field, lft, rgt))
 
 		if frappe.get_meta(self.filters.doctype).has_field("skip_delivery_note"):
 			conditions.append("o.skip_delivery_note = 0")
 		if frappe.get_meta(self.filters.doctype + " Item").has_field("skip_delivery_note"):
 			conditions.append("i.skip_delivery_note = 0")
+
+		# As in the Bin's Reserved Qty: an order delivered within the under-delivery allowance is done
+		if self.filters.doctype == "Sales Order":
+			conditions.append("o.delivery_status = 'To Deliver'")
 
 		if match_conditions := get_report_match_conditions(self.filters.doctype, alias="o"):
 			conditions.append(match_conditions)
@@ -197,17 +256,27 @@ class OrderItemFulfilmentTracker:
 
 	def prepare_data(self):
 		stock_qty_map = self.get_stock_qty_map()
+		planned_qty_map = self.get_planned_qty_map()
+
+		if self.filters.planned_by_work_orders:
+			self.data = [d for d in self.data if planned_qty_map.get(d.order_item)]
 
 		today_date = getdate()
 
 		for d in self.data:
+			# Planned Qty is in the stock UOM
+			d.planned_qty = planned_qty_map.get(d.order_item, 0)
+
 			# Set UOM based on qty field
 			if self.filters.qty_field == "Contents Qty":
 				d.uom = d.alt_uom or d.stock_uom
 				d.completed_qty = d.completed_qty * d.conversion_factor * d.alt_uom_size
+				d.planned_qty = d.planned_qty * d.alt_uom_size
 			elif self.filters.qty_field == "Stock Qty":
 				d.uom = d.stock_uom
 				d.completed_qty = d.completed_qty * d.conversion_factor
+			else:
+				d.planned_qty = d.planned_qty / d.conversion_factor if d.conversion_factor else 0
 
 			d["rate"] = d["amount"] / d["qty"] if d["qty"] else d["rate"]
 
@@ -224,6 +293,20 @@ class OrderItemFulfilmentTracker:
 				self.has_project = True
 			if d.get("branch"):
 				self.has_branch = True
+			if d.get("cost_center"):
+				self.has_cost_center = True
+			if d.planned_qty:
+				self.has_planned_qty = True
+			if d.product_bundle:
+				self.has_product_bundle = True
+
+	def get_planned_qty_map(self):
+		# What the order rows' own Work Orders will produce, as in Stock Projected Qty's Planned (SO)
+		if self.filters.doctype != "Sales Order" or not self.data:
+			return {}
+
+		covered_rows = get_sales_order_items_covered_by_production(sales_order_items=[d.order_item for d in self.data])
+		return {d.sales_order_item: flt(d.qty) for d in covered_rows}
 
 	def get_stock_qty_map(self):
 		stock_qty_data = []
@@ -286,11 +369,24 @@ class OrderItemFulfilmentTracker:
 				"width": 150,
 			},
 			{
+				"label": _("Product Bundle"),
+				"fieldname": "product_bundle",
+				"fieldtype": "Data",
+				"width": 120,
+			},
+			{
 				"label": _("Branch"),
 				"fieldname": "branch",
 				"fieldtype": "Link",
 				"options": "Branch",
 				"width": 100,
+			},
+			{
+				"label": _("Cost Center"),
+				"fieldname": "cost_center",
+				"fieldtype": "Link",
+				"options": "Cost Center",
+				"width": 120,
 			},
 			{
 				"label": _("Warehouse"),
@@ -321,6 +417,12 @@ class OrderItemFulfilmentTracker:
 			{
 				"label": _("Remaining"),
 				"fieldname": "remaining_qty",
+				"fieldtype": "Float",
+				"width": 80,
+			},
+			{
+				"label": _("Planned"),
+				"fieldname": "planned_qty",
 				"fieldtype": "Float",
 				"width": 80,
 			},
@@ -406,9 +508,15 @@ class OrderItemFulfilmentTracker:
 		if self.filters.party_type != "Customer":
 			columns = [c for c in columns if c["fieldname"] not in ("sales_person", "territory")]
 
+		if not self.has_planned_qty:
+			columns = [c for c in columns if c["fieldname"] != "planned_qty"]
+		if not self.has_product_bundle:
+			columns = [c for c in columns if c["fieldname"] != "product_bundle"]
 		if not self.has_project:
 			columns = [c for c in columns if c["fieldname"] != "project"]
 		if not self.has_branch:
 			columns = [c for c in columns if c["fieldname"] != "branch"]
+		if not self.has_cost_center:
+			columns = [c for c in columns if c["fieldname"] != "cost_center"]
 
 		return columns

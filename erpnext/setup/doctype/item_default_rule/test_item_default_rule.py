@@ -70,6 +70,45 @@ class TestItemDefaultRule(FrappeTestCase):
 
 		self.assertEqual(evaluations(), 3)
 
+	def test_condition_reused_with_filled_stock_availability_cache(self):
+		# a document's rows share this cache, keyed by tuples
+		transaction = frappe._dict(company="_Test Company", stock_availability_cache={})
+
+		with count_condition_evaluations() as evaluations, item_default_values_cache():
+			self.assertEqual(get_condition_warehouse(CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
+			transaction.stock_availability_cache["_Test Item", "_Test Warehouse - _TC"] = 1
+			self.assertEqual(get_condition_warehouse(CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
+
+		self.assertEqual(evaluations(), 1)
+
+	def test_condition_evaluated_when_transaction_cannot_be_keyed(self):
+		transaction = frappe._dict(company="_Test Company", other={("a", "b"): 1})
+
+		with count_condition_evaluations() as evaluations, item_default_values_cache():
+			self.assertEqual(get_condition_warehouse(CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
+			self.assertEqual(get_condition_warehouse(CONDITION_ITEM, transaction), CONDITION_WAREHOUSE)
+
+		self.assertEqual(evaluations(), 2)
+
+	def test_sales_order_rows_with_condition_rule(self):
+		so = frappe.new_doc("Sales Order")
+		so.update({
+			"company": "_Test Company",
+			"customer": "_Test Customer",
+			"transaction_date": frappe.utils.nowdate(),
+			"delivery_date": frappe.utils.nowdate(),
+			"currency": "INR",
+			"conversion_rate": 1,
+		})
+		row = so.append("items", {"item_code": CONDITION_ITEM, "qty": 1, "rate": 100})
+
+		# as a later row sees the cache after an earlier row filled it
+		parent_dict = so.get_item_details_parent_args()
+		parent_dict.stock_availability_cache = {("covered", "_Test Item", "_Test Warehouse - _TC"): {}}
+
+		so.set_missing_item_details_for_row(row, parent_dict=parent_dict)
+		self.assertEqual(row.warehouse, CONDITION_WAREHOUSE)
+
 	def test_condition_not_reused_outside_cache_block(self):
 		transaction = frappe._dict(company="_Test Company")
 

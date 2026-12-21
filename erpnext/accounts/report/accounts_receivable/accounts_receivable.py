@@ -288,7 +288,48 @@ class ReceivablePayableReport:
 		conditions.append("gle.account in (%s)" % ",".join(["%s"] * len(accounts)))
 		values += accounts
 
+		if self.filters.get("project"):
+			# Only the project's vouchers can be rows
+			vouchers = self.get_project_vouchers(accounts) or [""]
+			conditions.append("(gle.voucher_no in %s or gle.against_voucher in %s)")
+			values += [vouchers, vouchers]
+
 		return " and ".join(conditions), values
+
+	def get_project_vouchers(self, accounts):
+		"""The project's vouchers and the vouchers they're against"""
+		values = {
+			"party_type": self.filters.party_type,
+			"company": self.filters.company,
+			"accounts": accounts,
+			"project": self.filters.project,
+		}
+
+		vouchers = set(frappe.db.sql_list("""
+			select distinct voucher_no
+			from `tabGL Entry`
+			where party_type = %(party_type)s and company = %(company)s and account in %(accounts)s
+				and project in %(project)s
+		""", values))
+
+		doctypes = [self.get_invoice_doctype(), "Payment Entry"]
+		if self.filters.party_type == "Employee":
+			doctypes.append("Employee Advance")
+
+		for doctype in doctypes:
+			if doctype:
+				vouchers.update(frappe.get_all(doctype, filters={"project": ["in", self.filters.project], "docstatus": 1},
+					pluck="name"))
+
+		if vouchers:
+			against_vouchers = frappe.db.sql_list("""
+				select distinct against_voucher
+				from `tabGL Entry`
+				where voucher_no in %(vouchers)s and party_type = %(party_type)s and ifnull(against_voucher, '') != ''
+			""", {**values, "vouchers": list(vouchers)})
+			vouchers.update(against_vouchers)
+
+		return list(vouchers)
 
 	def get_gl_entries_for(self, party, against_voucher_type, against_voucher):
 		key = (party, against_voucher_type, against_voucher)
@@ -366,18 +407,21 @@ class ReceivablePayableReport:
 	def get_projects_map(self):
 		self.projects_map = {}
 
-		invoice_doctype = self.get_invoice_doctype()
-		if invoice_doctype:
-			invoices = [voucher_no for voucher_type, voucher_no in self.vouchers_till_date if voucher_type == invoice_doctype]
-			if invoices:
+		# A Payment Entry's receivable or payable entry has no project of its own
+		for doctype in (self.get_invoice_doctype(), "Payment Entry"):
+			if not doctype:
+				continue
+
+			vouchers = [voucher_no for voucher_type, voucher_no in self.vouchers_till_date if voucher_type == doctype]
+			if vouchers:
 				data = frappe.db.sql(f"""
 					select name, project
-					from `tab{invoice_doctype}`
+					from `tab{doctype}`
 					where docstatus = 1 and project is not null and project != '' and name in %s
-				""", [invoices], as_dict=1)
+				""", [vouchers], as_dict=1)
 
 				for d in data:
-					self.projects_map[invoice_doctype, d.name] = d.project
+					self.projects_map[doctype, d.name] = d.project
 
 		return self.projects_map
 
@@ -577,10 +621,7 @@ class ReceivablePayableReport:
 
 	def is_in_sales_person(self, gle):
 		if self.filters.get("sales_person"):
-			sales_persons = (
-				self.get_sales_persons(gle.voucher_type, gle.voucher_no)
-				or self.get_sales_persons(gle.against_voucher_type, gle.against_voucher)
-			)
+			sales_persons = self.get_row_sales_persons(gle)
 			return bool([sp for sp in sales_persons if sp in self.filters.sales_person])
 		else:
 			return True
@@ -745,10 +786,7 @@ class ReceivablePayableReport:
 			row["territory"] = self.get_territory(gle.party, gle.voucher_type, gle.voucher_no)
 			row["contact"] = self.get_contact_person(gle.party, gle.voucher_type, gle.voucher_no)
 
-			row["sales_person"] = ", ".join(
-				self.get_sales_persons(gle.voucher_type, gle.voucher_no)
-				or self.get_sales_persons(gle.against_voucher_type, gle.against_voucher),
-			)
+			row["sales_person"] = ", ".join(self.get_row_sales_persons(gle))
 
 		if self.filters.get("party_type") == "Supplier":
 			row["supplier_group"] = self.get_supplier_group(gle.party)
@@ -1016,6 +1054,14 @@ class ReceivablePayableReport:
 
 	def get_supplier_group(self, party):
 		return self.party_map.get(party, {}).get("supplier_group")
+
+	def get_row_sales_persons(self, gle):
+		sales_persons = self.get_sales_persons(gle.voucher_type, gle.voucher_no)
+		# Not a payment's line against an invoice: the row is its unallocated amount
+		if not sales_persons and self.is_receivable_or_payable(gle):
+			sales_persons = self.get_sales_persons(gle.against_voucher_type, gle.against_voucher)
+
+		return sales_persons
 
 	def get_sales_persons(self, voucher_type, voucher_no):
 		if not voucher_type or not voucher_no:

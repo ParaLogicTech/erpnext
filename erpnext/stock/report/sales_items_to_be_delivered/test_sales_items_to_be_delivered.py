@@ -7,6 +7,8 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.stock.report.purchase_items_to_be_received.purchase_items_to_be_received import execute as execute_purchase
 from erpnext.stock.report.sales_items_to_be_delivered.sales_items_to_be_delivered import execute
+from erpnext.stock.stock_availability import get_reservations_covered_by_production
+from erpnext.stock.stock_balance import get_reserved_qty
 from erpnext.tests.utils import make_restricted_user
 
 test_dependencies = ["Project"]
@@ -16,6 +18,7 @@ SERVICE_ITEM = "_Test To Be Delivered Service Item"
 ASSET_ITEM = "_Test To Be Delivered Asset Item"
 BRAND = "_Test To Be Delivered Brand"
 WAREHOUSE = "_Test Warehouse - _TC"
+OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 CUSTOMER = "_Test To Be Delivered Customer"
 
 
@@ -54,6 +57,9 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], status="Closed")
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], docstatus=0)
 		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 1}], skip_delivery_note=1)
+		# Delivered within the under-delivery allowance
+		self.make_order("Sales Order", "2026-11-01", [{"item_code": STOCK_ITEM, "qty": 10, "delivered_qty": 9}],
+			delivery_status="Delivered")
 		insert("Bin", item_code=STOCK_ITEM, warehouse=WAREHOUSE, actual_qty=7)
 
 		columns, data = run_report()
@@ -74,7 +80,7 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.assertIn("sales_person", fieldnames)
 		self.assertIn("territory", fieldnames)
 		self.assertEqual([c["label"] for c in columns if c["fieldname"] == "completed_qty"], ["Delivered"])
-		for fieldname in ("project", "branch"):
+		for fieldname in ("project", "branch", "planned_qty"):
 			self.assertNotIn(fieldname, fieldnames)
 
 	def test_user_permissions(self):
@@ -147,6 +153,60 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		self.assertIn("party_name", fieldnames)
 		self.assertNotIn("item_name", fieldnames)
 
+	def test_product_bundles(self):
+		# 4 bundles of 3 stock items and an asset each, 1 bundle delivered
+		order = self.make_order("Sales Order", "2026-11-02", [
+			{"item_code": SERVICE_ITEM, "qty": 4, "rate": 100, "delivered_qty": 1},
+			{"item_code": STOCK_ITEM, "qty": 2},
+		])
+		bundle_row = frappe.db.get_value("Sales Order Item", {"parent": order, "idx": 1})
+		for idx, (item_code, qty) in enumerate([(STOCK_ITEM, 12), (ASSET_ITEM, 4)], 1):
+			insert("Bundled Item", **{
+				"parent": order, "parenttype": "Sales Order", "parentfield": "bundled_items", "idx": idx,
+				"parent_item": SERVICE_ITEM, "parent_detail_docname": bundle_row, "item_code": item_code,
+				"item_name": item_code, "qty": qty, "uom": "Nos", "warehouse": OTHER_WAREHOUSE,
+			})
+
+		# The bundle's stock items take the bundle row's place
+		columns, data = run_report()
+		self.assertEqual([(d.item_code, d.warehouse, d.product_bundle, d.qty, d.completed_qty, d.remaining_qty) for d in data], [
+			(STOCK_ITEM, OTHER_WAREHOUSE, SERVICE_ITEM, 12, 3, 9),
+			(STOCK_ITEM, WAREHOUSE, None, 2, 0, 2),
+		])
+		self.assertIn("product_bundle", [c["fieldname"] for c in columns])
+		self.assertEqual(data[0].remaining_qty, get_reserved_qty(STOCK_ITEM, OTHER_WAREHOUSE))
+
+		self.assertEqual([d.order_item for d in run_report(warehouse=OTHER_WAREHOUSE)[1]], [data[0].order_item])
+		self.assertEqual([d.qty for d in run_report(item_code=STOCK_ITEM, qty_field="Transaction Qty")[1]], [12, 2])
+
+	def test_planned_by_work_orders(self):
+		order = self.make_order("Sales Order", "2026-11-02", [
+			{"item_code": STOCK_ITEM, "qty": 10, "delivered_qty": 2, "uom": "Box", "conversion_factor": 2, "stock_qty": 20},
+			{"item_code": STOCK_ITEM, "qty": 5},
+		], delivery_status="To Deliver")
+		planned_row = frappe.db.get_value("Sales Order Item", {"parent": order, "idx": 1})
+		insert("Work Order", **{
+			"company": "_Test Company", "docstatus": 1, "status": "In Process", "production_status": "To Produce",
+			"production_item": STOCK_ITEM, "fg_warehouse": WAREHOUSE, "qty": 15, "producible_qty": 15,
+			"sales_order": order, "sales_order_item": planned_row,
+		})
+		packing_slip = insert("Packing Slip", company="_Test Company", docstatus=1, status="In Stock", warehouse=WAREHOUSE)
+		insert("Packing Slip Item", **{
+			"parent": packing_slip, "parenttype": "Packing Slip", "parentfield": "items", "docstatus": 1,
+			"item_code": STOCK_ITEM, "stock_qty": 4, "sales_order": order, "sales_order_item": planned_row,
+		})
+
+		# 16 still to deliver in the stock UOM, 4 of them packed: its Work Order will produce the other 12
+		columns, data = run_report()
+		self.assertEqual([d.planned_qty for d in data], [12, 0])
+		self.assertIn("planned_qty", [c["fieldname"] for c in columns])
+		self.assertEqual([d.planned_qty for d in run_report(qty_field="Transaction Qty")[1]], [6, 0])
+
+		data = run_report(planned_by_work_orders=1)[1]
+		self.assertEqual([(d.name, d.planned_qty) for d in data], [(order, 12)])
+		covered_qty = get_reservations_covered_by_production([STOCK_ITEM], [WAREHOUSE])[STOCK_ITEM, WAREHOUSE]
+		self.assertEqual(sum(covered_qty.values()), 12)
+
 	def test_purchase(self):
 		order = self.make_order("Purchase Order", "2026-11-02", [
 			{"item_code": STOCK_ITEM, "qty": 4, "rate": 100, "received_qty": 1, "schedule_date": "2026-11-10"},
@@ -172,9 +232,15 @@ class TestItemsToBeDelivered(FrappeTestCase):
 		frappe.db.set_value("Purchase Order", order, "project", "_Test Project 1")
 		self.assertEqual([d.project for d in execute_purchase({"company": "_Test Company", "name": order})[1]], ["_Test Project 1"])
 
+	def test_cost_center_needs_the_field(self):
+		# Standard orders, requests and Work Orders have no cost center: some sites add one as a custom field
+		self.assertRaises(frappe.ValidationError, run_report, cost_center="_Test Cost Center - _TC")
+
 	def make_order(self, doctype, date, items, sales_team=None, docstatus=1, **values):
 		# Inserted as they are: the report only reads them
 		party = {"customer": CUSTOMER, "customer_name": CUSTOMER} if doctype == "Sales Order" else {"supplier": "_Test Supplier", "supplier_name": "_Test Supplier"}
+		if doctype == "Sales Order":
+			values.setdefault("delivery_status", "To Deliver")
 
 		self.creation = add_to_date(self.creation, seconds=1)
 		name = insert(doctype, company="_Test Company", docstatus=docstatus, status=values.pop("status", "To Deliver and Bill"),

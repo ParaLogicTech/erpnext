@@ -185,8 +185,7 @@
    "in_standard_filter": 1,
    "label": "Customer",
    "no_copy": 1,
-   "options": "Customer",
-   "search_index": 1
+   "options": "Customer"
   },
   {
    "fetch_from": "customer.customer_name",
@@ -198,10 +197,11 @@
    "read_only": 1
   },
   {
+   "default": "0",
    "fieldname": "unset_customer",
    "fieldtype": "Check",
    "label": "Unset Customer"
-   },
+  },
   {
    "fieldname": "column_break_17",
    "fieldtype": "Column Break"
@@ -254,7 +254,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2024-11-29 14:37:27.815879",
+ "modified": "2026-12-20 05:27:32.374352",
  "modified_by": "Administrator",
  "module": "Vehicles",
  "name": "Vehicle Log",
@@ -327,6 +327,7 @@
    "share": 1
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "date",
  "sort_order": "DESC",
  "states": []

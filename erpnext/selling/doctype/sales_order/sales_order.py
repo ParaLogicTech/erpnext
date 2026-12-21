@@ -562,7 +562,7 @@ class SalesOrder(SellingController):
 				billed_by_sinv = frappe.db.sql("""
 					select i.sales_order_item, i.qty, i.amount, p.is_return, p.reopen_order,
 						p.customer, p.bill_to,
-						p.depreciation_type, i.ignore_depreciation
+						p.depreciation_type, i.ignore_depreciation, i.depreciation_percentage, i.underinsurance_percentage
 					from `tabSales Invoice Item` i
 					inner join `tabSales Invoice` p on p.name = i.parent
 					where p.docstatus = 1 and (p.is_return = 0 or p.reopen_order = 1)
@@ -601,7 +601,7 @@ class SalesOrder(SellingController):
 				billed_by_pfinv = frappe.db.sql("""
 					select i.sales_order_item, i.qty, i.amount,
 						p.customer, p.bill_to,
-						p.depreciation_type, i.ignore_depreciation
+						p.depreciation_type, i.ignore_depreciation, i.depreciation_percentage, i.underinsurance_percentage
 					from `tabProforma Invoice Item` i
 					inner join `tabProforma Invoice` p on p.name = i.parent
 					where p.docstatus = 1 and i.sales_order_item in %s and p.status != 'Closed'
@@ -612,7 +612,8 @@ class SalesOrder(SellingController):
 					billed_by_sinv = frappe.db.sql("""
 						select i.sales_order_item, i.qty, i.amount, p.is_return, p.reopen_order,
 							p.customer, p.bill_to,
-							p.depreciation_type, i.ignore_depreciation, 1 as for_depreciation_qty
+							p.depreciation_type, i.ignore_depreciation, i.depreciation_percentage,
+							i.underinsurance_percentage, 1 as for_depreciation_qty
 						from `tabSales Invoice Item` i
 						inner join `tabSales Invoice` p on p.name = i.parent
 						where p.docstatus = 1 and (p.is_return = 0 or p.reopen_order = 1)

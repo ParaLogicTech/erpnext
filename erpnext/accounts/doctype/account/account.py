@@ -36,6 +36,7 @@ class Account(NestedSet):
 		self.validate_root_details()
 		validate_field_number("Account", self.name, self.account_number, self.company, "account_number")
 		self.validate_group_or_ledger()
+		self.validate_account_type_change()
 		self.set_root_and_report_type()
 		self.validate_mandatory()
 		self.validate_frozen_accounts_modifier()
@@ -148,6 +149,21 @@ class Account(NestedSet):
 					throw(_("Cannot covert to Group because Account Type is selected."))
 			elif self.check_if_child_exists():
 				throw(_("Account with child nodes cannot be set as ledger"))
+
+	def validate_account_type_change(self):
+		if self.is_new() or not self.has_value_changed("account_type"):
+			return
+
+		# posted entries depend on these types: party fields for Receivable and Payable, stock value for Stock
+		posting_dependent_types = ("Receivable", "Payable", "Stock")
+		previous_type = self.get_doc_before_save().account_type
+		if previous_type not in posting_dependent_types and self.account_type not in posting_dependent_types:
+			return
+
+		if self.check_gle_exists():
+			throw(_("Account Type of {0} cannot be changed from {1} to {2} as GL entries exist for it. Create a new account and move the balance with a Journal Entry instead.").format(
+				frappe.bold(self.name), frappe.bold(previous_type or _("None")), frappe.bold(self.account_type or _("None")),
+			))
 
 	def validate_frozen_accounts_modifier(self):
 		old_value = frappe.db.get_value("Account", self.name, "freeze_account")

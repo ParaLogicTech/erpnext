@@ -17,7 +17,7 @@
    "label": "Top Customers"
   }
  ],
- "content": "[{\"id\":\"2C9V-YaP5i\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Selling Module</b></span>\",\"col\":12}},{\"id\":\"VsFpZgXiAc\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Order\",\"col\":3}},{\"id\":\"hOehdLgt9k\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Delivery Note\",\"col\":3}},{\"id\":\"vcDp5Jt0N2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Customer\",\"col\":3}},{\"id\":\"KQHwbkg-WF\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Details Report\",\"col\":3}},{\"id\":\"LWT7nIY45E\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Quotation\",\"col\":3}},{\"id\":\"znXEBnIsQQ\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Invoice\",\"col\":3}},{\"id\":\"ug53-M5uIj\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Item\",\"col\":3}},{\"id\":\"U4TS6BxNVk\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Analytics Report\",\"col\":3}},{\"id\":\"M15fzn1okn\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"-S998BEw_3\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Sales Amount Trend\",\"col\":6}},{\"id\":\"5Wld8R1ue8\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Selling Items\",\"col\":6}},{\"id\":\"quQvU0iB9O\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Customers\",\"col\":6}},{\"id\":\"UovOfobDml\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Sales Persons\",\"col\":6}},{\"id\":\"05UGaIBMwK\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"UlEvK69OEm\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Selling Documents</b></span>\",\"col\":12}},{\"id\":\"d9bIoqE2_E\",\"type\":\"card\",\"data\":{\"card_name\":\"Sales Transactions\",\"col\":3}},{\"id\":\"wlfgGg5EIv\",\"type\":\"card\",\"data\":{\"card_name\":\"Customers\",\"col\":3}},{\"id\":\"ozb5jZit2a\",\"type\":\"card\",\"data\":{\"card_name\":\"Items\",\"col\":3}},{\"id\":\"AX3iRW35ju\",\"type\":\"card\",\"data\":{\"card_name\":\"Price List\",\"col\":3}},{\"id\":\"Yw0_API50V\",\"type\":\"card\",\"data\":{\"card_name\":\"Special Prices\",\"col\":3}},{\"id\":\"oRYKRCJHTX\",\"type\":\"card\",\"data\":{\"card_name\":\"Sales Team\",\"col\":3}},{\"id\":\"t5HU8DgeRG\",\"type\":\"card\",\"data\":{\"card_name\":\"External Sales Partners\",\"col\":3}},{\"id\":\"g4XVbbxEi-\",\"type\":\"card\",\"data\":{\"card_name\":\"Key Reports\",\"col\":3}},{\"id\":\"IgXNqtOYK1\",\"type\":\"card\",\"data\":{\"card_name\":\"Other Reports\",\"col\":3}},{\"id\":\"IhjttmtF6h\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":3}}]",
+ "content": "[{\"id\":\"2C9V-YaP5i\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Selling Module</b></span>\",\"col\":12}},{\"id\":\"VsFpZgXiAc\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Order\",\"col\":3}},{\"id\":\"hOehdLgt9k\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Delivery Note\",\"col\":3}},{\"id\":\"vcDp5Jt0N2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Customer\",\"col\":3}},{\"id\":\"KQHwbkg-WF\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Details Report\",\"col\":3}},{\"id\":\"LWT7nIY45E\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Quotation\",\"col\":3}},{\"id\":\"znXEBnIsQQ\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Invoice\",\"col\":3}},{\"id\":\"ug53-M5uIj\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Item\",\"col\":3}},{\"id\":\"U4TS6BxNVk\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales Analytics Report\",\"col\":3}},{\"id\":\"M15fzn1okn\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"-S998BEw_3\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Sales Amount Trend\",\"col\":6}},{\"id\":\"5Wld8R1ue8\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Selling Items\",\"col\":6}},{\"id\":\"quQvU0iB9O\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Customers\",\"col\":6}},{\"id\":\"UovOfobDml\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Top Sales Persons\",\"col\":6}},{\"id\":\"05UGaIBMwK\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"UlEvK69OEm\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Selling Documents</b></span>\",\"col\":12}},{\"id\":\"d9bIoqE2_E\",\"type\":\"card\",\"data\":{\"card_name\":\"Sales Transactions\",\"col\":3}},{\"id\":\"wlfgGg5EIv\",\"type\":\"card\",\"data\":{\"card_name\":\"Customers\",\"col\":3}},{\"id\":\"ozb5jZit2a\",\"type\":\"card\",\"data\":{\"card_name\":\"Items\",\"col\":3}},{\"id\":\"g4XVbbxEi-\",\"type\":\"card\",\"data\":{\"card_name\":\"Key Reports\",\"col\":3}},{\"id\":\"AX3iRW35ju\",\"type\":\"card\",\"data\":{\"card_name\":\"Price List\",\"col\":3}},{\"id\":\"Yw0_API50V\",\"type\":\"card\",\"data\":{\"card_name\":\"Special Prices\",\"col\":3}},{\"id\":\"oRYKRCJHTX\",\"type\":\"card\",\"data\":{\"card_name\":\"Sales Team\",\"col\":3}},{\"id\":\"1be6c23e39\",\"type\":\"card\",\"data\":{\"card_name\":\"Tracking Reports\",\"col\":3}},{\"id\":\"IgXNqtOYK1\",\"type\":\"card\",\"data\":{\"card_name\":\"Other Reports\",\"col\":3}},{\"id\":\"t5HU8DgeRG\",\"type\":\"card\",\"data\":{\"card_name\":\"External Sales Partners\",\"col\":3}},{\"id\":\"IhjttmtF6h\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":3}}]",
  "creation": "2022-11-16 04:31:56.456761",
  "custom_blocks": [],
  "docstatus": 0,
@@ -434,12 +434,43 @@
    "type": "Link"
   },
   {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tracking Reports",
+   "link_count": 0,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Sales Tracker",
+   "link_count": 0,
+   "link_to": "Sales Tracker",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
    "label": "Sales Items To Be Delivered",
    "link_count": 0,
    "link_to": "Sales Items To Be Delivered",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Packed Items To Be Delivered",
+   "link_count": 0,
+   "link_to": "Packed Items To Be Delivered",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -631,7 +662,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-22 22:49:03.265358",
+ "modified": "2026-12-19 15:02:07.166220",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Selling",

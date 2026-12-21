@@ -54,6 +54,51 @@ class TestDepartment(FrappeTestCase):
         children = get_children("Department", root, department.company)
         self.assertIn(department.name, [d.value for d in children])
 
+    def test_parent_from_another_company_is_refused(self):
+        from frappe.utils.nestedset import get_root_of
+
+        group = frappe.get_doc({
+            "doctype": "Department",
+            "department_name": "_Test Company Group Department",
+            "company": "_Test Company",
+            "is_group": 1,
+        }).insert()
+        department = frappe.get_doc({
+            "doctype": "Department",
+            "department_name": "_Test Other Company Department",
+            "company": "_Test Company 1",
+            "parent_department": group.name,
+        })
+        self.assertRaisesRegex(frappe.ValidationError, "belongs to another company", department.insert)
+
+        # the root is shared by all companies
+        department.parent_department = get_root_of("Department")
+        department.insert()
+        self.assertEqual(department.parent_department, get_root_of("Department"))
+
+    def test_company_change(self):
+        def make_department(department_name, parent_department=None, is_group=0):
+            return frappe.get_doc({
+                "doctype": "Department",
+                "department_name": department_name,
+                "company": "_Test Company",
+                "parent_department": parent_department,
+                "is_group": is_group,
+            }).insert()
+
+        def move_to_other_company(department):
+            department.reload()
+            department.company = "_Test Company 1"
+            department.save()
+
+        group = make_department("_Test Company Change Group", is_group=1)
+        make_department("_Test Company Change Child", parent_department=group.name)
+        self.assertRaisesRegex(frappe.ValidationError, "child departments of another company", move_to_other_company, group)
+
+        empty_group = make_department("_Test Company Change Empty Group", is_group=1)
+        move_to_other_company(empty_group)
+        self.assertEqual(frappe.db.get_value("Department", empty_group.name, "company"), "_Test Company 1")
+
 
 def create_department(department_name, parent_department=None):
     doc = frappe.get_doc({

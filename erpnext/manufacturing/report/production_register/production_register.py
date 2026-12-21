@@ -6,7 +6,9 @@ import datetime
 import frappe
 from frappe import _, scrub, unscrub
 from frappe.desk.query_report import group_report_data
-from frappe.utils import add_days, cint, combine_datetime, cstr, flt, getdate
+from frappe.utils import add_days, cint, combine_datetime, cstr, flt
+
+from erpnext.accounts.report.utils import validate_date_range
 
 
 def execute(filters=None):
@@ -32,14 +34,14 @@ class ProductionRegister:
 		return self.columns, grouped_data, None, self.chart_data
 
 	def validate_filters(self):
-		self.filters.from_date = getdate(self.filters.from_date)
-		self.filters.to_date = getdate(self.filters.to_date)
+		validate_date_range(self.filters, self.get_document_filters())
 
-		self.filters.from_dt = combine_datetime(self.filters.from_date, datetime.time.min)
-		self.filters.to_dt = combine_datetime(self.filters.to_date, datetime.time.max)
+		self.filters.from_dt = combine_datetime(self.filters.from_date, datetime.time.min) if self.filters.from_date else None
+		self.filters.to_dt = combine_datetime(self.filters.to_date, datetime.time.max) if self.filters.to_date else None
 
-		if self.filters.from_date > self.filters.to_date:
-			frappe.throw(_("Date Range is incorrect"))
+	def get_document_filters(self):
+		# {fieldname: label} of the filters picking one order's production, which need no dates
+		return {"work_order": "Work Order"}
 
 	def set_show_names(self):
 		self.show_item_name = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
@@ -119,10 +121,16 @@ class ProductionRegister:
 
 		if self.filters.based_on == "Operation Entry":
 			conditions.append("jc.docstatus = 1")
-			conditions.append("jc.actual_end_dt between %(from_dt)s and %(to_dt)s")
+			if self.filters.from_dt:
+				conditions.append("jc.actual_end_dt >= %(from_dt)s")
+			if self.filters.to_dt:
+				conditions.append("jc.actual_end_dt <= %(to_dt)s")
 		else:
 			conditions.append("ste.docstatus = 1")
-			conditions.append("ste.posting_date between %(from_date)s and %(to_date)s")
+			if self.filters.from_date:
+				conditions.append("ste.posting_date >= %(from_date)s")
+			if self.filters.to_date:
+				conditions.append("ste.posting_date <= %(to_date)s")
 			conditions.append("ste.purpose = 'Manufacture'")
 
 		if self.filters.company:
@@ -130,6 +138,9 @@ class ProductionRegister:
 
 		if self.filters.customer:
 			conditions.append("wo.customer = %(customer)s")
+
+		if self.filters.work_order:
+			conditions.append("wo.name = %(work_order)s")
 
 		if self.filters.production_item:
 			is_template = frappe.db.get_value("Item", self.filters.production_item, "has_variants")
@@ -257,11 +268,7 @@ class ProductionRegister:
 		return group_reference_doctypes.get(fieldname, unscrub(cstr(fieldname)))
 
 	def get_chart_data(self):
-		dates = []
-		current_date = self.filters.from_date
-		while current_date <= self.filters.to_date:
-			dates.append(current_date)
-			current_date = add_days(current_date, 1)
+		dates = self.get_chart_dates()
 
 		labels = [frappe.format(d) for d in dates]
 
@@ -305,6 +312,20 @@ class ProductionRegister:
 		}
 
 		return self.chart_data
+
+	def get_chart_dates(self):
+		# Without dates, the days of the entries
+		entry_dates = [d.posting_date for d in self.data if d.posting_date]
+		from_date = self.filters.from_date or min(entry_dates, default=None)
+		to_date = self.filters.to_date or max(entry_dates, default=None)
+
+		dates = []
+		current_date = from_date
+		while current_date and current_date <= to_date:
+			dates.append(current_date)
+			current_date = add_days(current_date, 1)
+
+		return dates
 
 	def get_columns(self):
 		columns = [

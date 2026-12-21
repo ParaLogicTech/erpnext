@@ -503,7 +503,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Tracking Reports",
-   "link_count": 6,
+   "link_count": 9,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -534,6 +534,17 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Packed Items To Be Delivered",
+   "link_count": 0,
+   "link_to": "Packed Items To Be Delivered",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Purchase Items To Be Received",
    "link_count": 0,
    "link_to": "Purchase Items To Be Received",
@@ -556,9 +567,31 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
-   "label": "Requested Items To Be Transferred",
+   "label": "Requested Items To Be Ordered",
    "link_count": 0,
-   "link_to": "Requested Items To Be Transferred",
+   "link_to": "Requested Items To Be Ordered",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Material Transfer Tracker",
+   "link_count": 0,
+   "link_to": "Material Transfer Tracker",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Material Issue Tracker",
+   "link_count": 0,
+   "link_to": "Material Issue Tracker",
    "link_type": "Report",
    "onboard": 0,
    "type": "Link"
@@ -676,7 +709,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-03-24 15:50:34.162593",
+ "modified": "2026-12-18 16:34:16.143982",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock",

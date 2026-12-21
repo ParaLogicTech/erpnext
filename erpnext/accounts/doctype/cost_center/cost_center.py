@@ -18,12 +18,38 @@ class CostCenter(NestedSet):
 
 	def validate(self):
 		self.validate_mandatory()
+		self.validate_company_change()
+		self.validate_parent_company()
 
 	def validate_mandatory(self):
 		if self.cost_center_name != self.company and not self.parent_cost_center:
 			frappe.throw(_("Please enter parent cost center"))
 		elif self.cost_center_name == self.company and self.parent_cost_center:
 			frappe.throw(_("Root cannot have a parent cost center"))
+
+	def validate_company_change(self):
+		if self.is_new() or not self.has_value_changed("company"):
+			return
+
+		if self.check_gle_exists():
+			frappe.throw(_("Company of Cost Center {0} cannot be changed as GL entries exist for it").format(
+				frappe.bold(self.name),
+			))
+
+		if frappe.db.exists("Cost Center", {"parent_cost_center": self.name, "company": ["!=", self.company]}):
+			frappe.throw(_("Company of Cost Center {0} cannot be changed as it has child cost centers of another company").format(
+				frappe.bold(self.name),
+			))
+
+	def validate_parent_company(self):
+		if not self.parent_cost_center:
+			return
+
+		parent_company = frappe.db.get_value("Cost Center", self.parent_cost_center, "company")
+		if parent_company and parent_company != self.company:
+			frappe.throw(_("Parent Cost Center {0} belongs to another company, {1}").format(
+				frappe.bold(self.parent_cost_center), frappe.bold(parent_company),
+			))
 
 	@frappe.whitelist()
 	def convert_group_to_ledger(self):

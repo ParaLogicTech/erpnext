@@ -134,16 +134,18 @@ erpnext.hr.ExpenseClaimController = class ExpenseClaimController extends frappe.
 
 		if (me.frm.doc.docstatus === 1) {
 			if (frappe.model.can_read("GL Entry")) {
-				me.frm.add_custom_button(__("Accounting Ledger"), function() {
-					frappe.route_options = {
-						voucher_no: me.frm.doc.name,
-						company: me.frm.doc.company,
-						from_date: me.frm.doc.posting_date,
-						to_date: me.frm.doc.posting_date,
-						merge_similar_entries: 0,
-					};
-					frappe.set_route("query-report", "General Ledger");
-				}, __("View"));
+				if (erpnext.utils.has_report_permission("General Ledger")) {
+					me.frm.add_custom_button(__("General Ledger"), function() {
+						frappe.route_options = {
+							voucher_no: me.frm.doc.name,
+							company: me.frm.doc.company,
+							from_date: me.frm.doc.posting_date,
+							to_date: me.frm.doc.posting_date,
+							merge_similar_entries: 0,
+						};
+						frappe.set_route("query-report", "General Ledger");
+					}, __("View"));
+				}
 			}
 
 			if (flt(me.frm.doc.outstanding_amount) > 0 && frappe.model.can_create("Payment Entry")) {

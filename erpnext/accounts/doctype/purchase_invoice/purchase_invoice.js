@@ -225,6 +225,11 @@ erpnext.accounts.PurchaseInvoice = class PurchaseInvoice extends erpnext.buying.
 		}
 	}
 
+	get_general_ledger_dates() {
+		// Deferred revenue and expense post the invoice's entries in later months
+		return {from_date: "", to_date: ""};
+	}
+
 	unblock_invoice() {
 		const me = this;
 		frappe.call({

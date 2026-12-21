@@ -1,5 +1,6 @@
 import frappe
-from frappe.utils import cint, flt, formatdate, get_datetime_str
+from frappe import _
+from frappe.utils import cint, comma_or, flt, formatdate, get_datetime_str, getdate, nowdate
 
 from erpnext import get_company_currency, get_default_company
 from erpnext.accounts.doctype.fiscal_year.fiscal_year import get_from_and_to_date
@@ -165,3 +166,37 @@ def get_invoiced_item_gross_margin(
 		result = sum([d.gross_profit for d in result])
 
 	return result
+
+
+def get_item_or_document_field(fieldname, doctype, item_doctype=None, item_alias="i", document_alias="p"):
+	"""SQL for a value an item row can set for itself, falling back to its document's (branch, cost center, project).
+	None when neither has the field, which may be a custom field."""
+	item_has_field = item_doctype and frappe.get_meta(item_doctype).has_field(fieldname)
+	document_has_field = frappe.get_meta(doctype).has_field(fieldname)
+
+	if item_has_field and document_has_field:
+		return "if(ifnull({0}.{2}, '') = '', {1}.{2}, {0}.{2})".format(item_alias, document_alias, fieldname)
+	if item_has_field:
+		return f"{item_alias}.{fieldname}"
+	if document_has_field:
+		return f"{document_alias}.{fieldname}"
+	return None
+
+
+def validate_date_range(filters, selection_filters):
+	"""The dates may be left out when one of selection_filters ({fieldname: label}) is set: the report then covers all the
+	selection's dates. Otherwise From Date is needed, and To Date defaults to today."""
+	is_selected = any(filters.get(fieldname) for fieldname in selection_filters)
+	if not filters.get("from_date") and not is_selected:
+		frappe.throw(_("Please set From Date, or select a {0}").format(
+			comma_or([_(label) for label in selection_filters.values()], add_quotes=False),
+		))
+
+	filters.from_date = getdate(filters.from_date) if filters.get("from_date") else None
+	if filters.get("to_date"):
+		filters.to_date = getdate(filters.to_date)
+	else:
+		filters.to_date = None if is_selected else getdate(nowdate())
+
+	if filters.from_date and filters.to_date and filters.from_date > filters.to_date:
+		frappe.throw(_("From Date must be before To Date"))

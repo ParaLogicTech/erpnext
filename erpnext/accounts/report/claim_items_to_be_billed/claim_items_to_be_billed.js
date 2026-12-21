@@ -80,6 +80,17 @@ frappe.query_reports["Claim Items To Be Billed"] = {
 			options: "Project",
 		},
 		{
+			fieldname: "cost_center",
+			label: __("Cost Center"),
+			fieldtype: "Link",
+			options: "Cost Center",
+			get_query: function() {
+				return {
+					filters: {"company": frappe.query_report.get_filter_value("company")},
+				};
+			},
+		},
+		{
 			fieldname: "claim_customer",
 			label: __("Claim Customer"),
 			fieldtype: "Link",
@@ -166,12 +177,16 @@ frappe.query_reports["Claim Items To Be Billed"] = {
 		if (["billed_qty", "billed_amt"].includes(column.fieldname)) {
 			if (flt(value)) {
 				style['color'] = 'blue';
+			} else {
+				value = null;
 			}
 		}
 
 		if (["returned_qty", "returned_amt"].includes(column.fieldname)) {
 			if (flt(value)) {
 				style['color'] = 'orange';
+			} else {
+				value = null;
 			}
 		}
 
