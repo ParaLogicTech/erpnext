@@ -411,7 +411,7 @@
    "allow_on_submit": 1,
    "fetch_from": "item.description",
    "fieldname": "description",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "hidden": 1,
    "label": "Item Description",
    "read_only": 1
@@ -756,7 +756,7 @@
  "is_submittable": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:00.235089",
+ "modified": "2026-12-22 11:04:23.862778",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "BOM",

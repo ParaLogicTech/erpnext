@@ -392,7 +392,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "shipping_address",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Shipping Address",
    "print_hide": 1,
    "read_only": 1
@@ -448,7 +448,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Billing Address",
    "read_only": 1
   },
@@ -462,7 +462,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "company_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Company Address",
    "read_only": 1
   },
@@ -1786,8 +1786,9 @@
  "icon": "fa fa-truck",
  "idx": 146,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-13 07:29:31.220274",
+ "modified": "2026-12-22 11:04:26.582605",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Delivery Note",

@@ -447,7 +447,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Supplier Address",
    "read_only": 1
   },
@@ -494,7 +494,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "shipping_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Shipping Address",
    "print_hide": 1,
    "read_only": 1
@@ -1382,7 +1382,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "pol_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Port Of Loading Address",
    "read_only": 1
   },
@@ -1397,7 +1397,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "poa_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Port Of Arrival Address",
    "read_only": 1
   },
@@ -1886,8 +1886,9 @@
  "icon": "fa fa-file-text",
  "idx": 204,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-13 07:29:32.738485",
+ "modified": "2026-12-22 11:04:26.252837",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Purchase Invoice",

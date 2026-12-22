@@ -134,7 +134,7 @@
   },
   {
    "fieldname": "description",
-   "fieldtype": "Text",
+   "fieldtype": "Text Editor",
    "hidden": 1,
    "label": "Description",
    "oldfieldname": "description",
@@ -526,7 +526,7 @@
  "idx": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:13.509514",
+ "modified": "2026-12-22 11:04:39.081016",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Serial No",
