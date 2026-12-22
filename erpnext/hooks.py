@@ -154,7 +154,6 @@ after_install = "erpnext.setup.install.after_install"
 
 boot_session = "erpnext.startup.boot.boot_session"
 notification_config = "erpnext.startup.notifications.get_notification_config"
-leaderboards = "erpnext.startup.leaderboard.get_leaderboards"
 
 treeviews = [
 	"Account",
