@@ -488,14 +488,6 @@ class MaterialRequest(BuyingController):
 		self.set_missing_item_details(for_validate=True)
 		self.calculate_totals()
 
-	@frappe.whitelist()
-	def round_up_qty(self):
-		for d in self.items:
-			d.qty = ceil(flt(d.qty))
-
-		self.set_missing_item_details(for_validate=True)
-		self.calculate_totals()
-
 
 def get_requested_items(item_names):
 	"""The distinct item names in row order, shortened to fit a Data field, to show in lists"""

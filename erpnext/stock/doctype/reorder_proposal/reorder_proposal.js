@@ -40,6 +40,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 		if (this.frm.doc.docstatus == 0) {
 			this.frm.add_custom_button(__("Get Items"), () => this.get_items());
 		}
+		erpnext.utils.setup_round_up_qty_button(this.frm, () => this.calculate_totals());
 
 		if (this.frm.doc.reorder_area) {
 			this.frm.add_custom_button(__("Item Reorder Status"), () => {
@@ -128,8 +129,8 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 		}
 	}
 
-	qty(doc, cdt, cdn) {
-		this.calculate_row_amount(locals[cdt][cdn]);
+	qty() {
+		this.calculate_totals();
 	}
 
 	dismiss() {
@@ -157,23 +158,20 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 			// Details come with the UOM
 			row.__details_uom = details.uom;
 			return frappe.model.set_value(row.doctype, row.name, details);
-		}).then(() => this.calculate_row_amount(row));
-	}
-
-	calculate_row_amount(row) {
-		row.stock_qty = flt(flt(row.qty) * flt(row.conversion_factor), precision("stock_qty", row));
-		row.amount = flt(flt(row.qty) * flt(row.rate), precision("amount", row));
-		this.frm.refresh_field("items");
-		this.calculate_totals();
+		}).then(() => this.calculate_totals());
 	}
 
 	calculate_totals() {
 		let total_value = 0;
 		for (let d of this.frm.doc.items || []) {
+			d.stock_qty = flt(flt(d.qty) * flt(d.conversion_factor), precision("stock_qty", d));
+			d.amount = flt(flt(d.qty) * flt(d.rate), precision("amount", d));
 			if (!d.dismiss) {
-				total_value += flt(d.amount);
+				total_value += d.amount;
 			}
 		}
+
+		this.frm.refresh_field("items");
 		this.frm.set_value("total_value", flt(total_value, precision("total_value")));
 	}
 };

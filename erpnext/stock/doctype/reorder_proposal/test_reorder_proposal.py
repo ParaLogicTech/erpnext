@@ -156,6 +156,23 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.get_items()
 		self.assertEqual([(d.idx, d.item_code) for d in proposal.items], [(1, SLOW_ITEM), (2, FAST_ITEM)])
 
+	def test_refresh_fractional_qty(self):
+		item = frappe.get_doc("Item", FAST_ITEM)
+		item.append("uom_conversion_graph", {"from_uom": "Box", "from_qty": 1, "to_uom": "Nos", "to_qty": 3})
+		item.purchase_uom = "Box"
+		item.save()
+		frappe.db.set_value("UOM", "Box", "must_be_whole_number", 0)
+
+		# 5 to order is 1.667 boxes, then 7 is 2.333: neither rounding is the buyer's change
+		for qty, refreshed_qty in ((1.667, 2.333), (2, 2.333), (1, 1), (3, 3)):
+			proposal = make_proposal()
+			self.assertEqual(proposal.items[0].qty, 1.667)
+			proposal.items[0].qty = qty
+			make_stock_entry(item_code=FAST_ITEM, source=WAREHOUSE, qty=2)
+			proposal.get_items()
+			self.assertEqual(proposal.items[0].qty, refreshed_qty)
+			make_stock_entry(item_code=FAST_ITEM, target=WAREHOUSE, qty=2, rate=10)
+
 	def test_onload(self):
 		proposal = make_proposal()
 		proposal.insert()

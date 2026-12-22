@@ -276,7 +276,7 @@ class ReorderProposal(TransactionBase):
 			keep_qty = d.item_code not in added and is_touched(d)
 			d.update({k: v for k, v in details[d.item_code].items() if not (k == "uom" and keep_qty)})
 			if not keep_qty:
-				d.qty = d.proposed_qty = get_order_qty(d)
+				d.qty = d.proposed_qty = flt(get_order_qty(d), d.precision("qty"))
 
 		self.calculate_totals()
 		self.show_get_items_summary(added if existing else [], dropped, dismissed, in_draft_requests, backorders)
@@ -516,7 +516,8 @@ def is_dismissal_in_force(row):
 def is_touched(row):
 	return (
 		not flt(row.proposed_qty)
-		or flt(row.qty) != flt(row.proposed_qty)
+		# Round Up Qty isn't the buyer's change
+		or flt(row.qty) not in (flt(row.proposed_qty), ceil(flt(row.proposed_qty)))
 		or cint(row.dismiss)
 		or row.material_request_type != (
 			frappe.get_cached_value("Item", row.item_code, "default_material_request_type") or "Purchase"
