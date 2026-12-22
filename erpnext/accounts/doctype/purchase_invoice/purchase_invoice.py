@@ -851,6 +851,7 @@ class PurchaseInvoice(BuyingController):
 			"credit_in_account_currency": advance.advance_amount,
 		}))
 
+		je.flags.ignore_permissions = True
 		je.insert()
 		je.submit()
 
