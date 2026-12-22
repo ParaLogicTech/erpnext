@@ -95,6 +95,9 @@ class Budget(Document):
 def validate_expense_against_budget(args):
 	args = frappe._dict(args)
 
+	if not frappe.db.exists("Budget", {"company": args.company, "docstatus": 1}):
+		return
+
 	if args.get("company") and not args.fiscal_year:
 		args.fiscal_year = get_fiscal_year(args.get("posting_date"), company=args.get("company"))[0]
 		frappe.flags.exception_approver_role = frappe.get_cached_value("Company",
