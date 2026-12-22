@@ -47,6 +47,7 @@ WAREHOUSE_2 = "_Test Warehouse 1 - _TC"
 # a company with perpetual inventory, for GL Entries
 PERPETUAL_COMPANY = "_Test Company with perpetual inventory"
 PERPETUAL_WAREHOUSE = "Stores - TCP1"
+PERPETUAL_WAREHOUSE_2 = "Finished Goods - TCP1"
 STOCK_ACCOUNT = "Stock In Hand - TCP1"
 STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment - TCP1"
 
@@ -91,10 +92,10 @@ class TestStockLedger(FrappeTestCase):
 		return make_stock_entry(item_code=item_code or self.item_code, source=warehouse, qty=qty,
 			posting_date=posting_date, posting_time=posting_time, **kwargs)
 
-	def repack(self, rows, posting_date, posting_time):
+	def repack(self, rows, posting_date, posting_time, company="_Test Company"):
 		stock_entry = frappe.new_doc("Stock Entry")
 		stock_entry.purpose = "Repack"
-		stock_entry.company = "_Test Company"
+		stock_entry.company = company
 		stock_entry.set_posting_time = 1
 		stock_entry.posting_date = posting_date
 		stock_entry.posting_time = posting_time
@@ -641,6 +642,52 @@ class TestStockLedger(FrappeTestCase):
 		self.assertNotIn(("Stock Entry", later_receipt.name), reposted_vouchers)
 
 		self.assert_issue_value(out, 600)
+
+	def test_cancel_transfer_without_gl_entries_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE_2)
+		self.receive(10, 200, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		transfer = make_stock_entry(item_code=self.item_code, source=PERPETUAL_WAREHOUSE, target=PERPETUAL_WAREHOUSE_2,
+			qty=10, posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(4, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE_2)
+
+		# both warehouses use the same stock account
+		self.assertEqual(self.get_gl_balances(transfer), {})
+		self.assert_issue_value(out, 600)
+
+		transfer.cancel()
+		self.assert_issue_value(out, 400)
+
+	def test_cancel_repack_without_gl_entries_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+
+		accounts = {"cost_center": "Main - TCP1", "expense_account": STOCK_ADJUSTMENT_ACCOUNT}
+		repack = self.repack([
+			{"item_code": self.fifo_item_code, "s_warehouse": PERPETUAL_WAREHOUSE, "qty": 10, **accounts},
+			{"item_code": self.item_code, "t_warehouse": PERPETUAL_WAREHOUSE, "qty": 10, **accounts},
+		], self.day2, "10:00:00", company=PERPETUAL_COMPANY)
+		out = self.issue(4, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		self.assertEqual(self.get_gl_balances(repack), {})
+		self.assert_issue_value(out, 600)
+
+		repack.cancel()
+		self.assert_issue_value(out, 400)
+
+	def test_cancel_free_sales_invoice_updates_later_gl_entries(self):
+		self.receive(5, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(5, 200, self.day1, "11:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.fifo_item_code, qty=5, rate=0, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", posting_date=self.day2,
+			posting_time="10:00:00")
+		out = self.issue(5, self.day2, "11:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.assertEqual(self.get_gl_balances(invoice), {STOCK_ACCOUNT: -500, "Cost of Goods Sold - TCP1": 500})
+		self.assert_issue_value(out, 1000)
+
+		# without its stock value, a free invoice has no GL Entries to compare
+		invoice.cancel()
+		self.assert_issue_value(out, 500)
 
 	def test_moving_average_with_negative_stock(self):
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)

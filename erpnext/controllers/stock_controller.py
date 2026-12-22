@@ -302,6 +302,10 @@ class StockController(AccountsController):
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
 			self.make_gl_entries(repost_future_gle=repost_future_gle)
 
+		# later vouchers can change even if this one had no GL Entries
+		if repost_future_gle and cint(erpnext.is_perpetual_inventory_enabled(self.company)):
+			update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name))
+
 	def get_incoming_rate_for_sales_return(self, item_code=None, warehouse=None, batch_no=None, voucher_detail_no=None,
 			against_document_type=None, against_document=None):
 		incoming_rate = 0.0
