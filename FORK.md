@@ -1,16 +1,16 @@
 # How this fork differs from upstream ERPNext
 
 This fork split from ERPNext's `develop` branch at the end of 2019, between v12 and v13, and upstream hasn't been
-merged in since. It runs on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v15), which is
-why the branch is called `version-15`, but its code is not upstream ERPNext v15. Most files differ, so this file
+merged in since. It runs on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v16), which is
+why the branch is called `version-16`, but its code is not upstream ERPNext v16. Most files differ, so this file
 doesn't list every change: it describes the differences by area. When it doesn't cover something, read the code
 here rather than ERPNext's documentation.
 
 To compare a file or folder with upstream:
 
 ```bash
-git fetch https://github.com/frappe/erpnext version-15
-git diff FETCH_HEAD version-15 -- <path>
+git fetch https://github.com/frappe/erpnext version-16
+git diff FETCH_HEAD version-16 -- <path>
 ```
 
 ## Features

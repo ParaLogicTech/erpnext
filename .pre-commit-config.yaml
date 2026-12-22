@@ -32,7 +32,7 @@ repos:
         name: "Run eslint and apply fixes"
         entry: eslint --fix --quiet
         language: node
-        language_version: "22.23.0"
+        language_version: "24.17.0"
         types_or: [javascript]
         additional_dependencies:
           - "eslint@9.39.5"

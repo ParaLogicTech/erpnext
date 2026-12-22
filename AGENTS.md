@@ -1,7 +1,7 @@
 # Agent instructions
 
 This repository is **ParaLogic's fork of ERPNext**. It split from ERPNext's development branch at the end of 2019 and
-upstream hasn't been merged in since, so it is **not upstream ERPNext v15**, even though the branch is `version-15`.
+upstream hasn't been merged in since, so it is **not upstream ERPNext v16**, even though the branch is `version-16`.
 It runs on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe), not stock Frappe.
 
 ## Read FORK.md first
@@ -25,7 +25,8 @@ Dependencies point downward:
 
 ## Rules for changes
 
-- **Branch** from `version-15` and target `version-15` in pull requests.
+- **Branch** from `version-16` and target `version-16` in pull requests. A change that also applies to v15 goes to
+  `version-15` first and reaches `version-16` with the next forward merge.
 - **Style**: tabs and double quotes. ruff `check --fix` and ESLint (with ESLint Stylistic) fix code but don't
   reformat it, so line breaks are the author's choice (aim for 120 characters). Hug brackets, put `and`/`or` at the
   start of a continued line, and add a trailing comma after the last item of a multi-line call, list or dict. When a
@@ -46,7 +47,7 @@ Dependencies point downward:
   before model sync whose follow-up needs new columns is split into a `[pre_model_sync]` and a `[post_model_sync]`
   patch that hand over through `frappe.db.set_global`.
 - **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them; see
-  [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-15/AGENTS.md#type-hints-on-whitelisted-methods)),
+  [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-16/AGENTS.md#type-hints-on-whitelisted-methods)),
   and check permissions as described in [Permission checks](#permission-checks-in-whitelisted-methods).
 - **SQL**: pass values as query parameters, never formatted into the query. Semgrep and CodeQL check pull requests.
 - **DocType changes**: save through the Desk or `bench console` in developer mode, which exports the JSON. Don't

@@ -36,7 +36,7 @@ class TimedParallelTestRunner(ParallelTestRunner):
 	def get_weights(self, test_list):
 		"""Recorded seconds per file. Files without a recorded time are estimated from their number of tests."""
 		keys = [self.get_file_key(file_info) for file_info in test_list]
-		counts = [self.get_test_count(file_info) for file_info in test_list]
+		counts = [self.get_test_weight(file_info) for file_info in test_list]
 
 		known = [
 			(self.timings[key], count)
@@ -122,7 +122,7 @@ def main():
 			total_builds=args.total_builds,
 			timings=timings,
 			timings_out=args.timings_out,
-		)
+		).setup_and_run()
 
 
 if __name__ == "__main__":

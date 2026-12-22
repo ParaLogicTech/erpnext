@@ -7,13 +7,13 @@ inputs:
     default: "ParaLogicTech/frappe"
   frappe_branch:
     description: "Frappe branch"
-    default: "version-15"
+    default: "version-16"
   crm_repo:
     description: "CRM repository, unless the PR's description names a crm PR"
     default: "ParaLogicTech/crm"
   crm_branch:
     description: "CRM branch"
-    default: "version-15"
+    default: "version-16"
   github_token:
     description: "Token to read this PR's description and the PRs it depends on"
     required: true
@@ -30,12 +30,12 @@ runs:
     - name: Setup Python
       uses: actions/setup-python@v7
       with:
-        python-version: "3.11"
+        python-version: "3.14"
 
     - name: Setup Node
       uses: actions/setup-node@v7
       with:
-        node-version: 22
+        node-version: 24
         check-latest: true
 
     - name: Cache pip
@@ -59,10 +59,10 @@ runs:
         restore-keys: |
           ${{ runner.os }}-yarn-
 
-    # Redis comes from Ubuntu and is started by `bench start`, as in frappe's CI
+    # Redis comes from Ubuntu and is started by `bench start`, as in frappe's CI. frappe v16 builds mysqlclient
     - name: Install System Dependencies
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y redis-server mariadb-client
+      run: sudo apt-get update && sudo apt-get install -y redis-server mariadb-client libmariadb-dev pkg-config
 
     # wkhtmltopdf loads the print styles from the site's host name, as in frappe's CI
     - name: Add to Hosts
@@ -72,7 +72,7 @@ runs:
     # A PR that needs an unmerged frappe or crm change names it in its description:
     # "Depends on ParaLogicTech/frappe#123", "Depends on ParaLogicTech/crm#45".
     # The description is read when the job runs (not from the event), so a re-run picks up an edited description.
-    # Once that PR is merged, its branch may be deleted, so version-15 is used again.
+    # Once that PR is merged, its branch may be deleted, so version-16 is used again.
     - name: Find Frappe and CRM Branches
       id: branches
       shell: bash
@@ -114,8 +114,8 @@ runs:
           echo "${app}_branch=${branch}" >> "${GITHUB_OUTPUT}"
         }
 
-        find_branch frappe "${INPUT_FRAPPE_REPO:-ParaLogicTech/frappe}" "${INPUT_FRAPPE_BRANCH:-version-15}"
-        find_branch crm "${INPUT_CRM_REPO:-ParaLogicTech/crm}" "${INPUT_CRM_BRANCH:-version-15}"
+        find_branch frappe "${INPUT_FRAPPE_REPO:-ParaLogicTech/frappe}" "${INPUT_FRAPPE_BRANCH:-version-16}"
+        find_branch crm "${INPUT_CRM_REPO:-ParaLogicTech/crm}" "${INPUT_CRM_BRANCH:-version-16}"
       env:
         GH_TOKEN: ${{ inputs.github_token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -142,7 +142,7 @@ runs:
       shell: bash
       working-directory: /home/runner/frappe-bench
       run: |
-        bench get-app --skip-assets --branch version-15 https://github.com/frappe/payments
+        bench get-app --skip-assets --branch version-16 https://github.com/frappe/payments
         bench get-app --skip-assets --branch "${CRM_BRANCH}" "https://github.com/${CRM_REPO}"
         bench get-app --skip-assets erpnext "${APP_PATH:-${GITHUB_WORKSPACE}}"
         bench setup requirements --dev

@@ -3,7 +3,7 @@ name: Server
 on:
   push:
     branches:
-      - version-15
+      - version-16
     paths-ignore:
       - "**.md"
   pull_request:
@@ -20,7 +20,7 @@ on:
         type: string
       frappe_branch:
         description: "Frappe branch"
-        default: "version-15"
+        default: "version-16"
         type: string
       crm_repo:
         description: "CRM repository to test against (e.g. a fork with a pending change)"
@@ -28,7 +28,7 @@ on:
         type: string
       crm_branch:
         description: "CRM branch"
-        default: "version-15"
+        default: "version-16"
         type: string
 
 concurrency:
@@ -46,7 +46,7 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
@@ -145,7 +145,7 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
@@ -160,20 +160,31 @@ jobs:
 
       # erpnext is installed from a copy of the base commit. The checkout stays on the commit under test, so the steps
       # below (and the Setup Bench action) are this commit's
+      # A base for another frappe version (the port to a new major) can't be installed here: nothing to migrate from
       - name: Check Out Base Commit
+        id: base
         run: |
           git worktree add -q --detach "${RUNNER_TEMP}/erpnext-base" "${BASE_SHA}"
           git -C "${RUNNER_TEMP}/erpnext-base" log -1 --format="Installing from %h %s"
+
+          major() { sed -nE 's/^__version__ = "([0-9]+)\..*/\1/p' "$1/erpnext/__init__.py"; }
+          if [ "$(major "${RUNNER_TEMP}/erpnext-base")" = "$(major .)" ]; then
+            echo "migrate=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The base commit is for another frappe version, skipping the migrate"
+          fi
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
       - name: Setup Bench
+        if: ${{ steps.base.outputs.migrate == 'true' }}
         uses: ./.github/actions/setup-bench
         with:
           github_token: ${{ github.token }}
           app_path: ${{ runner.temp }}/erpnext-base
 
       - name: Update to This Commit
+        if: ${{ steps.base.outputs.migrate == 'true' }}
         working-directory: /home/runner/frappe-bench
         run: |
           git -C apps/erpnext fetch -q "${GITHUB_WORKSPACE}" HEAD
@@ -182,6 +193,7 @@ jobs:
           bench setup requirements --python
 
       - name: Migrate
+        if: ${{ steps.base.outputs.migrate == 'true' }}
         working-directory: /home/runner/frappe-bench
         run: bench --site test_site migrate
 
@@ -198,7 +210,7 @@ jobs:
 
   # The test builds split the test files by each file's time in earlier runs, kept in the Actions cache by the
   # save-timings job. This job picks the latest timings once, so every build splits by the same ones (a build that
-  # picked newer timings than the others would skip or repeat files). PRs read the timings saved on version-15.
+  # picked newer timings than the others would skip or repeat files). PRs read the timings saved on version-16.
   timings:
     name: Find Test Timings
     runs-on: ubuntu-24.04
@@ -217,7 +229,7 @@ jobs:
           lookup-only: true
 
   # Test files are split over a few builds, one fresh site each. Test classes roll back what they create
-  # (FrappeTestCase), and the shared test records are made once by before_tests
+  # (IntegrationTestCase), and the shared test records are made once by before_tests
   test:
     name: Test (${{ matrix.build }}/5)
     needs: timings
@@ -229,13 +241,13 @@ jobs:
       matrix:
         build: [1, 2, 3, 4, 5]
 
-    # Coverage about doubles the tests' time, so only version-15's runs (pushes, the weekly run) collect it
+    # Coverage about doubles the tests' time, so only version-16's runs (pushes, the weekly run) collect it
     env:
-      WITH_COVERAGE: ${{ github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' }}
+      WITH_COVERAGE: ${{ github.ref == 'refs/heads/version-16' && github.event_name != 'pull_request' }}
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
@@ -325,13 +337,13 @@ jobs:
             cat "$f"
           done
 
-  # Only version-15's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
+  # Only version-16's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
   # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one.
   # These runs collect coverage, so their times are about twice a PR's: the split only uses their proportions
   save-timings:
     name: Save Test Timings
     needs: [timings, test]
-    if: ${{ always() && github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' && needs.timings.result == 'success' }}
+    if: ${{ always() && github.ref == 'refs/heads/version-16' && github.event_name != 'pull_request' && needs.timings.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -376,7 +388,7 @@ jobs:
   coverage:
     name: Upload Coverage
     needs: test
-    if: ${{ !cancelled() && github.ref == 'refs/heads/version-15' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/version-16' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 

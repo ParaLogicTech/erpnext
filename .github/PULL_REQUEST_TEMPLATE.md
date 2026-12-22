@@ -1,5 +1,5 @@
 <!--
-Target `version-15`. If this needs an unmerged frappe or crm pull request, add a line "Depends on" followed by it.
+Target `version-16`. If this needs an unmerged frappe or crm pull request, add a line "Depends on" followed by it.
 The title follows Conventional Commits: `feat: …` releases a minor version, anything else a patch.
 Don't name clients or quote client data.
 -->
