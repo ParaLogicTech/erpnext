@@ -11,6 +11,8 @@
   "column_break_4",
   "retirement_age",
   "expense_approver_mandatory_in_expense_claim",
+  "enable_employee_reimbursement",
+  "default_expense_claim_type",
   "payroll_settings",
   "include_holidays_in_total_working_days",
   "disable_rounded_total",
@@ -63,6 +65,21 @@
    "fieldname": "expense_approver_mandatory_in_expense_claim",
    "fieldtype": "Check",
    "label": "Expense Approver Mandatory In Expense Claim"
+  },
+  {
+   "default": "0",
+   "description": "Reimbursement through Employee Advance",
+   "fieldname": "enable_employee_reimbursement",
+   "fieldtype": "Check",
+   "label": "Enable Employee Reimbursement"
+  },
+  {
+   "depends_on": "eval:doc.enable_employee_reimbursement",
+   "description": "Only Expense Claim Types marked as Requires Purchase Invoice can be selected.",
+   "fieldname": "default_expense_claim_type",
+   "fieldtype": "Link",
+   "label": "Default Expense Claim Type",
+   "options": "Expense Claim Type"
   },
   {
    "fieldname": "payroll_settings",
@@ -201,7 +218,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2024-08-15 17:46:22.981145",
+ "modified": "2026-12-21 13:05:35.417613",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "HR Settings",
@@ -226,6 +243,7 @@
    "write": 1
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "ASC",
  "states": [],

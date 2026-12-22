@@ -14,6 +14,7 @@ class HRSettings(Document):
 	def validate(self):
 		self.set_naming_series()
 		self.validate_password_policy()
+		self.validate_default_expense_claim_type()
 
 	def set_naming_series(self):
 		from erpnext.utilities.naming import set_by_naming_series
@@ -24,6 +25,17 @@ class HRSettings(Document):
 		if self.email_salary_slip_to_employee and self.encrypt_salary_slips_in_emails:
 			if not self.password_policy:
 				frappe.throw(_("Password policy for Salary Slips is not set"))
+
+	def validate_default_expense_claim_type(self):
+		if not self.enable_employee_reimbursement:
+			self.default_expense_claim_type = None
+			return
+
+		if self.default_expense_claim_type and not frappe.db.get_value(
+			"Expense Claim Type", self.default_expense_claim_type, "requires_purchase_invoice",
+		):
+			frappe.throw(_("Default Expense Claim Type {0} must be marked as Requires Purchase Invoice").format(
+				frappe.bold(self.default_expense_claim_type)))
 
 	def on_update(self):
 		self.toggle_rounded_total()

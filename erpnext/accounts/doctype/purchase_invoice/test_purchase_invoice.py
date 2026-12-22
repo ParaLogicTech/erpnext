@@ -12,7 +12,13 @@ import erpnext
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.doctype.payment_terms_template.payment_terms_template import get_payment_terms
+from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import (
+	get_employee_reimburse_journal_entries,
+	get_employee_reimburse_linked_docs,
+)
 from erpnext.exceptions import InvalidCurrency
+from erpnext.hr.doctype.employee.test_employee import make_employee
+from erpnext.hr.doctype.employee_advance.test_employee_advance import get_advance_account, pay_advance
 from erpnext.projects.doctype.project.test_project import make_project
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 	allow_fractional_qty_in_uom,
@@ -22,7 +28,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 )
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
 from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_transaction
-from erpnext.tests.utils import set_return_against_row_references
+from erpnext.tests.utils import rollback_to_savepoint, set_return_against_row_references
 
 test_dependencies = ["Item", "Cost Center", "Payment Term", "Payment Terms Template"]
 test_ignore = ["Serial No"]
@@ -958,6 +964,91 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.insert()
 
 
+class TestPurchaseInvoiceEmployeeReimbursement(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.company = "_Test Company"
+		cls.employee = make_employee("_test_pi_employee_reimburse@example.com", company=cls.company)
+
+	def assert_refused(self, method, message):
+		# a failed submit or cancel leaves the new docstatus in the database until it is rolled back
+		frappe.db.savepoint("employee_reimburse")
+		try:
+			self.assertRaisesRegex(frappe.ValidationError, message, method)
+		finally:
+			rollback_to_savepoint("employee_reimburse")
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 0})
+	def test_reimbursement_must_be_enabled(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		self.assert_refused(pi.submit, "Employee Reimbursement is not enabled")
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1})
+	def test_employee_must_be_active(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		frappe.db.set_value("Employee", self.employee, "status", "Inactive")
+		try:
+			self.assert_refused(pi.submit, "is not Active")
+		finally:
+			frappe.db.set_value("Employee", self.employee, "status", "Active")
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1})
+	def test_advance_and_journal_entry_per_row(self):
+		pi = make_employee_reimburse_invoice(self.employee, rates=[100, 300], company=self.company)
+		pi.submit()
+
+		advances = frappe.get_all("Employee Advance",
+			filters={"purchase_invoice": pi.name, "docstatus": 1},
+			fields=["name", "purchase_invoice_item_detail", "advance_amount", "paid_amount", "status"],
+			order_by="advance_amount",
+		)
+		self.assertEqual(
+			[(d.purchase_invoice_item_detail, d.advance_amount) for d in advances],
+			[(d.name, d.base_net_amount) for d in pi.items],
+		)
+
+		for row, d in zip(pi.items, advances, strict=True):
+			advance = frappe.get_doc("Employee Advance", d.name)
+			self.assertEqual(
+				(advance.employee, advance.advance_account, advance.cost_center),
+				(self.employee, row.employee_reimburse_account, row.cost_center),
+			)
+			# the Journal Entry pays the advance in full
+			self.assertEqual((advance.paid_amount, advance.status), (advance.advance_amount, "Unclaimed"))
+
+			journal_entries = get_employee_reimburse_journal_entries([advance.name])
+			self.assertEqual(len(journal_entries), 1)
+			je = frappe.get_doc("Journal Entry", journal_entries[0])
+			self.assertEqual(
+				[(d.account, d.party, d.reference_name, d.debit, d.credit, d.cost_center) for d in je.accounts],
+				[
+					(advance.advance_account, self.employee, advance.name, advance.advance_amount, 0, row.cost_center),
+					(row.expense_account, None, None, 0, advance.advance_amount, row.cost_center),
+				],
+			)
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1})
+	def test_cancel_cancels_advances_and_journal_entries(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		pi.submit()
+
+		linked_docs = get_employee_reimburse_linked_docs(pi.name)
+		self.assertEqual([d["doctype"] for d in linked_docs], ["Employee Advance", "Journal Entry"])
+
+		pi.cancel()
+		self.assertEqual([frappe.db.get_value(d["doctype"], d["name"], "docstatus") for d in linked_docs], [2, 2])
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1})
+	def test_cancel_refused_when_advance_returned(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		pi.submit()
+
+		advance = frappe.get_doc("Employee Advance", {"purchase_invoice": pi.name})
+		pay_advance(advance, amount=50, is_return=True)
+		self.assert_refused(pi.cancel, "has payments or claims against it")
+
+
 def unlink_payment_on_cancel_of_invoice(enable=1):
 	accounts_settings = frappe.get_doc("Accounts Settings")
 	accounts_settings.unlink_payment_on_cancellation_of_invoice = enable
@@ -1016,6 +1107,24 @@ def make_purchase_invoice(**args):
 		pi.insert()
 		if not args.do_not_submit:
 			pi.submit()
+	return pi
+
+
+def make_employee_reimburse_invoice(employee, rates=(100,), **args):
+	pi = make_purchase_invoice(item_code="_Test Non Stock Item", qty=1, rate=rates[0], do_not_save=True, **args)
+	for rate in rates[1:]:
+		row = pi.items[0].as_dict(no_default_fields=True)
+		row.rate = rate
+		pi.append("items", row)
+
+	for d in pi.items:
+		d.update({
+			"enable_employee_reimburse": 1,
+			"employee": employee,
+			"employee_reimburse_account": get_advance_account(pi.company),
+		})
+
+	pi.insert()
 	return pi
 
 

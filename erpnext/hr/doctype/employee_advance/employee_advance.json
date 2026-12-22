@@ -19,6 +19,7 @@
   "column_break_4",
   "company",
   "posting_date",
+  "branch",
   "amended_from",
   "section_break_account",
   "project",
@@ -35,12 +36,16 @@
   "column_break_11",
   "salary_deduction_amount",
   "balance_amount",
+  "accounting_dimensions_section",
+  "cost_center",
+  "dimension_col_break",
   "section_break_7",
   "status",
   "advance_account",
   "column_break_18",
   "due_advance_amount",
-  "cost_center"
+  "purchase_invoice",
+  "purchase_invoice_item_detail"
  ],
  "fields": [
   {
@@ -132,6 +137,16 @@
    "no_copy": 1,
    "options": "Company:company:default_currency",
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "accounting_dimensions_section",
+   "fieldtype": "Section Break",
+   "label": "Accounting Dimensions"
+  },
+  {
+   "fieldname": "dimension_col_break",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "section_break_7",
@@ -288,12 +303,34 @@
    "label": "Designation",
    "options": "Designation",
    "read_only": 1
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "no_copy": 1,
+   "options": "Purchase Invoice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "purchase_invoice_item_detail",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Purchase Invoice Item Detail",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch"
   }
  ],
  "grid_page_length": 500,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 17:22:09.353498",
+ "modified": "2026-12-21 13:05:34.656291",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Advance",

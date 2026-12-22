@@ -490,6 +490,8 @@ cur_frm.script_manager.make(erpnext.accounts.PurchaseInvoice);
 
 frappe.ui.form.on("Purchase Invoice", {
 	setup: function(frm) {
+		erpnext.accounts.confirm_employee_reimburse_cancel(frm);
+
 		frm.custom_make_buttons = {
 			"Purchase Invoice": "Return / Debit Note",
 			"Payment Entry": "Payment",
@@ -505,6 +507,16 @@ frappe.ui.form.on("Purchase Invoice", {
 					"root_type": "Asset",
 					"company": doc.company,
 					"is_group": 0,
+				},
+			};
+		};
+
+		frm.fields_dict["items"].grid.get_field("employee_reimburse_account").get_query = function(doc) {
+			return {
+				filters: {
+					"company": doc.company,
+					"is_group": 0,
+					"account_type": ["in", ["Receivable", "Payable"]],
 				},
 			};
 		};
@@ -525,3 +537,45 @@ frappe.ui.form.on("Purchase Invoice", {
 		}
 	},
 });
+
+erpnext.accounts.confirm_employee_reimburse_cancel = function(frm) {
+	// Employee Reimburse rows create Employee Advances and Journal Entries that are cancelled with the invoice
+	let savecancel = frm.savecancel.bind(frm);
+
+	frm.savecancel = function(btn, callback, on_error) {
+		let has_reimburse = (frm.doc.items || []).some((d) => d.enable_employee_reimburse);
+		if (!has_reimburse) {
+			return savecancel(btn, callback, on_error);
+		}
+
+		frappe.call({
+			method: "erpnext.accounts.doctype.purchase_invoice.purchase_invoice.get_employee_reimburse_linked_docs_for_form",
+			args: {purchase_invoice: frm.doc.name},
+			freeze: true,
+			callback: (r) => {
+				let docs = r.message || [];
+				if (!docs.length) {
+					return savecancel(btn, callback, on_error);
+				}
+
+				let links = "";
+				for (let doctype of new Set(docs.map((d) => d.doctype))) {
+					let names = docs.filter((d) => d.doctype == doctype)
+						.map((d) => frappe.utils.get_form_link(d.doctype, d.name, true))
+						.join(", ");
+					links += `<li><strong>${__(doctype)}</strong>: ${names}</li>`;
+				}
+
+				frappe.confirm(
+					__("{0} {1} is linked with the following submitted documents: {2}These will also be cancelled. Are you sure you want to continue?", [
+						__(frm.doc.doctype).bold(),
+						frm.doc.name,
+						`<ul>${links}</ul>`,
+					]),
+					() => frm._cancel(btn, callback, on_error, true),
+					() => frm.handle_save_fail(btn, on_error),
+				);
+			},
+		});
+	};
+};

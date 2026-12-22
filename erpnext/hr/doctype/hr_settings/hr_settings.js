@@ -2,6 +2,14 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on("HR Settings", {
+	setup: function(frm) {
+		frm.set_query("default_expense_claim_type", function() {
+			return {
+				filters: {requires_purchase_invoice: 1},
+			};
+		});
+	},
+
 	refresh: function(frm) {
 
 	},

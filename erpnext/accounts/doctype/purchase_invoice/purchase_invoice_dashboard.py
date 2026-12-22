@@ -35,5 +35,9 @@ def get_data():
 				"label": _("Returns"),
 				"items": ["Purchase Invoice"],
 			},
+			{
+				"label": _("Employee Reimbursement"),
+				"items": ["Employee Advance"],
+			},
 		],
 	}

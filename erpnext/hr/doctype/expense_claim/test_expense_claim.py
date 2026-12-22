@@ -3,10 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, nowdate, random_string
 
-from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
+from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
+	make_employee_reimburse_invoice,
+	make_purchase_invoice,
+)
 from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.doctype.employee_advance.test_employee_advance import get_advance_account, make_advance, pay_advance
 from erpnext.hr.doctype.expense_claim.expense_claim import get_expense_claim, make_bank_entry
@@ -120,6 +123,7 @@ class TestExpenseClaimAdvancesAndInvoices(FrappeTestCase):
 		cls.company = "_Test Company"
 		cls.employee = make_employee("_test_expense_claim_advances@example.com", company=cls.company)
 		cls.other_employee = make_employee("_test_expense_claim_other@example.com", company=cls.company)
+		cls.invoiced_expense_type = make_invoiced_expense_type()
 
 	def assert_submit_refused(self, doc, message):
 		# a failed submit leaves the document submitted in the database until the request is rolled back
@@ -206,16 +210,9 @@ class TestExpenseClaimAdvancesAndInvoices(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Employee Advance", advance.name, "balance_amount"), 0)
 
 	def test_expense_paying_a_purchase_invoice(self):
-		if not frappe.db.exists("Expense Claim Type", "_Test Invoiced Expense"):
-			frappe.get_doc({
-				"doctype": "Expense Claim Type",
-				"expense_type": "_Test Invoiced Expense",
-				"requires_purchase_invoice": 1,
-			}).insert()
-
 		pi = make_purchase_invoice(company=self.company, qty=1, rate=300, do_not_submit=True)
 		claim = self.make_claim([(300, None)], payable_account=get_payable_account(pi.company))
-		claim.expenses[0].expense_type = "_Test Invoiced Expense"
+		claim.expenses[0].expense_type = self.invoiced_expense_type
 		claim.expenses[0].expense_account = None
 		self.assertRaisesRegex(frappe.ValidationError, "Purchase Invoice must be selected", claim.insert)
 
@@ -237,6 +234,46 @@ class TestExpenseClaimAdvancesAndInvoices(FrappeTestCase):
 		claim.submit()
 		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi.name, "outstanding_amount"), 0)
 		self.assertEqual(claim.outstanding_amount, 300)
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1, "default_expense_claim_type": "_Test Invoiced Expense"})
+	def test_claim_from_employee_reimburse_advance(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		pi.submit()
+		advance = frappe.get_doc("Employee Advance", {"purchase_invoice": pi.name})
+
+		claim = get_expense_claim("Employee Advance", advance.name)
+		self.assertEqual(claim.cost_center, advance.cost_center)
+		self.assertEqual(len(claim.expenses), 1)
+
+		expense = claim.expenses[0]
+		self.assertEqual(
+			(expense.expense_type, expense.requires_purchase_invoice, expense.description, expense.claim_amount),
+			(self.invoiced_expense_type, 1, advance.purpose, advance.advance_amount),
+		)
+		self.assertEqual(
+			(expense.purchase_invoice, expense.expense_account, expense.party_type, expense.party, expense.cost_center),
+			(pi.name, pi.credit_to, "Supplier", pi.supplier, advance.cost_center),
+		)
+
+	@change_settings("HR Settings", {"enable_employee_reimbursement": 1, "default_expense_claim_type": None})
+	def test_claim_from_employee_reimburse_advance_without_default_type(self):
+		pi = make_employee_reimburse_invoice(self.employee, company=self.company)
+		pi.submit()
+		advance = frappe.get_doc("Employee Advance", {"purchase_invoice": pi.name})
+
+		claim = get_expense_claim("Employee Advance", advance.name)
+		self.assertEqual((claim.cost_center, claim.expenses), (advance.cost_center, []))
+
+
+def make_invoiced_expense_type():
+	if not frappe.db.exists("Expense Claim Type", "_Test Invoiced Expense"):
+		frappe.get_doc({
+			"doctype": "Expense Claim Type",
+			"expense_type": "_Test Invoiced Expense",
+			"requires_purchase_invoice": 1,
+		}).insert()
+
+	return "_Test Invoiced Expense"
 
 
 def get_payable_account(company):

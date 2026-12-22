@@ -89,6 +89,7 @@ class PurchaseInvoice(BuyingController):
 		self.validate_with_previous_doc()
 		self.set_expense_account()
 		self.validate_expense_account()
+		self.validate_employee_reimburse_account()
 		self.set_against_expense_account()
 		self.validate_write_off_account()
 		self.validate_purchase_receipt_if_update_stock()
@@ -107,6 +108,7 @@ class PurchaseInvoice(BuyingController):
 			self.release_date = None
 
 	def on_submit(self):
+
 		if self.update_stock and not self.is_return:
 			self.auto_create_batches("warehouse")
 
@@ -142,8 +144,11 @@ class PurchaseInvoice(BuyingController):
 		self.update_project_purchase_status(procurement_status=False)
 		update_linked_doc(self.doctype, self.name, self.inter_company_reference)
 
+		self.make_employee_advances()
+
 	def on_cancel(self):
 		super().on_cancel()
+		self.cancel_employee_advances()
 		self.unlink_payments_on_invoice_cancel()
 		self.update_status_on_cancel()
 		self.update_previous_doc_status()
@@ -720,6 +725,161 @@ class PurchaseInvoice(BuyingController):
 					)
 				item.expense_account = asset_category_cwip_account
 
+	def validate_employee_reimburse_account(self):
+		for item in self.get("items"):
+			if not item.get("enable_employee_reimburse") or not item.get("employee_reimburse_account"):
+				continue
+
+			account_type = frappe.db.get_value("Account", item.employee_reimburse_account, "account_type")
+			if account_type not in ("Receivable", "Payable"):
+				frappe.throw(_("Row #{0}: Employee Reimburse Account {1} must be of type Receivable or Payable").format(
+					item.idx, frappe.bold(item.employee_reimburse_account),
+				))
+
+	def get_employee_reimburse_items(self):
+		if self.get("is_return"):
+			return []
+
+		return [d for d in self.get("items") if d.get("enable_employee_reimburse")]
+
+	def validate_employee_reimbursement(self):
+		reimburse_items = self.get_employee_reimburse_items()
+		if not reimburse_items:
+			return
+
+		if not cint(frappe.db.get_single_value("HR Settings", "enable_employee_reimbursement")):
+			frappe.throw(_("Employee Reimbursement is not enabled in {0}").format(
+				get_link_to_form("HR Settings", "HR Settings")))
+
+		for item in reimburse_items:
+			if not item.employee:
+				frappe.throw(_("Row #{0}: Employee is mandatory for Employee Reimburse").format(item.idx))
+
+			if not item.employee_reimburse_account:
+				frappe.throw(_("Row #{0}: Employee Reimburse Account is mandatory for Employee Reimburse").format(
+					item.idx))
+
+			employee = frappe.db.get_value("Employee", item.employee, ["status", "company"], as_dict=1)
+			if not employee:
+				frappe.throw(_("Row #{0}: Employee {1} does not exist").format(item.idx, frappe.bold(item.employee)))
+
+			if employee.status != "Active":
+				frappe.throw(_("Row #{0}: Employee {1} is not Active").format(item.idx, frappe.bold(item.employee)))
+
+			if employee.company and employee.company != self.company:
+				frappe.throw(_("Row #{0}: Employee {1} does not belong to Company {2}").format(
+					item.idx, frappe.bold(item.employee), frappe.bold(self.company)))
+
+			if flt(item.base_tax_inclusive_amount) <= 0:
+				frappe.throw(_("Row #{0}: Amount must be greater than zero for Employee Reimburse").format(item.idx))
+
+	def make_employee_advances(self):
+
+		from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
+
+		reimburse_items = self.get_employee_reimburse_items()
+		if not reimburse_items:
+			return
+
+		advance_meta = frappe.get_meta("Employee Advance")
+		dimension_fields = ["cost_center", "project"] + get_accounting_dimensions()
+
+		for item in reimburse_items:
+			advance = frappe.new_doc("Employee Advance")
+			advance.update({
+				"employee": item.employee,
+				"company": self.company,
+				"posting_date": self.posting_date,
+				"branch": self.branch,
+				"advance_amount": flt(item.base_net_amount, advance_meta.get_field("advance_amount").precision),
+				"advance_account": item.employee_reimburse_account,
+				"purpose": _("Reimbursement against Purchase Invoice {0} Row #{1}: {2}").format(
+					self.name, item.idx, item.item_name or item.item_code),
+				"purchase_invoice": self.name,
+				"purchase_invoice_item_detail": item.name,
+			})
+
+			# Dimensions from the item row, falling back to the invoice
+			for fieldname in dimension_fields:
+				if advance_meta.has_field(fieldname):
+					value = item.get(fieldname) or self.get(fieldname)
+					if value:
+						advance.set(fieldname, value)
+
+			advance.insert()
+			advance.submit()
+
+			self.make_employee_reimburse_journal_entry(item, advance, dimension_fields)
+
+		frappe.msgprint(_("{0} Employee Advance(s) created").format(len(reimburse_items)), alert=True)
+
+	def make_employee_reimburse_journal_entry(self, item, advance, dimension_fields):
+		row_meta = frappe.get_meta("Journal Entry Account")
+		dimensions = {
+			fieldname: advance.get(fieldname)
+			for fieldname in dimension_fields
+			if advance.get(fieldname) and row_meta.has_field(fieldname)
+		}
+
+		je = frappe.new_doc("Journal Entry")
+		je.update({
+			"voucher_type": "Journal Entry",
+			"company": self.company,
+			"posting_date": self.posting_date,
+			"cost_center": advance.cost_center,
+			"project": advance.project,
+			"branch": advance.branch,
+			"is_system_generated": 1,
+			"user_remark": _("Employee Reimbursement against Purchase Invoice {0} Row #{1}: {2}").format(
+				self.name,
+				item.idx,
+				item.item_name or item.item_code,
+			),
+		})
+
+		je.append("accounts", dict(dimensions, **{
+			"account": advance.advance_account,
+			"party_type": "Employee",
+			"party": advance.employee,
+			"reference_type": "Employee Advance",
+			"reference_name": advance.name,
+			"debit_in_account_currency": advance.advance_amount,
+		}))
+
+		je.append("accounts", dict(dimensions, **{
+			"account": item.expense_account,
+			"credit_in_account_currency": advance.advance_amount,
+		}))
+
+		je.flags.ignore_permissions = True
+		je.insert()
+		je.submit()
+
+	def cancel_employee_advances(self):
+		advance_names = frappe.get_list("Employee Advance",
+			filters={"purchase_invoice": self.name, "docstatus": 1},
+			pluck="name",
+		)
+
+		# Reimbursement Journal Entries first, so the advances no longer show them as paid
+		for je_name in get_employee_reimburse_journal_entries(advance_names):
+			je = frappe.get_doc("Journal Entry", je_name)
+			je.cancel()
+
+		advances = frappe.get_list("Employee Advance",
+			filters={"purchase_invoice": self.name, "docstatus": ("<", 2)},
+			fields=["name", "docstatus", "paid_amount", "claimed_amount", "returned_amount"])
+
+		for d in advances:
+			if flt(d.paid_amount) or flt(d.claimed_amount) or flt(d.returned_amount):
+				frappe.throw(_("Cannot cancel because Employee Advance {0} has payments or claims against it").format(
+					get_link_to_form("Employee Advance", d.name)))
+
+		for d in advances:
+			advance = frappe.get_doc("Employee Advance", d.name)
+			if advance.docstatus == 1:
+				advance.cancel()
+
 	def validate_expense_account(self):
 		for item in self.get("items"):
 			if not item.expense_account:
@@ -1294,6 +1454,41 @@ class PurchaseInvoice(BuyingController):
 @erpnext.allow_regional
 def make_regional_gl_entries(gl_entries, doc):
 	return gl_entries
+
+
+@frappe.whitelist()
+def get_employee_reimburse_linked_docs_for_form(purchase_invoice: str):
+	frappe.has_permission("Purchase Invoice", "cancel", purchase_invoice, throw=True)
+	return get_employee_reimburse_linked_docs(purchase_invoice)
+
+
+def get_employee_reimburse_linked_docs(purchase_invoice):
+	advances = frappe.get_list("Employee Advance",
+		filters={"purchase_invoice": purchase_invoice, "docstatus": 1},
+		pluck="name",
+	)
+	journal_entries = get_employee_reimburse_journal_entries(advances)
+
+	return (
+		[{"doctype": "Employee Advance", "name": name} for name in advances]
+		+ [{"doctype": "Journal Entry", "name": name} for name in journal_entries]
+	)
+
+
+def get_employee_reimburse_journal_entries(advances):
+	if not advances:
+		return []
+
+	journal_entries = frappe.get_list("Journal Entry Account",
+		filters={"reference_type": "Employee Advance", "reference_name": ("in", advances)},
+		pluck="parent",
+		parent_doctype="Journal Entry",
+	)
+
+	return frappe.get_list("Journal Entry",
+		filters={"name": ("in", journal_entries), "docstatus": 1, "is_system_generated": 1},
+		pluck="name",
+	)
 
 
 @frappe.whitelist()
