@@ -1,11 +1,14 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 import datetime
+import heapq
 import json
+from collections import deque
+from itertools import count
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_time, getdate, now
+from frappe.utils import cint, cstr, flt, get_time, getdate, now, nowdate
 
 import erpnext
 from erpnext.stock.utils import get_bin, get_valuation_method
@@ -20,8 +23,6 @@ _exceptions = frappe.local("stockledger_exceptions")
 
 def make_sl_entries(sl_entries, is_amended=None, allow_negative_stock=False, via_landed_cost_voucher=False):
 	if sl_entries:
-		from erpnext.stock.utils import update_bin
-
 		cancel = True if sl_entries[0].get("is_cancelled") == "Yes" else False
 		if cancel:
 			set_as_cancel(sl_entries[0].get("voucher_no"), sl_entries[0].get("voucher_type"))
@@ -44,18 +45,27 @@ def make_sl_entries(sl_entries, is_amended=None, allow_negative_stock=False, via
 
 			bin_key = (sle.get("item_code"), sle.get("warehouse"))
 			if bin_key not in bins_visited:
-				bin_args = sle.copy()
-				bin_args.update({
-					"sle_id": sle_id,
-					"creation": creation,
-					"is_amended": is_amended,
-					"allow_negative_stock": sle_allow_negative_stock,
-				})
-				bins_to_update.append(bin_args)
 				bins_visited.add(bin_key)
+				if sle_id:
+					bin_args = {
+						"item_code": sle.get("item_code"),
+						"warehouse": sle.get("warehouse"),
+						"batch_no": sle.get("batch_no"),
+						"posting_date": sle.get("posting_date") or nowdate(),
+						"posting_time": sle.get("posting_time"),
+						"creation": creation,
+						"sle_id": sle_id,
+						"voucher_no": sle.get("voucher_no"),
+					}
+					bins_to_update.append((bin_args, sle_allow_negative_stock or allow_negative_stock))
 
-		for bin_args in bins_to_update:
-			update_bin(bin_args, bin_args.get("allow_negative_stock") or allow_negative_stock, via_landed_cost_voucher)
+		# the receipt's entries are made again right after
+		if not (cancel and via_landed_cost_voucher):
+			repost = StockLedgerRepost()
+			for bin_args, bin_allow_negative_stock in bins_to_update:
+				repost.add_bin(bin_args, bin_allow_negative_stock)
+
+			repost.run()
 
 		if cancel:
 			delete_cancelled_entry(sl_entries[0].get("voucher_type"), sl_entries[0].get("voucher_no"))
@@ -112,34 +122,150 @@ def clear_reposted_vouchers():
 	frappe.flags.stock_ledger_vouchers_value_changed = None
 
 
-class update_entries_after:
-	"""
-		update valution rate and qty after transaction
-		from the current time-bucket onwards
+def update_entries_after(args, allow_zero_rate=False, allow_negative_stock=None, verbose=1):
+	"""Recalculates a Bin's entries from the given time onwards, and the entries in other Bins that depend on them
 
-		:param args: args as dict
-
-			args = {
-				"item_code": "ABC",
-				"warehouse": "XYZ",
-				"posting_date": "2012-12-12",
-				"posting_time": "12:00"
-			}
+		args = {
+			"item_code": "ABC",
+			"warehouse": "XYZ",
+			"posting_date": "2012-12-12",
+			"posting_time": "12:00"
+		}
 	"""
-	def __init__(self, args, allow_zero_rate=False, allow_negative_stock=None, via_landed_cost_voucher=False, verbose=1):
+	repost = StockLedgerRepost(allow_zero_rate=allow_zero_rate, verbose=verbose)
+	repost.add_bin(args, allow_negative_stock)
+	repost.run()
+
+
+class StockLedgerRepost:
+	"""Recalculates the entries of several Bins, and of the Bins that depend on them, in date order
+
+	Entries take their value from earlier ones, so in date order everything an entry needs is final when it's reached and
+	each entry is recalculated once."""
+
+	max_restarts = 100
+
+	def __init__(self, allow_zero_rate=False, verbose=1):
+		self.allow_zero_rate = allow_zero_rate
+		self.verbose = verbose
+		self.bins = {}
+		self.queue = []
+		self.queue_order = count()
+		self.failed_bin = None
+		self.restarts = 0
+
+		if not frappe.flags.stock_ledger_vouchers_reposted:
+			frappe.flags.stock_ledger_vouchers_reposted = []
+			frappe.flags.stock_ledger_vouchers_visited = set()
+			frappe.flags.stock_ledger_vouchers_value_changed = set()
+
+		# bulk actions go on after a rollback. Added each time, as a commit removes it
+		frappe.db.after_rollback.add(clear_reposted_vouchers)
+
+	def add_bin(self, args, allow_negative_stock=None):
+		"""Loads the Bin's entries from args onwards, replacing what was loaded of it"""
+		bin_key = (args.get("item_code"), args.get("warehouse"))
+		replaced = self.bins.get(bin_key)
+
+		bin_repost = BinRepost(args, allow_zero_rate=self.allow_zero_rate, allow_negative_stock=allow_negative_stock,
+			verbose=self.verbose)
+		bin_repost.position = replaced.position if replaced else len(self.bins)
+		self.bins[bin_key] = bin_repost
+		self.queue_next_entry(bin_repost)
+
+	def run(self):
+		while self.queue:
+			*_sort_key, bin_repost, dependent = heapq.heappop(self.queue)
+			if dependent:
+				self.process_dependent(dependent)
+			elif self.bins[bin_repost.bin_key] is bin_repost:
+				self.process_next_entry(bin_repost)
+
+		if self.failed_bin:
+			self.failed_bin.raise_exceptions()
+
+		for bin_repost in self.bins.values():
+			bin_repost.update_bin()
+
+	def process_next_entry(self, bin_repost):
+		if self.failed_bin and bin_repost.position > self.failed_bin.position:
+			return
+
+		sle = bin_repost.pop_next_entry()
+		bin_repost.process_sle(sle)
+
+		# the shortage to report is the one in the first Bin, which may only turn up later
+		if bin_repost.exceptions:
+			self.failed_bin = bin_repost
+
+		if not self.failed_bin:
+			for dependent in bin_repost.pop_dependent_entries(sle):
+				dependent.allow_negative_stock = bin_repost.allow_negative_stock
+				self.add_to_queue(dependent, dependent=dependent)
+
+		self.queue_next_entry(bin_repost)
+
+	def process_dependent(self, dependent):
+		if self.failed_bin:
+			return
+
+		allow_negative_stock = dependent.allow_negative_stock
+		bin_repost = self.bins.get((dependent.item_code, dependent.warehouse))
+		if bin_repost:
+			bin_repost.allow_negative_stock = allow_negative_stock = \
+				allow_negative_stock and bin_repost.allow_negative_stock
+
+			if bin_repost.is_pending(dependent):
+				return
+
+			# dated before the entry it depends on, and already recalculated with that entry's old value
+			self.restarts += 1
+			if self.restarts > self.max_restarts:
+				frappe.throw(_("Stock Ledger Entries of {0} in {1} cannot be recalculated because they depend on each other")
+					.format(frappe.get_desk_link("Item", dependent.item_code),
+						frappe.get_desk_link("Warehouse", dependent.warehouse)))
+
+		self.add_bin({
+			"item_code": dependent.item_code,
+			"warehouse": dependent.warehouse,
+			"batch_no": dependent.batch_no,
+			"posting_date": dependent.posting_date,
+			"posting_time": dependent.posting_time,
+			"creation": dependent.creation,
+			"sle_id": dependent.name,
+			"voucher_no": dependent.voucher_no,
+		}, allow_negative_stock)
+
+	def queue_next_entry(self, bin_repost):
+		if bin_repost.entries:
+			self.add_to_queue(bin_repost.entries[0], bin_repost=bin_repost)
+
+	def add_to_queue(self, sle, bin_repost=None, dependent=None):
+		# a dependent is checked before the same entry is recalculated, or it would look like it was missed
+		sort_key = (sle.posting_date, sle.posting_time, sle.creation, 0 if dependent else 1, next(self.queue_order))
+		heapq.heappush(self.queue, (*sort_key, bin_repost, dependent))
+
+
+class BinRepost:
+	"""Recalculates a Bin's entries one after another, from the balance before the first one"""
+
+	def __init__(self, args, allow_zero_rate=False, allow_negative_stock=None, verbose=1):
 		from frappe.model.meta import get_field_precision
 
 		self.exceptions = []
 		self.verbose = verbose
 		self.allow_zero_rate = allow_zero_rate
 		self.allow_negative_stock = allow_negative_stock
-		self.via_landed_cost_voucher = via_landed_cost_voucher
 		if not self.allow_negative_stock:
 			self.allow_negative_stock = get_allow_negative_stock()
 
 		self.args = args
-		for key, value in args.items():
-			setattr(self, key, value)
+		self.item_code = args.get("item_code")
+		self.warehouse = args.get("warehouse")
+		self.bin_key = (self.item_code, self.warehouse)
+
+		# locked before its entries, so that two reposts of a Bin wait for each other instead of deadlocking
+		self.bin_doc = get_bin(self.item_code, self.warehouse)
 
 		self.previous_sle = self.get_sle_before_datetime()
 		self.previous_sle = self.previous_sle[0] if self.previous_sle else frappe._dict()
@@ -154,58 +280,38 @@ class update_entries_after:
 		self.value_precision = get_field_precision(frappe.get_meta("Stock Ledger Entry").get_field("stock_value"),
 			currency=frappe.get_cached_value("Company", self.company, "default_currency"))
 
-		if not frappe.flags.stock_ledger_vouchers_reposted:
-			frappe.flags.stock_ledger_vouchers_reposted = []
-			frappe.flags.stock_ledger_vouchers_visited = set()
-			frappe.flags.stock_ledger_vouchers_value_changed = set()
-
-		# bulk actions go on after a rollback. Added each time, as a commit removes it
-		frappe.db.after_rollback.add(clear_reposted_vouchers)
-
 		self.prev_stock_value = self.previous_sle.stock_value or 0.0
 		self.stock_queue = json.loads(self.previous_sle.stock_queue or "[]")
 		self.valuation_method, self.batch_wise_valuation = get_valuation_method(self.item_code)
 		self.stock_value_difference = 0.0
-		self.build()
 
-	def build(self):
 		# includes current entry!
-		entries_to_fix = self.get_sle_after_datetime()
-		self.sle_dependency_map = self.get_sle_dependency_map(entries_to_fix)
-		dependent_entries = self.get_dependent_entries_to_fix(entries_to_fix)
+		self.entries = deque(self.get_sle_after_datetime())
+		self.pending_entries = {d.name for d in self.entries}
+		self.sle_dependency_map = self.get_sle_dependency_map(self.entries)
+		self.dependent_entries = self.get_dependent_entries_to_fix(self.entries)
 
-		for sle in entries_to_fix:
-			self.process_sle(sle)
+	def pop_next_entry(self):
+		sle = self.entries.popleft()
+		self.pending_entries.remove(sle.name)
+		return sle
 
-		if self.exceptions:
-			self.raise_exceptions()
+	def is_pending(self, sle):
+		return sle.name in self.pending_entries
 
-		self.update_bin()
-
-		for d in dependent_entries:
-			update_entries_after({
-				"item_code": d.item_code,
-				"warehouse": d.warehouse,
-				"batch_no": d.batch_no,
-				"posting_date": d.posting_date,
-				"posting_time": d.posting_time,
-				"creation": d.creation,
-				"sle_id": d.name,
-				"voucher_no": d.voucher_no,
-			}, allow_negative_stock=self.allow_negative_stock, via_landed_cost_voucher=self.via_landed_cost_voucher)
+	def pop_dependent_entries(self, sle):
+		return self.dependent_entries.pop((sle.voucher_type, sle.voucher_no, sle.voucher_detail_no), [])
 
 	def update_bin(self):
-		bin_doc = get_bin(self.item_code, self.warehouse)
-
-		bin_doc.update({
+		self.bin_doc.update({
 			"valuation_rate": self.valuation_rate,
 			"actual_qty": self.qty_after_transaction,
 			"packed_qty": self.total_packed_qty_after_transaction,
 			"stock_value": self.stock_value,
 		})
-		bin_doc.flags.via_stock_ledger_entry = True
+		self.bin_doc.flags.via_stock_ledger_entry = True
 
-		bin_doc.save(ignore_permissions=True)
+		self.bin_doc.save(ignore_permissions=True)
 
 	def process_sle(self, sle):
 		from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos, update_args_for_serial_no
@@ -647,57 +753,48 @@ class update_entries_after:
 		return dependency_map
 
 	def get_dependent_entries_to_fix(self, sles):
+		"""Entries in other Bins that take their value from these, by the voucher row they depend on"""
 		dependency_keys = [(d.voucher_type, d.voucher_no, d.voucher_detail_no) for d in sles]
 		if not dependency_keys:
-			return []
-
-		date_condition = ""
-		if self.previous_sle:
-			date_condition = """ and (posting_date, posting_time, creation) >= (%(posting_date)s, %(posting_time)s, %(creation)s)
-				and name != %(name)s"""
+			return {}
 
 		# future entries only
 		# cannot be same (item_code, warehouse) since it'll already be in the SLEs to fix list
-		# must be referenced by SLE Dependency Key
 		# filter by qty positive or negative
 		# exclude cancelled entries
 		# exclude incompletely posted entries
 		dependent_entries = frappe.db.sql("""
 			select sle.name, sle.item_code, sle.warehouse, sle.batch_no, sle.posting_date, sle.posting_time, sle.creation,
-				sle.voucher_type, sle.voucher_no
-			from `tabStock Ledger Entry` sle
-			where (sle.item_code, sle.warehouse) != (%(item_code)s, %(warehouse)s)
-				and exists(select dep.name from `tabStock Ledger Entry Dependency` dep where dep.parent = sle.name
-					and (dep.dependent_voucher_type, dep.dependent_voucher_no, dep.dependent_voucher_detail_no) in %(dependency_keys)s
-					and CASE
-						WHEN dep.dependency_qty_filter = 'Positive' then sle.actual_qty > 0
-						WHEN dep.dependency_qty_filter = 'Negative' then sle.actual_qty < 0
-						ELSE true
-					END)
-				and ifnull(is_cancelled, 'No')='No'
-				and is_processed = 1
-				{0}
-			order by sle.posting_date, sle.posting_time, sle.creation
+				sle.voucher_type, sle.voucher_no,
+				dep.dependent_voucher_type, dep.dependent_voucher_no, dep.dependent_voucher_detail_no
+			from `tabStock Ledger Entry Dependency` dep
+			inner join `tabStock Ledger Entry` sle on sle.name = dep.parent
+			where (dep.dependent_voucher_type, dep.dependent_voucher_no, dep.dependent_voucher_detail_no) in %(dependency_keys)s
+				and (sle.item_code, sle.warehouse) != (%(item_code)s, %(warehouse)s)
+				and CASE
+					WHEN dep.dependency_qty_filter = 'Positive' then sle.actual_qty > 0
+					WHEN dep.dependency_qty_filter = 'Negative' then sle.actual_qty < 0
+					ELSE true
+				END
+				and ifnull(sle.is_cancelled, 'No') = 'No'
+				and sle.is_processed = 1
+				and (sle.posting_date, sle.posting_time, sle.creation) >= (%(posting_date)s, %(posting_time)s, %(creation)s)
 			for update
-		""".format(date_condition), {
+		""", {
 			"posting_date": self.previous_sle.posting_date if self.previous_sle else "1900-01-01",
 			"posting_time": self.previous_sle.posting_time if self.previous_sle else "00:00",
 			"creation": self.previous_sle.creation if self.previous_sle else "1900-01-01 00:00",
-			"name": self.previous_sle.name if self.previous_sle else "",
-			"item_code": self.args.get("item_code"),
-			"warehouse": self.args.get("warehouse"),
+			"item_code": self.item_code,
+			"warehouse": self.warehouse,
 			"dependency_keys": dependency_keys,
 		}, as_dict=1)
 
-		to_repost = []
-		added_to_repost = set()
+		dependent_map = {}
 		for d in dependent_entries:
-			bin_key = (d.item_code, d.warehouse)
-			if bin_key not in added_to_repost:
-				to_repost.append(d)
-				added_to_repost.add(bin_key)
+			dependency_key = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
+			dependent_map.setdefault(dependency_key, []).append(d)
 
-		return to_repost
+		return dependent_map
 
 	def check_if_allow_zero_valuation_rate(self, voucher_type, voucher_detail_no):
 		ref_item_dt = voucher_type
