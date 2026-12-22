@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import flt
 
 from erpnext.accounts.report.asset_depreciations_and_balances.asset_depreciations_and_balances import execute
 from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry, scrap_asset
@@ -90,8 +91,8 @@ class TestAssetDepreciationsAndBalances(IntegrationTestCase):
 		def get_totals(group_by):
 			rows = execute(frappe._dict({"company": "_Test Company", "group_by": group_by, **period}))[1]
 			return [
-				sum(d.depreciation_amount_during_the_period for d in rows),
-				sum(d.net_asset_value_as_on_to_date for d in rows),
+				flt(sum(d.depreciation_amount_during_the_period for d in rows), 2),
+				flt(sum(d.net_asset_value_as_on_to_date for d in rows), 2),
 			]
 
 		# depreciation accounts come from the Asset Category, whatever the report is grouped by
