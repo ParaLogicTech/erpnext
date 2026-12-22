@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, getdate, nowdate
 
 import erpnext
@@ -41,7 +41,7 @@ def make_flexi_component(name, abbr, max_benefit_amount, **kwargs):
 	}).insert()
 
 
-class TestEmployeeBenefitApplication(FrappeTestCase):
+class TestEmployeeBenefitApplication(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

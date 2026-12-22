@@ -6,7 +6,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
@@ -23,7 +23,7 @@ from erpnext.stock.utils import get_incoming_rate, get_stock_value_on
 from erpnext.tests.utils import rollback_to_savepoint
 
 
-class TestStockReconciliation(FrappeTestCase):
+class TestStockReconciliation(IntegrationTestCase):
 	@classmethod
 	def setUpClass(self):
 		super().setUpClass()
@@ -352,7 +352,7 @@ class TestStockReconciliation(FrappeTestCase):
 
 		stock_balance = frappe.get_all("Stock Ledger Entry",
 			filters={"item_code": item_code, "warehouse": warehouse},
-			fields=["sum(stock_value_difference)"], as_list=1)
+			fields=[{"SUM": "stock_value_difference"}], as_list=1)
 
 		self.assertEqual(flt(stock_balance[0][0]), 6200.00)
 
@@ -361,7 +361,7 @@ class TestStockReconciliation(FrappeTestCase):
 
 		stock_balance = frappe.get_all("Stock Ledger Entry",
 			filters={"item_code": item_code, "warehouse": warehouse},
-			fields=["sum(stock_value_difference)"], as_list=1)
+			fields=[{"SUM": "stock_value_difference"}], as_list=1)
 
 		self.assertEqual(flt(stock_balance[0][0]), 0.15)
 

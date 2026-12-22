@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.landed_cost_details.landed_cost_details import execute
 
@@ -54,7 +54,7 @@ def get_rows(**filters):
 	})[1]
 
 
-class TestLandedCostDetails(FrappeTestCase):
+class TestLandedCostDetails(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

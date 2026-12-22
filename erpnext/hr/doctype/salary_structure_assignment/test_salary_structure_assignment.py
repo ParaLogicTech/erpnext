@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext
 from erpnext.hr.doctype.employee.test_employee import make_employee
@@ -15,7 +15,7 @@ from erpnext.hr.doctype.salary_structure_assignment.salary_structure_assignment 
 )
 
 
-class TestSalaryStructureAssignment(FrappeTestCase):
+class TestSalaryStructureAssignment(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -4,7 +4,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.projects.doctype.service_template.service_template import (
 	add_service_template_items,
@@ -22,7 +22,7 @@ OTHER_STOCK_ITEM = "_Test Service Template Other Part"
 APPLIES_TO_ITEM = "_Test Service Template Model"
 
 
-class TestServiceTemplate(FrappeTestCase):
+class TestServiceTemplate(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -4,12 +4,12 @@
 
 import frappe
 from frappe import ValidationError, _
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # test_records = frappe.get_test_records('Bank Account')
 
 
-class TestBankAccount(FrappeTestCase):
+class TestBankAccount(IntegrationTestCase):
 
 	def test_validate_iban(self):
 		valid_ibans = [

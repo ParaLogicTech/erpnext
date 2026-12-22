@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_months, today
 
 import erpnext
@@ -14,7 +14,7 @@ from erpnext.tests.utils import get_user_without_roles
 test_dependencies = ["Employee", "Leave Type", "Leave Policy"]
 
 
-class TestLeavePeriod(FrappeTestCase):
+class TestLeavePeriod(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.sql("delete from `tabLeave Period`")
 

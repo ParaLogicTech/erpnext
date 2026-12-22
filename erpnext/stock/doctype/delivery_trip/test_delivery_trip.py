@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, now_datetime
 
 import erpnext
@@ -12,7 +12,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.tests.utils import create_test_contact_and_address, get_user_without_roles
 
 
-class TestDeliveryTrip(FrappeTestCase):
+class TestDeliveryTrip(IntegrationTestCase):
 	def setUp(self):
 		driver = create_driver()
 		vehicle = create_vehicle()

@@ -3,7 +3,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
@@ -17,7 +17,7 @@ from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import Empt
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 
 
-class TestItemAlternative(FrappeTestCase):
+class TestItemAlternative(IntegrationTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		make_items()

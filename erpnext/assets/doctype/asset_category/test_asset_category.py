@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestAssetCategory(FrappeTestCase):
+class TestAssetCategory(IntegrationTestCase):
 	def test_mandatory_fields(self):
 		asset_category = frappe.new_doc("Asset Category")
 		asset_category.asset_category_name = "Computers"
@@ -28,7 +28,7 @@ class TestAssetCategory(FrappeTestCase):
 			pass
 
 
-class TestAssetCategoryValidation(FrappeTestCase):
+class TestAssetCategoryValidation(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.assets.doctype.asset.test_asset import create_asset_data
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.email.doctype.email_account.email_account import EmailAccount
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
@@ -43,7 +43,7 @@ def make_digest(frequency="Daily", **kwargs):
 	})
 
 
-class TestEmailDigest(FrappeTestCase):
+class TestEmailDigest(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_email_digest")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_email_digest")

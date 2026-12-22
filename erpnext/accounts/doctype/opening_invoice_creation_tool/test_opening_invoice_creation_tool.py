@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_dependencies = ["Customer", "Supplier"]
 from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_creation_tool import (
@@ -12,7 +12,7 @@ from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_crea
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestOpeningInvoiceCreationTool(FrappeTestCase):
+class TestOpeningInvoiceCreationTool(IntegrationTestCase):
 	def make_invoices(self, invoice_type="Sales"):
 		doc = frappe.get_single("Opening Invoice Creation Tool")
 		args = get_opening_invoice_creation_dict(invoice_type=invoice_type)

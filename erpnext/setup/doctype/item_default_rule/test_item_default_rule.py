@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.setup.doctype.item_default_rule import item_default_rule
 from erpnext.setup.doctype.item_default_rule.item_default_rule import (
@@ -22,7 +22,7 @@ CONDITION_WAREHOUSE = "_Test Warehouse 1 - _TC"
 ITEM_CODE_CONDITION_ITEM = "_Test Item Default Rule Item Code Condition"
 
 
-class TestItemDefaultRule(FrappeTestCase):
+class TestItemDefaultRule(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

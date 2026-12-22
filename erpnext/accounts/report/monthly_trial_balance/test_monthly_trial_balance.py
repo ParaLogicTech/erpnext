@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.monthly_trial_balance.monthly_trial_balance import execute
@@ -19,7 +19,7 @@ INCOME = "_Test MTB Income - _TC"
 OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
-class TestMonthlyTrialBalance(FrappeTestCase):
+class TestMonthlyTrialBalance(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

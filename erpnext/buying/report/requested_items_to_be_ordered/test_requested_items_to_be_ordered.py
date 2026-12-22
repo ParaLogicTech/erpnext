@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_to_date, now_datetime
 
 from erpnext.buying.report.requested_items_to_be_ordered.requested_items_to_be_ordered import execute
@@ -13,7 +13,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 SOURCE = "_Test Warehouse 1 - _TC"
 
 
-class TestRequestedItemsToBeOrdered(FrappeTestCase):
+class TestRequestedItemsToBeOrdered(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -7,6 +7,7 @@
   "doctype": "Employee",
   "first_name": "_Test Employee",
   "gender": "Female",
+  "name": "_T-Employee-00001",
   "naming_series": "_T-Employee-",
   "status": "Active",
   "user_id": "test@example.com"
@@ -19,6 +20,7 @@
   "doctype": "Employee",
   "first_name": "_Test Employee 1",
   "gender": "Male",
+  "name": "_T-Employee-00002",
   "naming_series": "_T-Employee-",
   "status": "Active",
   "user_id": "test1@example.com"
@@ -31,6 +33,7 @@
   "doctype": "Employee",
   "first_name": "_Test Employee 2",
   "gender": "Male",
+  "name": "_T-Employee-00003",
   "naming_series": "_T-Employee-",
   "status": "Active",
   "user_id": "test2@example.com"

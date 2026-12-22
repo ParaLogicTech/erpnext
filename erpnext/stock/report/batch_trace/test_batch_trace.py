@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.batch_trace.batch_trace import execute
 
@@ -20,7 +20,7 @@ def summarize(rows):
 	return out
 
 
-class TestBatchTrace(FrappeTestCase):
+class TestBatchTrace(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

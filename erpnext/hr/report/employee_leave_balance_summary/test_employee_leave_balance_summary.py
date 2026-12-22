@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.report.employee_leave_balance_summary.employee_leave_balance_summary import execute
 
@@ -7,7 +7,7 @@ USER = "test_leave_balance_summary@example.com"
 LEAVE_TYPE = "_Test Leave Balance Summary Type"
 
 
-class TestEmployeeLeaveBalanceSummary(FrappeTestCase):
+class TestEmployeeLeaveBalanceSummary(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

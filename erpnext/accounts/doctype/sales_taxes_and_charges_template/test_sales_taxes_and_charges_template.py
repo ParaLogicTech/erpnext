@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_records = frappe.get_test_records("Sales Taxes and Charges Template")
 
 
-class TestSalesTaxesandChargesTemplate(FrappeTestCase):
+class TestSalesTaxesandChargesTemplate(IntegrationTestCase):
 	pass

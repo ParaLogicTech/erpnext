@@ -3,8 +3,8 @@
 
 
 import frappe
-from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import make_test_records
 from frappe.utils import getdate
 
 from erpnext.accounts.party import get_due_date
@@ -14,7 +14,7 @@ test_dependencies = ["Payment Term", "Payment Terms Template"]
 test_records = frappe.get_test_records("Supplier")
 
 
-class TestSupplier(FrappeTestCase):
+class TestSupplier(IntegrationTestCase):
     def test_supplier_default_payment_terms(self):
         # Payment Term based on Days after invoice date
         frappe.db.set_value(

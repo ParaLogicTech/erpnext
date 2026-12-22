@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.asset_depreciations_and_balances.asset_depreciations_and_balances import execute
 from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry, scrap_asset
@@ -12,7 +12,7 @@ from erpnext.assets.doctype.asset.test_asset import create_asset
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestAssetDepreciationsAndBalances(FrappeTestCase):
+class TestAssetDepreciationsAndBalances(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_asset_depreciations_and_balances")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_asset_depreciations_and_balances")

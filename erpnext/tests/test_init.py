@@ -1,13 +1,13 @@
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext import encode_company_abbr
 
 test_records = frappe.get_test_records("Company")
 
 
-class TestInit(FrappeTestCase):
+class TestInit(IntegrationTestCase):
 	def test_encode_company_abbr(self):
 		company = frappe.new_doc("Company")
 		company.company_name = "New from Existing Company For Test"

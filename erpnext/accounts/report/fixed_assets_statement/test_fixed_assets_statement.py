@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe import scrub
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.fixed_assets_statement.fixed_assets_statement import FixedAssetsStatement, execute
 from erpnext.accounts.report.test_summarized_financial_statements import (
@@ -26,7 +26,7 @@ def get_values(**filters):
 	return keys, {d["fieldname"]: [d.get(k) for k in keys] for d in rows if d.get("fieldname")}
 
 
-class TestFixedAssetsStatement(FrappeTestCase):
+class TestFixedAssetsStatement(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

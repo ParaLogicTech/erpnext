@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import execute as accounts_receivable
 from erpnext.accounts.report.budget_variance_report.budget_variance_report import execute as budget_variance
@@ -18,7 +18,7 @@ from erpnext.stock.get_item_details import get_bin_details_for_form, get_item_de
 from erpnext.tests.utils import get_user_without_roles, make_restricted_user
 
 
-class TestPermissions(FrappeTestCase):
+class TestPermissions(IntegrationTestCase):
 	def test_page_permission(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		check_page_permission("sales-funnel")
@@ -76,7 +76,7 @@ class TestPermissions(FrappeTestCase):
 		make_restricted_user(self, ["HR User"], "Cost Center", "_Test Cost Center - _TC")
 		self.assertFalse(frappe.has_permission("GL Entry", "read"))
 		conditions = get_report_match_conditions("GL Entry", alias="gle")
-		self.assertIn("gle.`cost_center` in ('_Test Cost Center - _TC')", conditions)
+		self.assertIn("gle.`cost_center` IN ('_Test Cost Center - _TC')", conditions)
 		self.assertNotIn("tabGL Entry", conditions)
 
 	def test_gl_report_permission(self):

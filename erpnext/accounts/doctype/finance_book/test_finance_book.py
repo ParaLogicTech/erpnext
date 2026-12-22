@@ -2,12 +2,12 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 
 
-class TestFinanceBook(FrappeTestCase):
+class TestFinanceBook(IntegrationTestCase):
 	def create_finance_book(self):
 		if not frappe.db.exists("Finance Book", "_Test Finance Book"):
 			finance_book = frappe.get_doc({

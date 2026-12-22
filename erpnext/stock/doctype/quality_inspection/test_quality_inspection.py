@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from erpnext.controllers.stock_controller import (
@@ -18,7 +18,7 @@ from erpnext.stock.doctype.quality_inspection.quality_inspection import item_que
 # test_records = frappe.get_test_records('Quality Inspection')
 
 
-class TestQualityInspection(FrappeTestCase):
+class TestQualityInspection(IntegrationTestCase):
 	def setUp(self):
 		create_item("_Test Item with QA")
 		frappe.db.set_value("Item", "_Test Item with QA", "inspection_required_before_delivery", 1)

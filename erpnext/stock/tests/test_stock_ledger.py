@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
@@ -51,7 +51,7 @@ STOCK_ACCOUNT = "Stock In Hand - TCP1"
 STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment - TCP1"
 
 
-class TestStockLedger(FrappeTestCase):
+class TestStockLedger(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("stock_ledger_test")
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)

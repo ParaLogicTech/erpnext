@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.party import (
@@ -33,7 +33,7 @@ CUSTOMER_GROUP = "_Test Customer Group"
 TRANSACTION_TYPE = "_Test Party Transaction Type"
 
 
-class TestParty(FrappeTestCase):
+class TestParty(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_party")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_party")

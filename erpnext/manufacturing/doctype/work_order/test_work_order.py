@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.permissions import add_user_permission
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, cint, flt, now, nowdate, time_diff_in_hours
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
@@ -39,7 +39,7 @@ from erpnext.stock.utils import get_bin
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestWorkOrder(FrappeTestCase):
+class TestWorkOrder(IntegrationTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		self.warehouse = "_Test Warehouse 2 - _TC"
@@ -431,7 +431,7 @@ WIP_WAREHOUSE = "_Test Warehouse - _TC"
 FG_WAREHOUSE = "_Test Warehouse 1 - _TC"
 
 
-class TestWorkOrderPackingAndSubcontracting(FrappeTestCase):
+class TestWorkOrderPackingAndSubcontracting(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		from erpnext.stock.doctype.packing_slip.test_packing_slip import (
@@ -625,7 +625,7 @@ PROJECTED_RM_ITEM = "_Test Work Order Projected RM"
 PROJECTED_SOURCE_WAREHOUSE = "_Test Warehouse 2 - _TC"
 
 
-class TestWorkOrderProjectedQty(FrappeTestCase):
+class TestWorkOrderProjectedQty(IntegrationTestCase):
 	"""What a Work Order holds in its WIP warehouse stays reserved, so projected qty only changes where stock goes"""
 
 	@classmethod
@@ -898,7 +898,7 @@ OPTIONAL_OPERATION = "_Test Work Order Optional Operation"
 SUB_ASSEMBLY_OPERATION = "_Test Work Order Sub Assembly Operation"
 
 
-class TestWorkOrderActions(FrappeTestCase):
+class TestWorkOrderActions(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

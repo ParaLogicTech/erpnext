@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext
 
@@ -15,7 +15,7 @@ def overridden_method():
 	return "overridden"
 
 
-class TestInit(FrappeTestCase):
+class TestInit(IntegrationTestCase):
 	def tearDown(self):
 		frappe.flags.country = None
 

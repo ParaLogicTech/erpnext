@@ -7,7 +7,7 @@ import unittest
 import frappe
 import frappe.defaults
 from frappe.exceptions import FrappeTypeError
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import cint, cstr, flt, random_string, today
 
 import erpnext
@@ -18,7 +18,7 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
 
-class TestPurchaseReceipt(FrappeTestCase):
+class TestPurchaseReceipt(IntegrationTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 		frappe.db.set_single_value("Buying Settings", "allow_multiple_items", 1)
@@ -669,7 +669,7 @@ def get_items(**args):
 	}]
 
 
-class TestPurchaseReceiptReturn(FrappeTestCase):
+class TestPurchaseReceiptReturn(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_purchase_receipt_return")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_purchase_receipt_return")

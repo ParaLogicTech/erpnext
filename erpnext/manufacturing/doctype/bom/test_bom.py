@@ -3,8 +3,8 @@
 
 
 import frappe
-from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import make_test_records
 from frappe.utils import cstr, flt
 
 from erpnext.manufacturing.doctype.bom.bom import (
@@ -41,7 +41,7 @@ OPERATION_2 = "_Test BOM Operation 2"
 COMPANY = "_Test Company"
 
 
-class TestBOM(FrappeTestCase):
+class TestBOM(IntegrationTestCase):
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")
@@ -170,7 +170,7 @@ class TestBOM(FrappeTestCase):
 		self.assertEqual(flt(bom.items[0].rate, 9), flt(200 * 10 / 60, 9))
 
 
-class TestBOMActions(FrappeTestCase):
+class TestBOMActions(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.itemwise_recommended_reorder_level.itemwise_recommended_reorder_level import execute
 
@@ -11,7 +11,7 @@ ITEM_GROUP = "_Test Reorder Level Item Group"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestItemwiseRecommendedReorderLevel(FrappeTestCase):
+class TestItemwiseRecommendedReorderLevel(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 		from erpnext.stock.doctype.item.test_item import make_item

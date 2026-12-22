@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.stock_analytics.stock_analytics import execute
 
@@ -24,7 +24,7 @@ def get_periods(**filters):
 	return {c["label"]: data[0][c["fieldname"]] for c in columns[4:]}
 
 
-class TestStockAnalytics(FrappeTestCase):
+class TestStockAnalytics(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

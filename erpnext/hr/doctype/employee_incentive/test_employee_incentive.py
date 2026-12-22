@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.doctype.salary_slip.test_salary_slip import make_earning_salary_component
 
 
-class TestEmployeeIncentive(FrappeTestCase):
+class TestEmployeeIncentive(IntegrationTestCase):
 	def setUp(self):
 		make_earning_salary_component(setup=True)
 		self.employee = make_employee("test_incentive@salary.com")

@@ -2,7 +2,7 @@ import frappe
 from crm.crm.doctype.lead.test_lead import make_lead
 from crm.crm.doctype.opportunity.test_opportunity import make_lost_reason, make_opportunity
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.overrides.opportunity.opportunity_hooks import (
 	create_quotation,
@@ -20,7 +20,7 @@ ITEM = "_Test Opportunity Hooks Item"
 TEMPLATE_ITEM = "_Test Opportunity Hooks Template Item"
 
 
-class TestOpportunityHooks(FrappeTestCase):
+class TestOpportunityHooks(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

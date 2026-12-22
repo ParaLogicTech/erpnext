@@ -7,7 +7,7 @@ import unittest
 
 import frappe
 import frappe.defaults
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, cint, cstr, flt, nowdate, nowtime, today
 
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
@@ -31,7 +31,7 @@ from erpnext.stock.stock_ledger import get_previous_sle
 from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
 
-class TestDeliveryNote(FrappeTestCase):
+class TestDeliveryNote(IntegrationTestCase):
 	def setUp(self):
 		set_perpetual_inventory(0)
 
@@ -675,7 +675,7 @@ class TestDeliveryNote(FrappeTestCase):
 		self.assertEqual(si2.items[1].qty, 1)
 
 
-class TestDeliveryNoteForkCode(FrappeTestCase):
+class TestDeliveryNoteForkCode(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_delivery_note_fork_code")
 		self.addCleanup(rollback_to_savepoint, "before_test_delivery_note_fork_code")

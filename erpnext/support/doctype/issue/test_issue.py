@@ -6,7 +6,7 @@ import json
 from datetime import timedelta
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
 from erpnext.support.doctype.issue.issue import (
@@ -21,7 +21,7 @@ from erpnext.support.doctype.service_level_agreement.test_service_level_agreemen
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestIssue(FrappeTestCase):
+class TestIssue(IntegrationTestCase):
 	@change_settings("Support Settings", {"track_service_level_agreement": 1})
 	def test_response_time_and_resolution_time_based_on_different_sla(self):
 		create_service_level_agreements_for_issues()

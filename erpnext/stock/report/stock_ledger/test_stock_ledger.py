@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 
 from erpnext.stock.report.stock_ledger.stock_ledger import execute
@@ -47,7 +47,7 @@ def get_group_headers(rows):
 	return headers
 
 
-class TestStockLedgerReport(FrappeTestCase):
+class TestStockLedgerReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

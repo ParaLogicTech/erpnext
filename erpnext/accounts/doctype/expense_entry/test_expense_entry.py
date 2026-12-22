@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate, nowdate
 
 COMPANY = "_Test Company"
@@ -15,7 +15,7 @@ SUPPLIER = "_Test Supplier"
 OTHER_SUPPLIER = "_Test Supplier 1"
 
 
-class TestExpenseEntry(FrappeTestCase):
+class TestExpenseEntry(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

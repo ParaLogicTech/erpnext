@@ -2,13 +2,13 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.buying.report.quoted_item_comparison.quoted_item_comparison import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
 
-class TestQuotedItemComparison(FrappeTestCase):
+class TestQuotedItemComparison(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_quoted_item_comparison")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_quoted_item_comparison")

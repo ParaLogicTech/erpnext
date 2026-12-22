@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe import MandatoryError
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.doctype.pricing_rule.pricing_rule import apply_pricing_rule, remove_pricing_rules
 from erpnext.accounts.doctype.pricing_rule.utils import get_qty_amount_data_for_cumulative
@@ -17,7 +17,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import get_item_details
 
 
-class TestPricingRule(FrappeTestCase):
+class TestPricingRule(IntegrationTestCase):
 	def setUp(self):
 		delete_existing_pricing_rules()
 
@@ -447,7 +447,7 @@ PRICE_LIST = "_Test Price List"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestPricingRuleApplication(FrappeTestCase):
+class TestPricingRuleApplication(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

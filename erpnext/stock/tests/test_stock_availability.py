@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.selling.doctype.customer.test_customer import make_customer
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -19,7 +19,7 @@ from erpnext.stock.stock_availability import get_availability_context, get_conte
 WAREHOUSE = "_Test Warehouse 1 - _TC"
 
 
-class TestStockAvailability(FrappeTestCase):
+class TestStockAvailability(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
 		for key, value in make_availability_example().items():

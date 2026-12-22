@@ -1,12 +1,12 @@
 import frappe
 from crm.crm.doctype.appointment_type.test_appointment_type import make_appointment_type
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
 from erpnext.hr.doctype.holiday_list.test_holiday_list import make_holiday_list
 
 
-class TestAppointmentTypeHooks(FrappeTestCase):
+class TestAppointmentTypeHooks(IntegrationTestCase):
 	def test_holidays(self):
 		holiday = add_days(getdate(), 3)
 		holiday_list = make_holiday_list(

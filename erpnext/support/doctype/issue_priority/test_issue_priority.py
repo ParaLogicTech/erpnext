@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestIssuePriority(FrappeTestCase):
+class TestIssuePriority(IntegrationTestCase):
 
 	def test_priorities(self):
 		make_priorities()

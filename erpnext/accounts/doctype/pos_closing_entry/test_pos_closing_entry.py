@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_time, getdate, nowdate
 
 from erpnext.accounts.doctype.pos_closing_entry.pos_closing_entry import make_deposit_voucher, make_head_cashier_voucher
@@ -13,7 +13,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 POS_PROFILE = "_Test POS Closing Profile"
 
 
-class TestPOSClosingEntry(FrappeTestCase):
+class TestPOSClosingEntry(IntegrationTestCase):
 	def test_pos_closing_entry(self):
 		# a failed run would leave its invoices, which the next run counts
 		frappe.db.savepoint("pos_closing_entry_test")
@@ -99,7 +99,7 @@ def create_pos_closing_entry(**args):
 	return doc
 
 
-class TestPOSClosingEntryFlows(FrappeTestCase):
+class TestPOSClosingEntryFlows(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -2,13 +2,13 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.delayed_item_report.delayed_item_report import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
 
-class TestDelayedItemReport(FrappeTestCase):
+class TestDelayedItemReport(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_delayed_item_report")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_delayed_item_report")

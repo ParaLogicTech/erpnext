@@ -1,12 +1,12 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.utils import get_stock_accounts
 from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
 
-class TestStockAndAccountValueComparison(FrappeTestCase):
+class TestStockAndAccountValueComparison(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_stock_and_account_value_comparison")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_stock_and_account_value_comparison")

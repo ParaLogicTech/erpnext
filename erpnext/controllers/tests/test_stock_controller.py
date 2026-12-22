@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.controllers.stock_controller import (
 	WarehouseRequired,
@@ -30,7 +30,7 @@ ITEM = "_Test Stock Controller Item"
 SERIAL_BATCH_ITEM = "_Test Stock Controller Serial Batch Item"
 
 
-class TestStockController(FrappeTestCase):
+class TestStockController(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -26,7 +26,7 @@ ITEM = "_Test Queries Item"
 SERVICE_ITEM = "_Test Queries Service Item"
 
 
-class TestQueries(FrappeTestCase):
+class TestQueries(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

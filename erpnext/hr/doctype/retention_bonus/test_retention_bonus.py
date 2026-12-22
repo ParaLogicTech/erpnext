@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 import erpnext
@@ -11,7 +11,7 @@ from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.doctype.salary_slip.test_salary_slip import make_earning_salary_component
 
 
-class TestRetentionBonus(FrappeTestCase):
+class TestRetentionBonus(IntegrationTestCase):
 	def setUp(self):
 		make_earning_salary_component(setup=True)
 		self.employee = make_employee("test_retention_bonus@salary.com")

@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
 from erpnext.projects.doctype.project.test_project import create_project
@@ -17,7 +17,7 @@ from erpnext.vehicles.doctype.vehicle_log.vehicle_log import (
 )
 
 
-class TestVehicleLog(FrappeTestCase):
+class TestVehicleLog(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -2,13 +2,13 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.buying.doctype.supplier_scorecard_standing.supplier_scorecard_standing import get_scoring_standing
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestSupplierScorecardStanding(FrappeTestCase):
+class TestSupplierScorecardStanding(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_supplier_scorecard_standing")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_supplier_scorecard_standing")

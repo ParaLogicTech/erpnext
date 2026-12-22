@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import frappe
 from frappe.model.rename_doc import rename_doc
-from frappe.test_runner import make_test_objects
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import make_test_objects
 from frappe.utils import add_days, nowdate
 
 from erpnext.controllers.item_variant import (
@@ -75,7 +75,7 @@ def make_item(item_code, properties=None):
 
 def _make_test_records(verbose=None):
 	records = frappe.get_test_records("Item")
-	test_objects = make_test_objects("Item", records, verbose)
+	test_objects = make_test_objects("Item", records)
 
 	for record in records:
 		create_item_default_rules(record["item_code"], record.get("item_defaults"), record.get("taxes"))
@@ -106,7 +106,7 @@ def get_item_tax_rows(taxes):
 	return [{key: value for key, value in d.items() if key not in ("doctype", "parentfield")} for d in taxes]
 
 
-class TestItem(FrappeTestCase):
+class TestItem(IntegrationTestCase):
 	def setUp(self):
 		frappe.flags.attribute_values = None
 
@@ -808,7 +808,7 @@ def create_item_default_rule(item_code, company, **defaults):
 	return rule
 
 
-class TestItemValidationsAndUOM(FrappeTestCase):
+class TestItemValidationsAndUOM(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_item_validations")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_item_validations")

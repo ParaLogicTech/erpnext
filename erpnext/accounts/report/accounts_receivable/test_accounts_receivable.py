@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, today
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -10,7 +10,7 @@ from erpnext.tests.utils import apply_branch_user_permissions, make_branch_dimen
 test_dependencies = ["Project"]
 
 
-class TestAccountsReceivable(FrappeTestCase):
+class TestAccountsReceivable(IntegrationTestCase):
 	def test_accounts_receivable(self):
 		filters = {
 			"company": "_Test Company 2",
@@ -94,7 +94,7 @@ BRANCH = "_Test AR Branch"
 OTHER_BRANCH = "_Test AR Branch 2"
 
 
-class TestAccountsReceivableReport(FrappeTestCase):
+class TestAccountsReceivableReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -4,7 +4,7 @@
 
 import frappe
 import frappe.defaults
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -12,7 +12,7 @@ from erpnext.selling.report.sales_analytics.sales_analytics import execute
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestAnalytics(FrappeTestCase):
+class TestAnalytics(IntegrationTestCase):
 	def test_sales_analytics(self):
 		self.maxDiff = None
 
@@ -298,7 +298,7 @@ def create_sales_orders():
 		currency="EUR")
 
 
-class TestAnalyticsPeriods(FrappeTestCase):
+class TestAnalyticsPeriods(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
