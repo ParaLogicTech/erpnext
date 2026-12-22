@@ -809,7 +809,7 @@ $.extend(erpnext.utils, {
 				let query_string = Object.entries(filters)
 					.map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
 					.join("&");
-				options.link_href = `/app/query-report/Stock Projected Qty?${query_string}`;
+				options.link_href = `/desk/query-report/Stock Projected Qty?${query_string}`;
 				options.link_target = "_blank";
 
 				let is_stock_item = frappe.meta.has_field(df.parent, "is_stock_item") ? cint(doc.is_stock_item) : true;
@@ -904,7 +904,7 @@ $.extend(erpnext.utils, {
 					.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
 					.join("&");
 
-				const link = `/app/query-report/Sales Details?${query_string}`;
+				const link = `/desk/query-report/Sales Details?${query_string}`;
 
 				return `<a href="${link}" target="_blank">${formatted_value}</a>`;
 			}
@@ -921,7 +921,7 @@ $.extend(erpnext.utils, {
 			if (doc?.item_code && company) {
 				const item_code = doc.item_code;
 
-				const link = `/app/query-report/Purchase Items To Be Received?item_code=${encodeURIComponent(item_code)}&company=${encodeURIComponent(company)}`;
+				const link = `/desk/query-report/Purchase Items To Be Received?item_code=${encodeURIComponent(item_code)}&company=${encodeURIComponent(company)}`;
 
 				return `<a href="${link}" target="_blank">${formatted_value}</a>`;
 			}

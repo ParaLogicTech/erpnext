@@ -547,7 +547,7 @@ $.extend(erpnext.manufacturing, {
 	},
 
 	show_qty_prompt_for_multiple_work_orders: function(work_orders) {
-		work_orders = frappe.utils.deep_clone(work_orders);
+		work_orders = structuredClone(work_orders);
 		for (let [i, d] of work_orders.entries()) {
 			if (!erpnext.manufacturing.can_finish_work_order(d)) {
 				frappe.throw(__("Work Order {0} cannot be finished", ["<b>" + d.name + "</b>"]));

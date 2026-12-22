@@ -184,7 +184,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 				return `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
 			})
 			.join("&");
-		return `/app/${route}?${query_string}`;
+		return `/desk/${route}?${query_string}`;
 	},
 	"initial_depth": 0,
 };

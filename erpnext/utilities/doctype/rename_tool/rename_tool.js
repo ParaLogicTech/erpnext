@@ -69,10 +69,10 @@ frappe.ui.form.on("Rename Tool", {
 
 				frm.get_field("rename_log").$wrapper.html(`
 					<p><strong>${__("Bulk Rename Jobs")}</a></strong></p>
-					<p><a href="/app/rq-job?queue=long&status=queued">${__("Queued")}: ${counts.queued}</a></p>
-					<p><a href="/app/rq-job?queue=long&status=started">${__("Started")}: ${counts.started}</a></p>
-					<p><a href="/app/rq-job?queue=long&status=finished">${__("Finished")}: ${counts.finished}</a></p>
-					<p><a href="/app/rq-job?queue=long&status=failed">${__("Failed")}: ${counts.failed}</a></p>
+					<p><a href="/desk/rq-job?queue=long&status=queued">${__("Queued")}: ${counts.queued}</a></p>
+					<p><a href="/desk/rq-job?queue=long&status=started">${__("Started")}: ${counts.started}</a></p>
+					<p><a href="/desk/rq-job?queue=long&status=finished">${__("Finished")}: ${counts.finished}</a></p>
+					<p><a href="/desk/rq-job?queue=long&status=failed">${__("Failed")}: ${counts.failed}</a></p>
 				`);
 			});
 	},

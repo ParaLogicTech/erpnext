@@ -44,7 +44,7 @@ frappe.query_reports["Employee Attendance Sheet"] = {
 		var link;
 
 		if (["total_present", "total_absent", "total_half_day", "total_leave", "total_late_entry", "total_early_exit"].includes(column.fieldname) && data.employee) {
-			link = `/app/query-report/Employee Checkin Sheet?employee=${encodeURIComponent(data.employee)}&from_date=${data.from_date}&to_date=${data.to_date}`;
+			link = `/desk/query-report/Employee Checkin Sheet?employee=${encodeURIComponent(data.employee)}&from_date=${data.from_date}&to_date=${data.to_date}`;
 		}
 
 		if (column.fieldname == "total_present" && flt(value)) {
@@ -78,7 +78,7 @@ frappe.query_reports["Employee Attendance Sheet"] = {
 			var color = data[color_fieldname];
 
 			if (data[attendance_fieldname]) {
-				link = "/app/attendance/" + encodeURIComponent(data[attendance_fieldname]);
+				link = "/desk/attendance/" + encodeURIComponent(data[attendance_fieldname]);
 			} else if (status != "Holiday" && !data.is_day_row) {
 				style["opacity"] = "0.8";
 			}
