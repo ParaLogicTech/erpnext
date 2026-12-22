@@ -509,6 +509,40 @@ class TestStockLedger(FrappeTestCase):
 			merge=True)
 		self.assert_issue_value(out, 400)
 
+	def receive_free(self, qty, posting_date, posting_time, item_code):
+		invoice = create_purchase_invoice(company=PERPETUAL_COMPANY, item=item_code, qty=qty, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", posting_date=posting_date, posting_time=posting_time,
+			do_not_save=True)
+		invoice.set_posting_time = 1
+		invoice.items[0].update({"rate": 0, "allow_zero_valuation_rate": 1})
+		invoice.insert()
+		invoice.submit()
+		self.assertEqual(self.get_gl_balances(invoice), {})
+		return invoice
+
+	def test_free_purchase_invoice_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		self.receive_free(10, self.day1, "11:00:00", self.item_code)
+		self.assert_issue_value(out, 200)
+
+	def test_free_sales_invoice_updates_later_gl_entries(self):
+		self.receive_free(5, self.day1, "09:00:00", self.fifo_item_code)
+		self.receive(10, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(10, self.day2, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 500)
+
+		# sells the stock received free
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.fifo_item_code, qty=5, rate=0, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", posting_date=self.day1,
+			posting_time="12:00:00")
+		self.assertEqual(self.get_gl_balances(invoice), {})
+		self.assert_issue_value(out, 1000)
+
 	def rollback_failed_document(self):
 		# a full rollback would also undo the test's own records, and a savepoint doesn't run the callbacks
 		frappe.db.rollback(save_point="failed_document")
