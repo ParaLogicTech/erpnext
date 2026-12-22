@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe.model.rename_doc import rename_doc
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt, nowdate
 
@@ -30,6 +31,7 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
+from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.stock_balance import get_last_sle, repost_stock
 from erpnext.stock.stock_ledger import (
 	NegativeStockError,
@@ -444,6 +446,68 @@ class TestStockLedger(FrappeTestCase):
 				"projected_qty",
 			])
 			self.assertEqual([flt(d) for d in bin_qty], [100, 1000, 0, 0, 10])
+
+	def make_item_to_merge(self):
+		return make_item("_Test Stock Ledger Item to Merge", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+
+	def disable_perpetual_inventory(self, company):
+		frappe.db.set_value("Company", company, "enable_perpetual_inventory", 0)
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+
+	def test_merging_items_updates_gl_entries(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		merged_out = self.issue(4, self.day2, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+
+		# the same in a company without perpetual inventory, where accounts can be missing
+		self.disable_perpetual_inventory("_Test Company")
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge)
+		out_without_gl = self.issue(4, self.day2, "10:00:00")
+		out_without_gl.items[0].db_set("expense_account", None)
+
+		self.assert_issue_value(out, 400)
+		self.assert_issue_value(merged_out, 800)
+
+		rename_doc("Item", item_to_merge, self.item_code, merge=True)
+
+		self.assert_issue_value(out, 600)
+		self.assert_issue_value(merged_out, 600)
+		self.assertAlmostEqual(flt(self.get_ledger(out_without_gl).stock_value_difference), -600, places=2)
+		self.assertEqual(self.get_gl_balances(out_without_gl), {})
+
+	def test_merging_warehouses_updates_gl_entries(self):
+		account = {"account": STOCK_ACCOUNT}
+		warehouse = create_warehouse("_Test Stock Ledger Warehouse", account, company=PERPETUAL_COMPANY)
+		warehouse_to_merge = create_warehouse("_Test Stock Ledger Warehouse to Merge", account, company=PERPETUAL_COMPANY)
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=warehouse)
+		self.receive(10, 200, self.day1, "11:00:00", warehouse=warehouse_to_merge)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=warehouse)
+		self.assert_issue_value(out, 400)
+
+		rename_doc("Warehouse", warehouse_to_merge, warehouse, merge=True)
+		self.assert_issue_value(out, 600)
+
+	def test_merging_items_follows_accounts_freezing_date(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		# no role may change frozen entries
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": self.day2,
+			"frozen_accounts_modifier": None,
+		})
+		assert_raises_and_rollback(self, frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code,
+			merge=True)
+		self.assert_issue_value(out, 400)
 
 	def test_repack_rates_follow_backdated_change_in_raw_material(self):
 		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name

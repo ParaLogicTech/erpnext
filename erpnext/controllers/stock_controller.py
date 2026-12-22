@@ -674,6 +674,11 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 
 		existing_gle = gle.get((voucher_type, voucher_no), [])
 		voucher_obj = frappe.get_doc(voucher_type, voucher_no)
+
+		# an item's vouchers can be in several companies
+		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
+			continue
+
 		expected_gle = voucher_obj.get_gl_entries()
 		if expected_gle:
 			if not existing_gle or not compare_existing_and_expected_gle(existing_gle, expected_gle):
