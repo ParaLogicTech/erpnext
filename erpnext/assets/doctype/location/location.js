@@ -12,13 +12,19 @@ frappe.ui.form.on("Location", {
 		});
 	},
 
-	onload_post_render(frm) {
-		if (!frm.doc.location && frm.doc.latitude && frm.doc.longitude) {
-			frm.fields_dict.location.map.setView([frm.doc.latitude, frm.doc.longitude], 13);
+	async onload_post_render(frm) {
+		// The map is made once its library has loaded
+		let control = frm.fields_dict.location;
+		await control.load_lib();
+		if (!control.map) {
+			return;
 		}
-		else {
-			frm.doc.latitude = frm.fields_dict.location.map.getCenter()["lat"];
-			frm.doc.longitude = frm.fields_dict.location.map.getCenter()["lng"];
+
+		if (!frm.doc.location && frm.doc.latitude && frm.doc.longitude) {
+			control.map.setView([frm.doc.latitude, frm.doc.longitude], 13);
+		} else {
+			frm.doc.latitude = control.map.getCenter()["lat"];
+			frm.doc.longitude = control.map.getCenter()["lng"];
 		}
 	},
 });

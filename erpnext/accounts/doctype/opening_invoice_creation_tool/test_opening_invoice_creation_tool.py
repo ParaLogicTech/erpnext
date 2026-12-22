@@ -4,6 +4,7 @@
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import flt
 
 test_dependencies = ["Customer", "Supplier"]
 from erpnext.accounts.doctype.opening_invoice_creation_tool.opening_invoice_creation_tool import (
@@ -48,6 +49,17 @@ class TestOpeningInvoiceCreationTool(IntegrationTestCase):
 			1: ["_Test Supplier 1", 250, "Overdue"],
 		}
 		self.check_expected_values(invoices, expected_value, invoice_type="Purchase", )
+
+	def test_opening_invoice_summary(self):
+		tool = frappe.get_single("Opening Invoice Creation Tool")
+
+		def get_summary():
+			summary = tool.get_opening_invoice_summary()[0].get("_Test Company", {}).get("Sales Invoice", {})
+			return flt(summary.get("total_invoices")), flt(summary.get("outstanding_amount"))
+
+		count, outstanding = get_summary()
+		self.make_invoices()
+		self.assertEqual(get_summary(), (count + 2, outstanding + 550))
 
 	def test_make_invoices_permission(self):
 		tool = frappe.get_doc("Opening Invoice Creation Tool")
