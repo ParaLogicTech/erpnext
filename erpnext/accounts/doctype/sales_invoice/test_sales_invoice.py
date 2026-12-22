@@ -2244,6 +2244,33 @@ class TestSalesInvoiceForkCode(IntegrationTestCase):
 		credit_note.submit()
 		self.assertEqual(frappe.db.get_value("Stock Ledger Entry", {"voucher_no": credit_note.name}, "actual_qty"), 2)
 
+	def test_return_delivered_item_to_another_warehouse(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=2, basic_rate=100)
+		dn = create_delivery_note(qty=2)
+
+		si = make_sales_invoice(dn.name)
+		si.items[0].warehouse = "_Test Warehouse 1 - _TC"
+		self.assertRaisesRegex(frappe.ValidationError, "must be equal to", si.insert)
+
+		si = make_sales_invoice(dn.name)
+		si.insert()
+		si.submit()
+
+		credit_note = make_sales_return(si.name)
+		credit_note.update_stock = 1
+		credit_note.items[0].warehouse = "_Test Warehouse 1 - _TC"
+		credit_note.insert()
+		credit_note.submit()
+
+		# comes back at the cost it was delivered at
+		delivered = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": dn.name}, "stock_value_difference")
+		returned = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": credit_note.name},
+			["warehouse", "actual_qty", "stock_value_difference"])
+		self.assertEqual(returned, ("_Test Warehouse 1 - _TC", 2, -delivered))
+
 	def test_update_stock_and_zero_amount(self):
 		frappe.db.set_single_value("Accounts Settings", "allow_invoicing_without_updating_stock", 0)
 		frappe.clear_document_cache("Accounts Settings", "Accounts Settings")

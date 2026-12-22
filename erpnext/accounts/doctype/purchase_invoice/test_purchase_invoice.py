@@ -21,7 +21,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 	set_perpetual_inventory,
 )
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
-from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_transaction
+from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_transaction, make_stock_entry
 from erpnext.tests.utils import set_return_against_row_references
 
 test_dependencies = ["Item", "Cost Center", "Payment Term", "Payment Terms Template"]
@@ -700,6 +700,35 @@ class TestPurchaseInvoice(IntegrationTestCase):
 		# duplicate due dates only show a warning
 		pi.insert()
 		self.assertEqual(len(pi.payment_schedule), 2)
+
+	def test_return_received_item_from_another_warehouse(self):
+		from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+			make_purchase_invoice as make_invoice_from_receipt,
+		)
+
+		pr = make_purchase_receipt(qty=2, rate=70)
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse 1 - _TC", qty=5, basic_rate=100)
+
+		pi = make_invoice_from_receipt(pr.name)
+		pi.items[0].warehouse = "_Test Warehouse 1 - _TC"
+		self.assertRaisesRegex(frappe.ValidationError, "must be equal to", pi.insert)
+
+		pi = make_invoice_from_receipt(pr.name)
+		pi.insert()
+		pi.submit()
+
+		debit_note = make_debit_note(pi.name)
+		debit_note.update_stock = 1
+		debit_note.items[0].warehouse = "_Test Warehouse 1 - _TC"
+		debit_note.insert()
+		debit_note.submit()
+
+		# goes out at the cost it was received at
+		received = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": pr.name}, "stock_value_difference")
+		returned = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": debit_note.name},
+			["warehouse", "actual_qty", "stock_value_difference"])
+		self.assertEqual(returned, ("_Test Warehouse 1 - _TC", -2, -received))
 
 	def test_debit_note(self):
 		from erpnext.accounts.doctype.payment_entry.test_payment_entry import get_payment_entry
