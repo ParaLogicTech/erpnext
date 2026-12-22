@@ -1,12 +1,13 @@
 {
  "charts": [],
- "content": "[{\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Fixed Assets Module</b></span>\",\"col\":12}},{\"type\":\"card\",\"data\":{\"card_name\":\"Assets\",\"col\":3}},{\"type\":\"card\",\"data\":{\"card_name\":\"Maintenance\",\"col\":3}},{\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":3}}]",
+ "content": "[{\"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003e\\u003cb\\u003eFixed Assets Module\\u003c/b\\u003e\\u003c/span\\u003e\", \"col\": 12}}, {\"type\": \"card\", \"data\": {\"card_name\": \"Assets\", \"col\": 3}}, {\"type\": \"card\", \"data\": {\"card_name\": \"Maintenance\", \"col\": 3}}, {\"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 3}}]",
  "creation": "2022-11-16 04:31:56.975281",
+ "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
  "hide_custom": 0,
- "icon": "assets",
+ "icon": "building",
  "idx": 0,
  "is_hidden": 0,
  "label": "Assets",
@@ -168,10 +169,11 @@
    "link_to": "Asset Maintenance",
    "link_type": "Report",
    "onboard": 0,
+   "report_ref_doctype": "Asset Maintenance",
    "type": "Link"
   }
  ],
- "modified": "2023-08-21 01:52:17.726580",
+ "modified": "2026-12-22 06:32:52.845554",
  "modified_by": "Administrator",
  "module": "Assets",
  "name": "Assets",
@@ -187,5 +189,7 @@
  ],
  "sequence_id": 140.0,
  "shortcuts": [],
- "title": "Assets"
+ "standard": 1,
+ "title": "Assets",
+ "type": "Workspace"
 }

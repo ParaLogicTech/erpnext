@@ -1,0 +1,87 @@
+{
+ "app": "erpnext",
+ "creation": "2026-12-22 06:32:53.062649",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "landmark",
+   "link_to": "Accounting",
+   "link_type": "Workspace",
+   "title": "Accounting"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "tag",
+   "link_to": "Selling",
+   "link_type": "Workspace",
+   "title": "Selling"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "shopping-cart",
+   "link_to": "Buying",
+   "link_type": "Workspace",
+   "title": "Buying"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "warehouse",
+   "link_to": "Stock",
+   "link_type": "Workspace",
+   "title": "Stock"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "factory",
+   "link_to": "Manufacturing",
+   "link_type": "Workspace",
+   "title": "Manufacturing"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "building",
+   "link_to": "Assets",
+   "link_type": "Workspace",
+   "title": "Assets"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "headset",
+   "link_to": "Service",
+   "link_type": "Workspace",
+   "title": "Service"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "users",
+   "link_to": "HR",
+   "link_type": "Workspace",
+   "title": "HR"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "badge-check",
+   "link_to": "Quality",
+   "link_type": "Workspace",
+   "title": "Quality"
+  }
+ ],
+ "modified": "2026-12-22 06:34:04.789841",
+ "modified_by": "Administrator",
+ "name": "erpnext",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}

@@ -1,4 +1,5 @@
 import frappe
+from frappe.desk.doctype.dock.dock import get_app_entry_set
 from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import execute as accounts_receivable
@@ -11,6 +12,7 @@ from erpnext.permissions import (
 	check_page_permission,
 	check_website_user_fields,
 	get_report_match_conditions,
+	has_app_permission,
 	has_valuation_read_permission,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -25,6 +27,22 @@ class TestPermissions(IntegrationTestCase):
 
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, check_page_permission, "sales-funnel")
+
+	def test_home_screen_icon_and_dock(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertTrue(has_app_permission())
+
+		# The dock follows the workspaces' roles
+		make_restricted_user(self, ["HR User"])
+		self.assertEqual([d["link_to"] for d in get_app_entry_set("erpnext")], ["HR"])
+		self.assertTrue(has_app_permission())
+
+		# A desk user without any of them
+		make_restricted_user(self, ["Website Manager"])
+		self.assertFalse(has_app_permission())
+
+		frappe.set_user(get_user_without_roles())
+		self.assertFalse(has_app_permission())
 
 	def test_methods_are_for_desk_users(self):
 		# hooks.py sets desk_only_whitelist: website users can't call erpnext's whitelisted methods

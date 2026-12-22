@@ -1,6 +1,7 @@
 import frappe
 import frappe.permissions
 from frappe import _
+from frappe.desk.doctype.dock.dock import get_app_entry_set
 from frappe.desk.reportview import build_match_conditions
 from frappe.utils import comma_or
 
@@ -46,6 +47,11 @@ def check_is_system_user(user=None):
 
 def is_system_user(user=None):
 	return frappe.permissions.is_system_user(user)
+
+
+def has_app_permission():
+	"""Whether the user sees ERPNext's icon on the home screen: when they can open any of its workspaces"""
+	return is_system_user() and bool(get_app_entry_set("erpnext"))
 
 
 def check_valuation_read_permission():

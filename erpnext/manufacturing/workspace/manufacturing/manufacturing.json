@@ -1,13 +1,13 @@
 {
  "charts": [],
- "content": "[{\"id\":\"yFWNFbN1eF\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Manufacturing Module</b></span>\",\"col\":12}},{\"id\":\"J-Hma2iqso\",\"type\":\"card\",\"data\":{\"card_name\":\"Bill of Materials\",\"col\":3}},{\"id\":\"TYxx0du1uu\",\"type\":\"card\",\"data\":{\"card_name\":\"Production\",\"col\":3}},{\"id\":\"ZMNc0fofGk\",\"type\":\"card\",\"data\":{\"card_name\":\"Tools\",\"col\":3}},{\"id\":\"pHY4dHYXb7\",\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":3}},{\"id\":\"mofzLiJ65A\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":3}}]",
+ "content": "[{\"id\": \"yFWNFbN1eF\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003e\\u003cb\\u003eManufacturing Module\\u003c/b\\u003e\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"J-Hma2iqso\", \"type\": \"card\", \"data\": {\"card_name\": \"Bill of Materials\", \"col\": 3}}, {\"id\": \"TYxx0du1uu\", \"type\": \"card\", \"data\": {\"card_name\": \"Production\", \"col\": 3}}, {\"id\": \"ZMNc0fofGk\", \"type\": \"card\", \"data\": {\"card_name\": \"Tools\", \"col\": 3}}, {\"id\": \"pHY4dHYXb7\", \"type\": \"card\", \"data\": {\"card_name\": \"Reports\", \"col\": 3}}, {\"id\": \"mofzLiJ65A\", \"type\": \"card\", \"data\": {\"card_name\": \"Settings\", \"col\": 3}}]",
  "creation": "2022-11-16 04:31:57.184882",
  "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
  "hide_custom": 0,
- "icon": "tool",
+ "icon": "factory",
  "idx": 0,
  "is_hidden": 0,
  "label": "Manufacturing",
@@ -299,7 +299,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-19 00:00:50.205620",
+ "modified": "2026-12-22 06:32:52.809322",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Manufacturing",
@@ -325,5 +325,7 @@
  ],
  "sequence_id": 190.0,
  "shortcuts": [],
- "title": "Manufacturing"
+ "standard": 1,
+ "title": "Manufacturing",
+ "type": "Workspace"
 }
