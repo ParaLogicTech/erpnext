@@ -206,8 +206,8 @@ def get_cashiers(pos_profile=None):
 	cashiers = frappe.get_all(
 		"POS Profile User",
 		filters=cashier_filters,
-		fields="distinct user as user",
 		pluck="user",
+		distinct=True,
 	)
 
 	return cashiers

@@ -1604,7 +1604,7 @@ class StockEntry(TransactionController):
 
 		non_stock_items = frappe.get_all(
 			"Item",
-			fields="name", filters={"name": ("in", list(items.keys())), "ifnull(is_stock_item, 0)": 0}, as_list=1,
+			fields="name", filters={"name": ("in", list(items.keys())), "is_stock_item": 0}, as_list=1,
 		)
 
 		non_stock_items_cost = 0.0

@@ -1146,7 +1146,7 @@ class WorkOrder(StatusUpdaterERP):
 		production_plan = frappe.get_doc("Production Plan", self.production_plan)
 		completed_qty = 0
 		if self.production_plan_item:
-			total_qty = frappe.get_all("Work Order", fields="sum(completed_qty) as completed_qty", filters={
+			total_qty = frappe.get_all("Work Order", fields=[{"SUM": "completed_qty", "as": "completed_qty"}], filters={
 				"docstatus": 1,
 				"production_plan": self.production_plan,
 				"production_plan_item": self.production_plan_item,

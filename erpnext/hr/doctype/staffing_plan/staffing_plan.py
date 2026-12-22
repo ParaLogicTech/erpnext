@@ -154,14 +154,14 @@ def get_designation_counts(designation: str | None, company: str):
 			"designation": designation,
 			"status": "Active",
 			"company": ("in", company_set),
-		}, fieldname=["count(name)"])
+		}, fieldname=[{"COUNT": "name"}])
 
 	employee_counts["job_openings"] = frappe.db.get_value("Job Opening",
 		filters={
 			"designation": designation,
 			"status": "Open",
 			"company": ("in", company_set),
-		}, fieldname=["count(name)"])
+		}, fieldname=[{"COUNT": "name"}])
 
 	return employee_counts
 

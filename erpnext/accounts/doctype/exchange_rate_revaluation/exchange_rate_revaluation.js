@@ -25,7 +25,7 @@ frappe.ui.form.on("Exchange Rate Revaluation", {
 				"reference_type": "Exchange Rate Revaluation",
 				"reference_name": frm.doc.name,
 				"docstatus": 1,
-			}, "sum(debit) as sum", (r) => {
+			}, [{SUM: "debit", as: "sum"}], (r) => {
 				let total_amt = 0;
 				frm.doc.accounts.forEach(d => {
 					total_amt = total_amt + d["new_balance_in_base_currency"];

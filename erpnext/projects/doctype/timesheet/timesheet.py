@@ -415,7 +415,7 @@ def get_timesheet_data(name: str, project: str | None):
 		data = get_projectwise_timesheet_data(project, name)
 	else:
 		data = frappe.get_all("Timesheet",
-			fields=["(total_billable_amount - total_billed_amount) AS billing_amt", "total_billable_hours AS billing_hours"], filters={"name": name})
+			fields=[{"SUB": ["total_billable_amount", "total_billed_amount"], "as": "billing_amt"}, "total_billable_hours AS billing_hours"], filters={"name": name})
 	return {
 		"billing_hours": data[0].billing_hours if data else None,
 		"billing_amount": data[0].billing_amt if data else None,
