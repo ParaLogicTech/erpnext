@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_months, format_date
 
 from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_area
 from erpnext.stock.doctype.item_reorder_plan.reorder_status import set_status
@@ -65,6 +66,10 @@ class TestItemReorderStatus(FrappeTestCase):
 			(dict(levels, actual_qty=10, available_qty=5, projected_qty=5), "OK", 0, 0),
 			# New items have no levels yet: their stock isn't excess
 			(dict(no_levels, movement_class="New", actual_qty=3, available_qty=3, projected_qty=3), "No Levels", 0, 0),
+			# Disabled or customer provided: nothing to order, even with levels from before
+			(dict(no_levels, is_non_orderable=True, actual_qty=0, available_qty=0, projected_qty=-2), "No Levels", 0, 0),
+			(dict(levels, is_non_orderable=True, actual_qty=0, available_qty=0, projected_qty=0), "No Levels", 0, 0),
+			(dict(no_levels, is_non_orderable=True, actual_qty=3, available_qty=3, projected_qty=3), "Excess", 0, 3),
 			# A shortfall that rounds to 0 isn't an order, and nothing is coming
 			(dict(levels, reorder_level=1, max_level=1, actual_qty=0.999731, available_qty=0.999731,
 				projected_qty=0.999731), "OK", 0, 0),
@@ -99,6 +104,19 @@ class TestItemReorderStatus(FrappeTestCase):
 		frappe.db.set_value("Reorder Area", AREA, "disabled", 1)
 		self.assertNotIn(FAST_ITEM, [d.item_code for d in execute({"company": COMPANY})[1]])
 		self.assertEqual(len(run_report()[1]), 3)
+
+	def test_non_orderable_items(self):
+		make_report_data()
+
+		for field, value in (("disabled", 1), ("default_material_request_type", "Customer Provided")):
+			original_value = frappe.db.get_value("Item", FAST_ITEM, field)
+			frappe.db.set_value("Item", FAST_ITEM, field, value)
+			self.assertEqual(run_report(show_only="To Order")[1], [])
+			row = run_report(item_code=FAST_ITEM)[1][0]
+			self.assertEqual((row.status, row.suggested_qty, row.projected_qty), ("No Levels", 0, 3))
+			frappe.db.set_value("Item", FAST_ITEM, field, original_value)
+
+		self.assertEqual([d.item_code for d in run_report(show_only="To Order")[1]], [FAST_ITEM])
 
 	def test_in_transit(self):
 		make_report_data()
@@ -165,7 +183,7 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual(demand["values"], [2, 2, 2, 2, 2, 3, 2, 2, 3, 2, 2, 6])
 		self.assertEqual(forecast["values"], [2.3] * 12)
 		calculated_on = frappe.db.get_value("Item Reorder Plan", {"reorder_area": AREA}, "calculated_on")
-		self.assertEqual(chart["data"]["labels"][-1], frappe.utils.format_date(frappe.utils.add_months(calculated_on, -1), "MMM yy"))
+		self.assertEqual(chart["data"]["labels"][-1], format_date(add_months(calculated_on, -1), "MMM yy"))
 
 		# Different units don't add up: no chart
 		rows = [
@@ -179,6 +197,22 @@ class TestItemReorderStatus(FrappeTestCase):
 		rows[1].calculated_on = "2026-08-01"
 		chart = get_chart(rows)
 		self.assertEqual((chart["data"]["labels"][-1], chart["data"]["datasets"][0]["values"][-1]), ("M-1", 6))
+
+	def test_month_columns(self):
+		make_report_data()
+
+		# Most recent month first
+		calculated_on = frappe.db.get_value("Item Reorder Plan", {"reorder_area": AREA}, "calculated_on")
+		labels = get_month_column_labels(run_report(show_monthly=1)[0])
+		self.assertEqual(len(labels), 12)
+		self.assertEqual(labels["m01"], format_date(add_months(calculated_on, -1), "MMM yy"))
+		self.assertEqual(labels["m12"], format_date(add_months(calculated_on, -12), "MMM yy"))
+
+		# A column would mix months
+		frappe.db.set_value("Item Reorder Plan", {"reorder_area": AREA, "item_code": FAST_ITEM}, "calculated_on",
+			add_months(calculated_on, -1))
+		labels = get_month_column_labels(run_report(show_monthly=1)[0])
+		self.assertEqual((labels["m01"], labels["m12"]), ("M-1", "M-12"))
 
 	def test_valuation_hidden(self):
 		make_report_data()
@@ -197,6 +231,10 @@ def get_chart(rows):
 	report = ItemReorderStatus()
 	report.data = rows
 	return report.get_chart()
+
+
+def get_month_column_labels(columns):
+	return {c["fieldname"]: c["label"] for c in columns if c["fieldname"] in [f"m{i:02}" for i in range(1, 13)]}
 
 
 def make_report_data():

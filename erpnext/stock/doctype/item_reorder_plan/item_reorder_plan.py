@@ -5,7 +5,12 @@ import frappe
 from frappe.model.document import Document
 
 from erpnext.stock.doctype.item_reorder_plan.reorder_planning import BIN_FIELDS
-from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, get_class_colors, set_status
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import (
+	get_area_stock,
+	get_class_colors,
+	get_non_orderable_items,
+	set_status,
+)
 
 # Filled only when the form opens
 STOCK_FIELDS = (
@@ -56,6 +61,7 @@ def get_live_values(plan):
 		"excluded_from_reordering",
 	)})
 	row.update(get_area_stock([row]).get((row.reorder_area, row.item_code)) or {f: 0 for f in BIN_FIELDS})
+	row.is_non_orderable = row.item_code in get_non_orderable_items([row.item_code])
 	set_status(row)
 
 	return {f: row.get(f) for f in STOCK_FIELDS}

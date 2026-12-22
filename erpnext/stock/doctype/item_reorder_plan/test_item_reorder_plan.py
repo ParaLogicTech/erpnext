@@ -43,6 +43,11 @@ class TestItemReorderPlan(FrappeTestCase):
 		self.assertEqual(plan.as_dict().status, "Low Stock")
 		self.assertIn("Fast", plan.get_onload().class_colors)
 
+		frappe.db.set_value("Item", FAST_ITEM, "disabled", 1)
+		plan = frappe.get_doc("Item Reorder Plan", name)
+		plan.run_method("onload")
+		self.assertEqual((plan.status, plan.suggested_qty), ("No Levels", 0))
+
 	def test_plans_follow_area_permissions(self):
 		make_report_data()
 		name = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})

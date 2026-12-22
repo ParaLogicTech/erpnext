@@ -390,7 +390,7 @@ class TestReorderProposal(FrappeTestCase):
 		# Disabled since: the draft still opens
 		loaded = frappe.get_doc("Reorder Proposal", proposal.name)
 		loaded.run_method("onload")
-		self.assertEqual((loaded.items[0].projected_qty, loaded.total_value), (3, 50))
+		self.assertEqual((loaded.items[0].projected_qty, loaded.items[0].suggested_qty, loaded.total_value), (3, 0, 50))
 		self.assertRaisesRegex(frappe.ValidationError, "is disabled", loaded.save)
 
 	def test_backorder_without_demand(self):

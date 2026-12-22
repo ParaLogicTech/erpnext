@@ -12,6 +12,7 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_status import (
 	STATUS_ORDER,
 	get_area_stock,
 	get_class_colors,
+	get_non_orderable_items,
 	set_status,
 )
 from erpnext.stock.report.utils import get_group_by, remove_value_columns
@@ -74,12 +75,14 @@ class ItemReorderStatus:
 
 		stock = get_area_stock(plans)
 		class_colors = get_class_colors()
+		non_orderable = get_non_orderable_items({d.item_code for d in plans})
 
 		for plan in plans:
 			row = frappe._dict(plan)
 			row.disable_item_formatter = cint(self.show_item_name)
 			row.movement_class_color = class_colors.get(plan.movement_class)
 			row.update(stock.get((plan.reorder_area, plan.item_code)) or {f: 0 for f in BIN_FIELDS})
+			row.is_non_orderable = plan.item_code in non_orderable
 			set_status(row)
 			if self.filters.status and row.status != self.filters.status:
 				continue
@@ -133,13 +136,7 @@ class ItemReorderStatus:
 		if not data or len({d.stock_uom for d in data}) != 1:
 			return None
 
-		calculation_months = {getdate(d.calculated_on).replace(day=1) for d in data if d.calculated_on}
-		if len(calculation_months) == 1:
-			calculation_month = calculation_months.pop()
-			labels = [format_date(add_months(calculation_month, -i), "MMM yy") for i in range(MONTHS, 0, -1)]
-		else:
-			labels = [_("M-{0}").format(i) for i in range(MONTHS, 0, -1)]
-
+		labels = self.get_month_labels()[::-1]
 		values = [flt(sum(flt(d.get(f"m{i:02}")) for d in data), 2) for i in range(MONTHS, 0, -1)]
 		forecast = flt(sum(flt(d.forecast) for d in data), 2)
 
@@ -158,6 +155,15 @@ class ItemReorderStatus:
 				],
 			},
 		}
+
+	def get_month_labels(self):
+		# Most recent month first
+		calculation_months = {getdate(d.calculated_on).replace(day=1) for d in self.data if d.calculated_on}
+		if len(calculation_months) != 1:
+			return [_("M-{0}").format(i) for i in range(1, MONTHS + 1)]
+
+		calculation_month = calculation_months.pop()
+		return [format_date(add_months(calculation_month, -i), "MMM yy") for i in range(1, MONTHS + 1)]
 
 	def get_grouped_data(self, columns):
 		total_fields = [
@@ -226,8 +232,8 @@ class ItemReorderStatus:
 
 		if cint(self.filters.show_monthly):
 			columns += [
-				{"label": _("M-{0}").format(i), "fieldname": f"m{i:02}", "fieldtype": "Float", "width": 60}
-				for i in range(1, MONTHS + 1)
+				{"label": label, "fieldname": f"m{i:02}", "fieldtype": "Float", "width": 80}
+				for i, label in enumerate(self.get_month_labels(), 1)
 			]
 
 		columns += [

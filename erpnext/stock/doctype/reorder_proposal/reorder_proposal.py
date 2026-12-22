@@ -32,7 +32,11 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_planning import (
 	get_lapsed_dismissals,
 	get_lead_time,
 )
-from erpnext.stock.doctype.item_reorder_plan.reorder_status import get_area_stock, set_status
+from erpnext.stock.doctype.item_reorder_plan.reorder_status import (
+	get_area_stock,
+	get_non_orderable_items,
+	set_status,
+)
 from erpnext.stock.get_item_details import get_conversion_factor
 from erpnext.utilities.transaction_base import TransactionBase
 
@@ -314,16 +318,13 @@ class ReorderProposal(TransactionBase):
 			order_by="item_code")
 
 		stock = get_area_stock(plans)
-		not_ordered = set(frappe.get_all("Item", filters={"name": ["in", [d.item_code for d in plans] or [""]]},
-			or_filters={"default_material_request_type": "Customer Provided", "disabled": 1}, pluck="name"))
+		non_orderable = get_non_orderable_items([d.item_code for d in plans])
 
 		out = []
 		for plan in plans:
-			if plan.item_code in not_ordered:
-				continue
-
 			row = frappe._dict(plan)
 			row.update(stock.get((plan.reorder_area, plan.item_code)) or {f: 0 for f in BIN_FIELDS})
+			row.is_non_orderable = plan.item_code in non_orderable
 			set_status(row)
 			if row.suggested_qty > 0:
 				plan.reorder_status = row.status
@@ -376,6 +377,7 @@ def get_proposal_items_details(proposal, rows):
 	stock = get_area_stock([frappe._dict(reorder_area=area.name, item_code=item_code) for item_code in item_codes])
 	receiving_rates = get_receiving_valuation_rates(area.receiving_warehouse, item_codes)
 	other_areas_qty = get_available_in_other_areas(area, item_codes)
+	non_orderable = get_non_orderable_items(item_codes)
 	policy = frappe.get_cached_doc("Reorder Policy", area.reorder_policy)
 
 	out = {}
@@ -394,12 +396,24 @@ def get_proposal_items_details(proposal, rows):
 			receiving_rate=flt(receiving_rates.get(row.item_code)),
 			available_in_other_areas=flt(other_areas_qty.get(row.item_code)),
 			min_order_qty=flt(min_order_qtys.get(row.item_code)),
+			is_non_orderable=row.item_code in non_orderable,
 		)
 
 	return out
 
 
-def get_row_details(row, item, plan, stock, area, policy, receiving_rate, available_in_other_areas, min_order_qty):
+def get_row_details(
+	row,
+	item,
+	plan,
+	stock,
+	area,
+	policy,
+	receiving_rate,
+	available_in_other_areas,
+	min_order_qty,
+	is_non_orderable,
+):
 	material_request_type = row.material_request_type or item.default_material_request_type or "Purchase"
 	details = frappe._dict({
 		"item_name": item.item_name,
@@ -428,6 +442,7 @@ def get_row_details(row, item, plan, stock, area, policy, receiving_rate, availa
 		"available_qty": flt(stock.get("available_qty")),
 		"valuation_rate": valuation_rate,
 		"excluded_from_reordering": plan.excluded_from_reordering if plan else 0,
+		"is_non_orderable": is_non_orderable,
 	})
 	set_status(status)
 	details.reorder_status = status.status

@@ -36,13 +36,22 @@ def get_area_stock(plans):
 	return stock
 
 
+def get_non_orderable_items(item_codes):
+	non_orderable = set()
+	for chunk in create_batch(list(item_codes), 5000):
+		non_orderable.update(frappe.get_all("Item", filters={"name": ["in", chunk]},
+			or_filters={"default_material_request_type": "Customer Provided", "disabled": 1}, pluck="name"))
+	return non_orderable
+
+
 def get_class_colors():
 	return dict(frappe.get_all("Item Movement Class", fields=["name", "indicator_color"], as_list=1))
 
 
 def set_status(row):
-	has_levels = flt(row.reorder_level) > 0 or flt(row.max_level) > 0
-	needs_order = not cint(row.excluded_from_reordering) and (
+	# Levels can be from before the item was disabled
+	has_levels = not row.is_non_orderable and (flt(row.reorder_level) > 0 or flt(row.max_level) > 0)
+	needs_order = not row.is_non_orderable and not cint(row.excluded_from_reordering) and (
 		flt(row.projected_qty) < flt(row.reorder_level)
 		or (has_levels and flt(row.projected_qty) <= flt(row.reorder_level))
 	)
