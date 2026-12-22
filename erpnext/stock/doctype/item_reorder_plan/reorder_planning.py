@@ -135,19 +135,15 @@ def calculate_policy_in_background(policy, areas):
 		else:
 			publish_progress("Reorder Area", area, 100, done=True)
 
-		commit_in_job()
+		if not frappe.flags.in_test:
+			# A later area's failure rolls back only its own plans
+			frappe.db.commit()  # nosemgrep
 
 	if failed:
 		publish_progress("Reorder Policy", policy,
 			error=_("Recalculation failed for {0} of {1} areas. See the Error Log for details.").format(failed, len(areas)))
 	else:
 		publish_progress("Reorder Policy", policy, 100, done=True)
-
-
-def commit_in_job():
-	if not frappe.flags.in_test:
-		# A long job: each area is saved on its own, from a fresh snapshot
-		frappe.db.commit()  # nosemgrep
 
 
 def publish_progress(doctype, name, percent=0, description=None, done=False, error=None):
@@ -222,8 +218,9 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	set_supplier_names(plans)
 
 	progress(95, _("Saving plans"))
-	# Ends the snapshot the calculation read from: plans may have been dismissed since
-	commit_in_job()
+	if not frappe.flags.in_test:
+		# Plans may have been dismissed during the calculation: save them from a fresh snapshot
+		frappe.db.commit()  # nosemgrep
 	save_plans(area, plans, demand_warehouses)
 	return plans
 
