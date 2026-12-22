@@ -32,7 +32,7 @@ class HRSettings(Document):
 			return
 
 		if self.default_expense_claim_type and not frappe.db.get_value(
-			"Expense Claim Type", self.default_expense_claim_type, "requires_purchase_invoice"
+			"Expense Claim Type", self.default_expense_claim_type, "requires_purchase_invoice",
 		):
 			frappe.throw(_("Default Expense Claim Type {0} must be marked as Requires Purchase Invoice").format(
 				frappe.bold(self.default_expense_claim_type)))

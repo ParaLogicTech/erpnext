@@ -5,7 +5,7 @@ frappe.ui.form.on("HR Settings", {
 	setup: function(frm) {
 		frm.set_query("default_expense_claim_type", function() {
 			return {
-				filters: { requires_purchase_invoice: 1 }
+				filters: {requires_purchase_invoice: 1},
 			};
 		});
 	},
