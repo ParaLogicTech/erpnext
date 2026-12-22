@@ -156,8 +156,8 @@ class TestReorderPlanning(FrappeTestCase):
 		self.assertEqual(get_lead_time(transfer, "_Test Supplier", self.policy), (30, "Policy"))
 
 	def test_item_classes(self):
-		def get_plan(picks, months, actual_qty=0, first_stocked="2024-01-01"):
-			item = frappe._dict(name=FAST_ITEM, item_name=FAST_ITEM, stock_uom="Nos", valuation_rate=10)
+		def get_plan(picks, months, actual_qty=0, first_stocked="2024-01-01", **item_values):
+			item = frappe._dict(name=FAST_ITEM, item_name=FAST_ITEM, stock_uom="Nos", valuation_rate=10, **item_values)
 			demand = frappe._dict(picks=picks, months=months + [0] * (12 - len(months)))
 			stock = frappe._dict(actual_qty=actual_qty, stock_value=actual_qty * 10)
 			return calculate_item_plan(item, self.area, self.policy, self.period, demand, stock, first_stocked)
@@ -184,6 +184,11 @@ class TestReorderPlanning(FrappeTestCase):
 		# Dead doesn't propose orders: the forecast stays, the levels don't
 		plan = get_plan(0, [], actual_qty=5)
 		self.assertEqual((plan.movement_class, plan.reorder_level, plan.max_level), ("Dead", 0, 0))
+
+		# Nor do items that are never ordered
+		for non_orderable in ({"disabled": 1}, {"default_material_request_type": "Customer Provided"}):
+			plan = get_plan(12, [2] * 12, **non_orderable)
+			self.assertEqual((plan.movement_class, plan.forecast, plan.reorder_level, plan.max_level), ("Fast", 2, 0, 0))
 
 	def test_calculate_area(self):
 		make_demand()

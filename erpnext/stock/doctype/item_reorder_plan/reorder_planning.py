@@ -293,7 +293,7 @@ def calculate_item_plan(item, area, policy, period, demand, stock, first_stocked
 
 	if (
 		not policy_class or not cint(policy_class.propose_orders) or plan.forecast <= 0
-		or item.disabled or is_excluded
+		or item.disabled or item.default_material_request_type == "Customer Provided" or is_excluded
 	):
 		return set_no_levels(plan, keep_forecast=True)
 
