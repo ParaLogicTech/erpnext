@@ -1052,6 +1052,13 @@ class SalesInvoice(SellingController):
 			sales_order_compare += [["customer", "="]]
 			delivery_note_compare += [["customer", "="]]
 
+		delivery_note_item_compare = [
+			["item_code", "="], ["uom", "="], ["conversion_factor", "="], ["batch_no", "="], ["vehicle", "="],
+		]
+		# Goods can be returned to another warehouse
+		if not self.is_return:
+			delivery_note_item_compare += [["warehouse", "="]]
+
 		super().validate_with_previous_doc({
 			"Sales Order": {
 				"ref_dn_field": "sales_order",
@@ -1069,8 +1076,7 @@ class SalesInvoice(SellingController):
 			},
 			"Delivery Note Item": {
 				"ref_dn_field": "delivery_note_item",
-				"compare_fields": [["item_code", "="], ["uom", "="], ["conversion_factor", "="], ["warehouse", "="],
-					["batch_no", "="], ["vehicle", "="]],
+				"compare_fields": delivery_note_item_compare,
 				"is_child_table": True,
 				"allow_duplicate_prev_row_id": True,
 			},

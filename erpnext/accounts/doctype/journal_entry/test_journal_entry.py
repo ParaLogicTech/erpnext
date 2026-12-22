@@ -698,6 +698,26 @@ class TestJournalEntryForkCode(FrappeTestCase):
 		jv.insert()
 		self.assertEqual((jv.pay_to_recd_from, jv.total_amount), (loc.name, 70))
 
+	def test_title_follows_party(self):
+		employees = ["_T-Employee-00001", "_T-Employee-00002"]
+		names = [frappe.db.get_value("Employee", employee, "employee_name") for employee in employees]
+		self.assertNotEqual(*names)
+
+		jv = make_party_jv(party_type="Employee", party=employees[0])
+		jv.insert()
+		self.assertEqual(jv.title, names[0])
+
+		jv.accounts[0].party = employees[1]
+		jv.save()
+		self.assertEqual(jv.title, names[1])
+
+		# A custom title is kept
+		jv.title = "_Test Custom Title"
+		jv.save()
+		jv.accounts[0].party = employees[0]
+		jv.save()
+		self.assertEqual(jv.title, "_Test Custom Title")
+
 	def test_get_balance(self):
 		# The difference goes to the row without an amount, or to a new row
 		jv = make_journal_entry("Sales Expenses - _TC", "_Test Bank - _TC", 100, save=False)

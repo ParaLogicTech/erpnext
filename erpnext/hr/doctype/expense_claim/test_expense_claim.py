@@ -155,6 +155,14 @@ class TestExpenseClaimAdvancesAndInvoices(FrappeTestCase):
 			**values,
 		})
 
+	def test_title_follows_employee(self):
+		claim = self.make_claim([(100, None)]).insert()
+		self.assertEqual(claim.title, frappe.db.get_value("Employee", self.employee, "employee_name"))
+
+		claim.employee = self.other_employee
+		claim.save()
+		self.assertEqual(claim.title, frappe.db.get_value("Employee", self.other_employee, "employee_name"))
+
 	def test_advances_allocated_by_project(self):
 		project = make_project({"project_name": "_Test Expense Claim Project"}).name
 		advances = [
