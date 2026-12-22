@@ -509,6 +509,46 @@ class TestStockLedger(FrappeTestCase):
 			merge=True)
 		self.assert_issue_value(out, 400)
 
+	def rollback_failed_document(self):
+		# a full rollback would also undo the test's own records, and a savepoint doesn't run the callbacks
+		frappe.db.rollback(save_point="failed_document")
+		frappe.db.after_rollback.run()
+
+	def test_failed_submit_leaves_no_gl_entries_for_the_draft(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(1, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+
+		# enough stock for the first row, not for the second
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.item_code, qty=2, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", do_not_save=True)
+		invoice.append("items", {**invoice.items[0].as_dict(), "idx": None, "item_code": self.fifo_item_code, "qty": 5})
+		invoice.insert()
+
+		frappe.db.savepoint("failed_document")
+		self.assertRaises(NegativeStockError, frappe.get_doc("Sales Invoice", invoice.name).submit)
+		self.rollback_failed_document()
+
+		self.issue(1, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assertEqual(self.get_gl_balances(invoice), {})
+
+	def test_refused_merge_does_not_affect_the_next(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		self.issue(4, self.day1, "12:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": self.day1,
+			"frozen_accounts_modifier": None,
+		})
+		frappe.db.savepoint("failed_document")
+		self.assertRaises(frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
+		self.assertTrue(frappe.flags.stock_ledger_vouchers_reposted)
+
+		self.rollback_failed_document()
+		self.assertFalse(frappe.flags.stock_ledger_vouchers_reposted)
+
 	def test_repack_rates_follow_backdated_change_in_raw_material(self):
 		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
 			for item_code in ("_Test Stock Ledger FG 1", "_Test Stock Ledger FG 2", "_Test Stock Ledger FG 3",
