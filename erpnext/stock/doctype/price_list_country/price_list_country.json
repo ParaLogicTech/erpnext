@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2015-09-17 06:49:51.810318",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -17,12 +18,16 @@
   }
  ],
  "istable": 1,
- "modified": "2020-03-03 15:45:01.447635",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:12.716437",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Price List Country",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

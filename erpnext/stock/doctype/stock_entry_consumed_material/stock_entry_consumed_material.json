@@ -85,14 +85,16 @@
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-11-15 12:43:58.753078",
+ "modified": "2026-12-22 06:35:13.654673",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Consumed Material",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "prompt",
  "creation": "2018-04-13 18:07:21.582747",
  "doctype": "DocType",
@@ -81,7 +82,9 @@
   }
  ],
  "is_submittable": 1,
- "modified": "2020-03-03 15:41:05.512957",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:58.305643",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Staffing Plan",
@@ -116,7 +119,9 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

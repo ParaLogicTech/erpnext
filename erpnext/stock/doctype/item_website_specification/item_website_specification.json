@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2013-02-22 01:28:01",
  "description": "Table for Item that will be shown in Web Site",
  "doctype": "DocType",
@@ -28,12 +29,16 @@
  ],
  "idx": 1,
  "istable": 1,
- "modified": "2020-03-03 15:45:02.555031",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:11.151260",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Website Specification",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

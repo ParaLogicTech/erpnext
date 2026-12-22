@@ -81,8 +81,9 @@
  "index_web_pages_for_search": 1,
  "is_virtual": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-06-24 16:13:11.509001",
+ "modified": "2026-12-22 06:34:35.816453",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Bank Deposit Adjustment",
@@ -90,7 +91,7 @@
  "permissions": [],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

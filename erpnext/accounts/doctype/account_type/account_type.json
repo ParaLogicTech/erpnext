@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_import": 1,
  "allow_rename": 1,
  "autoname": "field:account_type",
@@ -17,7 +18,9 @@
    "unique": 1
   }
  ],
- "modified": "2020-03-03 15:38:13.036093",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:35.010268",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Account Type",
@@ -61,6 +64,8 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

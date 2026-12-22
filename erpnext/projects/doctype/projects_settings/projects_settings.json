@@ -292,8 +292,9 @@
   }
  ],
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-07-03 13:53:43.359590",
+ "modified": "2026-12-22 06:35:03.573010",
  "modified_by": "Administrator",
  "module": "Projects",
  "name": "Projects Settings",
@@ -321,7 +322,7 @@
  "quick_entry": 1,
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

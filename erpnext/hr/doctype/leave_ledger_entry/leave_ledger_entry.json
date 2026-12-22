@@ -119,8 +119,9 @@
  ],
  "in_create": 1,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-09-02 14:04:14.308632",
+ "modified": "2026-12-22 06:34:55.973269",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Leave Ledger Entry",
@@ -142,7 +143,8 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": [],
  "title_field": "employee"

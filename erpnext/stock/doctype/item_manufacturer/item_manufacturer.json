@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_import": 1,
  "creation": "2019-06-02 04:41:37.332911",
  "doctype": "DocType",
@@ -62,7 +63,9 @@
    "label": "Is Default"
   }
  ],
- "modified": "2020-04-07 20:25:55.507905",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:10.439452",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Manufacturer",
@@ -106,8 +109,10 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "ASC",
+ "states": [],
  "title_field": "item_code",
  "track_changes": 1
 }

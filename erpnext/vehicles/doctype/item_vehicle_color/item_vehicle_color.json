@@ -18,14 +18,16 @@
   }
  ],
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2024-11-11 16:14:41.054926",
+ "modified": "2026-12-22 06:35:16.113507",
  "modified_by": "Administrator",
  "module": "Vehicles",
  "name": "Item Vehicle Color",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

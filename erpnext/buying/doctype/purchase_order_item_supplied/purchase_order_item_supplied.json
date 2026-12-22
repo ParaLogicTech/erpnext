@@ -170,15 +170,16 @@
  "hide_toolbar": 1,
  "idx": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2025-11-28 14:17:17.532275",
+ "modified": "2026-12-22 06:34:48.168946",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Purchase Order Item Supplied",
  "owner": "dhanalekshmi@webnotestech.com",
  "permissions": [],
  "row_format": "Dynamic",
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

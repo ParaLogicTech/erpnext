@@ -211,8 +211,9 @@
  "grid_page_length": 500,
  "idx": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 17:45:31.676143",
+ "modified": "2026-12-22 06:34:53.965415",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Detail",
@@ -220,7 +221,7 @@
  "permissions": [],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

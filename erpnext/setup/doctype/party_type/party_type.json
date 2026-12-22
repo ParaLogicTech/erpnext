@@ -29,8 +29,9 @@
   }
  ],
  "in_create": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2024-11-29 17:20:07.080722",
+ "modified": "2026-12-22 06:35:08.320354",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Party Type",
@@ -81,8 +82,9 @@
    "role": "Auditor"
   }
  ],
+ "row_format": "Dynamic",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

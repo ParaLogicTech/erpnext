@@ -212,8 +212,9 @@
  "grid_page_length": 500,
  "idx": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 17:39:10.959447",
+ "modified": "2026-12-22 06:35:01.705871",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Production Plan Item",
@@ -221,7 +222,7 @@
  "permissions": [],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": []
 }

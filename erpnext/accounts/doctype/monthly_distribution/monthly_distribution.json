@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "field:distribution_id",
  "creation": "2013-01-10 16:34:05",
  "description": "**Monthly Distribution** helps you distribute the Budget/Target across months if you have seasonality in your business.",
@@ -44,11 +45,12 @@
  ],
  "icon": "fa fa-bar-chart",
  "idx": 1,
- "modified": "2020-03-03 15:44:56.642864",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:39.339288",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Monthly Distribution",
- "name_case": "Title Case",
  "owner": "Administrator",
  "permissions": [
   {
@@ -69,6 +71,8 @@
    "role": "Accounts Manager"
   }
  ],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

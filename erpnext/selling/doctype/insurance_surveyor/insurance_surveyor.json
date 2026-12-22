@@ -38,8 +38,9 @@
    "options": "Phone"
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 16:49:12.042748",
+ "modified": "2026-12-22 06:35:06.232909",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Insurance Surveyor",
@@ -111,7 +112,7 @@
  "rows_threshold_for_grid_search": 20,
  "search_fields": "insurance_surveyor_company, insurance_surveyor_mobile_no",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_import": 1,
  "autoname": "format:{employee}-{payroll_period}",
  "creation": "2020-12-17 17:03:17.847720",
@@ -63,10 +64,13 @@
   }
  ],
  "is_submittable": 1,
- "modified": "2020-12-17 17:18:42.002995",
- "modified_by": "furqan.790@outlook.com",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:52.301096",
+ "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Opening Income Tax",
+ "naming_rule": "Expression (old style)",
  "owner": "furqan.790@outlook.com",
  "permissions": [
   {
@@ -86,7 +90,9 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

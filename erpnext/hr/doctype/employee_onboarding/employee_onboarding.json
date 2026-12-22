@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "HR-EMP-ONB-.YYYY.-.#####",
  "creation": "2018-05-09 04:57:20.016220",
  "doctype": "DocType",
@@ -137,7 +138,9 @@
   }
  ],
  "is_submittable": 1,
- "modified": "2020-03-03 15:36:59.591485",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:51.990984",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Onboarding",
@@ -159,8 +162,10 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "title_field": "employee_name",
  "track_changes": 1
 }

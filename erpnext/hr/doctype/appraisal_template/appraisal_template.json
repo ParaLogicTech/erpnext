@@ -47,8 +47,9 @@
  "grid_page_length": 500,
  "icon": "icon-file-text",
  "idx": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 17:22:55.754922",
+ "modified": "2026-12-22 06:34:49.874160",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Appraisal Template",
@@ -73,7 +74,7 @@
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }
