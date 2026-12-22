@@ -28,6 +28,14 @@ class ItemMovementClass(Document):
 		# Colours are sent with boot
 		frappe.cache.delete_key("bootinfo")
 
+	def before_rename(self, old_name, new_name, merge=False):
+		if self.is_system_generated:
+			frappe.throw(_("Movement Class {0} is assigned by the system and can't be renamed")
+				.format(frappe.bold(self.name)))
+
+	def after_rename(self, old_name, new_name, merge=False):
+		frappe.cache.delete_key("bootinfo")
+
 	def on_trash(self):
 		if self.is_system_generated:
 			frappe.throw(_("Movement Class {0} is assigned by the system and can't be deleted")

@@ -82,7 +82,6 @@ frappe.query_reports["Item Reorder Summary"] = {
 		};
 		let is_data_row = data && !data.is_total_row;
 
-
 		if (column.fieldname == "group_value" && is_data_row) {
 			if (data.group_field == "movement_class") {
 				if (data.indicator_color) {

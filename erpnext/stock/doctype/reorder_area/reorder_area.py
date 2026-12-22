@@ -17,6 +17,9 @@ class ReorderArea(Document):
 		self.validate_warehouses()
 		self.validate_item_filters()
 
+	def on_trash(self):
+		frappe.db.delete("Item Reorder Plan", {"reorder_area": self.name})
+
 	def validate_currency(self):
 		company_currency = frappe.get_cached_value("Company", self.company, "default_currency")
 		policy_currency = frappe.get_cached_value("Reorder Policy", self.reorder_policy, "currency")

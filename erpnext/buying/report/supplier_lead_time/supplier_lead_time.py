@@ -80,8 +80,9 @@ class SupplierLeadTime:
 			if not names:
 				continue
 
-			current = dict(frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", "lead_time_days"],
-				as_list=1))
+			current = frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", "lead_time_days"],
+				as_list=1)
+			current = dict(current)
 			for d in rows:
 				if d.reference_type == doctype:
 					d.current_days = cint(current.get(d.reference))

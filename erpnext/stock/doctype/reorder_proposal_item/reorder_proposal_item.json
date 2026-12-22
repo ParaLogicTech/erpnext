@@ -38,7 +38,8 @@
   "max_level",
   "section_break_reference",
   "item_reorder_plan",
-  "cleared_dismissed_on"
+  "cleared_dismissed_on",
+  "dismissed_on"
  ],
  "fields": [
   {
@@ -245,9 +246,8 @@
   },
   {
    "fieldname": "item_reorder_plan",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "label": "Item Reorder Plan",
-   "options": "Item Reorder Plan",
    "read_only": 1
   },
   {
@@ -259,13 +259,22 @@
    "no_copy": 1,
    "print_hide": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "dismissed_on",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "Dismissed On",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-10 22:16:40.533161",
+ "modified": "2026-12-22 01:51:01.217587",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Proposal Item",

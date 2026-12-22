@@ -96,6 +96,10 @@ class ItemReorderStatus:
 		for f in ("company", "branch", "reorder_area", "item_code", "movement_class", "default_supplier", "brand"):
 			if self.filters.get(f):
 				plan_filters[f] = self.filters.get(f)
+		if not self.filters.reorder_area:
+			# Their plans are no longer recalculated
+			disabled_areas = frappe.get_all("Reorder Area", filters={"disabled": 1}, pluck="name")
+			plan_filters["reorder_area"] = ["not in", disabled_areas]
 		if self.filters.item_group:
 			plan_filters["item_group"] = ["in", get_item_group_subtree(self.filters.item_group)]
 

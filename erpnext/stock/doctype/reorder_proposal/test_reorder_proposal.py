@@ -304,23 +304,61 @@ class TestReorderProposal(FrappeTestCase):
 		proposal.cancel()
 		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]), (0, None))
 
+	def test_cancel_keeps_newer_dismissal(self):
+		first = make_proposal()
+		first.items[0].dismiss = 1
+		first.insert()
+		first.submit()
+
+		# Dismissed again by hand on a later proposal
+		second = make_proposal(get_items=False)
+		second.append("items", {"item_code": FAST_ITEM, "dismiss": 1})
+		second.insert()
+		second.submit()
+		plan = second.items[0].item_reorder_plan
+		second_dismissed_on = frappe.db.get_value("Item Reorder Plan", plan, "dismissed_on")
+
+		first.cancel()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]),
+			(1, second_dismissed_on))
+
+		second.cancel()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]),
+			(0, None))
+
 	def test_cancel_restores_cleared_dismissal(self):
-		plan = frappe.db.get_value("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
-		frappe.db.set_value("Item Reorder Plan", plan, {"dismissed_until_movement": 1,
-			"dismissed_on": "2026-01-01 10:00:00"})
+		dismissal = make_proposal()
+		dismissal.items[0].dismiss = 1
+		dismissal.insert()
+		dismissal.submit()
+		plan = dismissal.items[0].item_reorder_plan
+		dismissed_on = frappe.db.get_value("Item Reorder Plan", plan, "dismissed_on")
 
 		# Ordered by hand: submitting clears the dismissal, cancelling puts it back
-		proposal = make_proposal(get_items=False)
-		proposal.append("items", {"item_code": FAST_ITEM, "qty": 2})
-		proposal.insert()
-		proposal.submit()
+		order = make_order_by_hand()
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, "dismissed_until_movement"), 0)
+		cancel_order(order)
+		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]),
+			(1, dismissed_on))
+
+		# Unless the proposal that dismissed it is cancelled first
+		order = make_order_by_hand()
+		dismissal.reload()
+		dismissal.cancel()
+		cancel_order(order)
 		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, "dismissed_until_movement"), 0)
 
-		frappe.get_doc("Material Request", {"reorder_proposal": proposal.name}).cancel()
-		proposal.reload()
-		proposal.cancel()
-		self.assertEqual(frappe.db.get_value("Item Reorder Plan", plan, ["dismissed_until_movement", "dismissed_on"]),
-			(1, frappe.utils.get_datetime("2026-01-01 10:00:00")))
+	def test_amend_after_plan_is_deleted(self):
+		order = make_order_by_hand()
+		cancel_order(order)
+		frappe.db.delete("Item Reorder Plan", {"item_code": FAST_ITEM, "reorder_area": AREA})
+
+		amended = frappe.copy_doc(order)
+		amended.amended_from = order.name
+		amended.docstatus = 0
+		amended.items[0].item_reorder_plan = order.items[0].item_reorder_plan
+		amended.insert()
+		self.assertFalse(amended.items[0].item_reorder_plan)
 
 	def test_customer_provided(self):
 		frappe.db.set_value("Item", FAST_ITEM, "default_material_request_type", "Customer Provided")
@@ -377,6 +415,20 @@ class TestReorderProposal(FrappeTestCase):
 		frappe.set_user("Guest")
 		self.addCleanup(frappe.set_user, "Administrator")
 		self.assertRaises(frappe.PermissionError, get_item_details_for_form, {"reorder_area": AREA}, FAST_ITEM)
+
+
+def make_order_by_hand():
+	proposal = make_proposal(get_items=False)
+	proposal.append("items", {"item_code": FAST_ITEM, "qty": 2})
+	proposal.insert()
+	proposal.submit()
+	return proposal
+
+
+def cancel_order(proposal):
+	frappe.get_doc("Material Request", {"reorder_proposal": proposal.name, "docstatus": 1}).cancel()
+	proposal.reload()
+	proposal.cancel()
 
 
 def make_proposal(get_items=True):

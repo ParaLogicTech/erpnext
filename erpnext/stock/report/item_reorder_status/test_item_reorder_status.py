@@ -94,6 +94,12 @@ class TestItemReorderStatus(FrappeTestCase):
 		self.assertEqual(len(run_report(item_group="All Item Groups")[1]), 3)
 		self.assertEqual(run_report(brand="_Test Brand")[1], [])
 
+		# Disabled areas only when picked
+		self.assertIn(FAST_ITEM, [d.item_code for d in execute({"company": COMPANY})[1]])
+		frappe.db.set_value("Reorder Area", AREA, "disabled", 1)
+		self.assertNotIn(FAST_ITEM, [d.item_code for d in execute({"company": COMPANY})[1]])
+		self.assertEqual(len(run_report()[1]), 3)
+
 	def test_in_transit(self):
 		make_report_data()
 		transit_warehouse = set_test_transit_warehouse(self)

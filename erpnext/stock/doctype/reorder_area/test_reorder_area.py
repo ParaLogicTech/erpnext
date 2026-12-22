@@ -85,6 +85,16 @@ class TestReorderArea(FrappeTestCase):
 		area.item_filters = frappe.as_json([["Item", "no_such_field", "=", 1]])
 		self.assertRaisesRegex(frappe.ValidationError, "Item has no field", area.validate)
 
+	def test_delete(self):
+		area = frappe.copy_doc(self.area)
+		area.area_name = "_Test Reorder Area Deleted"
+		area.insert()
+		frappe.get_doc({"doctype": "Item Reorder Plan", "item_code": "_Test Item", "reorder_area": area.name,
+			"company": area.company, "reorder_policy": area.reorder_policy}).db_insert()
+
+		frappe.delete_doc("Reorder Area", area.name)
+		self.assertFalse(frappe.db.exists("Item Reorder Plan", {"reorder_area": area.name}))
+
 	def test_recalculate(self):
 		with patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.enqueue_area_calculation") as enqueue:
 			recalculate(AREA)

@@ -6,7 +6,18 @@ import json
 import frappe
 from crm.crm.utils import get_primary_address
 from frappe import _
-from frappe.utils import add_days, ceil, cint, create_batch, flt, get_link_to_form, getdate, now_datetime, nowdate
+from frappe.utils import (
+	add_days,
+	ceil,
+	cint,
+	create_batch,
+	flt,
+	get_datetime,
+	get_link_to_form,
+	getdate,
+	now_datetime,
+	nowdate,
+)
 
 import erpnext
 from erpnext.accounts.party import render_address
@@ -82,9 +93,10 @@ class ReorderProposal(TransactionBase):
 			d.update(details[d.item_code])
 
 	def validate_items(self):
-		items = {d.name: d for d in frappe.get_all("Item",
+		item_details = frappe.get_all("Item",
 			filters={"name": ["in", list({d.item_code for d in self.items if d.item_code})]},
-			fields=["name", "disabled", "default_material_request_type"])}
+			fields=["name", "disabled", "default_material_request_type"])
+		items = {d.name: d for d in item_details}
 
 		seen = set()
 		for d in self.items:
@@ -192,24 +204,32 @@ class ReorderProposal(TransactionBase):
 	def update_dismissed_plans(self):
 		# Ordering an item clears its plan's dismissal; cancelling puts it back
 		submitted = self.docstatus == 1
-		plans = {d.name: d for d in frappe.get_all("Item Reorder Plan",
+		row_plans = frappe.get_all("Item Reorder Plan",
 			filters={"name": ["in", [d.item_reorder_plan for d in self.items if d.item_reorder_plan]]},
-			fields=["name", "dismissed_until_movement", "dismissed_on"])}
+			fields=["name", "dismissed_until_movement", "dismissed_on"])
+		plans = {d.name: d for d in row_plans}
 
 		for d in self.items:
 			plan = plans.get(d.item_reorder_plan)
 			if not plan:
 				continue
 
-			if cint(d.dismiss):
-				frappe.db.set_value("Item Reorder Plan", plan.name, {
-					"dismissed_until_movement": cint(submitted),
-					"dismissed_on": now_datetime() if submitted else None,
-				})
+			if cint(d.dismiss) and submitted:
+				dismissed_on = now_datetime()
+				d.db_set("dismissed_on", dismissed_on)
+				frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 1, "dismissed_on": dismissed_on})
+			elif cint(d.dismiss):
+				# Unless dismissed again since
+				is_own_dismissal = (
+					d.dismissed_on and plan.dismissed_on
+					and get_datetime(plan.dismissed_on) == get_datetime(d.dismissed_on)
+				)
+				if cint(plan.dismissed_until_movement) and is_own_dismissal:
+					frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 0, "dismissed_on": None})
 			elif submitted and flt(d.qty) > 0 and cint(plan.dismissed_until_movement):
 				d.db_set("cleared_dismissed_on", plan.dismissed_on)
 				frappe.db.set_value("Item Reorder Plan", plan.name, {"dismissed_until_movement": 0, "dismissed_on": None})
-			elif not submitted and d.cleared_dismissed_on and not cint(plan.dismissed_until_movement):
+			elif not submitted and not cint(plan.dismissed_until_movement) and is_dismissal_in_force(d):
 				frappe.db.set_value("Item Reorder Plan", plan.name,
 					{"dismissed_until_movement": 1, "dismissed_on": d.cleared_dismissed_on})
 
@@ -346,11 +366,13 @@ def get_proposal_items_details(proposal, rows):
 	item_codes = list({d.item_code for d in rows})
 
 	items = get_items_for_planning(item_codes)
-	min_order_qtys = dict(frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "min_order_qty"],
-		as_list=1))
-	plans = {d.item_code: d for d in frappe.get_all("Item Reorder Plan",
+	min_order_qtys = frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "min_order_qty"],
+		as_list=1)
+	min_order_qtys = dict(min_order_qtys)
+	area_plans = frappe.get_all("Item Reorder Plan",
 		filters={"reorder_area": area.name, "item_code": ["in", item_codes]},
-		fields=["name", "item_code", "valuation_rate", "excluded_from_reordering", *PLAN_ROW_FIELDS])}
+		fields=["name", "item_code", "valuation_rate", "excluded_from_reordering", *PLAN_ROW_FIELDS])
+	plans = {d.item_code: d for d in area_plans}
 	stock = get_area_stock([frappe._dict(reorder_area=area.name, item_code=item_code) for item_code in item_codes])
 	receiving_rates = get_receiving_valuation_rates(area.receiving_warehouse, item_codes)
 	other_areas_qty = get_available_in_other_areas(area, item_codes)
@@ -438,16 +460,18 @@ def get_order_qty(details):
 def get_receiving_valuation_rates(warehouse, item_codes):
 	rates = {}
 	for chunk in create_batch(item_codes, 5000):
-		rates.update(frappe.get_all("Bin", filters={"warehouse": warehouse, "item_code": ["in", chunk]},
-			fields=["item_code", "valuation_rate"], as_list=1))
-	return dict(rates)
+		chunk_rates = frappe.get_all("Bin", filters={"warehouse": warehouse, "item_code": ["in", chunk]},
+			fields=["item_code", "valuation_rate"], as_list=1)
+		rates.update(chunk_rates)
+	return rates
 
 
 def get_available_in_other_areas(area, item_codes):
+	other_areas = frappe.get_all("Reorder Area",
+		filters={"company": area.company, "disabled": 0, "name": ["!=", area.name]}, pluck="name")
+
 	other_warehouses = set()
-	for name in frappe.get_all("Reorder Area", filters={"company": area.company, "disabled": 0, "name": ["!=", area.name]},
-		pluck="name",
-	):
+	for name in other_areas:
 		other_warehouses.update(get_area_warehouses(frappe.get_cached_doc("Reorder Area", name)))
 
 	other_warehouses -= set(get_area_warehouses(area))
@@ -465,6 +489,15 @@ def get_available_in_other_areas(area, item_codes):
 	return qty
 
 
+def is_dismissal_in_force(row):
+	# The proposal that made the dismissal this row cleared may have been cancelled since
+	return row.cleared_dismissed_on and frappe.db.exists("Reorder Proposal Item", {
+		"item_reorder_plan": row.item_reorder_plan,
+		"dismissed_on": row.cleared_dismissed_on,
+		"docstatus": 1,
+	})
+
+
 def is_touched(row):
 	return (
 		not flt(row.proposed_qty)
@@ -478,8 +511,9 @@ def is_touched(row):
 
 def get_items_list(item_codes, notes=None):
 	notes = notes or {}
-	item_names = dict(frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "item_name"],
-		as_list=1))
+	item_names = frappe.get_all("Item", filters={"name": ["in", item_codes]}, fields=["name", "item_name"],
+		as_list=1)
+	item_names = dict(item_names)
 
 	rows = "".join(
 		"<li>{0}: {1}{2}</li>".format(

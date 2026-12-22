@@ -124,24 +124,30 @@ def calculate_policy_in_background(policy, areas):
 			publish_progress("Reorder Policy", policy, flt((i + percent / 100) / len(areas) * 100, 0),
 				_("Area {0} of {1}: {2}").format(i + 1, len(areas), area) + (f" – {description}" if description else ""))
 
-		frappe.db.savepoint("reorder_policy_area")
 		try:
 			calculate_area(area, on_progress=on_progress)
 		except Exception:
-			frappe.db.rollback(save_point="reorder_policy_area")
+			frappe.db.rollback()
 			frappe.log_error(title=_("Reorder plans for {0} failed").format(area), reference_doctype="Reorder Area",
 				reference_name=area)
 			publish_progress("Reorder Area", area, error=_("Recalculation failed. See the Error Log for details."))
 			failed += 1
-			continue
+		else:
+			publish_progress("Reorder Area", area, 100, done=True)
 
-		publish_progress("Reorder Area", area, 100, done=True)
+		commit_in_job()
 
 	if failed:
 		publish_progress("Reorder Policy", policy,
 			error=_("Recalculation failed for {0} of {1} areas. See the Error Log for details.").format(failed, len(areas)))
 	else:
 		publish_progress("Reorder Policy", policy, 100, done=True)
+
+
+def commit_in_job():
+	if not frappe.flags.in_test:
+		# A long job: each area is saved on its own, from a fresh snapshot
+		frappe.db.commit()  # nosemgrep
 
 
 def publish_progress(doctype, name, percent=0, description=None, done=False, error=None):
@@ -216,6 +222,8 @@ def calculate_area(area, as_of_date=None, on_progress=None):
 	set_supplier_names(plans)
 
 	progress(95, _("Saving plans"))
+	# Ends the snapshot the calculation read from: plans may have been dismissed since
+	commit_in_job()
 	save_plans(area, plans, demand_warehouses)
 	return plans
 
@@ -224,8 +232,9 @@ def set_supplier_names(plans):
 	suppliers = list({d.default_supplier for d in plans if d.default_supplier})
 	names = {}
 	for chunk in create_batch(suppliers, 5000):
-		names.update(frappe.get_all("Supplier", filters={"name": ["in", chunk]}, fields=["name", "supplier_name"],
-			as_list=1))
+		chunk_names = frappe.get_all("Supplier", filters={"name": ["in", chunk]}, fields=["name", "supplier_name"],
+			as_list=1)
+		names.update(chunk_names)
 
 	for d in plans:
 		d.default_supplier_name = names.get(d.default_supplier)
@@ -383,8 +392,9 @@ def has_default_supplier_rules():
 
 def get_supplier_lead_times():
 	def generator():
-		return dict(frappe.get_all("Supplier", filters={"lead_time_days": [">", 0]}, fields=["name", "lead_time_days"],
-			as_list=1))
+		lead_times = frappe.get_all("Supplier", filters={"lead_time_days": [">", 0]}, fields=["name", "lead_time_days"],
+			as_list=1)
+		return dict(lead_times)
 
 	return frappe.local_cache("reorder_supplier_lead_times", "all", generator)
 
@@ -629,11 +639,9 @@ def save_plans(area, plans, demand_warehouses=None):
 	# Keeps names and dismissals; lapsed dismissals are cleared
 	from pypika.terms import Values
 
-	existing = {
-		d.item_code: d for d in frappe.get_all("Item Reorder Plan",
-			filters={"reorder_area": area.name},
-			fields=["name", "item_code", "dismissed_until_movement", "dismissed_on"])
-	}
+	existing_plans = frappe.db.get_values("Item Reorder Plan", {"reorder_area": area.name},
+		["name", "item_code", "dismissed_until_movement", "dismissed_on"], as_dict=1, for_update=True)
+	existing = {d.item_code: d for d in existing_plans}
 	lapsed = get_lapsed_dismissals(list(existing.values()), demand_warehouses) if demand_warehouses else set()
 
 	meta = frappe.get_meta("Item Reorder Plan")

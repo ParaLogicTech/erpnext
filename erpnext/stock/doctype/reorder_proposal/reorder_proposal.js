@@ -14,7 +14,10 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 	}
 
 	setup_formatters() {
-		let fieldnames = ["reorder_status", "movement_class", "projected_qty", "suggested_qty", "qty", "available_in_other_areas", "rate", "amount"];
+		let fieldnames = [
+			"reorder_status", "movement_class", "projected_qty", "suggested_qty", "qty", "available_in_other_areas", "rate",
+			"amount", "item_reorder_plan",
+		];
 		for (let fieldname of fieldnames) {
 			let df = frappe.meta.get_docfield("Reorder Proposal Item", fieldname);
 			df.formatter = (value, df, options, row) => {
@@ -24,7 +27,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 					value = __(value);
 				}
 
-				if (df.fieldname == "suggested_qty" && row && row.item_reorder_plan) {
+				if (["suggested_qty", "item_reorder_plan"].includes(df.fieldname) && row && row.item_reorder_plan) {
 					options.link_href = `/app/item-reorder-plan/${encodeURIComponent(row.item_reorder_plan)}`;
 					options.link_target = "_blank";
 				}

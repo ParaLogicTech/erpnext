@@ -294,8 +294,13 @@ class TestReorderPlanning(FrappeTestCase):
 			if area == AREA:
 				raise ValueError("test failure")
 
+		# The job rolls back to its last commit; tests don't commit
+		frappe.db.savepoint("before_area_failure")
+		rollback = frappe.db.rollback
+
 		# The failed area is rolled back and logged; the next one is still calculated
 		with (
+			patch.object(frappe.local.db, "rollback", side_effect=lambda: rollback(save_point="before_area_failure")),
 			patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.calculate_area", side_effect=fake_calculate_area),
 			patch("erpnext.stock.doctype.item_reorder_plan.reorder_planning.publish_progress") as publish,
 		):

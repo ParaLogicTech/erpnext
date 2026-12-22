@@ -155,8 +155,8 @@ class ItemDefaultSupplier:
 		rows = flatten_grouped_report_data(self.data)
 		codes = {s for d in rows for f in SUPPLIER_FIELDS if (s := d.get(f))}
 		codes.update(s for d in rows for s, _share in d.top_suppliers)
-		names = dict(frappe.get_all("Supplier", filters={"name": ["in", list(codes)]}, fields=["name", "supplier_name"],
-			as_list=1)) if codes else {}
+		suppliers = frappe.get_all("Supplier", filters={"name": ["in", list(codes)]}, fields=["name", "supplier_name"])
+		names = {d.name: d.supplier_name for d in suppliers}
 
 		for d in rows:
 			d.supplier_names = {s: names.get(s) for f in SUPPLIER_FIELDS if (s := d.get(f))}
