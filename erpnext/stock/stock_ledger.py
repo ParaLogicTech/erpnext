@@ -893,9 +893,10 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	if extra_conditions:
 		conditions += " and " + extra_conditions
 
+	# with a limit, MariaDB may read (and lock) other items' entries through posting_sort_index
 	return frappe.db.sql("""
 		select *, timestamp(posting_date, posting_time) as timestamp
-		from `tabStock Ledger Entry`
+		from `tabStock Ledger Entry` force index (item_code_warehouse_index, batch_no_item_code_warehouse_index)
 		where item_code = %(item_code)s
 			{conditions}
 			and ifnull(is_cancelled, 'No')='No'

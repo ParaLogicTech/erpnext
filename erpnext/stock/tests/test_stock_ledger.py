@@ -3,7 +3,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, flt, nowdate
+from frappe.utils import add_days, flt, now, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
@@ -718,6 +718,50 @@ class TestStockLedger(FrappeTestCase):
 
 		# nor when the dict is passed to get_stock_ledger_entries directly
 		self.assertTrue(get_stock_ledger_entries({**args, "conditions": "1=0"}, "<=", "desc", "limit 1"))
+
+	def insert_ledger_entries(self, item_code, posting_date, count=1, **kwargs):
+		rows = [frappe._dict({
+			"name": frappe.generate_hash(length=10),
+			"creation": now(),
+			"modified": now(),
+			"item_code": item_code,
+			"warehouse": WAREHOUSE,
+			"posting_date": posting_date,
+			"posting_time": f"{10 + i // 60}:{i % 60:02}:00",
+			"voucher_type": "Stock Entry",
+			"voucher_no": "_Test Voucher",
+			"is_cancelled": "No",
+			"is_processed": 1,
+			**kwargs,
+		}) for i in range(count)]
+		frappe.db.bulk_insert("Stock Ledger Entry", list(rows[0]), [list(row.values()) for row in rows])
+		return rows
+
+	def test_locking_previous_sle_does_not_block_other_items(self):
+		# many entries, or MariaDB picks the right index by itself
+		entries = self.insert_ledger_entries("_Test Locked Item 3", self.day1, count=400, batch_no="_Test Batch",
+			packing_slip="_Test Packing Slip")
+		# keeps the gap next to the locked entries away from the first item
+		self.insert_ledger_entries("_Test Locked Item 2", self.day2)
+
+		def assert_other_item_not_blocked(**filters):
+			args = {**entries[-1], "posting_time": "23:00:00", "name": None, "creation": None}
+			with self.primary_connection():
+				sles = get_stock_ledger_entries(args, "<=", "desc", "limit 1", for_update=True, **filters)
+				self.assertEqual([d.name for d in sles], [entries[-1].name])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				# raises QueryTimeoutError when blocked
+				self.insert_ledger_entries("_Test Locked Item 1", self.day2)
+				frappe.db.rollback()
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection():
+			assert_other_item_not_blocked()
+			assert_other_item_not_blocked(batch_sle=True)
+			assert_other_item_not_blocked(packing_slip_sle=True)
+			assert_other_item_not_blocked(batch_sle=True, packing_slip_sle=True)
 
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
