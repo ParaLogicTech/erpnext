@@ -300,7 +300,7 @@ class StockController(AccountsController):
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
-			self.make_gl_entries(repost_future_gle=repost_future_gle)
+			self.make_gl_entries(repost_future_gle=False)
 
 		# later vouchers can change even if this one had no GL Entries
 		if repost_future_gle and cint(erpnext.is_perpetual_inventory_enabled(self.company)):
