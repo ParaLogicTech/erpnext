@@ -827,11 +827,12 @@ class PurchaseInvoice(BuyingController):
 		if gl_entries:
 			make_gl_entries(gl_entries, cancel=(self.docstatus == 2), merge_entries=False, from_repost=from_repost)
 
-			if (repost_future_gle or self.flags.repost_future_gle) and cint(self.update_stock) and self.auto_accounting_for_stock:
-				update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name))
-
 		elif self.docstatus == 2 and cint(self.update_stock) and self.auto_accounting_for_stock:
 			delete_gl_entries(voucher_type=self.doctype, voucher_no=self.name)
+
+		# later vouchers can change even if this one has no GL Entries
+		if (repost_future_gle or self.flags.repost_future_gle) and cint(self.update_stock) and self.auto_accounting_for_stock:
+			update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name))
 
 	def get_gl_entries(self):
 		self.auto_accounting_for_stock = erpnext.is_perpetual_inventory_enabled(self.company)

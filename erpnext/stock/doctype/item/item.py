@@ -481,6 +481,7 @@ class Item(Document):
 		frappe.throw(msg, title=_("Merge not allowed"))
 
 	def recalculate_bin_qty(self, new_name):
+		from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
 		from erpnext.stock.stock_balance import repost_stock
 		# frappe.db.auto_commit_on_many_writes = 1
 		# existing_allow_negative_stock = frappe.db.get_value("Stock Settings", None, "allow_negative_stock")
@@ -494,6 +495,8 @@ class Item(Document):
 
 		for warehouse in repost_stock_for_warehouses:
 			repost_stock(new_name, warehouse)
+
+		update_gl_entries_for_reposted_stock_vouchers()
 
 		# frappe.db.set_single_value("Stock Settings, "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0
