@@ -326,6 +326,13 @@ class PurchaseInvoice(BuyingController):
 			frappe.throw(_("Return Against Purchase Invoice {0} is not submitted").format(self.return_against))
 
 	def validate_with_previous_doc(self):
+		purchase_receipt_item_compare = [
+			["project", "="], ["item_code", "="], ["uom", "="], ["batch_no", "="], ["vehicle", "="],
+		]
+		# Goods can be returned from another warehouse
+		if not self.is_return:
+			purchase_receipt_item_compare += [["warehouse", "="]]
+
 		super().validate_with_previous_doc({
 			"Purchase Order": {
 				"ref_dn_field": "purchase_order",
@@ -343,7 +350,7 @@ class PurchaseInvoice(BuyingController):
 			},
 			"Purchase Receipt Item": {
 				"ref_dn_field": "purchase_receipt_item",
-				"compare_fields": [["project", "="], ["item_code", "="], ["uom", "="], ["batch_no", "="], ["vehicle", "="], ["warehouse", "="]],
+				"compare_fields": purchase_receipt_item_compare,
 				"is_child_table": True,
 			},
 		})
