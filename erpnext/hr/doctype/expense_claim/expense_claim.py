@@ -57,6 +57,7 @@ class ExpenseClaim(AccountsController):
 			self.set_advances()
 		self.clear_unallocated_advances()
 
+		self.set_title()
 		self.set_status()
 
 	def before_submit(self):

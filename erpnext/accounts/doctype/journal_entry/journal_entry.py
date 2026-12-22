@@ -70,9 +70,7 @@ class JournalEntry(AccountsController):
 		self.validate_deposit_against()
 		self.set_original_reference()
 		self.clear_clerance_date_details()
-
-		if not self.title:
-			self.title = self.get_title()
+		self.set_title()
 
 	def before_submit(self):
 		if self.voucher_type == "Opening Entry":
@@ -108,8 +106,14 @@ class JournalEntry(AccountsController):
 		self.update_deposit_dates()
 		self.update_clearance_date()
 
+	def set_title(self):
+		# Keep titles set by the user or by code
+		previous = self.get_doc_before_save()
+		if not self.title or (previous and self.title == previous.get_title()):
+			self.title = self.get_title()
+
 	def get_title(self):
-		return self.pay_to_recd_from or self.accounts[0].account
+		return self.pay_to_recd_from or (self.accounts[0].account if self.accounts else None)
 
 	def get_reference_details_for_payment(self, party_type, party, account, payment_type):
 		outstanding_amount = get_balance_on_voucher("Journal Entry", self.name, party_type, party, account)
