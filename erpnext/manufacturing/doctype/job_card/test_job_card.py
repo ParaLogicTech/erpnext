@@ -2,6 +2,8 @@
 # See license.txt
 
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, random_string
@@ -236,6 +238,98 @@ class TestJobCardFlow(FrappeTestCase):
 		job_card = make_job_card(wo.name, OPERATION_2, WORKSTATION, 2)
 		self.assertEqual(job_card.docstatus, 0)
 		self.assertEqual((job_card.is_planned, job_card.track_time), (1, 1))
+
+	def test_start_job_card(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
+		job_card.insert()
+
+		with patch("erpnext.manufacturing.doctype.job_card.job_card.get_employee_from_user", return_value=self.employee):
+			job_card.start_job_card()
+
+		job_card.reload()
+		self.assertEqual(len(job_card.time_logs), 1)
+		self.assertTrue(job_card.time_logs[0].from_time)
+		self.assertFalse(job_card.time_logs[0].to_time)
+		self.assertEqual(job_card.employee, self.employee)
+		self.assertEqual(job_card.status, "Work In Progress")
+		self.assert_fails("already been started", job_card.start_job_card)
+
+		self.set_operation_settings(OPERATION, plan_job_cards=0, track_time=0, auto_submit_job_card=0)
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
+		job_card.insert()
+		self.assert_fails("Time tracking is off", job_card.start_job_card)
+
+	def test_pause_job_card(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 5)
+		job_card.insert()
+
+		self.assert_fails("is not running", job_card.pause_job_card, 1)
+		job_card.start_job_card()
+		self.assert_fails("cannot be negative", job_card.pause_job_card, -1)
+
+		job_card.reload()
+		job_card.pause_job_card(3)
+		job_card.reload()
+		self.assertEqual(job_card.status, "On Hold")
+		self.assertTrue(job_card.time_logs[0].to_time)
+		self.assertEqual(job_card.time_logs[0].completed_qty, 3)
+		self.assertEqual(job_card.total_completed_qty, 3)
+		self.assert_fails("is not running", job_card.pause_job_card, 1)
+
+	def test_resume_job_card(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 5)
+		job_card.insert()
+
+		job_card.start_job_card()
+		self.assert_fails("is not paused", job_card.resume_job_card)
+
+		job_card.reload()
+		job_card.pause_job_card(2)
+		job_card.reload()
+		job_card.resume_job_card()
+		job_card.reload()
+		self.assertEqual(job_card.status, "Work In Progress")
+		self.assertEqual(len(job_card.time_logs), 2)
+		self.assertFalse(job_card.time_logs[1].to_time)
+
+		job_card.pause_job_card(1)
+		job_card.reload()
+		self.assertEqual(job_card.total_completed_qty, 3)
+
+	def test_finish_job_card(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 5)
+		job_card.insert()
+		self.assert_fails("has not been started", job_card.finish_job_card, 5)
+
+		job_card.start_job_card()
+		job_card.reload()
+		self.assert_fails("must be equal to", job_card.finish_job_card, 7)
+
+		job_card.reload()
+		job_card.finish_job_card(4, process_loss_qty=1)
+		job_card.reload()
+		self.assertEqual((job_card.docstatus, job_card.status), (1, "Completed"))
+		self.assertTrue(job_card.time_logs[0].to_time)
+		self.assertEqual((job_card.total_completed_qty, job_card.process_loss_qty), (4, 1))
+		self.assertEqual(frappe.db.get_value("Work Order Operation", wo.operations[0].name, "completed_qty"), 4)
+
+		# Finished short from a pause: the Job Card shrinks to what was made
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 5)
+		job_card.insert()
+		job_card.start_job_card()
+		job_card.reload()
+		job_card.pause_job_card(2)
+		job_card.reload()
+		job_card.finish_job_card(1)
+		job_card.reload()
+		self.assertEqual((job_card.docstatus, job_card.status), (1, "Completed"))
+		self.assertEqual((job_card.for_quantity, job_card.total_completed_qty), (3, 3))
+		self.assertEqual(frappe.db.get_value("Work Order Operation", wo.operations[0].name, "completed_qty"), 7)
 
 	def set_operation_settings(self, operation, **settings):
 		frappe.db.set_value("Operation", operation, settings)

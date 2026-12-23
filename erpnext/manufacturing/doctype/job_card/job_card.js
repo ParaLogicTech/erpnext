@@ -47,8 +47,7 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 
 				this.frm.add_custom_button(__("Material Transfer"), () => {
 					this.make_material_transfer();
-				});
-				this.frm.change_custom_button_type(__("Material Transfer"), null, "primary");
+				}).addClass("btn-primary");
 			}
 		}
 
@@ -246,9 +245,8 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 	}
 
 	show_timer() {
-		let $timer = this.frm.page.add_inner_message(
-			`<span class="stopwatch" style="font-weight: bold; font-size: var(--text-lg);">00:00:00</span>`,
-		);
+		let $timer = this.frm.page.add_inner_message("00:00:00");
+		$timer.css({"font-weight": "bold", "font-size": "var(--text-lg)"});
 
 		let logged_seconds = 0;
 		let open_log = null;
@@ -269,7 +267,7 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 
 			let hours = String(Math.floor(seconds / 3600)).padStart(2, "0");
 			let minutes = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
-			$timer.find(".stopwatch").text(`${hours}:${minutes}:${String(seconds % 60).padStart(2, "0")}`);
+			$timer.text(`${hours}:${minutes}:${String(seconds % 60).padStart(2, "0")}`);
 		};
 
 		update_timer();
