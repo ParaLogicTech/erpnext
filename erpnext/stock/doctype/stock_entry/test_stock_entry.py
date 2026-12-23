@@ -8,7 +8,7 @@ import frappe
 import frappe.defaults
 from frappe.permissions import add_user_permission, remove_user_permission
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import flt, nowdate, nowtime
+from frappe.utils import add_days, flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
@@ -1491,6 +1491,31 @@ class TestStockEntryForkCode(FrappeTestCase):
 		self.assertEqual(sorted((d.item_code, d.qty) for d in se.items),
 			[("_Test SE Consumption FG", 6), ("_Test SE Consumption RM", 6)])
 		self.assertEqual(se.consumed_materials, [])
+
+	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "Material Transferred for Manufacture"})
+	def test_manufacture_dated_before_its_consumption(self):
+		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
+
+		wo = make_consumption_test_work_order("_Test SE Consumption FG", "_Test SE Consumption RM", rm_qty=1)
+		submit_wo_stock_entry(wo, "Material Transfer for Manufacture", 10)
+		consumption = submit_wo_stock_entry(wo, "Material Consumption for Manufacture", 4)
+
+		def make_manufacture_entry(posting_date):
+			se = frappe.get_doc(make_wo_stock_entry(wo.name, "Manufacture", 4))
+			se.set_posting_time = 1
+			se.posting_date = posting_date
+			se.posting_time = consumption.posting_time
+			return se.insert()
+
+		frappe.db.savepoint("early_manufacture")
+		se = make_manufacture_entry(add_days(consumption.posting_date, -1))
+		self.assertRaisesRegex(frappe.ValidationError, f"cannot be before .*{consumption.name}", se.submit)
+		rollback_to_savepoint("early_manufacture")
+
+		# the same time is allowed
+		se = make_manufacture_entry(consumption.posting_date)
+		se.submit()
+		self.assertEqual(se.docstatus, 1)
 
 	def test_one_consumption_entry_per_job_card(self):
 		from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
