@@ -524,6 +524,28 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Item Default Supplier",
+   "link_count": 0,
+   "link_to": "Item Default Supplier",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Supplier Lead Time",
+   "link_count": 0,
+   "link_to": "Supplier Lead Time",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Supplier-Wise Sales Analytics",
    "link_count": 0,
    "link_to": "Supplier-Wise Sales Analytics",

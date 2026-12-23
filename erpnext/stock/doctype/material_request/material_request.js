@@ -133,7 +133,7 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 			this.add_get_service_template_items_button("stock");
 
 			erpnext.utils.setup_remove_zero_qty_rows(this.frm);
-			this.frm.fields_dict.items.grid.add_custom_button(__("Round Up Qty"), () => this.round_up_qty());
+			erpnext.utils.setup_round_up_qty_button(this.frm, () => this.calculate_totals());
 		}
 
 		this.add_tracker_report_button();
@@ -301,18 +301,6 @@ erpnext.buying.MaterialRequestController = class MaterialRequestController exten
 
 	calculate_taxes_and_totals() {
 		this.calculate_totals();
-	}
-
-	round_up_qty() {
-		if (this.frm.doc.docstatus === 0) {
-			this.frm.call({
-				method: "round_up_qty",
-				doc: this.frm.doc,
-				callback: (r) => {
-					this.frm.dirty();
-				},
-			});
-		}
 	}
 
 	items_add(doc, cdt, cdn) {
