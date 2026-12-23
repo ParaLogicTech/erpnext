@@ -2,6 +2,8 @@ frappe.listview_settings["Job Card"] = {
 	get_indicator: function(doc) {
 		if (doc.status === "Work In Progress") {
 			return [__("Work In Progress"), "orange", "status,=,Work In Progress"];
+		} else if (doc.status === "On Hold") {
+			return [__("On Hold"), "yellow", "status,=,On Hold"];
 		} else if (doc.status === "Completed") {
 			return [__("Completed"), "green", "status,=,Completed"];
 		} else if (doc.docstatus == 2) {
