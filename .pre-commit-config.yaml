@@ -1,6 +1,8 @@
 exclude: '(^|/)(node_modules|\.git)/'
 default_stages: [pre-commit]
 default_install_hook_types: [pre-commit, commit-msg]
+default_language_version:
+    node: "22.23.0"
 fail_fast: false
 
 

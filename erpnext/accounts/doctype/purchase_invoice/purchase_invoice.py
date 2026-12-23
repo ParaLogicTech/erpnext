@@ -90,6 +90,7 @@ class PurchaseInvoice(BuyingController):
 		self.set_expense_account()
 		self.validate_expense_account()
 		self.validate_employee_reimburse_account()
+		self.validate_employee_reimbursement()
 		self.set_against_expense_account()
 		self.validate_write_off_account()
 		self.validate_purchase_receipt_if_update_stock()
