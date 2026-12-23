@@ -20,7 +20,7 @@ from erpnext.manufacturing.doctype.work_order.test_work_order import (
 	make_subcontract_order,
 	make_wo_order_test_record,
 )
-from erpnext.manufacturing.doctype.work_order.work_order import make_job_card
+from erpnext.manufacturing.doctype.work_order.work_order import create_job_cards, make_job_card
 from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry as make_wo_stock_entry
 from erpnext.manufacturing.doctype.workstation.test_workstation import make_workstation
 from erpnext.stock.doctype.item.test_item import make_item
@@ -107,6 +107,7 @@ class TestJobCardFlow(FrappeTestCase):
 			if not frappe.db.exists("Operation", operation):
 				frappe.get_doc({"doctype": "Operation", "name": operation, "workstation": WORKSTATION,
 					"material_consumption_required": consumption}).insert()
+			frappe.db.set_value("Operation", operation, {"plan_job_cards": 1, "track_time": 1, "auto_submit_job_card": 0})
 
 		# creating the employee's user commits, so not inside a test's savepoint
 		cls.employee = make_employee("test_job_card_flow@example.com", company=COMPANY)
@@ -207,20 +208,38 @@ class TestJobCardFlow(FrappeTestCase):
 		job_card.operation_row_number = wo.operations[1].name
 		self.assertRaises(OperationMismatchError, job_card.save)
 
-	def test_without_capacity_planning(self):
-		frappe.db.set_single_value("Manufacturing Settings", "disable_capacity_planning", 1)
+	def test_operation_settings(self):
+		self.set_operation_settings(OPERATION, plan_job_cards=0, track_time=0, auto_submit_job_card=1)
 		wo = make_flow_work_order(10, skip_transfer=1)
+		self.assertEqual([(d.plan_job_cards, d.track_time, d.auto_submit_job_card) for d in wo.operations[:2]],
+			[(0, 0, 1), (1, 1, 0)])
 
-		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 3, process_loss_qty=1, auto_submit=True)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 3, process_loss_qty=1)
 		self.assertEqual(job_card.docstatus, 1)
 		self.assertEqual(job_card.total_completed_qty, 3)
 		self.assertFalse(job_card.time_logs)
 		self.assertTrue(job_card.actual_start_dt)
 		self.assertEqual(frappe.db.get_value("Work Order Operation", wo.operations[0].name, "completed_qty"), 3)
 
-		frappe.db.set_single_value("Manufacturing Settings", "auto_submit_job_card", 1)
-		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
-		self.assertEqual(job_card.docstatus, 1)
+		job_card = make_job_card(wo.name, OPERATION_2, WORKSTATION, 3)
+		self.assertEqual(job_card.docstatus, 0)
+		self.assertEqual((job_card.is_planned, job_card.track_time), (1, 1))
+		job_card.insert()
+		self.assert_fails("Time logs are required", job_card.submit)
+
+		self.assert_fails("isn't planned", create_job_cards, wo.name, [
+			{"operation": OPERATION, "name": wo.operations[0].name, "qty": 1, "pending_qty": 7},
+		])
+
+		# A running Work Order keeps the settings it was submitted with
+		self.set_operation_settings(OPERATION_2, plan_job_cards=0, track_time=0, auto_submit_job_card=1)
+		job_card = make_job_card(wo.name, OPERATION_2, WORKSTATION, 2)
+		self.assertEqual(job_card.docstatus, 0)
+		self.assertEqual((job_card.is_planned, job_card.track_time), (1, 1))
+
+	def set_operation_settings(self, operation, **settings):
+		frappe.db.set_value("Operation", operation, settings)
+		self.addCleanup(frappe.clear_document_cache, "Operation", operation)
 
 	def test_material_consumption(self):
 		wo = make_flow_work_order(10, bom_no=self.consumption_bom, skip_transfer=1, allow_material_consumption=1)

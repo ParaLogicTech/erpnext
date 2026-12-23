@@ -15,7 +15,6 @@ class ManufacturingSettings(Document):
 		global_default_keys = [
 			"overproduction_percentage_for_work_order",
 			"process_loss_remaining_by_default",
-			"disable_capacity_planning",
 			"allow_bulk_packing_slip_creation",
 		]
 

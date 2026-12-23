@@ -94,8 +94,6 @@
   "over_delivery_receipt_allowance",
   "column_break_t6pi",
   "safety_stock",
-  "reorder_section",
-  "reorder_levels",
   "serial_nos_and_batches",
   "create_new_batch",
   "batch_number_series",
@@ -396,20 +394,6 @@
    "ignore_user_permissions": 1,
    "label": "Weight UOM",
    "options": "UOM"
-  },
-  {
-   "depends_on": "is_stock_item",
-   "fieldname": "reorder_section",
-   "fieldtype": "Section Break",
-   "label": "Auto Re-Order",
-   "options": "fa fa-rss"
-  },
-  {
-   "description": "Will also apply for variants unless overrridden",
-   "fieldname": "reorder_levels",
-   "fieldtype": "Table",
-   "label": "Reorder Level Based on Warehouse",
-   "options": "Item Reorder"
   },
   {
    "collapsible": 1,

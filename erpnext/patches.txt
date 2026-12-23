@@ -446,6 +446,9 @@ execute:frappe.delete_doc_if_exists("Report", "Customer-wise Item Price")
 erpnext.patches.v15_0.remove_bank_statement_transaction_entry
 execute:frappe.delete_doc_if_exists("Report", "Account Balance")
 erpnext.patches.v15_0.remove_cash_flow_mapper
+erpnext.patches.v15_0.create_default_movement_classes
+erpnext.patches.v15_0.remove_item_reorder
+execute:frappe.delete_doc_if_exists("Report", "Itemwise Recommended Reorder Level")
 erpnext.patches.v15_0.set_material_request_item_supplier
 erpnext.patches.v15_0.set_material_request_requested_items
 erpnext.patches.v15_0.set_bin_company
@@ -471,3 +474,4 @@ erpnext.patches.v15_0.recalculate_deduplicated_bins
 erpnext.patches.v15_0.update_billing_status_of_zero_depreciation_lines
 erpnext.patches.v15_0.delete_requested_items_to_be_transferred_report
 erpnext.patches.v15_0.delete_procurement_tracker_report
+erpnext.patches.v15_0.move_job_card_settings_to_operation

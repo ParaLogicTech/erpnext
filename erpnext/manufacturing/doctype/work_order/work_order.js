@@ -204,9 +204,8 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 			doc.docstatus === 1
 			&& doc.operations && doc.operations.length
 			&& flt(doc.completed_qty) < flt(doc.qty)
-			&& !cint(frappe.defaults.get_default("disable_capacity_planning"))
 		) {
-			const not_completed = doc.operations.some(d => d.status != "Completed");
+			const not_completed = doc.operations.some(d => d.status != "Completed" && d.plan_job_cards);
 			if (not_completed) {
 				this.frm.add_custom_button(__("Create Job Card"), () => {
 					this.create_job_cards();
@@ -764,7 +763,7 @@ erpnext.manufacturing.WorkOrderController = class WorkOrderController extends er
 
 		let pending_qty = 0;
 		this.frm.doc.operations.forEach(data => {
-			if (data.completed_qty != this.frm.doc.qty) {
+			if (data.completed_qty != this.frm.doc.qty && data.plan_job_cards) {
 				pending_qty = this.frm.doc.qty - flt(data.completed_qty);
 
 				dialog.fields_dict.operations.df.data.push({

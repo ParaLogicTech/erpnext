@@ -31,10 +31,6 @@ from erpnext.stock.utils import format_item_name
 from erpnext.utilities.transaction_base import validate_uom_is_convertible
 
 
-class DuplicateReorderRows(frappe.ValidationError):
-	pass
-
-
 class StockExistsForTemplate(frappe.ValidationError):
 	pass
 
@@ -110,7 +106,6 @@ class Item(Document):
 		self.set_is_product_bundle()
 		self.fill_customer_code()
 		self.validate_barcode()
-		self.validate_warehouse_for_reorder()
 		self.update_bom_item_desc()
 
 		self.validate_has_variants()
@@ -125,7 +120,6 @@ class Item(Document):
 		self.validate_weight()
 		self.validate_duplicate_carton_type()
 		self.validate_customer_provided_part()
-		self.validate_auto_reorder_enabled_in_stock_settings()
 		self.validate_applicable_items()
 		self.validate_cant_change()
 		self.validate_item_override_values()
@@ -133,6 +127,7 @@ class Item(Document):
 	def on_update(self):
 		self.update_variants()
 		self.update_item_price()
+		self.update_item_reorder_plan()
 		self.update_serial_no()
 		self.update_vehicle()
 
@@ -268,18 +263,6 @@ class Item(Document):
 			ch.to_qty = flt(self.alt_uom_size)
 			ch.to_uom = self.alt_uom
 
-	def update_template_tables(self):
-		template = frappe.get_doc("Item", self.variant_of)
-
-		# copy re-order table if empty
-		if not self.get("reorder_levels"):
-			for d in template.get("reorder_levels"):
-				n = {}
-				for k in ("warehouse", "warehouse_reorder_level",
-					"warehouse_reorder_qty", "material_request_type"):
-					n[k] = d.get(k)
-				self.append("reorder_levels", n)
-
 	def validate_conversion_factor(self):
 		check_list = []
 		to_remove = []
@@ -369,21 +352,6 @@ class Item(Document):
 						item_barcode.name = None
 						frappe.delete_doc("Item Barcode", item_barcode.name)
 
-	def validate_warehouse_for_reorder(self):
-		"""Validate Reorder level table for duplicate and conditional mandatory"""
-		warehouse = []
-		for d in self.get("reorder_levels"):
-			if not d.warehouse_group:
-				d.warehouse_group = d.warehouse
-			if d.get("warehouse") and d.get("warehouse") not in warehouse:
-				warehouse += [d.get("warehouse")]
-			else:
-				frappe.throw(_("Row {0}: An Reorder entry already exists for this warehouse {1}")
-									.format(d.idx, d.warehouse), DuplicateReorderRows)
-
-			if d.warehouse_reorder_level and not d.warehouse_reorder_qty:
-				frappe.throw(_("Row #{0}: Please set reorder quantity").format(d.idx))
-
 	def stock_ledger_created(self):
 		if not hasattr(self, "_stock_ledger_created"):
 			self._stock_ledger_created = len(frappe.db.sql("""select name from `tabStock Ledger Entry`
@@ -391,28 +359,43 @@ class Item(Document):
 		return self._stock_ledger_created
 
 	def update_item_price(self):
-		frappe.db.sql("""
-			update `tabItem Price` set item_name=%s, item_group=%s, brand=%s
-			where item_code=%s
-		""", (self.item_name, self.item_group, self.brand, self.name))
+		frappe.db.set_value("Item Price", {"item_code": self.name}, {
+			"item_name": self.item_name,
+			"item_group": self.item_group,
+			"brand": self.brand,
+		}, update_modified=False)
+
+	def update_item_reorder_plan(self):
+		frappe.db.set_value("Item Reorder Plan", {"item_code": self.name}, {
+			"item_name": self.item_name,
+			"item_group": self.item_group,
+			"brand": self.brand,
+		}, update_modified=False)
 
 	def update_serial_no(self):
 		if self.has_serial_no:
-			frappe.db.sql("update `tabSerial No` set item_name=%s, item_group=%s, brand=%s where item_code=%s",
-				(self.item_name, self.item_group, self.brand, self.name))
+			frappe.db.set_value("Serial No", {"item_code": self.name}, {
+				"item_name": self.item_name,
+				"item_group": self.item_group,
+				"brand": self.brand,
+			}, update_modified=False)
 
 	def update_vehicle(self):
 		if self.is_vehicle:
-			frappe.db.sql("update `tabVehicle` set item_name=%s, item_group=%s, brand=%s where item_code=%s",
-				(self.item_name, self.item_group, self.brand, self.name))
+			frappe.db.set_value("Vehicle", {"item_code": self.name}, {
+				"item_name": self.item_name,
+				"item_group": self.item_group,
+				"brand": self.brand,
+			}, update_modified=False)
 
 			if self.image:
-				frappe.db.sql("update `tabVehicle` set image=%s where item_code=%s and (image = '' or image is null)",
-					(self.image, self.name))
+				frappe.db.set_value("Vehicle", {"item_code": self.name, "image": ["is", "not set"]}, "image", self.image,
+					update_modified=False)
 
 	def on_trash(self):
-		frappe.db.sql("""delete from tabBin where item_code=%s""", self.name)
-		frappe.db.sql("delete from `tabItem Price` where item_code=%s", self.name)
+		frappe.db.delete("Bin", {"item_code": self.name})
+		frappe.db.delete("Item Price", {"item_code": self.name})
+		frappe.db.delete("Item Reorder Plan", {"item_code": self.name})
 		for variant_of in frappe.get_all("Item", filters={"variant_of": self.name}):
 			frappe.delete_doc("Item", variant_of.name)
 
@@ -431,6 +414,7 @@ class Item(Document):
 									+ ": \n" + ", ".join([self.meta.get_label(fld) for fld in self.get_cant_change_fields()]))
 
 			self.delete_bins_merged_into(new_name)
+			self.delete_reorder_plans_merged_into(new_name)
 
 	def after_rename(self, old_name, new_name, merge):
 		if merge:
@@ -491,7 +475,7 @@ class Item(Document):
 			from tabBin where item_code=%s""", new_name)
 
 		# Delete all existing bins to avoid duplicate bins for the same item and warehouse
-		frappe.db.sql("delete from `tabBin` where item_code=%s", new_name)
+		frappe.db.delete("Bin", {"item_code": new_name})
 
 		for warehouse in repost_stock_for_warehouses:
 			repost_stock(new_name, warehouse)
@@ -510,28 +494,25 @@ class Item(Document):
 			where old_bin.item_code = %s and new_bin.item_code = %s
 		""", (self.name, new_name))
 
+	def delete_reorder_plans_merged_into(self, new_name):
+		# Plans are unique per item and area: keep the new item's
+		areas = frappe.get_all("Item Reorder Plan", filters={"item_code": new_name}, pluck="reorder_area")
+		if areas:
+			frappe.db.delete("Item Reorder Plan", {"item_code": self.name, "reorder_area": ["in", areas]})
+
 	def update_bom_item_desc(self):
 		if self.is_new():
 			return
 
 		if self.db_get("description") != self.description:
-			frappe.db.sql("""
-				update `tabBOM`
-				set description = %s
-				where item = %s and docstatus < 2
-			""", (self.description, self.name))
+			frappe.db.set_value("BOM", {"item": self.name, "docstatus": ["<", 2]}, "description", self.description,
+				update_modified=False)
 
-			frappe.db.sql("""
-				update `tabBOM Item`
-				set description = %s
-				where item_code = %s and docstatus < 2
-			""", (self.description, self.name))
+			frappe.db.set_value("BOM Item", {"item_code": self.name, "docstatus": ["<", 2]}, "description", self.description,
+				update_modified=False)
 
-			frappe.db.sql("""
-				update `tabBOM Explosion Item`
-				set description = %s
-				where item_code = %s and docstatus < 2
-			""", (self.description, self.name))
+			frappe.db.set_value("BOM Explosion Item", {"item_code": self.name, "docstatus": ["<", 2]}, "description", self.description,
+				update_modified=False)
 
 	def update_variants(self):
 		if self.flags.dont_update_variants or \
@@ -782,12 +763,6 @@ class Item(Document):
 		self._linked_doctype_exists[doctype] = frappe.db.get_value(doctype, filters=filters)
 		return self._linked_doctype_exists[doctype]
 
-	def validate_auto_reorder_enabled_in_stock_settings(self):
-		if self.reorder_levels:
-			enabled = frappe.db.get_single_value("Stock Settings", "auto_indent")
-			if not enabled:
-				frappe.msgprint(msg=_("You have to enable auto re-order in Stock Settings to maintain re-order levels."), title=_("Enable Auto Re-Order"), indicator="orange")
-
 	def validate_applicable_items(self):
 		visited = set()
 		for d in self.applicable_items:
@@ -902,7 +877,7 @@ def check_stock_uom_with_bin(item, stock_uom):
 				break
 
 		if matched and bin_list:
-			frappe.db.sql("""update tabBin set stock_uom=%s where item_code=%s""", (stock_uom, item))
+			frappe.db.set_value("Bin", {"item_code": item}, "stock_uom", stock_uom, update_modified=False)
 
 	if not matched:
 		frappe.throw(
@@ -1111,12 +1086,7 @@ def change_uom(
 
 	all_dts = one_uom_dts + two_uom_dts + three_uom_dts
 
-	args = {
-		"item_code": item_code,
-		"stock_uom": stock_uom, "old_stock_uom": item.stock_uom,
-		"alt_uom": alt_uom, "alt_uom_size": alt_uom_size,
-		"modified": frappe.utils.now(), "user": frappe.session.user,
-	}
+	modified = frappe.utils.now()
 
 	non_standard_item_field = {
 		"Purchase Receipt Item Supplied": "rm_item_code",
@@ -1129,25 +1099,13 @@ def change_uom(
 		item_field = non_standard_item_field.get(dt) or "item_code"
 
 		if change_stock_uom and frappe.get_meta(dt).has_field("stock_uom"):
-			frappe.db.sql("""
-				update `tab{0}`
-				set stock_uom = %(stock_uom)s, modified = %(modified)s, modified_by = %(user)s
-				where {1} = %(item_code)s
-			""".format(dt, item_field), args)
+			frappe.db.set_value(dt, {item_field: item_code}, "stock_uom", stock_uom, modified=modified)
 
 		if change_stock_uom and frappe.get_meta(dt).has_field("uom"):
-			frappe.db.sql("""
-				update `tab{0}`
-				set uom = %(stock_uom)s, modified = %(modified)s, modified_by = %(user)s
-				where {1} = %(item_code)s and uom = %(old_stock_uom)s
-			""".format(dt, item_field), args)
+			frappe.db.set_value(dt, {item_field: item_code, "uom": item.stock_uom}, "uom", stock_uom, modified=modified)
 
 		if change_alt_uom and frappe.get_meta(dt).has_field("alt_uom"):
-			frappe.db.sql("""
-				update `tab{0}`
-				set alt_uom = %(alt_uom)s, modified = %(modified)s, modified_by = %(user)s
-				where {1} = %(item_code)s
-			""".format(dt, item_field), args)
+			frappe.db.set_value(dt, {item_field: item_code}, "alt_uom", alt_uom, modified=modified)
 
 	def get_uom_rows_to_update(old_uom, new_uom):
 		if new_uom:

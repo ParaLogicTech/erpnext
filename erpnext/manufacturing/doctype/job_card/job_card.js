@@ -67,7 +67,7 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 		if (
 			!this.frm.is_new()
 			&& this.frm.doc.docstatus == 0
-			&& !cint(frappe.defaults.get_default("disable_capacity_planning"))
+			&& this.frm.doc.track_time
 			&& (completed_qty < this.frm.doc.for_quantity || !this.frm.doc.for_quantity)
 		) {
 			if (this.frm.doc.work_order) {

@@ -57,17 +57,6 @@ def execute(filters=None):
 
 		alt_uom_size = item.alt_uom_size if filters.qty_field == "Contents Qty" and item.alt_uom else 1.0
 
-		re_order_level = re_order_qty = 0
-
-		for d in item.get("reorder_levels"):
-			if d.warehouse == bin.warehouse:
-				re_order_level = d.warehouse_reorder_level
-				re_order_qty = d.warehouse_reorder_qty
-
-		shortage_qty = 0
-		if (re_order_level or re_order_qty) and re_order_level > bin.projected_qty:
-			shortage_qty = re_order_level - flt(bin.projected_qty)
-
 		availability = frappe._dict(bin)
 		availability.update(context_qty_map.get((bin.item_code, bin.warehouse), {}))
 		set_covered_qty(availability, covered_qty_map.get((bin.item_code, bin.warehouse), {}), context.sales_orders)
@@ -96,9 +85,6 @@ def execute(filters=None):
 			"reserved_qty_for_production": bin.reserved_qty_for_production * alt_uom_size,
 			"reserved_qty_for_sub_contract": bin.reserved_qty_for_sub_contract * alt_uom_size,
 			"projected_qty": bin.projected_qty * alt_uom_size,
-			"re_order_level": re_order_level * alt_uom_size,
-			"re_order_qty": re_order_qty * alt_uom_size,
-			"shortage_qty": shortage_qty * alt_uom_size,
 			"available_qty": availability.available_qty * alt_uom_size,
 		}
 		if has_context:
@@ -212,9 +198,6 @@ def get_columns(filters, show_item_name=True, has_context=False):
 			"convertible": "qty"},
 		{"label": _("Packed (Own)"), "fieldname": "own_packed_qty", "fieldtype": "Float", "width": 90,
 			"convertible": "qty"},
-		{"label": _("Reorder Level"), "fieldname": "re_order_level", "fieldtype": "Float", "width": 95, "convertible": "qty"},
-		{"label": _("Reorder Qty"), "fieldname": "re_order_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
-		{"label": _("Shortage Qty"), "fieldname": "shortage_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Item Group"), "fieldname": "item_group", "fieldtype": "Link", "options": "Item Group", "width": 100},
 		{"label": _("Brand"), "fieldname": "brand", "fieldtype": "Link", "options": "Brand", "width": 100},
 	]
@@ -289,19 +272,7 @@ def get_item_map(bin_list, items, include_uom):
 		"item_codes": items, "include_uom": include_uom,
 	}, as_dict=True)
 
-	item_reorder_data = frappe.db.sql("""
-		select item_re.*
-		from `tabItem Reorder` item_re
-		inner join `tabItem` item on item_re.parent = item.name and item_re.parenttype = 'Item'
-		where item_re.parent in %s
-	""", [items], as_dict=1)
-
-	reorder_levels = frappe._dict()
-	for ir in item_reorder_data:
-		reorder_levels.setdefault(ir.parent, []).append(ir)
-
 	for item in items_data:
-		item["reorder_levels"] = reorder_levels.get(item.name) or []
 		item_map[item.name] = item
 
 	return item_map
