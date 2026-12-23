@@ -56,6 +56,8 @@
   "column_break_sd2ta",
   "material_consumption_required",
   "material_transfer_required",
+  "is_planned",
+  "track_time",
   "section_break_rwkxt",
   "planned_start_dt",
   "actual_start_dt",
@@ -137,7 +139,7 @@
    "read_only": 1
   },
   {
-   "depends_on": "eval: !cint(frappe.defaults.get_default('disable_capacity_planning'))",
+   "depends_on": "eval: doc.track_time",
    "fieldname": "timing_detail",
    "fieldtype": "Section Break",
    "label": "Timing Detail"
@@ -431,12 +433,26 @@
    "fieldname": "process_loss_qty",
    "fieldtype": "Float",
    "label": "Process Loss Qty"
+  },
+  {
+   "default": "0",
+   "fieldname": "track_time",
+   "fieldtype": "Check",
+   "label": "Track Time",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_planned",
+   "fieldtype": "Check",
+   "label": "Planned",
+   "read_only": 1
   }
  ],
  "is_calendar_and_gantt": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-21 18:29:23.345995",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Job Card",
