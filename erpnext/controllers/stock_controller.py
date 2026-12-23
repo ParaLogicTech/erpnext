@@ -300,7 +300,11 @@ class StockController(AccountsController):
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
-			self.make_gl_entries(repost_future_gle=repost_future_gle)
+			self.make_gl_entries(repost_future_gle=False)
+
+		# later vouchers can change even if this one had no GL Entries
+		if repost_future_gle and cint(erpnext.is_perpetual_inventory_enabled(self.company)):
+			update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name))
 
 	def get_incoming_rate_for_sales_return(self, item_code=None, warehouse=None, batch_no=None, voucher_detail_no=None,
 			against_document_type=None, against_document=None):
@@ -670,6 +674,11 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 
 		existing_gle = gle.get((voucher_type, voucher_no), [])
 		voucher_obj = frappe.get_doc(voucher_type, voucher_no)
+
+		# an item's vouchers can be in several companies
+		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
+			continue
+
 		expected_gle = voucher_obj.get_gl_entries()
 		if expected_gle:
 			if not existing_gle or not compare_existing_and_expected_gle(existing_gle, expected_gle):

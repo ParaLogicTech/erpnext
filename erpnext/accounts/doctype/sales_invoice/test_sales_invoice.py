@@ -2310,6 +2310,8 @@ def create_sales_invoice(**args):
 	if args.posting_date:
 		si.set_posting_time = 1
 	si.posting_date = args.posting_date or nowdate()
+	if args.posting_time:
+		si.posting_time = args.posting_time
 
 	si.company = args.company or "_Test Company"
 	si.customer = args.customer or "_Test Customer"

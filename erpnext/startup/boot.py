@@ -38,6 +38,11 @@ def boot_session(bootinfo):
 			from `tabMode of Payment`
 		""", as_dict=1, update={"doctype": ":Mode of Payment"})
 
+		bootinfo.docs += frappe.db.sql("""
+			select name, indicator_color
+			from `tabItem Movement Class`
+		""", as_dict=1, update={"doctype": ":Item Movement Class"})
+
 		update_accounting_dimensions(bootinfo)
 		update_party_type_details(bootinfo)
 		update_price_list_rate_restriction(bootinfo)

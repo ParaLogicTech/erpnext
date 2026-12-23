@@ -107,6 +107,11 @@ def get_allow_negative_stock(sle=None):
 	return cint(allow_negative_stock_setting and has_negative_stock_role_permission)
 
 
+def clear_reposted_vouchers():
+	frappe.flags.stock_ledger_vouchers_reposted = None
+	frappe.flags.stock_ledger_vouchers_value_changed = None
+
+
 class update_entries_after:
 	"""
 		update valution rate and qty after transaction
@@ -153,6 +158,9 @@ class update_entries_after:
 			frappe.flags.stock_ledger_vouchers_reposted = []
 			frappe.flags.stock_ledger_vouchers_visited = set()
 			frappe.flags.stock_ledger_vouchers_value_changed = set()
+
+		# bulk actions go on after a rollback. Added each time, as a commit removes it
+		frappe.db.after_rollback.add(clear_reposted_vouchers)
 
 		self.prev_stock_value = self.previous_sle.stock_value or 0.0
 		self.stock_queue = json.loads(self.previous_sle.stock_queue or "[]")
@@ -885,9 +893,10 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	if extra_conditions:
 		conditions += " and " + extra_conditions
 
+	# with a limit, MariaDB may read (and lock) other items' entries through posting_sort_index
 	return frappe.db.sql("""
 		select *, timestamp(posting_date, posting_time) as timestamp
-		from `tabStock Ledger Entry`
+		from `tabStock Ledger Entry` force index (item_code_warehouse_index, batch_no_item_code_warehouse_index)
 		where item_code = %(item_code)s
 			{conditions}
 			and ifnull(is_cancelled, 'No')='No'
