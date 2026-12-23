@@ -784,7 +784,6 @@ class BinRepost:
 		if not dependencies:
 			return {}
 
-		# future entries only
 		# cannot be same (item_code, warehouse) since it'll already be in the SLEs to fix list
 		# exclude cancelled entries
 		# exclude incompletely posted entries
@@ -796,15 +795,11 @@ class BinRepost:
 				and (item_code, warehouse) != (%(item_code)s, %(warehouse)s)
 				and ifnull(is_cancelled, 'No') = 'No'
 				and is_processed = 1
-				and (posting_date, posting_time, creation) >= (%(posting_date)s, %(posting_time)s, %(creation)s)
 			for update
 		""", {
 			"names": list({d.parent for d in dependencies}),
 			"item_code": self.item_code,
 			"warehouse": self.warehouse,
-			"posting_date": self.previous_sle.posting_date if self.previous_sle else "1900-01-01",
-			"posting_time": self.previous_sle.posting_time if self.previous_sle else "00:00",
-			"creation": self.previous_sle.creation if self.previous_sle else "1900-01-01 00:00",
 		}, as_dict=1)
 		dependent_entries = {d.name: d for d in dependent_entries}
 

@@ -2093,6 +2093,38 @@ class TestStockLedger(FrappeTestCase):
 		self.assert_moved_values([*transfers, out], [400, 400, 400, 400, 800])
 		self.assert_ledger_adds_up([self.item_code])
 
+	def test_entry_dated_before_the_recalculated_ones(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(10, 100, self.day1, "12:00:00")
+		transfer = self.transfer(5, self.day2, "12:00:00")
+		frappe.db.set_value("Stock Ledger Entry", self.get_ledger(transfer, warehouse=WAREHOUSE_2).name,
+			"posting_date", self.day1)
+		self.set_ledger_time(transfer, WAREHOUSE_2, "09:00:00")
+
+		# recalculates the source from here, later than the target's entry
+		self.receive(20, 300, self.day1, "13:00:00")
+
+		self.assert_moved_values([transfer], [1000])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_entry_dated_before_the_ones_recalculated_again(self):
+		self.receive(50, 100, self.day1, "10:00:00")
+		self.receive(50, 100, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		transfers = [self.transfer(10, self.day2, f"{12 + i}:00:00") for i in range(2)]
+		next_transfer = self.transfer(10, self.day2, "18:00:00", source=WAREHOUSE_2, target=WAREHOUSE_3)
+
+		self.set_ledger_time(transfers[0], WAREHOUSE_2, "04:00:00")
+		self.set_ledger_time(transfers[1], WAREHOUSE_2, "05:00:00")
+		self.set_ledger_time(next_transfer, WAREHOUSE_2, "10:00:00")
+		self.set_ledger_time(next_transfer, WAREHOUSE_3, "03:00:00")
+		repost_stock(self.item_code, WAREHOUSE_2)
+
+		# each transfer restarts the second warehouse, the last time after the next transfer's incoming side
+		self.receive(50, 300, self.day1, "11:00:00")
+
+		self.assert_moved_values([*transfers, next_transfer], [2000, 2000, 1285.71])
+		self.assert_ledger_adds_up([self.item_code])
+
 	def test_product_dated_before_several_materials(self):
 		warehouses = (WAREHOUSE, WAREHOUSE_2, WAREHOUSE_3)
 
