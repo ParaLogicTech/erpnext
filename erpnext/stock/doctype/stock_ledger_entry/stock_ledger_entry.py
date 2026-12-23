@@ -7,7 +7,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, formatdate, getdate, today
+from frappe.utils import add_days, combine_datetime, format_datetime, formatdate, getdate, today
 
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
@@ -127,7 +127,7 @@ class StockLedgerEntry(Document):
 
 		dependency_keys = list(dependency_map.keys())
 		dependent_sles = frappe.db.sql("""
-			select name, voucher_type, voucher_no, voucher_detail_no, actual_qty
+			select name, voucher_type, voucher_no, voucher_detail_no, actual_qty, posting_date, posting_time
 			from `tabStock Ledger Entry`
 			where (voucher_type, voucher_no, voucher_detail_no) in %s
 				and name != %s
@@ -149,6 +149,14 @@ class StockLedgerEntry(Document):
 		# for each dependency there must be exactly one SLE
 		if len(filtered_dependent_sles) != len(dependency_keys):
 			frappe.throw(_("Invalid reference in Stock Ledger Entry Dependency"))
+
+		posting_datetime = combine_datetime(self.posting_date, self.posting_time)
+		for dep_sle in filtered_dependent_sles:
+			dependency_datetime = combine_datetime(dep_sle.posting_date, dep_sle.posting_time)
+			if posting_datetime < dependency_datetime:
+				frappe.throw(_("Posting Date/Time cannot be before {0} ({1})").format(
+					frappe.get_desk_link(dep_sle.voucher_type, dep_sle.voucher_no), format_datetime(dependency_datetime),
+				))
 
 	def check_stock_frozen_date(self):
 		stock_frozen_upto = frappe.db.get_single_value("Stock Settings", "stock_frozen_upto")
