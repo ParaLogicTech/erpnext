@@ -44,20 +44,19 @@ def make_sl_entries(sl_entries, is_amended=None, allow_negative_stock=False, via
 				creation = None if cancel else sle_doc.get("creation")
 
 			bin_key = (sle.get("item_code"), sle.get("warehouse"))
-			if bin_key not in bins_visited:
+			if sle_id and bin_key not in bins_visited:
 				bins_visited.add(bin_key)
-				if sle_id:
-					bin_args = {
-						"item_code": sle.get("item_code"),
-						"warehouse": sle.get("warehouse"),
-						"batch_no": sle.get("batch_no"),
-						"posting_date": sle.get("posting_date") or nowdate(),
-						"posting_time": sle.get("posting_time"),
-						"creation": creation,
-						"sle_id": sle_id,
-						"voucher_no": sle.get("voucher_no"),
-					}
-					bins_to_update.append((bin_args, sle_allow_negative_stock or allow_negative_stock))
+				bin_args = {
+					"item_code": sle.get("item_code"),
+					"warehouse": sle.get("warehouse"),
+					"batch_no": sle.get("batch_no"),
+					"posting_date": sle.get("posting_date") or nowdate(),
+					"posting_time": sle.get("posting_time"),
+					"creation": creation,
+					"sle_id": sle_id,
+					"voucher_no": sle.get("voucher_no"),
+				}
+				bins_to_update.append((bin_args, sle_allow_negative_stock or allow_negative_stock))
 
 		# the receipt's entries are made again right after
 		if not (cancel and via_landed_cost_voucher):

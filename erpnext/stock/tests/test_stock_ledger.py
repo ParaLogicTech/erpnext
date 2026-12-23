@@ -433,6 +433,29 @@ class TestStockLedger(FrappeTestCase):
 			repost_stock(self.item_code, PACKED_WAREHOUSE, only_bin=only_bin)
 			self.assert_bin_packed_qty(4, warehouse=PACKED_WAREHOUSE)
 
+	def test_row_without_qty_before_another_for_same_item_and_warehouse(self):
+		make_test_packing_items()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip = create_packing_slip(items=[{"item_code": self.item_code, "qty": 3}], do_not_save=True)
+		packing_slip.set("packaging_items", [])
+		for qty in (0, 2):
+			packing_slip.append("packaging_items", {
+				"item_code": self.fifo_item_code,
+				"source_warehouse": SOURCE_WAREHOUSE,
+				"qty": qty,
+			})
+		packing_slip.insert()
+		packing_slip.submit()
+
+		# the first row makes no entry
+		self.assert_ledger(packing_slip, 3, 10, 30, voucher_detail_no=packing_slip.packaging_items[1].name)
+		self.assert_bin_qty(3, item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip.cancel()
+		self.assert_bin_qty(5, item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
 	def test_repost_recalculates_bin(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 
