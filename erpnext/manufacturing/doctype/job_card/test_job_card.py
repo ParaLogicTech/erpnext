@@ -252,7 +252,7 @@ class TestJobCardFlow(FrappeTestCase):
 		self.assertTrue(job_card.time_logs[0].from_time)
 		self.assertFalse(job_card.time_logs[0].to_time)
 		self.assertEqual(job_card.employee, self.employee)
-		self.assertEqual(job_card.status, "Work In Progress")
+		self.assertEqual(job_card.status, "In Progress")
 		self.assert_fails("already been started", job_card.start_job_card)
 
 		self.set_operation_settings(OPERATION, plan_job_cards=0, track_time=0, auto_submit_job_card=0)
@@ -285,14 +285,14 @@ class TestJobCardFlow(FrappeTestCase):
 		job_card.insert()
 
 		job_card.start_job_card()
-		self.assert_fails("is not paused", job_card.resume_job_card)
+		self.assert_fails("is already running", job_card.resume_job_card)
 
 		job_card.reload()
 		job_card.pause_job_card(2)
 		job_card.reload()
 		job_card.resume_job_card()
 		job_card.reload()
-		self.assertEqual(job_card.status, "Work In Progress")
+		self.assertEqual(job_card.status, "In Progress")
 		self.assertEqual(len(job_card.time_logs), 2)
 		self.assertFalse(job_card.time_logs[1].to_time)
 

@@ -237,7 +237,7 @@
    "fieldtype": "Select",
    "label": "Status",
    "no_copy": 1,
-   "options": "Open\nWork In Progress\nMaterial Transferred\nOn Hold\nSubmitted\nCancelled\nCompleted",
+   "options": "Open\nIn Progress\nMaterial Transferred\nOn Hold\nSubmitted\nCancelled\nCompleted",
    "read_only": 1
   },
   {
@@ -452,7 +452,7 @@
  "is_calendar_and_gantt": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-21 18:29:23.345995",
+ "modified": "2026-12-23 19:57:54.337540",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Job Card",

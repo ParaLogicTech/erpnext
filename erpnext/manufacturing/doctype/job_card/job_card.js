@@ -173,12 +173,14 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 
 		let can_finish = this.frm.has_perm("submit");
 
+		let is_running = this.frm.doc.time_logs.some(d => !d.to_time);
+
 		if (!this.frm.doc.time_logs.length) {
 			this.frm.add_custom_button(__("Start"), () => {
 				this.call_timer_method("start_job_card");
 			});
 			this.frm.change_custom_button_type(__("Start"), null, "primary");
-		} else if (this.frm.doc.status == "On Hold") {
+		} else if (!is_running) {
 			this.frm.add_custom_button(__("Resume"), () => {
 				this.call_timer_method("resume_job_card");
 			});
@@ -207,7 +209,7 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 		frappe.prompt(
 			{fieldtype: "Float", label: __("Completed Qty"), fieldname: "completed_qty", default: 0},
 			(data) => {
-				this.call_timer_method("pause_job_card", {completed_qty: data.completed_qty});
+				this.call_timer_method("pause_job_card", {completed_qty: flt(data.completed_qty)});
 			},
 			__("Pause"),
 			__("Pause"),
@@ -215,8 +217,11 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 	}
 
 	prompt_finish() {
-		let pending_qty = flt(this.frm.doc.for_quantity) - flt(this.frm.doc.total_completed_qty)
-			- flt(this.frm.doc.process_loss_qty);
+		// A paused Job Card already asked for the qty made, so nothing more is assumed
+		let is_running = this.frm.doc.time_logs.some(d => !d.to_time);
+		let pending_qty = is_running
+			? flt(this.frm.doc.for_quantity) - flt(this.frm.doc.total_completed_qty) - flt(this.frm.doc.process_loss_qty)
+			: 0;
 
 		frappe.prompt([
 			{
@@ -229,8 +234,8 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 			},
 		], (data) => {
 			this.call_timer_method("finish_job_card", {
-				completed_qty: data.completed_qty,
-				process_loss_qty: data.process_loss_qty,
+				completed_qty: flt(data.completed_qty),
+				process_loss_qty: flt(data.process_loss_qty),
 			});
 		}, __("Finish"), __("Finish"));
 	}
