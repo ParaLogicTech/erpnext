@@ -33,7 +33,7 @@ def validate_return_against(doc):
 	return_posting_datetime = combine_datetime(doc.posting_date, doc.get("posting_time") or "00:00:00")
 	ref_posting_datetime = combine_datetime(against_doc.posting_date, against_doc.get("posting_time") or "00:00:00")
 	if return_posting_datetime < ref_posting_datetime:
-		frappe.throw(_("Posting Date/Time cannot be before {0} {1} {0}").format(
+		frappe.throw(_("Posting Date/Time cannot be before {0} {1} ({2})").format(
 			return_against_label, against_doc.name, format_datetime(ref_posting_datetime),
 		))
 
