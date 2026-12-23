@@ -1985,6 +1985,64 @@ class TestStockLedger(FrappeTestCase):
 		self.assertEqual(len(recalculated), 15)
 		self.assertEqual(set(recalculated.values()), {1})
 
+	def test_voucher_with_several_items_and_warehouses(self):
+		material1 = self.item_code
+		material2, product = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+			for item_code in ("_Test Stock Ledger RM 2", "_Test Stock Ledger FG 1"))
+		item_codes = [material1, material2, product]
+
+		def make_receipt(rates, posting_time):
+			receipt = self.receive(10, rates[0], self.day1, posting_time, item_code=material1, do_not_save=True)
+			# the last row is for the same item and warehouse as the first
+			for item_code, warehouse, rate in zip(
+				(material1, material2, material2, material1),
+				(WAREHOUSE_2, WAREHOUSE, WAREHOUSE_3, WAREHOUSE),
+				rates[1:],
+				strict=True,
+			):
+				row = receipt.append("items", receipt.items[0].as_dict(no_default_fields=True))
+				row.update({"item_code": item_code, "t_warehouse": warehouse, "basic_rate": rate})
+			receipt.insert()
+			receipt.submit()
+			return receipt
+
+		make_receipt([100, 400, 10, 20, 300], "10:00:00")
+
+		material_transfer = self.transfer(10, self.day2, "10:00:00", item_code=material1)
+		repack = self.repack([
+			{"item_code": material1, "s_warehouse": WAREHOUSE_2, "qty": 4},
+			{"item_code": material2, "s_warehouse": WAREHOUSE, "qty": 5},
+			{"item_code": material2, "s_warehouse": WAREHOUSE_3, "qty": 5},
+			{"item_code": product, "t_warehouse": WAREHOUSE, "qty": 5},
+		], self.day2, "11:00:00")
+		product_transfer = self.transfer(4, self.day2, "12:00:00", item_code=product, target=WAREHOUSE_3)
+		issue = self.issue(2, self.day2, "13:00:00", item_code=product, warehouse=WAREHOUSE_3)
+
+		def assert_values(product_value, moved_values):
+			self.assert_ledger(repack, 5, product_value / 5, product_value, voucher_detail_no=repack.items[-1].name)
+			self.assert_moved_values([material_transfer, product_transfer, issue], moved_values)
+			self.assert_ledger_adds_up(item_codes)
+
+		# made of 4 at 300, 5 at 10 and 5 at 20
+		assert_values(1350, [2000, 1080, 540])
+		original_values = self.get_ledger_values(item_codes)
+
+		receipts = []
+		recalculated = self.count_recalculations(
+			lambda: receipts.append(make_receipt([500, 700, 30, 40, 700], "11:00:00")),
+		)
+
+		# 4 at 500, 5 at 20 and 5 at 30
+		assert_values(2250, [4000, 1800, 900])
+		# 5 rows of the new receipt, 4 of the repack, both sides of 2 transfers, and the issue
+		self.assertEqual(len(recalculated), 14)
+		self.assertEqual(set(recalculated.values()), {1})
+
+		recalculated = self.count_recalculations(receipts[0].cancel)
+		self.assertEqual(self.get_ledger_values(item_codes), original_values)
+		self.assertEqual(len(recalculated), 9)
+		self.assertEqual(set(recalculated.values()), {1})
+
 	def test_negative_stock_message_names_first_row_when_another_is_short_earlier(self):
 		self.make_two_item_receipt()
 		self.issue(4, self.day2, "10:00:00", item_code=self.fifo_item_code)
