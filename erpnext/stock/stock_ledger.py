@@ -3,7 +3,7 @@
 import datetime
 import heapq
 import json
-from collections import deque
+from collections import Counter, deque
 from itertools import count
 
 import frappe
@@ -141,9 +141,9 @@ class StockLedgerRepost:
 	"""Recalculates the entries of several Bins, and of the Bins that depend on them, in date order
 
 	Entries take their value from earlier ones, so in date order everything an entry needs is final when it's reached and
-	each entry is recalculated once."""
+	each entry is recalculated once. Only an entry dated before one it depends on is recalculated again."""
 
-	max_restarts = 100
+	max_restarts = 100  # per entry and the entry it depends on
 
 	def __init__(self, allow_zero_rate=False, verbose=1):
 		self.allow_zero_rate = allow_zero_rate
@@ -152,7 +152,7 @@ class StockLedgerRepost:
 		self.queue = []
 		self.queue_order = count()
 		self.failed_bin = None
-		self.restarts = 0
+		self.restarts = Counter()
 
 		if not frappe.flags.stock_ledger_vouchers_reposted:
 			frappe.flags.stock_ledger_vouchers_reposted = []
@@ -199,7 +199,9 @@ class StockLedgerRepost:
 			self.failed_bin = bin_repost
 
 		if not self.failed_bin:
-			for dependent in bin_repost.pop_dependent_entries(sle):
+			for entry in bin_repost.pop_dependent_entries(sle):
+				dependent = frappe._dict(entry)
+				dependent.depends_on = sle.name
 				dependent.allow_negative_stock = bin_repost.allow_negative_stock
 				self.add_to_queue(dependent, dependent=dependent)
 
@@ -219,8 +221,9 @@ class StockLedgerRepost:
 				return
 
 			# dated before the entry it depends on, and already recalculated with that entry's old value
-			self.restarts += 1
-			if self.restarts > self.max_restarts:
+			restart_key = (dependent.name, dependent.depends_on)
+			self.restarts[restart_key] += 1
+			if self.restarts[restart_key] > self.max_restarts:
 				frappe.throw(_("Stock Ledger Entries of {0} in {1} cannot be recalculated because they depend on each other")
 					.format(frappe.get_desk_link("Item", dependent.item_code),
 						frappe.get_desk_link("Warehouse", dependent.warehouse)))
@@ -758,41 +761,52 @@ class BinRepost:
 		if not dependency_keys:
 			return {}
 
+		# not locked, not even by joining it below: that would block new entries of other items
+		dependencies = frappe.db.sql("""
+			select parent, dependency_qty_filter,
+				dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no
+			from `tabStock Ledger Entry Dependency`
+			where (dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no) in %s
+		""", [dependency_keys], as_dict=1)
+		if not dependencies:
+			return {}
+
 		# future entries only
 		# cannot be same (item_code, warehouse) since it'll already be in the SLEs to fix list
-		# filter by qty positive or negative
 		# exclude cancelled entries
 		# exclude incompletely posted entries
 		dependent_entries = frappe.db.sql("""
-			select sle.name, sle.item_code, sle.warehouse, sle.batch_no, sle.posting_date, sle.posting_time, sle.creation,
-				sle.voucher_type, sle.voucher_no,
-				dep.dependent_voucher_type, dep.dependent_voucher_no, dep.dependent_voucher_detail_no
-			from `tabStock Ledger Entry Dependency` dep
-			inner join `tabStock Ledger Entry` sle on sle.name = dep.parent
-			where (dep.dependent_voucher_type, dep.dependent_voucher_no, dep.dependent_voucher_detail_no) in %(dependency_keys)s
-				and (sle.item_code, sle.warehouse) != (%(item_code)s, %(warehouse)s)
-				and CASE
-					WHEN dep.dependency_qty_filter = 'Positive' then sle.actual_qty > 0
-					WHEN dep.dependency_qty_filter = 'Negative' then sle.actual_qty < 0
-					ELSE true
-				END
-				and ifnull(sle.is_cancelled, 'No') = 'No'
-				and sle.is_processed = 1
-				and (sle.posting_date, sle.posting_time, sle.creation) >= (%(posting_date)s, %(posting_time)s, %(creation)s)
+			select name, item_code, warehouse, batch_no, posting_date, posting_time, creation, voucher_type, voucher_no,
+				actual_qty
+			from `tabStock Ledger Entry` force index (primary)
+			where name in %(names)s
+				and (item_code, warehouse) != (%(item_code)s, %(warehouse)s)
+				and ifnull(is_cancelled, 'No') = 'No'
+				and is_processed = 1
+				and (posting_date, posting_time, creation) >= (%(posting_date)s, %(posting_time)s, %(creation)s)
 			for update
 		""", {
+			"names": list({d.parent for d in dependencies}),
+			"item_code": self.item_code,
+			"warehouse": self.warehouse,
 			"posting_date": self.previous_sle.posting_date if self.previous_sle else "1900-01-01",
 			"posting_time": self.previous_sle.posting_time if self.previous_sle else "00:00",
 			"creation": self.previous_sle.creation if self.previous_sle else "1900-01-01 00:00",
-			"item_code": self.item_code,
-			"warehouse": self.warehouse,
-			"dependency_keys": dependency_keys,
 		}, as_dict=1)
+		dependent_entries = {d.name: d for d in dependent_entries}
 
 		dependent_map = {}
-		for d in dependent_entries:
+		for d in dependencies:
+			entry = dependent_entries.get(d.parent)
+			if not entry:
+				continue
+			if d.dependency_qty_filter == "Positive" and entry.actual_qty <= 0:
+				continue
+			if d.dependency_qty_filter == "Negative" and entry.actual_qty >= 0:
+				continue
+
 			dependency_key = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
-			dependent_map.setdefault(dependency_key, []).append(d)
+			dependent_map.setdefault(dependency_key, []).append(entry)
 
 		return dependent_map
 

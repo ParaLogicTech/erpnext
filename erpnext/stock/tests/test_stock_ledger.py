@@ -766,6 +766,26 @@ class TestStockLedger(FrappeTestCase):
 			assert_other_item_not_blocked(packing_slip_sle=True)
 			assert_other_item_not_blocked(batch_sle=True, packing_slip_sle=True)
 
+	def test_recalculation_does_not_block_vouchers_of_other_items(self):
+		receipt = self.receive(10, 100, self.day1, "10:00:00")
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection():
+			repost_stock(self.item_code, WAREHOUSE)
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				# next to the receipt's row in the index. Raises QueryTimeoutError when blocked
+				dependency = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Entry",
+					"dependent_voucher_type": "Stock Entry",
+					"dependent_voucher_no": "_Test Other Voucher",
+					"dependent_voucher_detail_no": f"{receipt.items[0].name}-1",
+				}
+				frappe.db.bulk_insert("Stock Ledger Entry Dependency", list(dependency), [list(dependency.values())])
+				frappe.db.rollback()
+
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 		self.receive(10, 200, self.day2, "10:00:00")
@@ -1977,6 +1997,68 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assert_moved_values([transfer, out], [750, 875])
 		self.assert_ledger_adds_up([self.item_code])
+
+	def test_many_entries_dated_before_the_entries_they_depend_on(self):
+		self.receive(20, 100, self.day1, "10:00:00")
+		transfers = [self.transfer(2, self.day2, f"{12 + i}:00:00") for i in range(4)]
+		out = self.issue(4, self.day2, "17:00:00", warehouse=WAREHOUSE_2)
+		for i, transfer in enumerate(transfers):
+			self.set_ledger_time(transfer, WAREHOUSE_2, f"{6 + i}:00:00")
+
+		# the limit is for entries that depend on each other, not for how many are dated wrong
+		with patch.object(StockLedgerRepost, "max_restarts", 1):
+			self.receive(20, 300, self.day1, "11:00:00")
+
+		self.assert_moved_values([*transfers, out], [400, 400, 400, 400, 800])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_product_dated_before_several_materials(self):
+		warehouses = (WAREHOUSE, WAREHOUSE_2, WAREHOUSE_3)
+
+		def make_receipt(rate, posting_time):
+			receipt = self.receive(10, rate, self.day1, posting_time, do_not_save=True)
+			for warehouse in warehouses[1:]:
+				row = receipt.append("items", receipt.items[0].as_dict(no_default_fields=True))
+				row.t_warehouse = warehouse
+			receipt.insert()
+			receipt.submit()
+
+		make_receipt(100, "10:00:00")
+		repack = self.repack([
+			*({"item_code": self.item_code, "s_warehouse": warehouse, "qty": 1} for warehouse in warehouses),
+			{"item_code": self.fifo_item_code, "t_warehouse": WAREHOUSE, "qty": 1},
+		], self.day2, "10:00:00")
+		product_sle = self.get_ledger(repack, voucher_detail_no=repack.items[-1].name).name
+		frappe.db.set_value("Stock Ledger Entry", product_sle, "posting_time", "09:00:00")
+
+		with patch.object(StockLedgerRepost, "max_restarts", 1):
+			make_receipt(200, "11:00:00")
+
+		self.assert_ledger(repack, 1, 450, 450, voucher_detail_no=repack.items[-1].name)
+		self.assert_ledger_adds_up([self.item_code, self.fifo_item_code])
+
+	def test_negative_stock_in_bin_that_depends_on_another(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.transfer(5, self.day2, "10:00:00")
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		self.issue(8, self.day2, "11:00:00", warehouse=WAREHOUSE_2)
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
+
+		def repost(**allow_negative_stock):
+			stock_ledger_repost = StockLedgerRepost()
+			for warehouse, allowed in allow_negative_stock.items():
+				stock_ledger_repost.add_bin({
+					"item_code": self.item_code,
+					"warehouse": {"source": WAREHOUSE, "target": WAREHOUSE_2}[warehouse],
+				}, allowed)
+			stock_ledger_repost.run()
+
+		# the target is short: allowed when it is for the source, and for the target itself if that's reposted too
+		repost(source=True)
+		repost(source=True, target=True)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=False)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=False, target=True)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=True, target=False)
 
 	def test_sales_return_dated_before_its_delivery(self):
 		self.receive(10, 100, self.day1, "10:00:00")
