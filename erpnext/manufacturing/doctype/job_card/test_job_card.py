@@ -335,6 +335,80 @@ class TestJobCardFlow(FrappeTestCase):
 		frappe.db.set_value("Operation", operation, settings)
 		self.addCleanup(frappe.clear_document_cache, "Operation", operation)
 
+	def test_employee_runs_one_job_card_at_a_time(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		first = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
+		first.employee = self.employee
+		first.insert()
+		second = make_job_card(wo.name, OPERATION, WORKSTATION, 2)
+		second.employee = self.employee
+		second.insert()
+
+		first.start_job_card()
+		self.assert_fails("is already working on Job Card", second.start_job_card)
+
+		first.reload()
+		first.pause_job_card(1)
+		second.reload()
+		second.start_job_card()
+		first.reload()
+		self.assert_fails("is already working on Job Card", first.resume_job_card)
+
+		second.reload()
+		second.finish_job_card(2)
+		first.reload()
+		first.resume_job_card()
+		first.reload()
+		self.assertEqual(first.status, "In Progress")
+
+	def test_submit_started_job_card(self):
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 3)
+		job_card.insert()
+		job_card.start_job_card()
+		job_card.reload()
+		job_card.pause_job_card(3)
+		job_card.reload()
+		job_card.resume_job_card()
+		job_card.reload()
+		self.assert_fails("is still running", job_card.submit)
+
+		job_card.reload()
+		job_card.time_logs[-1].to_time = add_to_date(job_card.time_logs[-1].from_time, minutes=1)
+		job_card.status = "On Hold"
+		job_card.submit()
+		self.assertEqual(job_card.status, "Completed")
+
+	def test_resume_with_closed_time_logs(self):
+		# An amended Job Card keeps its time logs, none of them open
+		wo = make_flow_work_order(10, skip_transfer=1)
+		job_card = make_job_card(wo.name, OPERATION, WORKSTATION, 3)
+		add_time_log(job_card, "2026-01-01 10:00:00", 1)
+		job_card.insert()
+		self.assert_fails("already been started", job_card.start_job_card)
+		self.assert_fails("is not running", job_card.pause_job_card, 1)
+
+		job_card.reload()
+		job_card.resume_job_card()
+		job_card.reload()
+		self.assertEqual(len(job_card.time_logs), 2)
+		self.assertFalse(job_card.time_logs[1].to_time)
+
+	def test_finish_short_scales_required_qty(self):
+		wo = make_flow_work_order(10, bom_no=self.consumption_bom, skip_transfer=1, allow_material_consumption=1)
+		make_stock_entry(item_code=RM_ITEM, target=wo.wip_warehouse, qty=10, basic_rate=10)
+		job_card = make_job_card(wo.name, CONSUMPTION_OPERATION, WORKSTATION, 4)
+		job_card.insert()
+		self.assertEqual([d.required_qty for d in job_card.items], [4])
+
+		job_card.start_job_card()
+		job_card.reload()
+		job_card.pause_job_card(1)
+		job_card.reload()
+		job_card.finish_job_card(1)
+		job_card.reload()
+		self.assertEqual((job_card.for_quantity, [d.required_qty for d in job_card.items]), (2, [2]))
+
 	def test_material_consumption(self):
 		wo = make_flow_work_order(10, bom_no=self.consumption_bom, skip_transfer=1, allow_material_consumption=1)
 		make_stock_entry(item_code=RM_ITEM, target=wo.wip_warehouse, qty=10, basic_rate=10)
