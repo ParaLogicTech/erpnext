@@ -696,14 +696,18 @@ class BinRepost:
 		if dependencies:
 			dependency_keys = list(dependencies.keys())
 
-			dependency_sles = frappe.db.sql("""
-				select voucher_type, voucher_no, voucher_detail_no,
-					stock_value_difference, incoming_rate, outgoing_rate, actual_qty
-				from `tabStock Ledger Entry`
-				where (voucher_type, voucher_no, voucher_detail_no) in %s
-					and name != %s
-					and ifnull(is_cancelled, 'No')='No'
-			""", [dependency_keys, sle.name], as_dict=1)
+			# locked to read the current cost, by name to not block new entries
+			dependency_sles = self.get_dependency_sles("""name in (
+				select name from `tabStock Ledger Entry`
+				where (voucher_type, voucher_no, voucher_detail_no) in %s and name != %s
+			)""", [dependency_keys, sle.name])
+
+			# made again under another name since this transaction started, e.g. by a Landed Cost Voucher
+			keys_found = {(d.voucher_type, d.voucher_no, d.voucher_detail_no) for d in dependency_sles}
+			missing_keys = [key for key in dependency_keys if key not in keys_found]
+			if missing_keys:
+				dependency_sles += self.get_dependency_sles(
+					"(voucher_type, voucher_no, voucher_detail_no) in %s and name != %s", [missing_keys, sle.name])
 
 			dependent_sle_value = flt(sle.additional_cost)
 
@@ -733,6 +737,16 @@ class BinRepost:
 			elif sle.actual_qty < 0:
 				sle.outgoing_rate = rate
 				sle.incoming_rate = 0
+
+	def get_dependency_sles(self, condition, values):
+		return frappe.db.sql(f"""
+			select voucher_type, voucher_no, voucher_detail_no,
+				stock_value_difference, incoming_rate, outgoing_rate, actual_qty
+			from `tabStock Ledger Entry`
+			where {condition}
+				and ifnull(is_cancelled, 'No')='No'
+			lock in share mode
+		""", values, as_dict=1)
 
 	def get_sle_dependency_map(self, sles):
 		names = [d.name for d in sles]
