@@ -290,6 +290,7 @@ class BinRepost:
 		# includes current entry!
 		self.entries = deque(self.get_sle_after_datetime())
 		self.pending_entries = {d.name for d in self.entries}
+		self.new_entries = self.get_new_entries(self.entries)
 		self.sle_dependency_map = self.get_sle_dependency_map(self.entries)
 		self.dependent_entries = self.get_dependent_entries_to_fix(self.entries)
 
@@ -748,17 +749,39 @@ class BinRepost:
 			lock in share mode
 		""", values, as_dict=1)
 
+	def get_new_entries(self, sles):
+		"""Entries others saved since this transaction started: only a locking read finds their dependencies"""
+		names = [d.name for d in sles]
+		if not names:
+			return []
+
+		visible = set(frappe.db.sql_list("select name from `tabStock Ledger Entry` where name in %s", [names]))
+		return [d for d in sles if d.name not in visible]
+
+	def get_dependencies(self, key_fields, keys, new_keys):
+		query = f"""
+			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
+				dependency_type, dependency_percentage, dependency_qty_filter
+			from `tabStock Ledger Entry Dependency`
+			where {key_fields} in %s
+		"""
+		new_keys = set(new_keys)
+		visible_keys = set(keys) - new_keys
+
+		dependencies = frappe.db.sql(query, [visible_keys], as_dict=1) if visible_keys else []
+
+		# only these are locked: locking all of them would block new entries of other items
+		if new_keys:
+			dependencies += frappe.db.sql(f"{query} lock in share mode", [new_keys], as_dict=1)
+
+		return dependencies
+
 	def get_sle_dependency_map(self, sles):
 		names = [d.name for d in sles]
 		if not names:
 			return []
 
-		dependencies = frappe.db.sql("""
-			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
-				dependency_type, dependency_percentage, dependency_qty_filter
-			from `tabStock Ledger Entry Dependency`
-			where parent in %s
-		""", [names], as_dict=1)
+		dependencies = self.get_dependencies("parent", names, [d.name for d in self.new_entries])
 
 		dependency_map = {}
 		for d in dependencies:
@@ -774,13 +797,9 @@ class BinRepost:
 		if not dependency_keys:
 			return {}
 
-		# not locked, not even by joining it below: that would block new entries of other items
-		dependencies = frappe.db.sql("""
-			select parent, dependency_qty_filter,
-				dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no
-			from `tabStock Ledger Entry Dependency`
-			where (dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no) in %s
-		""", [dependency_keys], as_dict=1)
+		dependencies = self.get_dependencies(
+			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", dependency_keys,
+			[(d.voucher_type, d.voucher_no, d.voucher_detail_no) for d in self.new_entries])
 		if not dependencies:
 			return {}
 
@@ -1027,6 +1046,26 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 		for_update=(for_update and "for update") or "",
 		order=order,
 	), previous_sle, as_dict=1, debug=debug)
+
+
+def get_current_sles(filters, fields, find_with_lock=False):
+	"""Entries with their values as they are now, not as they were when this transaction started
+
+	find_with_lock: for a voucher submitted by someone else since then, as a normal read doesn't find its entries"""
+	def get_locked(filters):
+		query, values = frappe.qb.get_query("Stock Ledger Entry", filters=filters, fields=fields).walk()
+		return frappe.db.sql(f"{query} lock in share mode", values, as_dict=1)
+
+	if find_with_lock:
+		return get_locked(filters)
+
+	names = frappe.get_all("Stock Ledger Entry", filters=filters, pluck="name", order_by=None)
+	if not names:
+		return []
+
+	# locked by name to not block new entries, unless they were made again under other names
+	sles = get_locked({"name": ["in", names]})
+	return sles if len(sles) == len(names) else get_locked(filters)
 
 
 def get_serial_nos_after_sle(args, for_update=False):

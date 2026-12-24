@@ -20,7 +20,7 @@ from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
-from erpnext.stock.stock_ledger import get_valuation_rate
+from erpnext.stock.stock_ledger import get_current_sles, get_valuation_rate
 
 
 class QualityInspectionRequiredError(frappe.ValidationError):
@@ -175,14 +175,11 @@ class StockController(AccountsController):
 
 	def get_stock_ledger_entry_map(self):
 		stock_ledger = {}
-		stock_ledger_entries = frappe.db.sql("""
-			select
-				name, voucher_detail_no, item_code, warehouse,
-				posting_date, posting_time,
-				stock_value_difference, valuation_rate, actual_qty, qty_after_transaction
-			from `tabStock Ledger Entry`
-			where voucher_type=%s and voucher_no=%s
-		""", (self.doctype, self.name), as_dict=True)
+		stock_ledger_entries = get_current_sles({"voucher_type": self.doctype, "voucher_no": self.name}, [
+			"name", "voucher_detail_no", "item_code", "warehouse",
+			"posting_date", "posting_time",
+			"stock_value_difference", "valuation_rate", "actual_qty", "qty_after_transaction",
+		], find_with_lock=self.flags.for_update)
 
 		for sle in stock_ledger_entries:
 			stock_ledger.setdefault(sle.voucher_detail_no, []).append(sle)
@@ -673,7 +670,9 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 			continue
 
 		existing_gle = gle.get((voucher_type, voucher_no), [])
-		voucher_obj = frappe.get_doc(voucher_type, voucher_no)
+		# submitted by someone else since this transaction started: only a locking read finds it
+		submitted_meanwhile = frappe.db.get_value(voucher_type, voucher_no, "docstatus") != 1
+		voucher_obj = frappe.get_doc(voucher_type, voucher_no, for_update=submitted_meanwhile)
 
 		# an item's vouchers can be in several companies
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):

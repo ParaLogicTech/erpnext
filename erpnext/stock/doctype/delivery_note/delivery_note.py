@@ -23,6 +23,7 @@ from erpnext.stock.doctype.bundled_item.bundled_item import (
 	make_bundled_item_list,
 )
 from erpnext.stock.doctype.serial_no.serial_no import get_delivery_note_serial_no
+from erpnext.stock.stock_ledger import get_current_sles
 
 form_grid_templates = {
 	"items": "templates/form_grid/item_grid.html",
@@ -664,10 +665,9 @@ class DeliveryNote(SellingController):
 		# each entry rounded, as the stock entries post it
 		precision = frappe.get_precision("GL Entry", "debit")
 		returned_values = {}
-		for sle in frappe.get_all(
-			"Stock Ledger Entry",
-			filters={"voucher_type": self.doctype, "voucher_no": self.name, "is_cancelled": ["!=", "Yes"]},
-			fields=["voucher_detail_no", "stock_value_difference"],
+		for sle in get_current_sles(
+			{"voucher_type": self.doctype, "voucher_no": self.name, "is_cancelled": ["!=", "Yes"]},
+			["voucher_detail_no", "stock_value_difference"], find_with_lock=self.flags.for_update,
 		):
 			returned_values[sle.voucher_detail_no] = (flt(returned_values.get(sle.voucher_detail_no))
 				+ flt(sle.stock_value_difference, precision))
@@ -760,11 +760,10 @@ def get_delivered_stock_rates(delivery_note_items):
 	# each entry rounded, as the Delivery Note's stock entries post it
 	precision = frappe.get_precision("GL Entry", "debit")
 	delivered_values = {}
-	for sle in frappe.db.sql("""
-		select voucher_detail_no, stock_value_difference
-		from `tabStock Ledger Entry`
-		where voucher_type = 'Delivery Note' and voucher_detail_no in %s
-	""", [delivery_note_items], as_dict=True):
+	for sle in get_current_sles(
+		{"voucher_type": "Delivery Note", "voucher_detail_no": ["in", delivery_note_items]},
+		["voucher_detail_no", "stock_value_difference"],
+	):
 		delivered_values[sle.voucher_detail_no] = (flt(delivered_values.get(sle.voucher_detail_no))
 			- flt(sle.stock_value_difference, precision))
 

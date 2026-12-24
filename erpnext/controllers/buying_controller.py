@@ -19,6 +19,7 @@ from erpnext.buying.utils import validate_for_items
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.stock.doctype.stock_entry.stock_entry import get_used_alternative_items
 from erpnext.stock.get_item_details import get_conversion_factor, get_default_supplier, get_default_warehouse
+from erpnext.stock.stock_ledger import get_current_sles
 
 
 class BuyingController(TransactionController):
@@ -904,16 +905,13 @@ class BuyingController(TransactionController):
 				))
 
 	def get_stock_value_difference_map(self):
-		sle_data = frappe.db.sql("""
-			select voucher_detail_no, item_code, sum(stock_value_difference) as stock_value_difference
-			from `tabStock Ledger Entry`
-			where voucher_type = %s and voucher_no = %s
-			group by voucher_detail_no, item_code
-		""", (self.doctype, self.name), as_dict=1)
+		sles = get_current_sles({"voucher_type": self.doctype, "voucher_no": self.name},
+			["voucher_detail_no", "item_code", "stock_value_difference"], find_with_lock=self.flags.for_update)
 
 		sle_map = {}
-		for d in sle_data:
-			sle_map[d.voucher_detail_no, d.item_code] = d.stock_value_difference
+		for d in sles:
+			sle_map.setdefault((d.voucher_detail_no, d.item_code), 0)
+			sle_map[d.voucher_detail_no, d.item_code] += d.stock_value_difference
 
 		return sle_map
 
