@@ -37,6 +37,11 @@ class TestPermissions(IntegrationTestCase):
 		self.assertEqual([d["link_to"] for d in get_app_entry_set("erpnext")], ["HR"])
 		self.assertTrue(has_app_permission())
 
+		# crm's dock is mounted on erpnext's
+		make_restricted_user(self, ["CR User"])
+		self.assertEqual([d["link_to"] for d in get_app_entry_set("erpnext")], ["CRM"])
+		self.assertTrue(has_app_permission())
+
 		# A desk user without any of them
 		make_restricted_user(self, ["Website Manager"])
 		self.assertFalse(has_app_permission())
