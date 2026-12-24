@@ -671,8 +671,8 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 
 		existing_gle = gle.get((voucher_type, voucher_no), [])
 		# submitted by someone else since this transaction started: only a locking read finds it
-		submitted_meanwhile = frappe.db.get_value(voucher_type, voucher_no, "docstatus") != 1
-		voucher_obj = frappe.get_doc(voucher_type, voucher_no, for_update=submitted_meanwhile)
+		submitted_concurrently = frappe.db.get_value(voucher_type, voucher_no, "docstatus") != 1
+		voucher_obj = frappe.get_doc(voucher_type, voucher_no, for_update=submitted_concurrently)
 
 		# an item's vouchers can be in several companies
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
