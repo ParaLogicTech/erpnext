@@ -2,13 +2,13 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.employee_group.test_employee_group import make_employee_group
 from erpnext.support.doctype.issue_priority.test_issue_priority import make_priorities
 
 
-class TestServiceLevel(FrappeTestCase):
+class TestServiceLevel(IntegrationTestCase):
 
 	def test_service_level(self):
 		employee_group = make_employee_group()

@@ -1,4 +1,4 @@
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
@@ -6,5 +6,5 @@ from frappe.tests.utils import FrappeTestCase
 # import frappe
 
 
-class TestClaimBillingType(FrappeTestCase):
+class TestClaimBillingType(IntegrationTestCase):
 	pass

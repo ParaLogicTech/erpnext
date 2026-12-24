@@ -4,14 +4,14 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import AREA, POLICY, make_reorder_setup
 from erpnext.stock.doctype.reorder_policy.reorder_policy import recalculate
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestReorderPolicy(FrappeTestCase):
+class TestReorderPolicy(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

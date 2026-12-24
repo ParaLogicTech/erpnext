@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.report.sales_register.sales_register import execute
@@ -10,7 +10,7 @@ from erpnext.tests.utils import make_restricted_user
 test_dependencies = ["Customer", "Item", "Cost Center"]
 
 
-class TestSalesRegister(FrappeTestCase):
+class TestSalesRegister(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_sales_register")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_sales_register")

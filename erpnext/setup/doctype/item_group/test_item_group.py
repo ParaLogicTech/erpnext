@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils.nestedset import (
 	NestedSetChildExistsError,
 	NestedSetInvalidMergeError,
@@ -13,13 +13,14 @@ from frappe.utils.nestedset import (
 	rebuild_tree,
 )
 
+test_dependencies = ["Cost Center", "Account", "Warehouse"]
 test_records = frappe.get_test_records("Item Group")
 
 
 def _make_test_records(verbose=None):
-	from frappe.test_runner import make_test_objects
+	from frappe.tests.utils import make_test_objects
 
-	test_objects = make_test_objects("Item Group", test_records, verbose)
+	test_objects = make_test_objects("Item Group", test_records)
 
 	for record in test_records:
 		create_item_group_default_rules(record)
@@ -58,7 +59,7 @@ def create_item_group_default_rules(record):
 		}).insert()
 
 
-class TestItem(FrappeTestCase):
+class TestItem(IntegrationTestCase):
 	def test_basic_tree(self, records=None):
 		min_lft = 1
 		max_rgt = frappe.db.sql("select max(rgt) from `tabItem Group`")[0][0]
@@ -117,7 +118,7 @@ class TestItem(FrappeTestCase):
 		group_b.save()
 
 	def test_rebuild_tree(self):
-		rebuild_tree("Item Group", "parent_item_group")
+		rebuild_tree("Item Group")
 		self.test_basic_tree()
 
 	def move_it_back(self):

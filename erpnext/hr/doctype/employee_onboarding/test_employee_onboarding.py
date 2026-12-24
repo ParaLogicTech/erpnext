@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from erpnext.hr.doctype.employee_onboarding.employee_onboarding import IncompleteTaskError, make_employee
 
 
-class TestEmployeeOnboarding(FrappeTestCase):
+class TestEmployeeOnboarding(IntegrationTestCase):
 	def test_employee_onboarding_incomplete_task(self):
 		if frappe.db.exists("Employee Onboarding", {"employee_name": "Test Researcher"}):
 			frappe.delete_doc("Employee Onboarding", {"employee_name": "Test Researcher"})

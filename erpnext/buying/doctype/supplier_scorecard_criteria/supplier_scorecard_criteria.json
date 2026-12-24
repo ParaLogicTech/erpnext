@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "field:criteria_name",
  "creation": "2017-05-29 01:32:43.064891",
  "doctype": "DocType",
@@ -40,7 +41,9 @@
    "label": "Criteria Weight"
   }
  ],
- "modified": "2020-03-03 15:37:57.379968",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:49.022098",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Supplier Scorecard Criteria",
@@ -60,7 +63,9 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

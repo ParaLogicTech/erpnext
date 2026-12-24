@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from erpnext.accounts.doctype.budget.test_budget import make_budget
@@ -10,7 +10,7 @@ from erpnext.accounts.report.budget_variance_report.budget_variance_report impor
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestBudgetVarianceReport(FrappeTestCase):
+class TestBudgetVarianceReport(IntegrationTestCase):
 	def test_period_date_ranges_from_year_start_date(self):
 		ranges = get_period_date_ranges("Quarterly", year_start_date="2026-04-01")
 

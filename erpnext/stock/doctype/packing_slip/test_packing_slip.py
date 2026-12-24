@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import (
@@ -45,7 +45,7 @@ PACKAGE_TYPE = "_Test Packing Slip Box"
 PALLET_TYPE = "_Test Packing Slip Pallet"
 
 
-class TestPackingSlip(FrappeTestCase):
+class TestPackingSlip(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

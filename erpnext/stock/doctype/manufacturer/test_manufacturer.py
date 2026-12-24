@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # test_records = frappe.get_test_records('Manufacturer')
 
 
-class TestManufacturer(FrappeTestCase):
+class TestManufacturer(IntegrationTestCase):
 	pass

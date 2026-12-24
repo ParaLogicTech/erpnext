@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_records = frappe.get_test_records("Cost Center")
 
 
-class TestCostCenter(FrappeTestCase):
+class TestCostCenter(IntegrationTestCase):
 	def test_parent_from_another_company_is_refused(self):
 		cost_center = frappe.get_doc({
 			"doctype": "Cost Center",

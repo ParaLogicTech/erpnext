@@ -2,14 +2,14 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.manufacturing.report.bom_variance_report.bom_variance_report import execute
 
 test_dependencies = ["BOM", "Warehouse"]
 
 
-class TestBOMVarianceReport(FrappeTestCase):
+class TestBOMVarianceReport(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.manufacturing.doctype.work_order.test_work_order import make_wo_order_test_record
 

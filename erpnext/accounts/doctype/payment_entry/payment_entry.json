@@ -1021,14 +1021,15 @@
   {
    "allow_on_submit": 1,
    "fieldname": "address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Party Address",
    "read_only": 1
   }
  ],
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 23:23:23.777826",
+ "modified": "2026-12-22 11:04:25.461817",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Payment Entry",

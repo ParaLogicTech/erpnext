@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.stock.report.purchase_items_to_be_received.purchase_items_to_be_received import execute as execute_purchase
@@ -22,7 +22,7 @@ OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 CUSTOMER = "_Test To Be Delivered Customer"
 
 
-class TestItemsToBeDelivered(FrappeTestCase):
+class TestItemsToBeDelivered(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

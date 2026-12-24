@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
@@ -18,7 +18,7 @@ ITEM = "_Test Lead Time Item"
 SUPPLIER = "_Test Supplier 2"
 
 
-class TestSupplierLeadTime(FrappeTestCase):
+class TestSupplierLeadTime(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

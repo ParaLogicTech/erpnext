@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, nowdate
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
@@ -44,7 +44,7 @@ SERVICE_ITEM = "_Test Project Service Item"
 EXCESS_ITEM = "_Test Project Insurance Excess"
 
 
-class TestProject(FrappeTestCase):
+class TestProject(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

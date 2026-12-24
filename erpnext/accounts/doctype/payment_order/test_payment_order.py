@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.payment_order.payment_order import make_payment_records
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestPaymentOrder(FrappeTestCase):
+class TestPaymentOrder(IntegrationTestCase):
 	def test_make_payment_records_permission(self):
 		payment_order = frappe.get_doc({
 			"doctype": "Payment Order",

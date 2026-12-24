@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.stock.report.material_transfer_tracker.material_transfer_tracker import execute
@@ -18,7 +18,7 @@ TARGET_BRANCH = "_Test Tracker Target Branch"
 OTHER_BRANCH = "_Test Tracker Other Branch"
 
 
-class OrderTrackerTestCase(FrappeTestCase):
+class OrderTrackerTestCase(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

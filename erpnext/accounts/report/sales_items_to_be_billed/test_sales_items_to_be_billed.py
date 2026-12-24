@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, getdate, now_datetime
 
 from erpnext.accounts.report.purchase_items_to_be_billed.purchase_items_to_be_billed import execute as execute_purchase
@@ -21,7 +21,7 @@ COST_CENTER = "_Test Cost Center - _TC"
 OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
-class TestItemsToBeBilled(FrappeTestCase):
+class TestItemsToBeBilled(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

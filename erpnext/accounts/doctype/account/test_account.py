@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.account.account import merge_account, update_account_number
 from erpnext.stock import get_company_default_inventory_account, get_warehouse_account
 
 
-class TestAccount(FrappeTestCase):
+class TestAccount(IntegrationTestCase):
 	def test_rename_account(self):
 		if not frappe.db.exists("Account", "1210 - Debtors - _TC"):
 			acc = frappe.new_doc("Account")
@@ -113,7 +113,7 @@ class TestAccount(FrappeTestCase):
 		self.assertEqual(acc_tc_5, "Test Sync Account - _TC5")
 
 
-class TestAccountValidations(FrappeTestCase):
+class TestAccountValidations(IntegrationTestCase):
 	def setUp(self):
 		frappe.local.flags.pop("ignore_root_company_validation", None)
 		frappe.db.savepoint("before_test_account_validations")
@@ -316,8 +316,8 @@ class TestAccountValidations(FrappeTestCase):
 			"_Test Other Numbered - _TC3", "_Test Other Numbered", "5001")
 
 
-def _make_test_records(verbose):
-	from frappe.test_runner import make_test_objects
+def _make_test_records(verbose=None):
+	from frappe.tests.utils import make_test_objects
 
 	accounts = [
 		# [account_name, parent_account, is_group]

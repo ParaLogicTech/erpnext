@@ -2,14 +2,14 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.account_group.account_group import account_group_query, get_accounts_in_account_group
 
 COMPANY = "_Test Company"
 
 
-class TestAccountGroup(FrappeTestCase):
+class TestAccountGroup(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_account_group")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_account_group")

@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_last_day, now, nowdate
 
 import erpnext
@@ -14,7 +14,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_pu
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 
 
-class TestAssetMovement(FrappeTestCase):
+class TestAssetMovement(IntegrationTestCase):
 	def setUp(self):
 		create_asset_data()
 		make_location()
@@ -118,7 +118,7 @@ class TestAssetMovement(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Asset", asset.name, "location"), "Test Location")
 
 
-class TestAssetMovementValidation(FrappeTestCase):
+class TestAssetMovementValidation(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

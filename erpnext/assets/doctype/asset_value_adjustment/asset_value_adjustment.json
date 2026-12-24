@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2018-05-11 00:22:43.695151",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -111,7 +112,9 @@
   }
  ],
  "is_submittable": 1,
- "modified": "2020-03-03 15:34:48.774117",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:47.463690",
  "modified_by": "Administrator",
  "module": "Assets",
  "name": "Asset Value Adjustment",
@@ -164,8 +167,10 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "title_field": "asset",
  "track_changes": 1
 }

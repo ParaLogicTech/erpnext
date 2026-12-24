@@ -6,7 +6,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt, today
 
 import erpnext
@@ -23,7 +23,7 @@ from erpnext.stock.stock_balance import get_indented_qty, update_bin_qty
 from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
 
 
-class TestMaterialRequest(FrappeTestCase):
+class TestMaterialRequest(IntegrationTestCase):
 	def setUp(self):
 		erpnext.set_perpetual_inventory(0)
 

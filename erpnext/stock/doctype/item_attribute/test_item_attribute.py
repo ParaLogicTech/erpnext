@@ -3,14 +3,14 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_records = frappe.get_test_records("Item Attribute")
 
 from erpnext.stock.doctype.item_attribute.item_attribute import ItemAttributeIncrementError
 
 
-class TestItemAttribute(FrappeTestCase):
+class TestItemAttribute(IntegrationTestCase):
 	def setUp(self):
 		if frappe.db.exists("Item Attribute", "_Test_Length"):
 			frappe.delete_doc("Item Attribute", "_Test_Length")

@@ -4,7 +4,7 @@
 import datetime
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_time, getdate, nowdate
 
 from erpnext.accounts.doctype.pos_closing_entry.test_pos_closing_entry import (
@@ -20,7 +20,7 @@ from erpnext.accounts.doctype.pos_opening_entry.pos_opening_entry import (
 POS_BRANCH = "_Test POS Opening Branch"
 
 
-class TestPOSOpeningEntry(FrappeTestCase):
+class TestPOSOpeningEntry(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_pos_opening")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_pos_opening")

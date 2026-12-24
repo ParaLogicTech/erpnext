@@ -3,8 +3,8 @@
 
 import frappe
 from frappe.model.rename_doc import rename_doc
-from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
+from frappe.tests.utils import make_test_records
 from frappe.utils import cint
 
 import erpnext
@@ -21,7 +21,7 @@ BRANCH = "_Test Warehouse Branch"
 OTHER_BRANCH = "_Test Warehouse Branch 2"
 
 
-class TestWarehouse(FrappeTestCase):
+class TestWarehouse(IntegrationTestCase):
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")
@@ -51,7 +51,7 @@ class TestWarehouse(FrappeTestCase):
 
 		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100)
 		balances = {d.value: d.balance for d in get_nodes()}
-		stock_value = frappe.db.get_value("Bin", {"warehouse": "_Test Warehouse - _TC"}, "sum(stock_value)")
+		stock_value = frappe.db.get_value("Bin", {"warehouse": "_Test Warehouse - _TC"}, [{"SUM": "stock_value"}])
 		self.assertEqual(balances["_Test Warehouse - _TC"], stock_value)
 
 		stock_user = get_user_with_roles("test_wh_stock_user@example.com", "Stock User")

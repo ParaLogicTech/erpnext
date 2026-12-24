@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, get_first_day, getdate, nowdate
 
 from erpnext.assets.doctype.asset_maintenance.test_asset_maintenance import (
@@ -16,7 +16,7 @@ from erpnext.assets.doctype.asset_maintenance.test_asset_maintenance import (
 from erpnext.assets.doctype.asset_maintenance_log.asset_maintenance_log import update_asset_maintenance_log_status
 
 
-class TestAssetMaintenanceLog(FrappeTestCase):
+class TestAssetMaintenanceLog(IntegrationTestCase):
 	def setUp(self):
 		set_depreciation_settings_in_company()
 		create_asset_data()

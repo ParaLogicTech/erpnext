@@ -47,7 +47,7 @@ class OpeningInvoiceCreationTool(Document):
 		invoices_summary = {}
 		max_count = {}
 		fields = [
-			"company", "count(name) as total_invoices", "sum(outstanding_amount) as outstanding_amount",
+			"company", {"COUNT": "name", "as": "total_invoices"}, {"SUM": "outstanding_amount", "as": "outstanding_amount"},
 		]
 		companies = frappe.get_all("Company", fields=["name as company", "default_currency as currency"])
 		if not companies:

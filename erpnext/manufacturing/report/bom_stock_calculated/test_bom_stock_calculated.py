@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.manufacturing.report.bom_stock_calculated.bom_stock_calculated import execute
 
@@ -11,7 +11,7 @@ RM_ITEM = "_Test BOM Stock RM Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestBOMStockCalculated(FrappeTestCase):
+class TestBOMStockCalculated(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
 		from erpnext.stock.doctype.item.test_item import make_item

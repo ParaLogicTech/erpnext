@@ -4,7 +4,7 @@
 from datetime import timedelta
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime, nowdate, to_timedelta
 
 import erpnext
@@ -17,7 +17,7 @@ from erpnext.hr.doctype.employee_checkin.employee_checkin import (
 from erpnext.hr.doctype.shift_type.test_shift_type import at, make_log, make_shift_type
 
 
-class TestEmployeeCheckin(FrappeTestCase):
+class TestEmployeeCheckin(IntegrationTestCase):
 	def test_add_log_based_on_employee_field(self):
 		employee = make_employee("test_add_log_based_on_employee_field@example.com")
 		employee = frappe.get_doc("Employee", employee)
@@ -119,7 +119,7 @@ class TestEmployeeCheckin(FrappeTestCase):
 			"First Check-in and Last Check-out"), (0, None, None))
 
 
-class TestEmployeeCheckinShift(FrappeTestCase):
+class TestEmployeeCheckinShift(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

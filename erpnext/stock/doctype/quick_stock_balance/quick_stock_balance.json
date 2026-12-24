@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_copy": 1,
  "creation": "2019-09-06 12:01:33.933063",
  "doctype": "DocType",
@@ -98,7 +99,9 @@
  ],
  "hide_toolbar": 1,
  "issingle": 1,
- "modified": "2021-03-09 18:54:59.236622",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:13.409354",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Quick Stock Balance",
@@ -160,8 +163,10 @@
   }
  ],
  "quick_entry": 1,
+ "row_format": "Dynamic",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

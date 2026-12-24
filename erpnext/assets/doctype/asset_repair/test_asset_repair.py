@@ -2,12 +2,12 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.assets.doctype.asset_repair.asset_repair import get_downtime
 
 
-class TestAssetRepair(FrappeTestCase):
+class TestAssetRepair(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.assets.doctype.asset.test_asset import create_asset
 

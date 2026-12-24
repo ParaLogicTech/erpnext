@@ -1,14 +1,14 @@
 from uuid import uuid4 as _uuid4
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
 def uuid4():
     return str(_uuid4())
 
 
-class TestTaxes(FrappeTestCase):
+class TestTaxes(IntegrationTestCase):
     def setUp(self):
         self.company = frappe.get_doc({
             "doctype": "Company",

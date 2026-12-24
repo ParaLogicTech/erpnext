@@ -455,7 +455,7 @@ def get_children(doctype: str, parent: str | None, company: str | None, is_root:
 	]
 	filters = [["docstatus", "<", 2]]
 
-	filters.append(['ifnull(`{0}`,"")'.format(parent_fieldname), "=", "" if is_root else parent])
+	filters.append([parent_fieldname, "=", "" if is_root else parent])
 
 	if is_root:
 		fields += ["root_type", "report_type", "account_currency"] if doctype == "Account" else []

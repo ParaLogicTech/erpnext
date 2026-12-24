@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.tax_rule.tax_rule import (
 	ConflictingTaxRule,
@@ -19,7 +19,7 @@ from erpnext.tests.utils import get_user_without_roles
 test_records = frappe.get_test_records("Tax Rule")
 
 
-class TestTaxRule(FrappeTestCase):
+class TestTaxRule(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.sql("delete from `tabTax Rule`")
 

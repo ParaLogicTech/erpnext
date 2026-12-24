@@ -21,8 +21,9 @@
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-06 13:38:40.683637",
+ "modified": "2026-12-24 15:09:13.656781",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Area Excluded Warehouse",
@@ -30,7 +31,7 @@
  "permissions": [],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

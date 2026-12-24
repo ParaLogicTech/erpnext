@@ -1,12 +1,12 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.regional.united_arab_emirates.setup import make_custom_fields
 from erpnext.setup.setup_wizard.operations.company_setup import create_email_digest
 from erpnext.setup.setup_wizard.setup_wizard import setup_company
 
 
-class TestCompanySetup(FrappeTestCase):
+class TestCompanySetup(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

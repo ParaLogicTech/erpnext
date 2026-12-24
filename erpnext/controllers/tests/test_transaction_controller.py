@@ -1,7 +1,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
@@ -33,7 +33,7 @@ PRICE_LIST = "_Test Price List"
 VAT_EXEMPT_TEMPLATE = "_Test VAT Exempt"
 
 
-class TestTransactionController(FrappeTestCase):
+class TestTransactionController(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

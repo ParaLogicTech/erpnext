@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.leave_type.test_leave_type import create_leave_type
 
 
-class TestLeavePolicy(FrappeTestCase):
+class TestLeavePolicy(IntegrationTestCase):
 	def test_max_leave_allowed(self):
 		# a leave type of its own, as other tests allocate more than 2 leaves of theirs
 		leave_type = create_leave_type(leave_type_name="_Test Leave Type Max Allowed")

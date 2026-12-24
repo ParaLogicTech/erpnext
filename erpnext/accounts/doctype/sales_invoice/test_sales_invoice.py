@@ -7,7 +7,7 @@ import time
 import frappe
 from frappe.model.dynamic_links import get_dynamic_link_map
 from frappe.model.naming import make_autoname
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
 from erpnext.accounts.doctype.account.test_account import create_account, get_inventory_account
@@ -23,7 +23,7 @@ from erpnext.stock.doctype.stock_entry.test_stock_entry import get_qty_after_tra
 from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles, set_return_against_row_references
 
 
-class TestSalesInvoice(FrappeTestCase):
+class TestSalesInvoice(IntegrationTestCase):
 	def make(self):
 		w = frappe.copy_doc(test_records[0])
 		w.is_pos = 0
@@ -1857,7 +1857,7 @@ class TestSalesInvoice(FrappeTestCase):
 		si.insert()
 
 
-class TestSalesInvoiceForkCode(FrappeTestCase):
+class TestSalesInvoiceForkCode(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_sales_invoice_fork_code")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_sales_invoice_fork_code")

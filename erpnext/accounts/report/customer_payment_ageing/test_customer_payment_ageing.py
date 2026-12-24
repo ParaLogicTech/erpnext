@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt
 
 from erpnext.accounts.report.customer_payment_ageing.customer_payment_ageing import execute
@@ -30,7 +30,7 @@ BRANCH = "_Test Report Branch"
 OTHER_BRANCH = "_Test Report Branch 2"
 
 
-class TestCustomerPaymentAgeing(FrappeTestCase):
+class TestCustomerPaymentAgeing(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from erpnext.buying.report.item_default_supplier.item_default_supplier import (
@@ -21,7 +21,7 @@ SUPPLIER = "_Test Supplier 1"
 OTHER_SUPPLIER = "_Test Supplier 2"
 
 
-class TestItemDefaultSupplier(FrappeTestCase):
+class TestItemDefaultSupplier(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

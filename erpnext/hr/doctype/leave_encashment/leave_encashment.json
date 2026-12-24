@@ -205,12 +205,13 @@
   }
  ],
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-08-30 22:59:39.345348",
+ "modified": "2026-12-22 06:34:55.873089",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Leave Encashment",
- "naming_rule": "Expression (old style)",
+ "naming_rule": "Expression",
  "owner": "Administrator",
  "permissions": [
   {
@@ -267,7 +268,8 @@
    "share": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "title_field": "employee_name",

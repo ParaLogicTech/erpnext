@@ -267,8 +267,9 @@
  "index_web_pages_for_search": 1,
  "is_virtual": 1,
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-08-12 14:34:13.119752",
+ "modified": "2026-12-22 06:34:35.932724",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Bank Deposit Tool",
@@ -286,7 +287,7 @@
  ],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

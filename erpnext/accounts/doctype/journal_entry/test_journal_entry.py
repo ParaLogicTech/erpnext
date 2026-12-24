@@ -4,7 +4,7 @@
 import datetime
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt, getdate, nowdate
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
@@ -14,7 +14,7 @@ from erpnext.exceptions import InvalidAccountCurrency
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestJournalEntry(FrappeTestCase):
+class TestJournalEntry(IntegrationTestCase):
 	@change_settings("Accounts Settings", {"unlink_payment_on_cancellation_of_invoice": 1})
 	def test_journal_entry_with_against_jv(self):
 		jv_invoice = frappe.copy_doc(test_records[2])
@@ -614,7 +614,7 @@ class TestJournalEntry(FrappeTestCase):
 		self.assertRaises(frappe.PermissionError, get_opening_accounts, "_Test Company")
 
 
-class TestJournalEntryForkCode(FrappeTestCase):
+class TestJournalEntryForkCode(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_journal_entry_fork_code")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_journal_entry_fork_code")

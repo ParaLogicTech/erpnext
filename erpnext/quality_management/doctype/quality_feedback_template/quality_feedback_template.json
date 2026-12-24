@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "format:TMPL-{template}",
  "creation": "2019-05-26 21:17:24.283061",
  "doctype": "DocType",
@@ -33,10 +34,13 @@
    "options": "Quality Feedback Template Parameter"
   }
  ],
- "modified": "2020-03-03 15:37:20.910354",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:04.982396",
  "modified_by": "Administrator",
  "module": "Quality Management",
  "name": "Quality Feedback Template",
+ "naming_rule": "Expression (old style)",
  "owner": "Administrator",
  "permissions": [
   {
@@ -53,7 +57,9 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

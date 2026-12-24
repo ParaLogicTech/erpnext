@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_records = frappe.get_test_records("Operation")
 
 
-class TestOperation(FrappeTestCase):
+class TestOperation(IntegrationTestCase):
 	def test_auto_submit_only_without_planning_and_time_tracking(self):
 		operation = frappe.get_doc({"doctype": "Operation", "name": "_Test Operation Auto Submit"})
 		operation.insert()

@@ -2,13 +2,13 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext
 from erpnext.hr.doctype.income_tax_slab.income_tax_slab import get_applicable_income_tax_slab
 
 
-class TestIncomeTaxSlab(FrappeTestCase):
+class TestIncomeTaxSlab(IntegrationTestCase):
 	def test_applicable_income_tax_slab(self):
 		company = erpnext.get_default_company()
 		other_company = frappe.db.get_value("Company", {"name": ("!=", company)})

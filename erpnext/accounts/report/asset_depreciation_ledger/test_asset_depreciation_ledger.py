@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.asset_depreciation_ledger.asset_depreciation_ledger import execute
 from erpnext.accounts.report.test_financial_statements import COMPANY, COST_CENTER, OTHER_COST_CENTER
@@ -34,7 +34,7 @@ def make_depreciation_entry(asset, amount, posting_date, cost_center):
 	return je
 
 
-class TestAssetDepreciationLedger(FrappeTestCase):
+class TestAssetDepreciationLedger(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.assets.doctype.asset.test_asset import create_asset
 

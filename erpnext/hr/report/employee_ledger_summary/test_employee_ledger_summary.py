@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.report.employee_ledger_summary.employee_ledger_summary import execute
 
@@ -9,7 +9,7 @@ EMPLOYEE = "_T-Employee-00001"
 OTHER_EMPLOYEE = "_T-Employee-00002"
 
 
-class TestEmployeeLedgerSummary(FrappeTestCase):
+class TestEmployeeLedgerSummary(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_employee_ledger_summary")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_employee_ledger_summary")

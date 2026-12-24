@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.account_group_mapping.account_group_mapping import execute
 from erpnext.accounts.report.test_financial_statements import (
@@ -11,7 +11,7 @@ from erpnext.accounts.report.test_financial_statements import (
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestAccountGroupMapping(FrappeTestCase):
+class TestAccountGroupMapping(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_account_group_mapping")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_account_group_mapping")

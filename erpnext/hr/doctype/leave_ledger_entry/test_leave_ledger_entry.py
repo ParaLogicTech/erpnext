@@ -1,4 +1,4 @@
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # Copyright (c) 2019, Frappe Technologies Pvt. Ltd. and Contributors
 # See license.txt
@@ -6,5 +6,5 @@ from frappe.tests.utils import FrappeTestCase
 # import frappe
 
 
-class TestLeaveLedgerEntry(FrappeTestCase):
+class TestLeaveLedgerEntry(IntegrationTestCase):
 	pass

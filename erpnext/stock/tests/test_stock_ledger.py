@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.model.rename_doc import rename_doc
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, cint, flt, now, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
@@ -59,7 +59,7 @@ STOCK_ACCOUNT = "Stock In Hand - TCP1"
 STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment - TCP1"
 
 
-class TestStockLedger(FrappeTestCase):
+class TestStockLedger(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("stock_ledger_test")
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
@@ -2336,7 +2336,7 @@ class TestStockLedger(FrappeTestCase):
 				repost_stock(self.item_code, WAREHOUSE)
 
 
-class TestConcurrentVouchers(FrappeTestCase):
+class TestConcurrentVouchers(IntegrationTestCase):
 	"""Vouchers that another user submits after a backdated one's transaction has started. They have to be committed, so
 	they're deleted afterwards"""
 

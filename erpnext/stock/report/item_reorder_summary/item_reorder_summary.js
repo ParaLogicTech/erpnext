@@ -87,7 +87,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 				if (data.indicator_color) {
 					options.css["color"] = erpnext.stock.reorder.theme_color(data.indicator_color);
 				}
-				options.link_href = `/app/item-movement-class/${encodeURIComponent(data.group_value)}`;
+				options.link_href = `/desk/item-movement-class/${encodeURIComponent(data.group_value)}`;
 			} else if (data.group_field == "status") {
 				let color = erpnext.stock.reorder.status_colors[data.group_value];
 				if (color) {
@@ -147,7 +147,7 @@ frappe.query_reports["Item Reorder Summary"] = {
 			const query_string = Object.entries(filters)
 				.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
 				.join("&");
-			options.link_href = `/app/query-report/Item Reorder Status?${query_string}`;
+			options.link_href = `/desk/query-report/Item Reorder Status?${query_string}`;
 		}
 
 		return default_formatter(value, row, column, data, options);

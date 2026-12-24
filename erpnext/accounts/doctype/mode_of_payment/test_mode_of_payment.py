@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # test_records = frappe.get_test_records('Mode of Payment')
 
 
-class TestModeofPayment(FrappeTestCase):
+class TestModeofPayment(IntegrationTestCase):
 	pass

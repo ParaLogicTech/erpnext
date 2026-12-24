@@ -230,8 +230,9 @@
  "icon": "icon-resize-horizontal",
  "is_virtual": 1,
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-06-30 13:16:11.230027",
+ "modified": "2026-12-22 06:34:40.244246",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Payment Reconciliation",
@@ -256,7 +257,7 @@
  ],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

@@ -17,8 +17,9 @@
   }
  ],
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2024-12-26 12:18:04.747271",
+ "modified": "2026-12-22 06:34:42.313884",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "POS Settings",
@@ -49,7 +50,8 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

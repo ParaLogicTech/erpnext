@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2017-08-29 16:38:31.173830",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -42,7 +43,9 @@
   }
  ],
  "issingle": 1,
- "modified": "2020-03-03 15:42:15.898731",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:11.068995",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Variant Settings",
@@ -68,7 +71,9 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

@@ -5,7 +5,7 @@
 import frappe
 import frappe.defaults
 import frappe.model
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, cint, flt, nowdate, today
 
 import erpnext
@@ -28,7 +28,7 @@ test_dependencies = ["Item", "Cost Center", "Payment Term", "Payment Terms Templ
 test_ignore = ["Serial No"]
 
 
-class TestPurchaseInvoice(FrappeTestCase):
+class TestPurchaseInvoice(IntegrationTestCase):
 	@classmethod
 	def setUpClass(self):
 		super().setUpClass()

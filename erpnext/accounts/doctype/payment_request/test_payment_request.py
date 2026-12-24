@@ -5,7 +5,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, nowdate
 
 from erpnext.accounts.doctype.bank_account.test_bank_account import make_test_bank_account
@@ -57,7 +57,7 @@ def submit_payment_request(reference_doctype, reference_name, **kwargs):
 	return pr
 
 
-class TestPaymentRequest(FrappeTestCase):
+class TestPaymentRequest(IntegrationTestCase):
 	def setUp(self):
 		if not frappe.db.get_value("Payment Gateway", payment_gateway["gateway"], "name"):
 			frappe.get_doc(payment_gateway).insert(ignore_permissions=True)
@@ -160,7 +160,7 @@ class TestPaymentRequest(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, pr2.save)
 
 
-class TestPaymentRequestValidations(FrappeTestCase):
+class TestPaymentRequestValidations(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_payment_request")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_payment_request")

@@ -6,12 +6,12 @@ import math
 from itertools import permutations
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.setup.doctype.uom_conversion_factor.uom_conversion_factor import UOMConversionGraph
 
 
-class TestUOMConversionFactor(FrappeTestCase):
+class TestUOMConversionFactor(IntegrationTestCase):
 	def test_standard_conversions_are_consistent(self):
 		# the setup wizard adds these without checking them
 		data_file = frappe.get_app_path("erpnext", "setup", "setup_wizard", "data", "uom_conversion_data.json")

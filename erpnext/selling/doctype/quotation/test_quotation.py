@@ -5,13 +5,13 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
 
 test_dependencies = ["Product Bundle"]
 
 
-class TestQuotation(FrappeTestCase):
+class TestQuotation(IntegrationTestCase):
 	def test_make_quotation_without_terms(self):
 		quotation = make_quotation(do_not_save=1)
 		self.assertFalse(quotation.get("payment_schedule"))
@@ -227,7 +227,7 @@ class TestQuotation(FrappeTestCase):
 test_records = frappe.get_test_records("Quotation")
 
 
-class TestQuotationStatusAndReminders(FrappeTestCase):
+class TestQuotationStatusAndReminders(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_quotation")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_quotation")

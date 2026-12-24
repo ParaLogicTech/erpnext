@@ -5,7 +5,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, getdate, nowdate
 
 import erpnext
@@ -13,7 +13,7 @@ from erpnext.hr.doctype.loan.loan import make_jv_entry, make_repayment_entry
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 
 
-class TestLoan(FrappeTestCase):
+class TestLoan(IntegrationTestCase):
 	def setUp(self):
 		create_loan_type("Personal Loan", 500000, 8.4)
 		create_loan_type("_Test Interest Free Loan", 500000, 0)

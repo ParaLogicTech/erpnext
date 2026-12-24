@@ -221,7 +221,7 @@ class JobCard(Document):
 				"job_card": self.name,
 				"work_order": self.work_order,
 				"docstatus": 1,
-			}, "sum(fg_completed_qty)") or 0
+			}, [{"SUM": "fg_completed_qty"}]) or 0
 
 		self.db_set("transferred_qty", self.transferred_qty)
 
@@ -237,7 +237,7 @@ class JobCard(Document):
 
 				if completed:
 					job_cards = frappe.get_all("Job Card", filters={"work_order": self.work_order,
-						"docstatus": ("!=", 2)}, fields="sum(transferred_qty) as qty", group_by="operation_id")
+						"docstatus": ("!=", 2)}, fields=[{"SUM": "transferred_qty", "as": "qty"}], group_by="operation_id")
 
 					if job_cards:
 						qty = min([d.qty for d in job_cards])
@@ -301,7 +301,8 @@ def get_operations(doctype: str, txt: str, searchfield: str, start: int, page_le
 
 		return frappe.get_all("Work Order Operation",
 			filters=args,
-			fields=["distinct operation as operation"],
+			fields=["operation"],
+			distinct=True,
 			limit_start=start,
 			limit_page_length=page_len,
 			order_by="idx asc",

@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.stock.report.transit_items_to_be_received.transit_items_to_be_received import execute
@@ -19,7 +19,7 @@ def get_rows(**filters):
 	return execute({"company": "_Test Company", "qty_field": "Stock Qty", **filters})[1]
 
 
-class TestTransitItemsToBeReceived(FrappeTestCase):
+class TestTransitItemsToBeReceived(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

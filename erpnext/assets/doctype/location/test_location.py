@@ -4,12 +4,12 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_records = frappe.get_test_records("Location")
 
 
-class TestLocation(FrappeTestCase):
+class TestLocation(IntegrationTestCase):
 	def test_ancestor_collects_descendant_features(self):
 		from erpnext.assets.doctype.location.location import compute_area
 
@@ -38,7 +38,7 @@ class TestLocation(FrappeTestCase):
 		self.assertAlmostEqual(area, test_location.get("area"))
 
 
-class TestLocationTree(FrappeTestCase):
+class TestLocationTree(IntegrationTestCase):
 	def test_get_children(self):
 		from erpnext.assets.doctype.location.location import get_children
 

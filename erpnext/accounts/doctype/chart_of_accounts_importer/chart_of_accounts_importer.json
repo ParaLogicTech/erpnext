@@ -49,8 +49,9 @@
  "hide_toolbar": 1,
  "in_create": 1,
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2020-02-28 08:49:11.422846",
+ "modified": "2026-12-22 06:34:36.676522",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Chart of Accounts Importer",
@@ -66,6 +67,8 @@
  ],
  "quick_entry": 1,
  "read_only": 1,
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

@@ -1,13 +1,9 @@
 frappe.provide("frappe.ui.form");
 
 frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.form.QuickEntryForm {
-	init(doctype, after_insert) {
-		super.init(doctype, after_insert);
-	}
-
 	render_dialog() {
-		this.mandatory = this.get_variant_fields().concat(this.mandatory);
-		this.mandatory = this.mandatory.concat(this.get_attributes_fields());
+		this.docfields = this.get_variant_fields().concat(this.docfields);
+		this.docfields = this.docfields.concat(this.get_attributes_fields());
 		this.check_naming_series_based_on();
 		super.render_dialog();
 		this.init_post_render_dialog_operations();
@@ -24,7 +20,7 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 
 	check_naming_series_based_on() {
 		if (frappe.defaults.get_default("item_naming_by") === "Naming Series") {
-			this.mandatory = this.mandatory.filter(d => d.fieldname !== "item_code");
+			this.docfields = this.docfields.filter(d => d.fieldname !== "item_code");
 		}
 	}
 
@@ -273,6 +269,7 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 	init_post_template_trigger_operations(is_manufacturer, attributes, attributes_flag) {
 		this.attributes = attributes;
 		this.attribute_values = {};
+		this.attribute_controls = {};
 		this.attributes_count = attributes.length;
 
 		this.dialog.fields_dict.attribute_html.$wrapper.find(".attributes").empty();
@@ -310,22 +307,22 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 			}
 
 			me.init_make_control(fieldtype, row);
-			me[row.attribute].set_value(me.attribute_values[row.attribute] || "");
-			me[row.attribute].$wrapper.toggleClass("has-error", me.attribute_values[row.attribute] ? false : true);
+			me.attribute_controls[row.attribute].set_value(me.attribute_values[row.attribute] || "");
+			me.attribute_controls[row.attribute].$wrapper.toggleClass("has-error", me.attribute_values[row.attribute] ? false : true);
 
 			// Set Label explicitly as make_control is not displaying label
-			$(me[row.attribute].label_area).text(__(row.attribute));
+			$(me.attribute_controls[row.attribute].label_area).text(__(row.attribute));
 
 			if (desc) {
 				$(repl("<p class=\"help-box small text-muted hidden-xs\">%(desc)s</p>", {
 					"desc": desc,
-				})).insertAfter(me[row.attribute].input_area);
+				})).insertAfter(me.attribute_controls[row.attribute].input_area);
 			}
 
 			if (!row.numeric_values) {
 				me.init_awesomplete_for_attribute(row);
 			} else {
-				me[row.attribute].$input.on("change", function() {
+				me.attribute_controls[row.attribute].$input.on("change", function() {
 					me.attribute_values[row.attribute] = $(this).val();
 					$(this).closest(".frappe-control").toggleClass("has-error", $(this).val() ? false : true);
 				});
@@ -334,7 +331,7 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 	}
 
 	init_make_control(fieldtype, row) {
-		this[row.attribute] = frappe.ui.form.make_control({
+		this.attribute_controls[row.attribute] = frappe.ui.form.make_control({
 			df: {
 				"fieldtype": fieldtype,
 				"label": row.attribute,
@@ -344,20 +341,20 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 			parent: $(this.dialog.fields_dict.attribute_html.wrapper).find(".attributes"),
 			only_input: false,
 		});
-		this[row.attribute].make_input();
+		this.attribute_controls[row.attribute].make_input();
 	}
 
 	init_awesomplete_for_attribute(row) {
 		var me = this;
 
-		this[row.attribute].input.awesomplete = new Awesomplete(this[row.attribute].input, {
+		this.attribute_controls[row.attribute].input.awesomplete = new Awesomplete(this.attribute_controls[row.attribute].input, {
 			minChars: 0,
 			maxItems: 99,
 			autoFirst: true,
 			list: [],
 		});
 
-		this[row.attribute].$input.on("input", function(e) {
+		this.attribute_controls[row.attribute].$input.on("input", function(e) {
 			frappe.call({
 				method: "frappe.client.get_list",
 				args: {

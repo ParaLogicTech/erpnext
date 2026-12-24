@@ -59,8 +59,9 @@
    "reqd": 1
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-24 03:35:48.858832",
+ "modified": "2026-12-25 01:06:34.623203",
  "modified_by": "Administrator",
  "module": "Quality Management",
  "name": "Quality Feedback",
@@ -99,7 +100,7 @@
   }
  ],
  "row_format": "Dynamic",
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, getdate, nowdate
 
 from erpnext.projects.doctype.project.project_mappers import create_service_warranties
@@ -15,7 +15,7 @@ PROVISION_ACCOUNT = "Unsecured Loans - _TC"
 EXPENSE_ACCOUNT = "Sales Expenses - _TC"
 
 
-class TestServiceWarranty(FrappeTestCase):
+class TestServiceWarranty(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_service_warranty")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_service_warranty")

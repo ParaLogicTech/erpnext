@@ -18,8 +18,9 @@
    "unique": 1
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 16:49:19.090559",
+ "modified": "2026-12-22 06:35:06.321777",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Insurance Surveyor Company",
@@ -89,7 +90,7 @@
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

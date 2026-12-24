@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
 	delete_accounting_dimension,
@@ -13,7 +13,7 @@ from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journ
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 
 
-class TestAccountingDimension(FrappeTestCase):
+class TestAccountingDimension(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 

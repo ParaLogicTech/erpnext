@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 
 from erpnext.accounts.report.customer_ledger_summary.customer_ledger_summary import execute
@@ -29,7 +29,7 @@ FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
 
 
-class TestCustomerLedgerSummary(FrappeTestCase):
+class TestCustomerLedgerSummary(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

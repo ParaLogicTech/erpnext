@@ -3,14 +3,14 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.setup.doctype.party_type.party_type import get_party_type
 
 # test_records = frappe.get_test_records('Party Type')
 
 
-class TestPartyType(FrappeTestCase):
+class TestPartyType(IntegrationTestCase):
 	def test_party_types_of_account_type(self):
 		account = frappe.db.get_value("Account", {"company": "_Test Company", "account_type": "Receivable", "is_group": 0})
 

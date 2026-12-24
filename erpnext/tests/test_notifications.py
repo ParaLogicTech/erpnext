@@ -4,11 +4,11 @@
 
 import frappe
 from frappe.desk import notifications
-from frappe.test_runner import make_test_objects
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import make_test_objects
 
 
-class TestNotifications(FrappeTestCase):
+class TestNotifications(IntegrationTestCase):
 	def test_get_notifications_for_targets(self):
 		"""
 			Test notification config entries for targets as percentages

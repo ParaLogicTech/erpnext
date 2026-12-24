@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.report.stock_projected_qty.stock_projected_qty import execute
@@ -12,7 +12,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 
 
-class TestStockProjectedQty(FrappeTestCase):
+class TestStockProjectedQty(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

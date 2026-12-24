@@ -1,11 +1,12 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_months, getdate, nowdate
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+from erpnext.setup.doctype.item_default_rule.item_default_rule import clear_item_default_rule_cache
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import (
@@ -49,15 +50,16 @@ ITEM = "_Test Item Details Item"
 PRICE_LIST = "_Test Price List"
 
 
-class TestGetItemDetails(FrappeTestCase):
+class TestGetItemDetails(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
 		make_item(ITEM, {"is_stock_item": 1, "stock_uom": "Nos"})
 
 	def setUp(self):
-		# Tests change the item, and the Item cache outlives the rollback
+		# Tests change items and their default rules, and these caches outlive the rollback
 		self.addCleanup(frappe.clear_document_cache, "Item", ITEM)
+		self.addCleanup(clear_item_default_rule_cache)
 		frappe.db.savepoint("before_test_get_item_details")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_get_item_details")
 

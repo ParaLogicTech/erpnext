@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from erpnext.stock.report.packed_items_to_be_delivered.packed_items_to_be_delivered import execute
@@ -16,7 +16,7 @@ COST_CENTER = "_Test Cost Center - _TC"
 OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 
 
-class TestPackedItemsToBeDelivered(FrappeTestCase):
+class TestPackedItemsToBeDelivered(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

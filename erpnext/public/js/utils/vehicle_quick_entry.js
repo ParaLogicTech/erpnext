@@ -5,10 +5,10 @@ frappe.ui.form.VehicleQuickEntryForm = class VehicleQuickEntryForm extends frapp
 
 	render_dialog() {
 		super.render_dialog();
-		this.setup_events();
+		this.setup_field_events();
 	}
 
-	setup_events() {
+	setup_field_events() {
 		let me = this;
 
 		let engine_no_field = me.dialog.get_field("engine_no");

@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, get_last_day, nowdate
 
 from erpnext.assets.doctype.asset.test_asset import create_asset_data
@@ -11,7 +11,7 @@ from erpnext.assets.doctype.asset_value_adjustment.asset_value_adjustment import
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 
 
-class TestAssetValueAdjustment(FrappeTestCase):
+class TestAssetValueAdjustment(IntegrationTestCase):
 	def setUp(self):
 		create_asset_data()
 
@@ -80,7 +80,7 @@ class TestAssetValueAdjustment(FrappeTestCase):
 		self.assertEqual(gle, expected_gle)
 
 
-class TestAssetValueAdjustmentRescheduling(FrappeTestCase):
+class TestAssetValueAdjustmentRescheduling(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry
 		from erpnext.assets.doctype.asset.test_asset import set_depreciation_settings_in_company

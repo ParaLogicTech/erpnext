@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.stock_balance.stock_balance import execute
 
@@ -13,7 +13,7 @@ FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
 
 
-class TestStockBalance(FrappeTestCase):
+class TestStockBalance(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

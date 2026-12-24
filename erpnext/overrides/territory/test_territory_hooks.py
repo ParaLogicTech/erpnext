@@ -1,12 +1,12 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.utils import get_fiscal_year
 
 test_dependencies = ["Monthly Distribution"]
 
 
-class TestTerritoryHooks(FrappeTestCase):
+class TestTerritoryHooks(IntegrationTestCase):
 	def test_targets(self):
 		target = {
 			"fiscal_year": get_fiscal_year(frappe.utils.nowdate(), company="_Test Company")[0],

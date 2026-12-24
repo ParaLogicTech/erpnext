@@ -837,7 +837,7 @@ def auto_fetch_serial_number(
 
 	limit = None if sales_order_item else qty
 	serial_numbers = frappe.get_list("Serial No", filters=filters, limit=limit,
-		order_by="timestamp(purchase_date, purchase_time)")
+		order_by="purchase_date asc, purchase_time asc")
 	serial_numbers = [d["name"] for d in serial_numbers]
 
 	if sales_order_item:

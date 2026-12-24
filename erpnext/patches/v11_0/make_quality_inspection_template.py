@@ -9,7 +9,7 @@ def execute():
 	frappe.reload_doc("stock", "doctype", "item")
 
 	for data in frappe.get_all("Item Quality Inspection Parameter",
-		fields=["distinct parent"], filters={"parenttype": "Item"}):
+		fields=["parent"], distinct=True, filters={"parenttype": "Item"}):
 		qc_doc = frappe.new_doc("Quality Inspection Template")
 		qc_doc.quality_inspection_template_name = "QIT/%s" % data.parent
 		qc_doc.flags.ignore_mandatory = True

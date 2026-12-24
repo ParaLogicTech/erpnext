@@ -4,14 +4,14 @@
 from unittest.mock import DEFAULT, patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext.stock.utils
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.utils import get_bin
 
 
-class TestBin(FrappeTestCase):
+class TestBin(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_bin")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_bin")

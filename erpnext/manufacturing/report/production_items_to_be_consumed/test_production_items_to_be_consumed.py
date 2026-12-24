@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from erpnext.manufacturing.report.production_items_to_be_consumed.production_items_to_be_consumed import execute
@@ -13,7 +13,7 @@ SOURCE = "_Test Warehouse - _TC"
 WIP = "_Test Warehouse 1 - _TC"
 
 
-class TestProductionItemsToBeConsumed(FrappeTestCase):
+class TestProductionItemsToBeConsumed(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
