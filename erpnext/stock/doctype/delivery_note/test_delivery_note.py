@@ -3,7 +3,6 @@
 
 
 import json
-import unittest
 
 import frappe
 import frappe.defaults
@@ -26,7 +25,6 @@ from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import
 	create_stock_reconciliation,
 	set_valuation_method,
 )
-from erpnext.stock.doctype.warehouse.test_warehouse import get_warehouse
 from erpnext.stock.stock_ledger import get_previous_sle
 from erpnext.tests.utils import assert_raises_and_rollback, rollback_to_savepoint, set_return_against_row_references
 
@@ -331,67 +329,6 @@ class TestDeliveryNote(FrappeTestCase):
 			"delivery_document_no": "",
 			"purchase_document_no": se.name,
 		})
-
-	# Temporary: Stock Ledger Entry Dependency can't tell apart the entries of one row (several items or warehouses),
-	# so this fails with "Invalid reference in Stock Ledger Entry Dependency" until that is fixed
-	@unittest.expectedFailure
-	def test_delivery_of_bundled_items_to_target_warehouse(self):
-		company = frappe.db.get_value("Warehouse", "Stores - TCP1", "company")
-
-		set_valuation_method("_Test Item", "FIFO")
-		set_valuation_method("_Test Item Home Desktop 100", "FIFO")
-
-		target_warehouse = get_warehouse(company=company, abbr="TCP1",
-			warehouse_name="_Test Customer Warehouse").name
-
-		for warehouse in ("Stores - TCP1", target_warehouse):
-			create_stock_reconciliation(item_code="_Test Item", warehouse=warehouse, company=company,
-				expense_account="Stock Adjustment - TCP1", qty=500, rate=100)
-			create_stock_reconciliation(item_code="_Test Item Home Desktop 100", company=company,
-				expense_account="Stock Adjustment - TCP1", warehouse=warehouse, qty=500, rate=100)
-
-		dn = create_delivery_note(item_code="_Test Product Bundle Item",
-			company="_Test Company with perpetual inventory", cost_center="Main - TCP1",
-			expense_account="Cost of Goods Sold - TCP1", do_not_submit=True, qty=5, rate=500,
-			warehouse="Stores - TCP1", target_warehouse=target_warehouse)
-
-		dn.submit()
-
-		# qty after delivery
-		actual_qty_at_source = get_qty_after_transaction(warehouse="Stores - TCP1")
-		self.assertEqual(actual_qty_at_source, 475)
-
-		actual_qty_at_target = get_qty_after_transaction(warehouse=target_warehouse)
-		self.assertEqual(actual_qty_at_target, 525)
-
-		# stock value diff for source warehouse for "_Test Item"
-		stock_value_difference = frappe.db.get_value("Stock Ledger Entry",
-			{"voucher_type": "Delivery Note", "voucher_no": dn.name,
-				"item_code": "_Test Item", "warehouse": "Stores - TCP1"},
-			"stock_value_difference")
-
-		# stock value diff for target warehouse
-		stock_value_difference1 = frappe.db.get_value("Stock Ledger Entry",
-			{"voucher_type": "Delivery Note", "voucher_no": dn.name,
-				"item_code": "_Test Item", "warehouse": target_warehouse},
-			"stock_value_difference")
-
-		self.assertEqual(abs(stock_value_difference), stock_value_difference1)
-
-		# Check gl entries
-		gl_entries = get_gl_entries("Delivery Note", dn.name)
-		self.assertTrue(gl_entries)
-
-		stock_value_difference = abs(frappe.db.sql("""select sum(stock_value_difference)
-			from `tabStock Ledger Entry` where voucher_type='Delivery Note' and voucher_no=%s
-			and warehouse='Stores - TCP1'""", dn.name)[0][0])
-
-		expected_values = {
-			"Stock In Hand - TCP1": [0.0, stock_value_difference],
-			target_warehouse: [stock_value_difference, 0.0],
-		}
-		for _i, gle in enumerate(gl_entries):
-			self.assertEqual([gle.debit, gle.credit], expected_values.get(gle.account))
 
 	def test_closed_delivery_note(self):
 		from erpnext.stock.doctype.delivery_note.delivery_note import update_delivery_note_status
@@ -1244,7 +1181,6 @@ def create_delivery_note(**args):
 		"expense_account": args.expense_account or "Cost of Goods Sold - _TC",
 		"cost_center": args.cost_center or "_Test Cost Center - _TC",
 		"serial_no": args.serial_no,
-		"target_warehouse": args.target_warehouse,
 		"allow_zero_valuation_rate": cint(args.allow_zero_valuation),
 	})
 

@@ -389,14 +389,6 @@ erpnext.stock.DeliveryNoteController = class DeliveryNoteController extends erpn
 		});
 	}
 
-	to_warehouse() {
-		let bundled_items_table = this.frm.doc["bundled_items"];
-		erpnext.utils.autofill_warehouse(this.frm.doc["items"], "target_warehouse", this.frm.doc.to_warehouse, 1);
-		if (bundled_items_table && bundled_items_table.length) {
-			erpnext.utils.autofill_warehouse(bundled_items_table, "target_warehouse", this.frm.doc.to_warehouse, 1);
-		}
-	}
-
 };
 
 extend_cscript(cur_frm.cscript, new erpnext.stock.DeliveryNoteController({frm: cur_frm}));

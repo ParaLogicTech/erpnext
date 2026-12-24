@@ -806,11 +806,6 @@ def get_default_allow_zero_valuation_rate(item, args):
 	return cint(allow_zero_valuation_rate == "Yes" if allow_zero_valuation_rate else args.get("allow_zero_valuation_rate"))
 
 
-def get_target_warehouse_validation(item_code, transaction):
-	default_values = get_item_default_values(item_code, transaction)
-	return default_values.get("target_warehouse_validation")
-
-
 def get_project_validation(item_code, transaction):
 	default_values = get_item_default_values(item_code, transaction)
 	return default_values.get("project_validation")

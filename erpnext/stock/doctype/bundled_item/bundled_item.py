@@ -199,11 +199,6 @@ def update_packing_list_item(doc, bundle_row, parent_row, child_row, previous_de
 		elif item.is_stock_item:
 			child_row.warehouse = get_default_warehouse(item, args, overwrite_warehouse=False)
 
-	if parent_row.get("target_warehouse"):
-		child_row.target_warehouse = parent_row.get("target_warehouse")
-	else:
-		child_row.target_warehouse = None
-
 	bin_details = get_bin_details(child_row.item_code, child_row.warehouse, args)
 	child_row.actual_qty = flt(bin_details.get("actual_qty"))
 	child_row.projected_qty = flt(bin_details.get("projected_qty"))

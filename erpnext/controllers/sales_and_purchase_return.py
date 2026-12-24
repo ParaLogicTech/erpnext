@@ -435,7 +435,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			target_doc.packing_slip = source_doc.packing_slip
 			target_doc.packing_slip_item = source_doc.packing_slip_item
 
-			target_doc.target_warehouse = source_doc.target_warehouse
 			target_doc.expense_account = source_doc.expense_account
 			if default_warehouse_for_sales_return:
 				target_doc.warehouse = default_warehouse_for_sales_return
@@ -452,7 +451,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			target_doc.packing_slip = source_doc.packing_slip
 			target_doc.packing_slip_item = source_doc.packing_slip_item
 
-			target_doc.target_warehouse = source_doc.target_warehouse
 			target_doc.expense_account = source_doc.expense_account
 			if default_warehouse_for_sales_return:
 				target_doc.warehouse = default_warehouse_for_sales_return
@@ -467,7 +465,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 				"docstatus": ["=", 1],
 			},
 			"field_map": {
-				"to_warehouse": "to_warehouse",
 				"supplier_warehouse": "supplier_warehouse",
 				"po_no": "po_no",
 				"po_date": "po_date",
