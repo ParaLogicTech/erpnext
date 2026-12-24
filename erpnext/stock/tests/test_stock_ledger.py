@@ -789,7 +789,8 @@ class TestStockLedger(FrappeTestCase):
 			assert_other_item_not_blocked(packing_slip_sle=True)
 			assert_other_item_not_blocked(batch_sle=True, packing_slip_sle=True)
 
-	def test_recalculation_does_not_block_vouchers_of_other_items(self):
+	def test_entries_linked_to_recalculated_ones_wait(self):
+		"""e.g. a return submitted into another warehouse, which would otherwise keep the old cost"""
 		receipt = self.receive(10, 100, self.day1, "10:00:00")
 
 		# secondary_connection() doesn't switch back the first time
@@ -798,15 +799,15 @@ class TestStockLedger(FrappeTestCase):
 
 			with self.secondary_connection():
 				frappe.db.sql("set innodb_lock_wait_timeout = 1")
-				# next to the receipt's row in the index. Raises QueryTimeoutError when blocked
 				dependency = {
 					"name": frappe.generate_hash(length=10),
 					"parent": "_Test Other Entry",
-					"dependent_voucher_type": "Stock Entry",
-					"dependent_voucher_no": "_Test Other Voucher",
-					"dependent_voucher_detail_no": f"{receipt.items[0].name}-1",
+					"dependent_voucher_type": receipt.doctype,
+					"dependent_voucher_no": receipt.name,
+					"dependent_voucher_detail_no": receipt.items[0].name,
 				}
-				frappe.db.bulk_insert("Stock Ledger Entry Dependency", list(dependency), [list(dependency.values())])
+				with self.assertRaises(frappe.QueryTimeoutError):
+					frappe.db.bulk_insert("Stock Ledger Entry Dependency", list(dependency), [list(dependency.values())])
 				frappe.db.rollback()
 
 	def test_incoming_rate_moving_average_as_of_posting_time(self):

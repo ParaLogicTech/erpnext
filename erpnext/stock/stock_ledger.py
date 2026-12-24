@@ -290,7 +290,6 @@ class BinRepost:
 		# includes current entry!
 		self.entries = deque(self.get_sle_after_datetime())
 		self.pending_entries = {d.name for d in self.entries}
-		self.concurrent_entries = self.get_concurrent_entries(self.entries)
 		self.sle_dependency_map = self.get_sle_dependency_map(self.entries)
 		self.dependent_entries = self.get_dependent_entries_to_fix(self.entries)
 
@@ -758,30 +757,26 @@ class BinRepost:
 		visible = set(frappe.db.sql_list("select name from `tabStock Ledger Entry` where name in %s", [names]))
 		return [d for d in sles if d.name not in visible]
 
-	def get_dependencies(self, key_fields, keys, concurrent_keys):
-		query = f"""
+	def get_dependencies(self, key_fields, keys, lock=False):
+		if not keys:
+			return []
+
+		return frappe.db.sql(f"""
 			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
 				dependency_type, dependency_percentage, dependency_qty_filter
 			from `tabStock Ledger Entry Dependency`
 			where {key_fields} in %s
-		"""
-		concurrent_keys = set(concurrent_keys)
-		visible_keys = set(keys) - concurrent_keys
-
-		dependencies = frappe.db.sql(query, [visible_keys], as_dict=1) if visible_keys else []
-
-		# only these are locked: locking all of them would block new entries of other items
-		if concurrent_keys:
-			dependencies += frappe.db.sql(f"{query} lock in share mode", [concurrent_keys], as_dict=1)
-
-		return dependencies
+			{"lock in share mode" if lock else ""}
+		""", [keys], as_dict=1)
 
 	def get_sle_dependency_map(self, sles):
-		names = [d.name for d in sles]
-		if not names:
+		if not sles:
 			return []
 
-		dependencies = self.get_dependencies("parent", names, [d.name for d in self.concurrent_entries])
+		# only these are locked: an entry's own dependencies don't change once it's saved
+		concurrent_names = {d.name for d in self.get_concurrent_entries(sles)}
+		dependencies = self.get_dependencies("parent", {d.name for d in sles} - concurrent_names)
+		dependencies += self.get_dependencies("parent", concurrent_names, lock=True)
 
 		dependency_map = {}
 		for d in dependencies:
@@ -797,9 +792,9 @@ class BinRepost:
 		if not dependency_keys:
 			return {}
 
+		# locked to find entries others saved since this transaction started, but blocks some of other items too
 		dependencies = self.get_dependencies(
-			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", dependency_keys,
-			[(d.voucher_type, d.voucher_no, d.voucher_detail_no) for d in self.concurrent_entries])
+			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", dependency_keys, lock=True)
 		if not dependencies:
 			return {}
 
