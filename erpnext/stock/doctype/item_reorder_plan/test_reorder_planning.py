@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
@@ -39,7 +39,7 @@ NEW_ITEM = "_Test Reorder Item New"
 AS_OF_DATE = "2026-07-15"
 
 
-class TestReorderPlanning(FrappeTestCase):
+class TestReorderPlanning(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -265,6 +265,17 @@ class TestReorderPlanning(FrappeTestCase):
 		frappe.db.set_value("Reorder Area", AREA, "item_filters", frappe.as_json(filters))
 		plans = calculate_area(AREA, as_of_date=AS_OF_DATE)
 		self.assertEqual({d.item_code for d in plans}, {FAST_ITEM, SLOW_ITEM, NEW_ITEM})
+
+	def test_item_filter_with_quotes(self):
+		make_demand()
+		for item_name in ("1/2\" Men's", "Men\\' or 1=1 -- "):
+			filters = [*self.area.get_item_filters(), ["Item", "item_name", "=", item_name]]
+			frappe.db.set_value("Reorder Area", AREA, "item_filters", frappe.as_json(filters))
+			self.assertFalse(calculate_area(AREA, as_of_date=AS_OF_DATE))
+
+			frappe.db.set_value("Item", FAST_ITEM, "item_name", item_name)
+			plans = calculate_area(AREA, as_of_date=AS_OF_DATE)
+			self.assertEqual({d.item_code for d in plans}, {FAST_ITEM})
 
 	def test_items_to_plan_and_reorder(self):
 		make_demand()

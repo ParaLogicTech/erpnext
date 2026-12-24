@@ -28,7 +28,7 @@ erpnext.stock.ReorderProposalController = class ReorderProposalController extend
 				}
 
 				if (["suggested_qty", "item_reorder_plan"].includes(df.fieldname) && row && row.item_reorder_plan) {
-					options.link_href = `/app/item-reorder-plan/${encodeURIComponent(row.item_reorder_plan)}`;
+					options.link_href = `/desk/item-reorder-plan/${encodeURIComponent(row.item_reorder_plan)}`;
 					options.link_target = "_blank";
 				}
 				return frappe.format(value, df, options, row, true);
