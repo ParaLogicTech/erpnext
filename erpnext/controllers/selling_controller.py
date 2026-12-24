@@ -187,7 +187,7 @@ class SellingController(TransactionController):
 			party = self.party_name
 
 		if party_type and party:
-			from erpnext.accounts.party import get_party_details
+			from erpnext.accounts.party import get_party_details, render_address
 
 			if self.meta.has_field("customer") and self.get("customer"):
 				self.update(get_fetch_values(self.doctype, "customer", self.customer))
@@ -221,6 +221,10 @@ class SellingController(TransactionController):
 				party_details.pop("sales_team", None)
 
 			self.update_if_missing(party_details, force_fields=self.force_party_fields)
+
+			# Not a force field: party_details has the party's default address when none is selected
+			if self.meta.has_field("shipping_address_name"):
+				self.shipping_address = render_address(self.get("shipping_address_name"))
 
 	def set_sales_person_details(self):
 		sales_team = self.get("sales_team") or []
