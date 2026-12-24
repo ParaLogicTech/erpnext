@@ -810,6 +810,22 @@ class TestStockLedger(FrappeTestCase):
 					frappe.db.bulk_insert("Stock Ledger Entry Dependency", list(dependency), [list(dependency.values())])
 				frappe.db.rollback()
 
+	def test_invoices_of_recalculated_deliveries_wait(self):
+		"""They'd otherwise clear the unbilled stock at the delivery's old cost"""
+		with self.primary_connection():
+			stock_controller.get_unbilled_stock_vouchers([("Delivery Note", "_Test Recalculated Delivery")])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				item = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Invoice",
+					"delivery_note": "_Test Recalculated Delivery",
+				}
+				with self.assertRaises(frappe.QueryTimeoutError):
+					frappe.db.bulk_insert("Sales Invoice Item", list(item), [list(item.values())])
+				frappe.db.rollback()
+
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 		self.receive(10, 200, self.day2, "10:00:00")

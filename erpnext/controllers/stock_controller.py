@@ -640,10 +640,12 @@ def get_unbilled_stock_vouchers(stock_vouchers):
 	if not delivery_notes:
 		return []
 
+	# locked to find those others submitted since this transaction started
 	sales_invoices = frappe.db.sql_list("""
 		select distinct parent
 		from `tabSales Invoice Item`
 		where delivery_note in %s and ifnull(unbilled_stock_account, '') != '' and docstatus = 1
+		lock in share mode
 	""", [delivery_notes])
 
 	# a return's own stock value need not change with the delivery's, e.g. a bundle's components
@@ -653,6 +655,7 @@ def get_unbilled_stock_vouchers(stock_vouchers):
 		inner join `tabDelivery Note Item` i on i.parent = dn.name
 		where dn.return_against in %s and dn.is_return = 1 and dn.docstatus = 1
 			and ifnull(i.unbilled_stock_account, '') != ''
+		lock in share mode
 	""", [delivery_notes])
 
 	return [("Sales Invoice", d) for d in sales_invoices] + [("Delivery Note", d) for d in delivery_returns
