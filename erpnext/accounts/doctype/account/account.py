@@ -188,7 +188,7 @@ class Account(NestedSet):
 			self.account_currency = frappe.get_cached_value("Company", self.company, "default_currency")
 
 		elif self.account_currency != frappe.db.get_value("Account", self.name, "account_currency"):
-			if frappe.db.get_value("GL Entry", {"account": self.name}):
+			if frappe.db.exists("GL Entry", {"account": self.name}):
 				frappe.throw(_("Currency can not be changed after making entries using some other currency"))
 
 	def create_account_for_child_company(self, parent_acc_name_map, descendants, parent_acc_name):
@@ -257,7 +257,7 @@ class Account(NestedSet):
 
 	# Check if any previous balance exists
 	def check_gle_exists(self):
-		return frappe.db.get_value("GL Entry", {"account": self.name})
+		return frappe.db.exists("GL Entry", {"account": self.name})
 
 	def check_if_child_exists(self):
 		return frappe.db.sql("""select name from `tabAccount` where parent_account = %s
@@ -457,7 +457,7 @@ def _ensure_idle_system():
 	last_gl_update = None
 	try:
 		# We also lock inserts to GL entry table with for_update here.
-		last_gl_update = frappe.db.get_value("GL Entry", {}, "modified", for_update=True, wait=False)
+		last_gl_update = frappe.db.get_value("GL Entry", {}, "modified", order_by="creation", for_update=True, wait=False)
 	except frappe.QueryTimeoutError:
 		# wait=False fails immediately if there's an active transaction.
 		last_gl_update = add_to_date(None, seconds=-1)

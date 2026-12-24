@@ -151,6 +151,7 @@ def set_account_currency(filters):
 					"party_type": filters.party_type, "party": filters.party[0], "company": filters.company,
 				},
 				"account_currency",
+				order_by=None,
 			)
 
 			if gle_currency:
