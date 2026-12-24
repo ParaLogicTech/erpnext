@@ -2336,7 +2336,7 @@ class TestStockLedger(IntegrationTestCase):
 				repost_stock(self.item_code, WAREHOUSE)
 
 
-class TestConcurrentVouchers(FrappeTestCase):
+class TestConcurrentVouchers(IntegrationTestCase):
 	"""Vouchers that another user submits after a backdated one's transaction has started. They have to be committed, so
 	they're deleted afterwards"""
 
