@@ -989,7 +989,7 @@ class PackingSlip(TransactionController):
 		if self.docstatus == 2:
 			sl_entries.reverse()
 
-		self.make_sl_entries(sl_entries, (self.amended_from and "Yes") or "No", allow_negative_stock=allow_negative_stock)
+		self.make_sl_entries(sl_entries, allow_negative_stock=allow_negative_stock)
 
 	def get_packaging_material_sles(self, sl_entries):
 		for d in self.get("packaging_items"):

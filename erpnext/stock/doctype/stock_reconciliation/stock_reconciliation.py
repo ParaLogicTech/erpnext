@@ -220,7 +220,7 @@ class StockReconciliation(StockController):
 		if self.docstatus == 2:
 			sl_entries.reverse()
 
-		self.make_sl_entries(sl_entries, (self.amended_from and "Yes") or "No")
+		self.make_sl_entries(sl_entries)
 
 		self.validate_serial_no_ledger()
 
