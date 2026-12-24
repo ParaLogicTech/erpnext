@@ -515,6 +515,19 @@ $.extend(erpnext.utils, {
 		}
 	},
 
+	setup_round_up_qty_button(frm, callback) {
+		if (frm.doc.docstatus === 0) {
+			frm.fields_dict.items.grid.add_custom_button(__("Round Up Qty"), () => {
+				for (let d of frm.doc.items || []) {
+					d.qty = Math.ceil(flt(d.qty, precision("qty", d)));
+				}
+
+				callback();
+				frm.dirty();
+			});
+		}
+	},
+
 	show_progress_for_qty(args) {
 		let bars = [];
 		let added_min = 0;

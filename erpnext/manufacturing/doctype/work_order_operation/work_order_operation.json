@@ -16,6 +16,9 @@
   "previous_loss_qty",
   "status",
   "workstation",
+  "plan_job_cards",
+  "track_time",
+  "auto_submit_job_card",
   "estimated_time_and_cost",
   "planned_start_time",
   "planned_end_time",
@@ -223,13 +226,34 @@
    "in_list_view": 1,
    "label": "Optional",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "plan_job_cards",
+   "fieldtype": "Check",
+   "label": "Plan Job Cards",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "track_time",
+   "fieldtype": "Check",
+   "label": "Track Time",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "auto_submit_job_card",
+   "fieldtype": "Check",
+   "label": "Auto Submit Job Card",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:02.215643",
+ "modified": "2026-12-25 01:06:34.621203",
  "modified_by": "Administrator",
  "module": "Manufacturing",
  "name": "Work Order Operation",

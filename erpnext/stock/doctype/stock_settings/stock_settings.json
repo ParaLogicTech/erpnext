@@ -36,8 +36,6 @@
   "column_break_25",
   "enable_dynamic_bundling",
   "auto_material_request",
-  "auto_indent",
-  "reorder_email_notify",
   "column_break_32",
   "use_material_request_git",
   "no_partial_indent",
@@ -152,19 +150,7 @@
   {
    "fieldname": "auto_material_request",
    "fieldtype": "Section Break",
-   "label": "Material Request / Auto Reorder"
-  },
-  {
-   "default": "0",
-   "fieldname": "auto_indent",
-   "fieldtype": "Check",
-   "label": "Raise Material Request When Stock Reaches Re-Order Level"
-  },
-  {
-   "default": "0",
-   "fieldname": "reorder_email_notify",
-   "fieldtype": "Check",
-   "label": "Notify By Email On Creation Of Automatic Material Request"
+   "label": "Material Request"
   },
   {
    "fieldname": "freeze_stock_entries",
@@ -308,7 +294,7 @@
  "issingle": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:14.302362",
+ "modified": "2026-12-25 01:06:34.628203",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Settings",

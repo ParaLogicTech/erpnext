@@ -39,6 +39,7 @@ class SellingController(TransactionController):
 
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
+		self.force_party_fields += ["shipping_address"]
 		self.force_item_fields += ["valuation_rate", "gross_profit"]
 
 	def __setup__(self):

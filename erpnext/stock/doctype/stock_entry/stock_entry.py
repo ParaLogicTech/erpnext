@@ -1001,11 +1001,7 @@ class StockEntry(TransactionController):
 		if self.docstatus == 2:
 			sl_entries.reverse()
 
-		self.make_sl_entries(
-			sl_entries,
-			(self.amended_from and "Yes") or "No",
-			allow_negative_stock=allow_negative_stock,
-		)
+		self.make_sl_entries(sl_entries, allow_negative_stock=allow_negative_stock)
 
 	def get_gl_entries(self):
 		gl_entries = self.get_stock_ledger_gl_entries()

@@ -12,7 +12,8 @@ from frappe.utils import cstr, flt
 class UOMConversionFactor(Document):
 	def validate(self):
 		clear_conversion_factor_cache()
-		if not frappe.flags.in_install and not frappe.flags.in_patch:
+		# checks every conversion, too slow to repeat for each of the standard ones
+		if not frappe.flags.in_install and not frappe.flags.in_patch and not frappe.flags.in_setup_wizard:
 			make_conversion_map(validate_multiple_conversion=[self.from_uom, self.to_uom])
 
 

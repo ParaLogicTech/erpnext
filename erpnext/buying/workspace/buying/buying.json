@@ -524,6 +524,28 @@
    "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
+   "label": "Item Default Supplier",
+   "link_count": 0,
+   "link_to": "Item Default Supplier",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Supplier Lead Time",
+   "link_count": 0,
+   "link_to": "Supplier Lead Time",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
    "label": "Supplier-Wise Sales Analytics",
    "link_count": 0,
    "link_to": "Supplier-Wise Sales Analytics",
@@ -582,7 +604,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-22 06:32:52.693448",
+ "modified": "2026-12-25 01:06:34.618203",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Buying",

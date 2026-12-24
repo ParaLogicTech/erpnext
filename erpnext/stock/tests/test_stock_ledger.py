@@ -1,8 +1,10 @@
+from collections import Counter
 from unittest.mock import patch
 
 import frappe
+from frappe.model.rename_doc import rename_doc
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, flt, nowdate
+from frappe.utils import add_days, cint, flt, now, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
@@ -12,7 +14,7 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_retu
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.controllers import stock_controller
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
-from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
+from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote, make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import submit_landed_cost_voucher
@@ -31,9 +33,12 @@ from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchas
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
+from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.stock_balance import get_last_sle, repost_stock
 from erpnext.stock.stock_ledger import (
+	BinRepost,
 	NegativeStockError,
+	StockLedgerRepost,
 	get_allow_negative_stock,
 	get_previous_sle,
 	get_stock_ledger_entries,
@@ -49,6 +54,7 @@ WAREHOUSE_3 = "_Test Warehouse 2 - _TC"
 # a company with perpetual inventory, for GL Entries
 PERPETUAL_COMPANY = "_Test Company with perpetual inventory"
 PERPETUAL_WAREHOUSE = "Stores - TCP1"
+PERPETUAL_WAREHOUSE_2 = "Finished Goods - TCP1"
 STOCK_ACCOUNT = "Stock In Hand - TCP1"
 STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment - TCP1"
 
@@ -427,6 +433,29 @@ class TestStockLedger(IntegrationTestCase):
 			repost_stock(self.item_code, PACKED_WAREHOUSE, only_bin=only_bin)
 			self.assert_bin_packed_qty(4, warehouse=PACKED_WAREHOUSE)
 
+	def test_row_without_qty_before_another_for_same_item_and_warehouse(self):
+		make_test_packing_items()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip = create_packing_slip(items=[{"item_code": self.item_code, "qty": 3}], do_not_save=True)
+		packing_slip.set("packaging_items", [])
+		for qty in (0, 2):
+			packing_slip.append("packaging_items", {
+				"item_code": self.fifo_item_code,
+				"source_warehouse": SOURCE_WAREHOUSE,
+				"qty": qty,
+			})
+		packing_slip.insert()
+		packing_slip.submit()
+
+		# the first row makes no entry
+		self.assert_ledger(packing_slip, 3, 10, 30, voucher_detail_no=packing_slip.packaging_items[1].name)
+		self.assert_bin_qty(3, item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip.cancel()
+		self.assert_bin_qty(5, item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
 	def test_repost_recalculates_bin(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 
@@ -445,6 +474,142 @@ class TestStockLedger(IntegrationTestCase):
 				"projected_qty",
 			])
 			self.assertEqual([flt(d) for d in bin_qty], [100, 1000, 0, 0, 10])
+
+	def make_item_to_merge(self):
+		return make_item("_Test Stock Ledger Item to Merge", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+
+	def disable_perpetual_inventory(self, company):
+		frappe.db.set_value("Company", company, "enable_perpetual_inventory", 0)
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
+
+	def test_merging_items_updates_gl_entries(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		merged_out = self.issue(4, self.day2, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+
+		# the same in a company without perpetual inventory, where accounts can be missing
+		self.disable_perpetual_inventory("_Test Company")
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge)
+		out_without_gl = self.issue(4, self.day2, "10:00:00")
+		out_without_gl.items[0].db_set("expense_account", None)
+
+		self.assert_issue_value(out, 400)
+		self.assert_issue_value(merged_out, 800)
+
+		rename_doc("Item", item_to_merge, self.item_code, merge=True)
+
+		self.assert_issue_value(out, 600)
+		self.assert_issue_value(merged_out, 600)
+		self.assertAlmostEqual(flt(self.get_ledger(out_without_gl).stock_value_difference), -600, places=2)
+		self.assertEqual(self.get_gl_balances(out_without_gl), {})
+
+	def test_merging_warehouses_updates_gl_entries(self):
+		account = {"account": STOCK_ACCOUNT}
+		warehouse = create_warehouse("_Test Stock Ledger Warehouse", account, company=PERPETUAL_COMPANY)
+		warehouse_to_merge = create_warehouse("_Test Stock Ledger Warehouse to Merge", account, company=PERPETUAL_COMPANY)
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=warehouse)
+		self.receive(10, 200, self.day1, "11:00:00", warehouse=warehouse_to_merge)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=warehouse)
+		self.assert_issue_value(out, 400)
+
+		rename_doc("Warehouse", warehouse_to_merge, warehouse, merge=True)
+		self.assert_issue_value(out, 600)
+
+	def test_merging_items_follows_accounts_freezing_date(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		# no role may change frozen entries
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": self.day2,
+			"frozen_accounts_modifier": None,
+		})
+		assert_raises_and_rollback(self, frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code,
+			merge=True)
+		self.assert_issue_value(out, 400)
+
+	def receive_free(self, qty, posting_date, posting_time, item_code):
+		invoice = create_purchase_invoice(company=PERPETUAL_COMPANY, item=item_code, qty=qty, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", posting_date=posting_date, posting_time=posting_time,
+			do_not_save=True)
+		invoice.set_posting_time = 1
+		invoice.items[0].update({"rate": 0, "allow_zero_valuation_rate": 1})
+		invoice.insert()
+		invoice.submit()
+		self.assertEqual(self.get_gl_balances(invoice), {})
+		return invoice
+
+	def test_free_purchase_invoice_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		self.receive_free(10, self.day1, "11:00:00", self.item_code)
+		self.assert_issue_value(out, 200)
+
+	def test_free_sales_invoice_updates_later_gl_entries(self):
+		self.receive_free(5, self.day1, "09:00:00", self.fifo_item_code)
+		self.receive(10, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		out = self.issue(10, self.day2, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 500)
+
+		# sells the stock received free
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.fifo_item_code, qty=5, rate=0, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", posting_date=self.day1,
+			posting_time="12:00:00")
+		self.assertEqual(self.get_gl_balances(invoice), {})
+		self.assert_issue_value(out, 1000)
+
+	def rollback_failed_document(self):
+		# a full rollback would also undo the test's own records, and a savepoint doesn't run the callbacks
+		frappe.db.rollback(save_point="failed_document")
+		frappe.db.after_rollback.run()
+
+	def test_failed_submit_leaves_no_gl_entries_for_the_draft(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(1, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+
+		# enough stock for the first row, not for the second
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.item_code, qty=2, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", do_not_save=True)
+		invoice.append("items", {**invoice.items[0].as_dict(), "idx": None, "item_code": self.fifo_item_code, "qty": 5})
+		invoice.insert()
+
+		frappe.db.savepoint("failed_document")
+		self.assertRaises(NegativeStockError, frappe.get_doc("Sales Invoice", invoice.name).submit)
+		self.rollback_failed_document()
+
+		self.issue(1, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assertEqual(self.get_gl_balances(invoice), {})
+
+	def test_refused_merge_does_not_affect_the_next(self):
+		item_to_merge = self.make_item_to_merge()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
+		self.issue(4, self.day1, "12:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": self.day1,
+			"frozen_accounts_modifier": None,
+		})
+		frappe.db.savepoint("failed_document")
+		self.assertRaises(frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
+		self.assertTrue(frappe.flags.stock_ledger_vouchers_reposted)
+
+		self.rollback_failed_document()
+		self.assertFalse(frappe.flags.stock_ledger_vouchers_reposted)
 
 	def test_repack_rates_follow_backdated_change_in_raw_material(self):
 		fg1, fg2, fg3, scrap = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
@@ -489,6 +654,76 @@ class TestStockLedger(IntegrationTestCase):
 
 		assert_values(95, 95, 190)
 		self.assert_ledger(repack2, 1, 190, 190, voucher_detail_no=repack2.items[1].name)
+
+	def test_packing_slip_values_follow_backdated_changes(self):
+		make_test_packing_items()
+		item_codes = [self.item_code, self.fifo_item_code]
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip = create_packing_slip(items=[{"item_code": self.item_code, "qty": 4}], do_not_save=True)
+		packing_slip.set("packaging_items", [{
+			"item_code": self.fifo_item_code,
+			"source_warehouse": SOURCE_WAREHOUSE,
+			"qty": 1,
+		}])
+		self.submit_at(packing_slip, self.day2, "10:00:00")
+		unpack = make_unpack_packing_slip(packing_slip.name)
+		unpack.items[0].source_warehouse = SOURCE_WAREHOUSE
+		self.submit_at(unpack, self.day2, "11:00:00")
+		packed_row, unpacked_row = packing_slip.items[0].name, unpack.items[0].name
+
+		def assert_values(contents_value, material_value):
+			packed_value = contents_value + material_value
+			self.assert_row_values(packing_slip, packed_row, {
+				SOURCE_WAREHOUSE: -contents_value,
+				PACKED_WAREHOUSE: packed_value,
+			})
+			self.assert_row_values(unpack, unpacked_row, {
+				PACKED_WAREHOUSE: -packed_value,
+				SOURCE_WAREHOUSE: contents_value,
+			})
+			self.assert_ledger_adds_up(item_codes)
+
+		assert_values(400, 10)
+		original_values = self.get_ledger_values(item_codes)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=SOURCE_WAREHOUSE)
+		assert_values(600, 10)
+
+		backdated_material = self.receive(5, 30, self.day1, "09:00:00", item_code=self.fifo_item_code,
+			warehouse=SOURCE_WAREHOUSE)
+		assert_values(600, 30)
+
+		backdated_material.cancel()
+		backdated.cancel()
+		assert_values(400, 10)
+		self.assertEqual(self.get_ledger_values(item_codes), original_values)
+
+	def test_qty_rejected_while_packing_in_place_follows_backdated_changes(self):
+		make_test_packing_items()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=PACKING_MATERIAL, warehouse=SOURCE_WAREHOUSE)
+
+		# the row takes 4 out of the warehouse and puts 3 back into it
+		packing_slip = self.submit_at(create_packing_slip(items=[{
+			"item_code": self.item_code,
+			"qty": 3,
+			"rejected_qty": 1,
+			"rejected_warehouse": WAREHOUSE_3,
+		}], target_warehouse=SOURCE_WAREHOUSE, do_not_save=True), self.day2, "10:00:00")
+
+		def assert_rejected_value(value):
+			self.assert_row_values(packing_slip, packing_slip.items[0].name, {WAREHOUSE_3: value})
+			self.assert_ledger_adds_up([self.item_code, PACKING_MATERIAL])
+
+		assert_rejected_value(100)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=SOURCE_WAREHOUSE)
+		assert_rejected_value(150)
+
+		backdated.cancel()
+		assert_rejected_value(100)
 
 	def test_packed_qty_is_kept_per_batch_and_packing_slip(self):
 		make_test_packing_items()
@@ -580,6 +815,130 @@ class TestStockLedger(IntegrationTestCase):
 		# nor when the dict is passed to get_stock_ledger_entries directly
 		self.assertTrue(get_stock_ledger_entries({**args, "conditions": "1=0"}, "<=", "desc", "limit 1"))
 
+	def insert_ledger_entries(self, item_code, posting_date, count=1, **kwargs):
+		rows = [frappe._dict({
+			"name": frappe.generate_hash(length=10),
+			"creation": now(),
+			"modified": now(),
+			"item_code": item_code,
+			"warehouse": WAREHOUSE,
+			"posting_date": posting_date,
+			"posting_time": f"{10 + i // 60}:{i % 60:02}:00",
+			"voucher_type": "Stock Entry",
+			"voucher_no": "_Test Voucher",
+			"is_cancelled": "No",
+			"is_processed": 1,
+			**kwargs,
+		}) for i in range(count)]
+		frappe.db.bulk_insert("Stock Ledger Entry", list(rows[0]), [list(row.values()) for row in rows])
+		return rows
+
+	def test_ledger_lookups_do_not_read_all_entries_of_an_item(self):
+		self.insert_ledger_entries("_Test Large Item", self.day1, count=400, batch_no="_Test Large Batch")
+		entry = self.insert_ledger_entries("_Test Large Item", self.day2, batch_no="_Test Large Batch")[0]
+		# the item's newest entries are of another batch
+		day3 = add_days(self.day2, 1)
+		self.insert_ledger_entries("_Test Large Item", day3, count=400, batch_no="_Test Other Batch")
+
+		def count_rows_read():
+			return sum(cint(value) for name, value in frappe.db.sql("show session status like 'Handler_%'")
+				if name.startswith("Handler_read_") or name == "Handler_icp_attempts")
+
+		def assert_only_reads_entry(posting_date, operator, order, limit, **kwargs):
+			args = {**entry, "posting_date": posting_date, "posting_time": "10:00:00", "name": None, "creation": None}
+			rows_read = count_rows_read()
+			sles = get_stock_ledger_entries(args, operator, order, limit, for_update=True, **kwargs)
+			rows_read = count_rows_read() - rows_read
+
+			self.assertEqual([d.name for d in sles], [entry.name])
+			self.assertLess(rows_read, 100)
+
+		assert_only_reads_entry(self.day2, "<=", "desc", "limit 1")
+		assert_only_reads_entry(self.day2, ">=", "asc", "limit 1")
+		assert_only_reads_entry(self.day2, ">=", "asc", None, batch_sle=True)
+		assert_only_reads_entry(day3, "<=", "desc", "limit 1", batch_sle=True)
+
+	def test_locking_previous_sle_does_not_block_other_items(self):
+		# many entries, or MariaDB picks the right index by itself
+		entries = self.insert_ledger_entries("_Test Locked Item 3", self.day1, count=400, batch_no="_Test Batch",
+			packing_slip="_Test Packing Slip")
+		# keeps the gap next to the locked entries away from the first item
+		self.insert_ledger_entries("_Test Locked Item 2", self.day2)
+
+		def assert_other_item_not_blocked(**filters):
+			args = {**entries[-1], "posting_time": "23:00:00", "name": None, "creation": None}
+			with self.primary_connection():
+				sles = get_stock_ledger_entries(args, "<=", "desc", "limit 1", for_update=True, **filters)
+				self.assertEqual([d.name for d in sles], [entries[-1].name])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				# raises QueryTimeoutError when blocked
+				self.insert_ledger_entries("_Test Locked Item 1", self.day2)
+				frappe.db.rollback()
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection():
+			assert_other_item_not_blocked()
+			assert_other_item_not_blocked(batch_sle=True)
+			assert_other_item_not_blocked(packing_slip_sle=True)
+			assert_other_item_not_blocked(batch_sle=True, packing_slip_sle=True)
+
+	def test_entries_linked_to_recalculated_ones_wait(self):
+		"""e.g. a return submitted into another warehouse, which would otherwise keep the old cost"""
+		receipt = self.receive(10, 100, self.day1, "10:00:00")
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection():
+			repost_stock(self.item_code, WAREHOUSE)
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				dependency = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Entry",
+					"dependent_voucher_type": receipt.doctype,
+					"dependent_voucher_no": receipt.name,
+					"dependent_voucher_detail_no": receipt.items[0].name,
+				}
+				with self.assertRaises(frappe.QueryTimeoutError):
+					frappe.db.bulk_insert("Stock Ledger Entry Dependency", list(dependency), [list(dependency.values())])
+				frappe.db.rollback()
+
+	def test_invoices_of_recalculated_deliveries_wait(self):
+		"""They'd otherwise clear the unbilled stock at the delivery's old cost"""
+		with self.primary_connection():
+			stock_controller.get_unbilled_stock_vouchers([("Delivery Note", "_Test Recalculated Delivery")])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				item = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Invoice",
+					"delivery_note": "_Test Recalculated Delivery",
+				}
+				with self.assertRaises(frappe.QueryTimeoutError):
+					frappe.db.bulk_insert("Sales Invoice Item", list(item), [list(item.values())])
+				frappe.db.rollback()
+
+	def test_invoices_of_deliveries_without_unbilled_stock_do_not_wait(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		with self.primary_connection():
+			delivery_note = create_delivery_note(item_code=self.item_code, warehouse=WAREHOUSE, qty=1,
+				posting_date=self.day2, posting_time="10:00:00")
+			self.assertFalse(delivery_note.items[0].unbilled_stock_account)
+			stock_controller.get_unbilled_stock_vouchers([("Delivery Note", delivery_note.name)])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				item = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Invoice",
+					"delivery_note": delivery_note.name,
+				}
+				frappe.db.bulk_insert("Sales Invoice Item", list(item), [list(item.values())])
+				frappe.db.rollback()
+
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 		self.receive(10, 200, self.day2, "10:00:00")
@@ -643,6 +1002,52 @@ class TestStockLedger(IntegrationTestCase):
 		self.assertNotIn(("Stock Entry", later_receipt.name), reposted_vouchers)
 
 		self.assert_issue_value(out, 600)
+
+	def test_cancel_transfer_without_gl_entries_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE_2)
+		self.receive(10, 200, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		transfer = make_stock_entry(item_code=self.item_code, source=PERPETUAL_WAREHOUSE, target=PERPETUAL_WAREHOUSE_2,
+			qty=10, posting_date=self.day2, posting_time="10:00:00")
+		out = self.issue(4, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE_2)
+
+		# both warehouses use the same stock account
+		self.assertEqual(self.get_gl_balances(transfer), {})
+		self.assert_issue_value(out, 600)
+
+		transfer.cancel()
+		self.assert_issue_value(out, 400)
+
+	def test_cancel_repack_without_gl_entries_updates_later_gl_entries(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(10, 200, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+
+		accounts = {"cost_center": "Main - TCP1", "expense_account": STOCK_ADJUSTMENT_ACCOUNT}
+		repack = self.repack([
+			{"item_code": self.fifo_item_code, "s_warehouse": PERPETUAL_WAREHOUSE, "qty": 10, **accounts},
+			{"item_code": self.item_code, "t_warehouse": PERPETUAL_WAREHOUSE, "qty": 10, **accounts},
+		], self.day2, "10:00:00", company=PERPETUAL_COMPANY)
+		out = self.issue(4, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		self.assertEqual(self.get_gl_balances(repack), {})
+		self.assert_issue_value(out, 600)
+
+		repack.cancel()
+		self.assert_issue_value(out, 400)
+
+	def test_cancel_free_sales_invoice_updates_later_gl_entries(self):
+		self.receive(5, 100, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.receive(5, 200, self.day1, "11:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		invoice = create_sales_invoice(company=PERPETUAL_COMPANY, item=self.fifo_item_code, qty=5, rate=0, update_stock=1,
+			warehouse=PERPETUAL_WAREHOUSE, debit_to="Debtors - TCP1", income_account="Sales - TCP1",
+			expense_account="Cost of Goods Sold - TCP1", cost_center="Main - TCP1", posting_date=self.day2,
+			posting_time="10:00:00")
+		out = self.issue(5, self.day2, "11:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.assertEqual(self.get_gl_balances(invoice), {STOCK_ACCOUNT: -500, "Cost of Goods Sold - TCP1": 500})
+		self.assert_issue_value(out, 1000)
+
+		# without its stock value, a free invoice has no GL Entries to compare
+		invoice.cancel()
+		self.assert_issue_value(out, 500)
 
 	def test_moving_average_with_negative_stock(self):
 		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
@@ -1241,6 +1646,12 @@ class TestStockLedger(IntegrationTestCase):
 				sle = self.get_ledger(voucher, warehouse=row.t_warehouse)
 				self.assertAlmostEqual(flt(sle.stock_value_difference), value, places=2, msg=f"into target, voucher {i + 1}")
 
+	def assert_row_values(self, voucher, voucher_detail_no, values):
+		"""Value a row adds to, or takes out of, each warehouse"""
+		for warehouse, value in values.items():
+			sle = self.get_ledger(voucher, warehouse=warehouse, voucher_detail_no=voucher_detail_no)
+			self.assertAlmostEqual(flt(sle.stock_value_difference), value, places=2, msg=f"{voucher.name}, {warehouse}")
+
 	def make_batch(self, batch_id):
 		batch = frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": self.batch_item_code})
 		return batch.insert().name
@@ -1609,7 +2020,7 @@ class TestStockLedger(IntegrationTestCase):
 			"item_code": fg_item,
 			"qty": 3,
 			"source_warehouse": finished_goods,
-		}], company=PERPETUAL_COMPANY, target_warehouse=finished_goods, do_not_save=True)
+		}], company=PERPETUAL_COMPANY, target_warehouse=PERPETUAL_WAREHOUSE, do_not_save=True)
 		for d in packing_slip.packaging_items:
 			d.source_warehouse = finished_goods
 		self.submit_at(packing_slip, self.day2, "11:00:00")
@@ -1654,3 +2065,366 @@ class TestStockLedger(IntegrationTestCase):
 		lcv.cancel()
 		assert_values(600, 200, 630, 210)
 		self.assertEqual(self.get_ledger_values(item_codes), original_values)
+
+	def count_recalculations(self, method, *args, **kwargs):
+		"""How many times each entry is recalculated"""
+		recalculated = Counter()
+		process_sle = BinRepost.process_sle
+
+		def process_and_count(bin_repost, sle):
+			recalculated[sle.name] += 1
+			process_sle(bin_repost, sle)
+
+		with patch.object(BinRepost, "process_sle", process_and_count):
+			method(*args, **kwargs)
+
+		return recalculated
+
+	def test_entries_recalculated_once_with_hub_transfers(self):
+		for warehouse in (WAREHOUSE, WAREHOUSE_2, WAREHOUSE_3):
+			self.receive(20, 100, self.day1, "10:00:00", warehouse=warehouse)
+
+		route = [(WAREHOUSE, WAREHOUSE_2, 1), (WAREHOUSE, WAREHOUSE_3, 1), (WAREHOUSE_2, WAREHOUSE, 1),
+			(WAREHOUSE_3, WAREHOUSE, 1)]
+		self.make_movements(route * 3, item_code=self.item_code)
+
+		recalculated = self.count_recalculations(self.receive, 10, 200, self.day1, "11:00:00")
+
+		# the new receipt and both sides of 12 transfers
+		self.assertEqual(len(recalculated), 25)
+		self.assertEqual(set(recalculated.values()), {1})
+
+	def test_entries_recalculated_once_with_shared_raw_materials(self):
+		materials, products = ([make_item(f"_Test Stock Ledger {prefix} {i}", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name for i in range(1, 4)] for prefix in ("RM", "FG"))
+
+		def make_receipt(rate, posting_time):
+			receipt = self.receive(10, rate, self.day1, posting_time, item_code=materials[0], do_not_save=True)
+			for item_code in materials[1:]:
+				row = receipt.append("items", receipt.items[0].as_dict(no_default_fields=True))
+				row.item_code = item_code
+			receipt.insert()
+			receipt.submit()
+
+		make_receipt(100, "10:00:00")
+		for i, product in enumerate(products):
+			self.repack([
+				*({"item_code": item_code, "s_warehouse": WAREHOUSE, "qty": 1} for item_code in materials),
+				{"item_code": product, "t_warehouse": WAREHOUSE, "qty": 1},
+			], self.day2, f"{10 + i}:00:00")
+
+		recalculated = self.count_recalculations(make_receipt, 200, "11:00:00")
+
+		# 3 rows of the new receipt, and 4 entries of each of the 3 repacks
+		self.assertEqual(len(recalculated), 15)
+		self.assertEqual(set(recalculated.values()), {1})
+
+	def test_voucher_with_several_items_and_warehouses(self):
+		material1 = self.item_code
+		material2, product = (make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+			for item_code in ("_Test Stock Ledger RM 2", "_Test Stock Ledger FG 1"))
+		item_codes = [material1, material2, product]
+
+		def make_receipt(rates, posting_time):
+			receipt = self.receive(10, rates[0], self.day1, posting_time, item_code=material1, do_not_save=True)
+			# the last row is for the same item and warehouse as the first
+			for item_code, warehouse, rate in zip(
+				(material1, material2, material2, material1),
+				(WAREHOUSE_2, WAREHOUSE, WAREHOUSE_3, WAREHOUSE),
+				rates[1:],
+				strict=True,
+			):
+				row = receipt.append("items", receipt.items[0].as_dict(no_default_fields=True))
+				row.update({"item_code": item_code, "t_warehouse": warehouse, "basic_rate": rate})
+			receipt.insert()
+			receipt.submit()
+			return receipt
+
+		make_receipt([100, 400, 10, 20, 300], "10:00:00")
+
+		material_transfer = self.transfer(10, self.day2, "10:00:00", item_code=material1)
+		repack = self.repack([
+			{"item_code": material1, "s_warehouse": WAREHOUSE_2, "qty": 4},
+			{"item_code": material2, "s_warehouse": WAREHOUSE, "qty": 5},
+			{"item_code": material2, "s_warehouse": WAREHOUSE_3, "qty": 5},
+			{"item_code": product, "t_warehouse": WAREHOUSE, "qty": 5},
+		], self.day2, "11:00:00")
+		product_transfer = self.transfer(4, self.day2, "12:00:00", item_code=product, target=WAREHOUSE_3)
+		issue = self.issue(2, self.day2, "13:00:00", item_code=product, warehouse=WAREHOUSE_3)
+
+		def assert_values(product_value, moved_values):
+			self.assert_ledger(repack, 5, product_value / 5, product_value, voucher_detail_no=repack.items[-1].name)
+			self.assert_moved_values([material_transfer, product_transfer, issue], moved_values)
+			self.assert_ledger_adds_up(item_codes)
+
+		# made of 4 at 300, 5 at 10 and 5 at 20
+		assert_values(1350, [2000, 1080, 540])
+		original_values = self.get_ledger_values(item_codes)
+
+		receipts = []
+		recalculated = self.count_recalculations(
+			lambda: receipts.append(make_receipt([500, 700, 30, 40, 700], "11:00:00")),
+		)
+
+		# 4 at 500, 5 at 20 and 5 at 30
+		assert_values(2250, [4000, 1800, 900])
+		# 5 rows of the new receipt, 4 of the repack, both sides of 2 transfers, and the issue
+		self.assertEqual(len(recalculated), 14)
+		self.assertEqual(set(recalculated.values()), {1})
+
+		recalculated = self.count_recalculations(receipts[0].cancel)
+		self.assertEqual(self.get_ledger_values(item_codes), original_values)
+		self.assertEqual(len(recalculated), 9)
+		self.assertEqual(set(recalculated.values()), {1})
+
+	def test_negative_stock_message_names_first_row_when_another_is_short_earlier(self):
+		self.make_two_item_receipt()
+		self.issue(4, self.day2, "10:00:00", item_code=self.fifo_item_code)
+		later_issue = self.issue(4, self.day2, "12:00:00")
+
+		issue = self.issue(8, self.day1, "11:00:00", do_not_save=True)
+		row = issue.append("items", issue.items[0].as_dict(no_default_fields=True))
+		row.item_code = self.fifo_item_code
+
+		def submit():
+			issue.insert()
+			issue.submit()
+
+		message = self.get_negative_stock_message(submit)
+		self.assertRegex(message, rf"^2(\.0+)? \S+ of .*{self.item_code}.* needed in .*{later_issue.name}")
+
+	def set_ledger_time(self, voucher, warehouse, posting_time):
+		frappe.db.set_value("Stock Ledger Entry", self.get_ledger(voucher, warehouse=warehouse).name, "posting_time",
+			posting_time)
+
+	def test_entry_dated_before_the_entry_it_depends_on(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(5, 200, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		out = self.issue(5, self.day2, "10:00:00", warehouse=WAREHOUSE_2)
+		transfer = self.transfer(5, self.day2, "12:00:00")
+
+		# old data can have the incoming side before the outgoing one
+		self.set_ledger_time(transfer, WAREHOUSE_2, "09:00:00")
+		repost_stock(self.item_code, WAREHOUSE_2)
+		self.assert_moved_values([transfer, out], [500, 750])
+
+		self.receive(10, 200, self.day1, "11:00:00")
+
+		self.assert_moved_values([transfer, out], [750, 875])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_many_entries_dated_before_the_entries_they_depend_on(self):
+		self.receive(20, 100, self.day1, "10:00:00")
+		transfers = [self.transfer(2, self.day2, f"{12 + i}:00:00") for i in range(4)]
+		out = self.issue(4, self.day2, "17:00:00", warehouse=WAREHOUSE_2)
+		for i, transfer in enumerate(transfers):
+			self.set_ledger_time(transfer, WAREHOUSE_2, f"{6 + i}:00:00")
+
+		# the limit is for entries that depend on each other, not for how many are dated wrong
+		with patch.object(StockLedgerRepost, "max_restarts", 1):
+			self.receive(20, 300, self.day1, "11:00:00")
+
+		self.assert_moved_values([*transfers, out], [400, 400, 400, 400, 800])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_entry_dated_before_the_recalculated_ones(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(10, 100, self.day1, "12:00:00")
+		transfer = self.transfer(5, self.day2, "12:00:00")
+		frappe.db.set_value("Stock Ledger Entry", self.get_ledger(transfer, warehouse=WAREHOUSE_2).name,
+			"posting_date", self.day1)
+		self.set_ledger_time(transfer, WAREHOUSE_2, "09:00:00")
+
+		# recalculates the source from here, later than the target's entry
+		self.receive(20, 300, self.day1, "13:00:00")
+
+		self.assert_moved_values([transfer], [1000])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_entry_dated_before_the_ones_recalculated_again(self):
+		self.receive(50, 100, self.day1, "10:00:00")
+		self.receive(50, 100, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		transfers = [self.transfer(10, self.day2, f"{12 + i}:00:00") for i in range(2)]
+		next_transfer = self.transfer(10, self.day2, "18:00:00", source=WAREHOUSE_2, target=WAREHOUSE_3)
+
+		self.set_ledger_time(transfers[0], WAREHOUSE_2, "04:00:00")
+		self.set_ledger_time(transfers[1], WAREHOUSE_2, "05:00:00")
+		self.set_ledger_time(next_transfer, WAREHOUSE_2, "10:00:00")
+		self.set_ledger_time(next_transfer, WAREHOUSE_3, "03:00:00")
+		repost_stock(self.item_code, WAREHOUSE_2)
+
+		# each transfer restarts the second warehouse, the last time after the next transfer's incoming side
+		self.receive(50, 300, self.day1, "11:00:00")
+
+		self.assert_moved_values([*transfers, next_transfer], [2000, 2000, 1285.71])
+		self.assert_ledger_adds_up([self.item_code])
+
+	def test_product_dated_before_several_materials(self):
+		warehouses = (WAREHOUSE, WAREHOUSE_2, WAREHOUSE_3)
+
+		def make_receipt(rate, posting_time):
+			receipt = self.receive(10, rate, self.day1, posting_time, do_not_save=True)
+			for warehouse in warehouses[1:]:
+				row = receipt.append("items", receipt.items[0].as_dict(no_default_fields=True))
+				row.t_warehouse = warehouse
+			receipt.insert()
+			receipt.submit()
+
+		make_receipt(100, "10:00:00")
+		repack = self.repack([
+			*({"item_code": self.item_code, "s_warehouse": warehouse, "qty": 1} for warehouse in warehouses),
+			{"item_code": self.fifo_item_code, "t_warehouse": WAREHOUSE, "qty": 1},
+		], self.day2, "10:00:00")
+		product_sle = self.get_ledger(repack, voucher_detail_no=repack.items[-1].name).name
+		frappe.db.set_value("Stock Ledger Entry", product_sle, "posting_time", "09:00:00")
+
+		with patch.object(StockLedgerRepost, "max_restarts", 1):
+			make_receipt(200, "11:00:00")
+
+		self.assert_ledger(repack, 1, 450, 450, voucher_detail_no=repack.items[-1].name)
+		self.assert_ledger_adds_up([self.item_code, self.fifo_item_code])
+
+	def test_negative_stock_in_bin_that_depends_on_another(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.transfer(5, self.day2, "10:00:00")
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		self.issue(8, self.day2, "11:00:00", warehouse=WAREHOUSE_2)
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 0)
+
+		def repost(**allow_negative_stock):
+			stock_ledger_repost = StockLedgerRepost()
+			for warehouse, allowed in allow_negative_stock.items():
+				stock_ledger_repost.add_bin({
+					"item_code": self.item_code,
+					"warehouse": {"source": WAREHOUSE, "target": WAREHOUSE_2}[warehouse],
+				}, allowed)
+			stock_ledger_repost.run()
+
+		# the target is short: allowed when it is for the source, and for the target itself if that's reposted too
+		repost(source=True)
+		repost(source=True, target=True)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=False)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=False, target=True)
+		assert_raises_and_rollback(self, NegativeStockError, repost, source=True, target=False)
+
+	def test_sales_return_dated_before_its_delivery(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00")
+		sales_return = self.make_return(make_sales_return(delivery_note.name), -2, self.day2, "11:00:00")
+		self.set_ledger_time(sales_return, WAREHOUSE, "09:00:00")
+
+		recalculated = self.count_recalculations(self.receive, 10, 200, self.day1, "11:00:00")
+
+		# in the same warehouse each depends on the other, so the return keeps the delivery's value from before
+		self.assertEqual(set(recalculated.values()), {1})
+		self.assertAlmostEqual(flt(self.get_ledger(sales_return).incoming_rate), 100, places=2)
+		self.assert_ledger(sales_return, 22, 3200 / 22, 3200)
+		self.assert_bin_qty(18)
+
+	def test_entries_that_depend_on_each_other_in_a_cycle(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		self.receive(10, 200, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		self.transfer(5, self.day2, "10:00:00", source=WAREHOUSE_2, target=WAREHOUSE)
+		transfer = self.transfer(5, self.day2, "12:00:00")
+		self.set_ledger_time(transfer, WAREHOUSE_2, "09:00:00")
+
+		with patch.object(StockLedgerRepost, "max_restarts", 5):
+			with self.assertRaisesRegex(frappe.ValidationError, "depend on each other"):
+				repost_stock(self.item_code, WAREHOUSE)
+
+
+class TestConcurrentVouchers(FrappeTestCase):
+	"""Vouchers that another user submits after a backdated one's transaction has started. They have to be committed, so
+	they're deleted afterwards"""
+
+	def setUp(self):
+		self.item_code = make_item(f"_Test Concurrent {frappe.generate_hash(length=8)}", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		self.vouchers = []
+		self.addCleanup(self.delete_vouchers)
+		self.day1 = add_days(nowdate(), -3)
+		self.day2 = add_days(nowdate(), -2)
+		self.receive("10:00:00", 100)
+
+	def delete_vouchers(self):
+		frappe.db.rollback()
+		for doctype, name in reversed(self.vouchers):
+			doc = frappe.get_doc(doctype, name)
+			if doc.docstatus == 1:
+				doc.cancel()
+			frappe.delete_doc(doctype, name, force=True)
+		frappe.db.delete("Bin", {"item_code": self.item_code})
+		frappe.delete_doc("Item", self.item_code, force=True)
+		frappe.db.commit()
+
+	def add(self, doc):
+		self.vouchers.append((doc.doctype, doc.name))
+		return doc
+
+	def receive(self, posting_time, rate):
+		return self.add(make_stock_entry(item_code=self.item_code, target=PERPETUAL_WAREHOUSE, qty=10, basic_rate=rate,
+			posting_date=self.day1, posting_time=posting_time))
+
+	def make_draft(self, **kwargs):
+		return self.add(make_stock_entry(item_code=self.item_code, source=PERPETUAL_WAREHOUSE, qty=5,
+			posting_date=self.day2, posting_time="10:00:00", do_not_submit=True, **kwargs))
+
+	def backdate_while_submitting(self, *drafts):
+		"""Two more receipts, in a transaction that started before the drafts were submitted. The rate goes from 100 to 200"""
+		frappe.db.commit()
+		if frappe.db.sql("show variables like 'innodb_snapshot_isolation'"):
+			frappe.db.sql("set session innodb_snapshot_isolation = 0")
+			self.addCleanup(frappe.db.sql, "set session innodb_snapshot_isolation = default")
+		frappe.db.sql("select name from `tabStock Ledger Entry` limit 1")
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection(), self.secondary_connection():
+			for draft in drafts:
+				frappe.get_doc(draft.doctype, draft.name).submit()
+			frappe.db.commit()
+
+		# the second one recalculates the same entries again
+		self.receive("11:00:00", 200)
+		self.receive("12:00:00", 300)
+		frappe.db.commit()
+
+	def get_stock_values(self, voucher):
+		return dict(frappe.get_all("Stock Ledger Entry", filters={"voucher_no": voucher.name},
+			fields=["warehouse", "stock_value_difference"], as_list=True))
+
+	def get_balance(self, voucher, account):
+		return sum(flt(d.debit) - flt(d.credit) for d in frappe.get_all("GL Entry", filters={
+			"voucher_no": voucher.name,
+			"account": account,
+		}, fields=["debit", "credit"]))
+
+	def test_transfer_gets_new_cost_in_both_warehouses(self):
+		transfer = self.make_draft(target=PERPETUAL_WAREHOUSE_2)
+		self.backdate_while_submitting(transfer)
+		self.assertEqual(self.get_stock_values(transfer), {PERPETUAL_WAREHOUSE: -1000, PERPETUAL_WAREHOUSE_2: 1000})
+
+	def test_issue_gets_gl_entries_at_new_cost(self):
+		issue = self.make_draft()
+		self.backdate_while_submitting(issue)
+		self.assertEqual(self.get_stock_values(issue), {PERPETUAL_WAREHOUSE: -1000})
+		self.assertEqual(self.get_balance(issue, STOCK_ACCOUNT), -1000)
+
+	def test_invoice_clears_unbilled_stock_at_new_cost(self):
+		def set_unbilled_stock_account(delivery_note):
+			for d in delivery_note.items:
+				d.unbilled_stock_account = "Cash - TCP1"
+
+		with patch.object(DeliveryNote, "set_unbilled_stock_account", set_unbilled_stock_account):
+			delivery_note = self.add(create_delivery_note(item_code=self.item_code, qty=5, rate=500,
+				company=PERPETUAL_COMPANY, warehouse=PERPETUAL_WAREHOUSE, expense_account="Cost of Goods Sold - TCP1",
+				cost_center="Main - TCP1", posting_date=self.day2, posting_time="10:00:00"))
+			invoice = self.add(make_sales_invoice(delivery_note.name).insert())
+			self.backdate_while_submitting(invoice)
+
+		self.assertEqual(self.get_balance(delivery_note, "Cash - TCP1"), 1000)
+		self.assertEqual(self.get_balance(invoice, "Cash - TCP1"), -1000)

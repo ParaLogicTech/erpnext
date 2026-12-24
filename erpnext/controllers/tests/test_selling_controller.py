@@ -283,6 +283,22 @@ class TestSellingController(IntegrationTestCase):
 		dn.save()
 		self.assertEqual(dn.po_no, "_Test Project PO")
 
+	def test_shipping_address_text(self):
+		default_address = make_shipping_address("_Test Default Street", is_shipping_address=1)
+		other_address = make_shipping_address("_Test Other Street")
+
+		so = make_test_sales_order([(SERVICE_ITEM, 1, 100, None)])
+		self.assertEqual(so.shipping_address_name, default_address)
+		self.assertIn("_Test Default Street", so.shipping_address)
+
+		so.shipping_address_name = other_address
+		so.save()
+		self.assertIn("_Test Other Street", so.shipping_address)
+		self.assertNotIn("_Test Default Street", so.shipping_address)
+
+		so.submit()
+		self.assertIn("_Test Other Street", make_delivery_note(so.name).shipping_address)
+
 	def test_debit_to_account(self):
 		si = create_sales_invoice(item_code=SERVICE_ITEM, do_not_save=True)
 		si.debit_to = "Sales - _TC"
@@ -338,6 +354,20 @@ def make_test_sales_order(items, save=True):
 	if save:
 		so.insert()
 	return so
+
+
+def make_shipping_address(address_line1, **values):
+	address = frappe.get_doc({
+		"doctype": "Address",
+		"address_title": address_line1,
+		"address_type": "Shipping",
+		"address_line1": address_line1,
+		"city": "Lagos",
+		"country": "Nigeria",
+		"links": [{"link_doctype": "Customer", "link_name": "_Test Customer"}],
+		**values,
+	})
+	return address.insert().name
 
 
 def make_max_discount_rule(max_discount):

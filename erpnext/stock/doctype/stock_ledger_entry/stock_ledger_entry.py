@@ -6,8 +6,9 @@ from datetime import date
 
 import frappe
 from frappe import _
+from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
-from frappe.utils import add_days, formatdate, getdate, today
+from frappe.utils import add_days, combine_datetime, format_datetime, formatdate, getdate, today
 
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
@@ -127,7 +128,7 @@ class StockLedgerEntry(Document):
 
 		dependency_keys = list(dependency_map.keys())
 		dependent_sles = frappe.db.sql("""
-			select name, voucher_type, voucher_no, voucher_detail_no, actual_qty
+			select name, voucher_type, voucher_no, voucher_detail_no, actual_qty, posting_date, posting_time
 			from `tabStock Ledger Entry`
 			where (voucher_type, voucher_no, voucher_detail_no) in %s
 				and name != %s
@@ -149,6 +150,14 @@ class StockLedgerEntry(Document):
 		# for each dependency there must be exactly one SLE
 		if len(filtered_dependent_sles) != len(dependency_keys):
 			frappe.throw(_("Invalid reference in Stock Ledger Entry Dependency"))
+
+		posting_datetime = combine_datetime(self.posting_date, self.posting_time)
+		for dep_sle in filtered_dependent_sles:
+			dependency_datetime = combine_datetime(dep_sle.posting_date, dep_sle.posting_time)
+			if posting_datetime < dependency_datetime:
+				frappe.throw(_("Posting Date/Time cannot be before {0} ({1})").format(
+					frappe.get_desk_link(dep_sle.voucher_type, dep_sle.voucher_no), format_datetime(dependency_datetime),
+				))
 
 	def check_stock_frozen_date(self):
 		stock_frozen_upto = frappe.db.get_single_value("Stock Settings", "stock_frozen_upto")
@@ -201,6 +210,18 @@ def on_doctype_update():
 		index_name="posting_sort_index",
 	)
 
-	frappe.db.add_index("Stock Ledger Entry", ["voucher_no", "voucher_type"])
-	frappe.db.add_index("Stock Ledger Entry", ["item_code", "warehouse"])
-	frappe.db.add_index("Stock Ledger Entry", ["batch_no", "item_code", "warehouse"])
+	# to find an item's previous entry without reading, or locking, all of its entries
+	frappe.db.add_index(
+		"Stock Ledger Entry",
+		fields=["item_code", "warehouse", "posting_date", "posting_time", "creation"],
+		index_name="item_warehouse_posting_index",
+	)
+	# the same for a batch. Batches belong to one item
+	frappe.db.add_index(
+		"Stock Ledger Entry",
+		fields=["batch_no", "warehouse", "posting_date", "posting_time", "creation"],
+		index_name="batch_warehouse_posting_index",
+	)
+
+	# every new table gets it, but the list is sorted by creation
+	drop_index_if_exists("tabStock Ledger Entry", "modified")

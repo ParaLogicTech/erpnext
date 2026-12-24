@@ -68,6 +68,13 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Cost dependency chain** (stock ledger dependencies): the cost of manufactured, repacked and packed goods is
   worked out from the stock they consumed, so costing stays consistent when an earlier entry changes.
 - Customer-provided materials and consumed-materials tracking on Stock Entry.
+- **Stock reordering by area**, replacing ERPNext's per-warehouse reorder levels and daily automatic Material
+  Requests. A **Reorder Area** plans over a warehouse group (with excluded warehouses and item filters) and receives
+  into one warehouse. A **Reorder Policy** sets movement classes by picks, safety stock, extra cover by unit cost and
+  default lead times. Monthly **Item Reorder Plans** hold each item's forecast and reorder and max levels (in purchase
+  packs smaller than a stock unit); the Item Reorder Status and Summary reports compare them with live stock, and a
+  **Reorder Proposal** turns what's needed into Material Requests per request type. Supplier lead times and default
+  suppliers come from the Supplier Lead Time and Item Default Supplier reports.
 - Projected qty follows transfers between warehouses: a transfer request is outgoing at its source warehouse, and
   stock sent with Send to Warehouse counts at its target until received (Bin In Transit Qty, negative in the transit
   warehouse), so totals across warehouses don't count it twice.
@@ -96,6 +103,8 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Stock rejection**: rejected quantities are moved to a rejected warehouse and tracked on the Work Order, alongside
   reconciled quantities.
 - Process loss against operations.
+- **Job Card settings per Operation**: planning Job Cards ahead, time tracking and auto submit are set on each
+  Operation and copied onto Work Order operations and Job Cards, instead of site-wide in Manufacturing Settings.
 - Subcontracting from the Work Order.
 - Operating, packaging and additional costs per unit in the BOM and Work Order; production warehouses and settings
   from Item Default Rules.
@@ -148,7 +157,7 @@ The main DocTypes this fork adds (child tables left out):
   Rule, Account Group (the financial statement designer), Account Type, Payment Card Type.
 - **Selling**: Sales Commission Category, Insurance Surveyor and Insurance Surveyor Company.
 - **Stock**: Package Type, Bulk Price Update, Price List Settings; packages, packaging materials and unpacking on
-  Packing Slip.
+  Packing Slip; Item Movement Class, Reorder Policy, Reorder Area, Item Reorder Plan and Reorder Proposal.
 - **Setup**: Item Default Rule, Item Source, Order Picker, Transporter.
 - **Projects**: Service Template and its categories, Project Status, Service Warranty, Claim Billing Type.
 
@@ -171,7 +180,8 @@ Upstream added these after the split; they aren't here, or the fork does the sam
   Process Statement of Accounts, Cost Center Allocation, Ledger Merge, deferred accounting and subscription
   processing.
 - **Stock**: Serial and Batch Bundle, Stock Reservation, Inventory Dimension, Putaway Rule, Shipment, Repost Item
-  Valuation.
+  Valuation. Item reorder levels (the Item Reorder table), automatic Material Requests from them and the Itemwise
+  Recommended Reorder Level report were removed: stock reordering by area replaces them.
 - **Manufacturing**: the Subcontracting module (Subcontracting Order and Receipt; this fork subcontracts from the
   Work Order), BOM Creator, Plant Floor, Downtime Entry.
 - **Assets**: Asset Capitalization and Asset Depreciation Schedule.
@@ -203,6 +213,8 @@ patching it. The main ones:
   or document is picked and asks for From Date otherwise.
 - **Accounting and stock queries**: `set_gl_conditions`, `set_sle_item_conditions`, `set_sales_analytics_conditions`,
   `accounting_dimension_doctypes`, `override_claim_items_to_be_billed`, `override_asset_depreciations_and_balances`.
+- **Reordering**: `reorder_pick_fields`, Stock Entry fields naming an order above the work order (a production or
+  print order), so that order's entries on one day count as one pick in reorder planning.
 - **Stock availability**: a document's controller defines `get_stock_availability_context()` (customer, sales
   orders, packing slips, work orders) for Stock Projected Qty to add back what is the document's own; `SellingController` has
   one. Add the doctype to `erpnext.utils.stock_availability_doctypes` (JS) to offer it in the report's document

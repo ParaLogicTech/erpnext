@@ -68,7 +68,7 @@
  "grid_page_length": 500,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:05.367769",
+ "modified": "2026-12-25 01:06:34.625203",
  "modified_by": "Administrator",
  "module": "Quality Management",
  "name": "Quality Meeting",
@@ -88,6 +88,12 @@
    "write": 1
   },
   {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Desk User"
+  },
+  {
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -95,7 +101,7 @@
    "print": 1,
    "read": 1,
    "report": 1,
-   "role": "All",
+   "role": "Quality Manager",
    "share": 1,
    "write": 1
   }

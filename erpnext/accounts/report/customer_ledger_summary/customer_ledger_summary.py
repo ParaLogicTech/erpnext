@@ -153,7 +153,7 @@ class PartyLedgerSummaryReport:
 			elif self.filters.get("party"):
 				gle_currency = frappe.db.get_value("GL Entry", {
 					"party_type": self.filters.party_type, "party": self.filters.party, "company": self.filters.company,
-				}, "account_currency")
+				}, "account_currency", order_by=None)
 
 				if gle_currency:
 					account_currency = gle_currency

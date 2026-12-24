@@ -8,8 +8,9 @@ from frappe.utils import nowdate
 
 from erpnext.accounts.doctype.budget.budget import BudgetError, get_actual_expense
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
-from erpnext.accounts.utils import get_fiscal_year
+from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
+from erpnext.stock.doctype.material_request.test_material_request import make_material_request
 
 
 class TestBudget(IntegrationTestCase):
@@ -95,6 +96,17 @@ class TestBudget(IntegrationTestCase):
 		self.assertRaises(BudgetError, mr.submit)
 
 		budget.load_from_db()
+		budget.cancel()
+
+	def test_fiscal_year_needed_only_with_budgets(self):
+		# Required in a year that has no fiscal year yet
+		frappe.db.set_value("Budget", {"company": "_Test Company", "docstatus": 1}, "docstatus", 2)
+		mr = make_material_request(schedule_date="2199-01-05")
+		self.assertEqual(mr.docstatus, 1)
+
+		budget = make_budget(budget_against="Cost Center")
+		mr = make_material_request(schedule_date="2199-01-05", do_not_submit=True)
+		self.assertRaises(FiscalYearError, mr.submit)
 		budget.cancel()
 
 	def test_monthly_budget_crossed_for_po(self):

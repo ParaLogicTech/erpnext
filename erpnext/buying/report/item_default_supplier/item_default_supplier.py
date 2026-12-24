@@ -1,0 +1,304 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
+# For license information, please see license.txt
+
+from collections import defaultdict
+
+import frappe
+from frappe import _
+from frappe.desk.query_report import flatten_grouped_report_data, group_report_data
+from frappe.utils import add_months, cint, flt, getdate, today
+from frappe.utils.nestedset import get_ancestors_of
+
+from erpnext.buying.report.supplier_lead_time.supplier_lead_time import get_receipt_lines
+from erpnext.permissions import check_report_permission
+from erpnext.setup.doctype.item_default_rule.item_default_rule import get_filter_fields
+from erpnext.stock.doctype.item_reorder_plan.reorder_planning import get_default_supplier, get_items_for_planning
+from erpnext.stock.report.utils import get_group_by, remove_small_groups
+
+GROUP_FIELDS = {"Group by Item": "item_code", "Group by Brand": "brand", "Group by Item Group": "item_group"}
+STATUS_ORDER = ["Changed", "Suggest", "Mixed", "Matches"]
+SUPPLIER_FIELDS = ("suggested_supplier", "current_supplier")
+GROUP_DOCTYPES = {"item_code": "Item", "brand": "Brand", "item_group": "Item Group"}
+
+# Fewer items are exceptions, not a rule
+MIN_RULE_ITEMS = 5
+
+
+def execute(filters=None):
+	return ItemDefaultSupplier(filters).run()
+
+
+class ItemDefaultSupplier:
+	def __init__(self, filters=None):
+		self.filters = frappe._dict(filters or {})
+		self.filters.to_date = self.filters.to_date or today()
+		self.filters.from_date = self.filters.from_date or add_months(self.filters.to_date, -12)
+		self.group_by = get_group_by(self.filters, GROUP_FIELDS, "item_code")
+		self.recent_from = getdate(add_months(self.filters.to_date, -cint(self.filters.recent_months or 3)))
+		self.threshold = flt(self.filters.threshold or 70)
+
+	def run(self):
+		self.get_data()
+		return self.get_columns(), self.data
+
+	def get_data(self):
+		lines = get_receipt_lines(self.filters)
+		self.data = group_report_data(lines, self.group_by, calculate_totals=self.calculate_group_totals,
+			totals_only=True)
+		self.data = remove_small_groups(self.data, "receipts", cint(self.filters.min_receipts))
+		self.set_current_defaults()
+		self.set_status()
+		self.set_actions()
+		self.set_supplier_names()
+		self.data = self.sort_rows(self.data)
+		return self.data
+
+	def calculate_group_totals(self, lines, group_field, group_value, grouped_by):
+		totals = frappe._dict(grouped_by)
+		totals.reference_type = GROUP_DOCTYPES.get(group_field)
+		totals.reference = group_value if group_value else "'{0}'".format(_("Not Set"))
+		if group_field == "item_code":
+			totals.reference_name = lines[0].item_name
+
+		totals.receipts = len(lines)
+		totals.items = len({d.item_code for d in lines})
+
+		main, main_share, suppliers = get_main_supplier(lines)
+		totals.main_supplier, totals.main_share = main, main_share
+		totals.supplier_count = len(suppliers)
+		totals.top_suppliers = suppliers[:3]
+
+		recent_lines = [d for d in lines if getdate(d.posting_date) > self.recent_from]
+		totals.recent_receipts = len(recent_lines)
+		totals.recent_supplier, totals.recent_share, _recent = get_main_supplier(recent_lines)
+
+		last = max(lines, key=lambda d: d.posting_date)
+		totals.last_supplier, totals.last_receipt = last.supplier, last.posting_date
+
+		# So a change of supplier shows up
+		totals.based_on_recent = totals.recent_receipts >= 3
+		totals.share = totals.recent_share if totals.based_on_recent else main_share
+		if totals.share >= self.threshold:
+			totals.suggested_supplier = totals.recent_supplier if totals.based_on_recent else main
+
+		return totals
+
+	def set_current_defaults(self):
+		rows = flatten_grouped_report_data(self.data)
+
+		item_codes = [d.item_code for d in rows if d.reference_type == "Item"]
+		items = get_items_for_planning(item_codes) if item_codes else {}
+
+		rules = frappe.get_all("Item Default Rule",
+			filters={"company": self.filters.company, "default_supplier": ["is", "set"]},
+			fields=["default_supplier", "condition", *get_filter_fields()])
+		other_filters = [f for f in get_filter_fields() if f not in ("company", "brand", "item_group")]
+
+		for d in rows:
+			if d.reference_type == "Item":
+				item = items.get(d.item_code)
+				d.current_supplier = get_default_supplier(item, self.filters.company) if item else None
+			else:
+				for rule in rules:
+					if (cstr_or_none(rule.brand) == cstr_or_none(d.get("brand"))
+						and cstr_or_none(rule.item_group) == cstr_or_none(d.get("item_group"))
+						and not any(rule.get(f) for f in other_filters)
+						and not (rule.condition or "").strip()):
+						d.current_supplier = rule.default_supplier
+						break
+
+	def set_status(self):
+		for d in flatten_grouped_report_data(self.data):
+			if not d.suggested_supplier:
+				d.status = "Mixed"
+			elif d.current_supplier == d.suggested_supplier:
+				d.status = "Matches"
+			elif d.suggested_supplier != d.main_supplier:
+				d.status = "Changed"
+			else:
+				d.status = "Suggest"
+
+	def set_actions(self):
+		rows = [r for d in self.data for r in d.rows] if len(self.group_by) > 1 else self.data
+		rules = get_supplier_rules(self.filters.company)
+
+		for d in rows:
+			if d.status not in ("Suggest", "Changed"):
+				continue
+
+			if d.get("item_code"):
+				d.action = "Set on Item"
+				continue
+
+			group_filters = {f: d.get(f) for f in ("brand", "item_group") if f in self.group_by}
+			if not all(group_filters.values()):
+				d.action_note = _("No brand or item group")
+				continue
+			exact = next((r for r in rules if r.group_filters == group_filters), None)
+			broader = next((
+				r for r in rules
+				if r.default_supplier == d.suggested_supplier and is_broader_rule(r.group_filters, group_filters)
+			), None)
+
+			if exact:
+				d.action, d.action_rule = "Update Rule", exact.name
+			elif broader:
+				# Already set by the broader rule
+				d.status, d.current_supplier = "Matches", broader.default_supplier
+				d.action_note = _("Covered by {0}").format(broader.name)
+			elif d.get("items", 0) < MIN_RULE_ITEMS:
+				d.action_note = _("Too few items ({0})").format(d.get("items", 0))
+			else:
+				d.action = "Create Rule"
+
+	def set_supplier_names(self):
+		rows = flatten_grouped_report_data(self.data)
+		codes = {s for d in rows for f in SUPPLIER_FIELDS if (s := d.get(f))}
+		codes.update(s for d in rows for s, _share in d.top_suppliers)
+		suppliers = frappe.get_all("Supplier", filters={"name": ["in", list(codes)]}, fields=["name", "supplier_name"])
+		names = {d.name: d.supplier_name for d in suppliers}
+
+		for d in rows:
+			d.supplier_names = {s: names.get(s) for f in SUPPLIER_FIELDS if (s := d.get(f))}
+			shares = [f"{names.get(s) or s} {flt(share, 0):g}%" for s, share in d.pop("top_suppliers")]
+			d.supplier_shares = ", ".join(shares)
+
+	def sort_rows(self, data):
+		for d in data:
+			if d.get("_isGroup"):
+				d.rows = self.sort_rows(d.rows)
+
+		def sort_key(d):
+			row = d.totals if d.get("_isGroup") else d
+			status_order = STATUS_ORDER.index(row.status) if row.status in STATUS_ORDER else len(STATUS_ORDER)
+			return (status_order, -flt(row.share), -row.receipts)
+
+		return sorted(data, key=sort_key)
+
+	def get_columns(self):
+		labels = {"item_code": _("Item"), "brand": _("Brand"), "item_group": _("Item Group")}
+		item_by_code = frappe.defaults.get_global_default("item_naming_by") != "Item Name"
+
+		columns = [
+			{"label": " / ".join(labels[f] for f in self.group_by), "fieldname": "reference", "fieldtype": "Dynamic Link",
+				"options": "reference_type", "width": 100 if self.group_by == ["item_code"] and item_by_code else 160},
+		]
+		if "item_code" in self.group_by and item_by_code:
+			columns.append({"label": _("Item Name"), "fieldname": "reference_name", "fieldtype": "Data", "width": 200})
+		if "item_code" not in self.group_by[-1:]:
+			columns.append({"label": _("Items"), "fieldname": "items", "fieldtype": "Int", "width": 70})
+
+		def supplier_columns(fieldname, label):
+			return [{"label": label, "fieldname": fieldname, "fieldtype": "Link", "options": "Supplier", "width": 180}]
+
+		return columns + [
+			{"label": _("Receipts"), "fieldname": "receipts", "fieldtype": "Int", "width": 75},
+			{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 85},
+			{"label": _("Action"), "fieldname": "action", "fieldtype": "Data", "width": 160},
+			*supplier_columns("suggested_supplier", _("Suggested")),
+			{"label": _("Share"), "fieldname": "share", "fieldtype": "Percent", "width": 110},
+			*supplier_columns("current_supplier", _("Current Default")),
+			{"label": _("Last Receipt"), "fieldname": "last_receipt", "fieldtype": "Date", "width": 95},
+			{"label": _("Supplier Shares"), "fieldname": "supplier_shares", "fieldtype": "Data", "width": 320},
+		]
+
+
+@frappe.whitelist()
+def set_default_suppliers(company: str, rows: str | list) -> dict:
+	check_report_permission("Item Default Supplier")
+	rows = frappe.parse_json(rows)
+	rules = get_supplier_rules(company)
+	result = {"items": 0, "rules_created": 0, "rules_updated": 0}
+
+	for d in rows:
+		supplier = d.get("supplier")
+		if not supplier or not frappe.db.exists("Supplier", supplier):
+			frappe.throw(_("Supplier {0} not found").format(frappe.bold(supplier)))
+
+		if d.get("item_code"):
+			item = frappe.get_doc("Item", d["item_code"])
+			item.check_permission("write")
+			if item.default_supplier != supplier:
+				# A full save fails on older items
+				item.db_set("default_supplier", supplier)
+				item.save_version()
+				result["items"] += 1
+			continue
+
+		group_filters = {f: d.get(f) for f in ("brand", "item_group") if d.get(f)}
+		if not group_filters:
+			frappe.throw(_("A rule needs a brand or an item group"))
+
+		exact = next((r for r in rules if r.group_filters == group_filters), None)
+		if exact:
+			rule = frappe.get_doc("Item Default Rule", exact.name)
+			if rule.default_supplier != supplier:
+				rule.default_supplier = supplier
+				rule.save()
+				result["rules_updated"] += 1
+		else:
+			rule = frappe.new_doc("Item Default Rule")
+			rule.update({"company": company, "default_supplier": supplier, **group_filters})
+			rule.item_default_rule_name = get_rule_name(company, group_filters)
+			rule.insert()
+			result["rules_created"] += 1
+
+	return result
+
+
+def get_rule_name(company, group_filters):
+	abbr = frappe.get_cached_value("Company", company, "abbr")
+	base = " ".join(group_filters.values()) + " - " + _("Default Supplier") + f" - {abbr}"
+	name, i = base, 1
+	while frappe.db.exists("Item Default Rule", name):
+		i += 1
+		name = f"{base} {i}"
+	return name
+
+
+def get_supplier_rules(company):
+	# Rules without other filters or a condition
+	group_fields = ("brand", "item_group")
+	other_filters = [f for f in get_filter_fields() if f not in ("company", *group_fields)]
+	rules = frappe.get_all("Item Default Rule", filters={"company": company},
+		fields=["name", "default_supplier", "condition", *get_filter_fields()])
+
+	out = []
+	for r in rules:
+		if any(r.get(f) for f in other_filters) or (r.condition or "").strip():
+			continue
+		r.group_filters = {f: r.get(f) for f in group_fields if r.get(f)}
+		out.append(r)
+	return out
+
+
+def is_broader_rule(rule_filters, group_filters):
+	if rule_filters == group_filters:
+		return False
+	if rule_filters.get("brand") and rule_filters.get("brand") != group_filters.get("brand"):
+		return False
+	if rule_filters.get("item_group"):
+		group_item_group = group_filters.get("item_group")
+		if not group_item_group:
+			return False
+		ancestors = get_ancestors_of("Item Group", group_item_group) + [group_item_group]
+		if rule_filters.get("item_group") not in ancestors:
+			return False
+	return True
+
+
+def get_main_supplier(lines):
+	qty = defaultdict(float)
+	for d in lines:
+		qty[d.supplier] += flt(d.qty)
+
+	total = sum(qty.values())
+	if not total:
+		return None, 0, []
+
+	suppliers = sorted(((s, q / total * 100) for s, q in qty.items()), key=lambda d: -d[1])
+	return suppliers[0][0], flt(suppliers[0][1], 1), suppliers
+
+
+def cstr_or_none(value):
+	return value or None

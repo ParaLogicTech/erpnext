@@ -212,6 +212,14 @@ standard_queries = {
 	"Customer": "erpnext.controllers.queries.customer_query",
 }
 
+has_permission = {
+	"Item Reorder Plan": "erpnext.stock.doctype.item_reorder_plan.item_reorder_plan.has_permission",
+}
+
+permission_query_conditions = {
+	"Item Reorder Plan": "erpnext.stock.doctype.item_reorder_plan.item_reorder_plan.get_permission_query_conditions",
+}
+
 doc_events = {
 	"User": {
 		"after_insert": "frappe.contacts.doctype.contact.contact.update_contact",
@@ -244,7 +252,6 @@ scheduler_events = {
 		"erpnext.selling.doctype.customer.customer.send_customer_birthday_notifications",
 	],
 	"daily": [
-		"erpnext.stock.reorder_item.reorder_item",
 		"erpnext.support.doctype.issue.issue.auto_close_tickets",
 		"erpnext.controllers.transaction_controller.set_invoice_as_overdue",
 		"erpnext.accounts.doctype.fiscal_year.fiscal_year.auto_create_fiscal_year",
@@ -277,6 +284,7 @@ scheduler_events = {
 		"erpnext.accounts.deferred_revenue.convert_deferred_revenue_to_income",
 		"erpnext.accounts.deferred_revenue.convert_deferred_expense_to_expense",
 		"erpnext.hr.utils.allocate_earned_leaves",
+		"erpnext.stock.doctype.item_reorder_plan.reorder_planning.recalculate_all_areas",
 	],
 }
 
