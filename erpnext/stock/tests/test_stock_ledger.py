@@ -655,6 +655,76 @@ class TestStockLedger(FrappeTestCase):
 		assert_values(95, 95, 190)
 		self.assert_ledger(repack2, 1, 190, 190, voucher_detail_no=repack2.items[1].name)
 
+	def test_packing_slip_values_follow_backdated_changes(self):
+		make_test_packing_items()
+		item_codes = [self.item_code, self.fifo_item_code]
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=self.fifo_item_code, warehouse=SOURCE_WAREHOUSE)
+
+		packing_slip = create_packing_slip(items=[{"item_code": self.item_code, "qty": 4}], do_not_save=True)
+		packing_slip.set("packaging_items", [{
+			"item_code": self.fifo_item_code,
+			"source_warehouse": SOURCE_WAREHOUSE,
+			"qty": 1,
+		}])
+		self.submit_at(packing_slip, self.day2, "10:00:00")
+		unpack = make_unpack_packing_slip(packing_slip.name)
+		unpack.items[0].source_warehouse = SOURCE_WAREHOUSE
+		self.submit_at(unpack, self.day2, "11:00:00")
+		packed_row, unpacked_row = packing_slip.items[0].name, unpack.items[0].name
+
+		def assert_values(contents_value, material_value):
+			packed_value = contents_value + material_value
+			self.assert_row_values(packing_slip, packed_row, {
+				SOURCE_WAREHOUSE: -contents_value,
+				PACKED_WAREHOUSE: packed_value,
+			})
+			self.assert_row_values(unpack, unpacked_row, {
+				PACKED_WAREHOUSE: -packed_value,
+				SOURCE_WAREHOUSE: contents_value,
+			})
+			self.assert_ledger_adds_up(item_codes)
+
+		assert_values(400, 10)
+		original_values = self.get_ledger_values(item_codes)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=SOURCE_WAREHOUSE)
+		assert_values(600, 10)
+
+		backdated_material = self.receive(5, 30, self.day1, "09:00:00", item_code=self.fifo_item_code,
+			warehouse=SOURCE_WAREHOUSE)
+		assert_values(600, 30)
+
+		backdated_material.cancel()
+		backdated.cancel()
+		assert_values(400, 10)
+		self.assertEqual(self.get_ledger_values(item_codes), original_values)
+
+	def test_qty_rejected_while_packing_in_place_follows_backdated_changes(self):
+		make_test_packing_items()
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=SOURCE_WAREHOUSE)
+		self.receive(5, 10, self.day1, "10:00:00", item_code=PACKING_MATERIAL, warehouse=SOURCE_WAREHOUSE)
+
+		# the row takes 4 out of the warehouse and puts 3 back into it
+		packing_slip = self.submit_at(create_packing_slip(items=[{
+			"item_code": self.item_code,
+			"qty": 3,
+			"rejected_qty": 1,
+			"rejected_warehouse": WAREHOUSE_3,
+		}], target_warehouse=SOURCE_WAREHOUSE, do_not_save=True), self.day2, "10:00:00")
+
+		def assert_rejected_value(value):
+			self.assert_row_values(packing_slip, packing_slip.items[0].name, {WAREHOUSE_3: value})
+			self.assert_ledger_adds_up([self.item_code, PACKING_MATERIAL])
+
+		assert_rejected_value(100)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00", warehouse=SOURCE_WAREHOUSE)
+		assert_rejected_value(150)
+
+		backdated.cancel()
+		assert_rejected_value(100)
+
 	def test_packed_qty_is_kept_per_batch_and_packing_slip(self):
 		make_test_packing_items()
 		make_stock_entry(item_code=PACKING_MATERIAL, target=SOURCE_WAREHOUSE, qty=1, basic_rate=10)
@@ -1576,6 +1646,12 @@ class TestStockLedger(FrappeTestCase):
 				sle = self.get_ledger(voucher, warehouse=row.t_warehouse)
 				self.assertAlmostEqual(flt(sle.stock_value_difference), value, places=2, msg=f"into target, voucher {i + 1}")
 
+	def assert_row_values(self, voucher, voucher_detail_no, values):
+		"""Value a row adds to, or takes out of, each warehouse"""
+		for warehouse, value in values.items():
+			sle = self.get_ledger(voucher, warehouse=warehouse, voucher_detail_no=voucher_detail_no)
+			self.assertAlmostEqual(flt(sle.stock_value_difference), value, places=2, msg=f"{voucher.name}, {warehouse}")
+
 	def make_batch(self, batch_id):
 		batch = frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": self.batch_item_code})
 		return batch.insert().name
@@ -1944,7 +2020,7 @@ class TestStockLedger(FrappeTestCase):
 			"item_code": fg_item,
 			"qty": 3,
 			"source_warehouse": finished_goods,
-		}], company=PERPETUAL_COMPANY, target_warehouse=finished_goods, do_not_save=True)
+		}], company=PERPETUAL_COMPANY, target_warehouse=PERPETUAL_WAREHOUSE, do_not_save=True)
 		for d in packing_slip.packaging_items:
 			d.source_warehouse = finished_goods
 		self.submit_at(packing_slip, self.day2, "11:00:00")
