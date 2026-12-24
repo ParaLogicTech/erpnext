@@ -677,8 +677,12 @@ def get_unbilled_stock_vouchers(stock_vouchers):
 			lock in share mode
 		""", [batch])
 
-	return [("Sales Invoice", d) for d in dict.fromkeys(sales_invoices)] + [("Delivery Note", d)
-		for d in dict.fromkeys(delivery_returns) if ("Delivery Note", d) not in stock_vouchers]
+	# the same one can be found in several batches
+	sales_invoices = list(dict.fromkeys(sales_invoices))
+	delivery_returns = list(dict.fromkeys(delivery_returns))
+
+	return [("Sales Invoice", d) for d in sales_invoices] + [("Delivery Note", d) for d in delivery_returns
+		if ("Delivery Note", d) not in stock_vouchers]
 
 
 def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, verbose=False):
