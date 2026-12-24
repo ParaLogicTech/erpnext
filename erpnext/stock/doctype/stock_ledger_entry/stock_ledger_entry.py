@@ -210,5 +210,10 @@ def on_doctype_update():
 	)
 
 	frappe.db.add_index("Stock Ledger Entry", ["voucher_no", "voucher_type"])
-	frappe.db.add_index("Stock Ledger Entry", ["item_code", "warehouse"])
+	# to find an item's previous entry without reading, or locking, all of its entries
+	frappe.db.add_index(
+		"Stock Ledger Entry",
+		fields=["item_code", "warehouse", "posting_date", "posting_time", "creation"],
+		index_name="item_warehouse_posting_index",
+	)
 	frappe.db.add_index("Stock Ledger Entry", ["batch_no", "item_code", "warehouse"])

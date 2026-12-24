@@ -1000,6 +1000,9 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	else:
 		conditions += " and (posting_date, posting_time) {0} (%(posting_date)s, %(posting_time)s)".format(operator)
 
+	# narrows both to the right dates, as MariaDB can't use an index to compare several fields together
+	conditions += " and posting_date {0} %(posting_date)s".format(">=" if ">" in operator else "<=")
+
 	if previous_sle.get("warehouse"):
 		conditions += " and warehouse = %(warehouse)s"
 
@@ -1036,7 +1039,7 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	# with a limit, MariaDB may read (and lock) other items' entries through posting_sort_index
 	return frappe.db.sql("""
 		select *, timestamp(posting_date, posting_time) as timestamp
-		from `tabStock Ledger Entry` force index (item_code_warehouse_index, batch_no_item_code_warehouse_index)
+		from `tabStock Ledger Entry` force index (item_warehouse_posting_index, batch_no_item_code_warehouse_index)
 		where item_code = %(item_code)s
 			{conditions}
 			and ifnull(is_cancelled, 'No')='No'

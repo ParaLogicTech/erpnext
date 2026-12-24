@@ -4,7 +4,7 @@ from unittest.mock import patch
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, flt, now, nowdate
+from frappe.utils import add_days, cint, flt, now, nowdate
 
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
@@ -762,6 +762,23 @@ class TestStockLedger(FrappeTestCase):
 		}) for i in range(count)]
 		frappe.db.bulk_insert("Stock Ledger Entry", list(rows[0]), [list(row.values()) for row in rows])
 		return rows
+
+	def test_ledger_lookups_do_not_read_all_entries_of_an_item(self):
+		self.insert_ledger_entries("_Test Large Item", self.day1, count=400)
+		entry = self.insert_ledger_entries("_Test Large Item", self.day2)[0]
+
+		def count_rows_read():
+			return sum(cint(value) for name, value in frappe.db.sql("show session status like 'Handler_%'")
+				if name.startswith("Handler_read_") or name == "Handler_icp_attempts")
+
+		for operator, order, limit in (("<=", "desc", "limit 1"), (">=", "asc", None)):
+			args = {"item_code": entry.item_code, "warehouse": WAREHOUSE, "posting_date": self.day2, "posting_time": "10:00:00"}
+			rows_read = count_rows_read()
+			sles = get_stock_ledger_entries(args, operator, order, limit, for_update=True)
+			rows_read = count_rows_read() - rows_read
+
+			self.assertEqual([d.name for d in sles], [entry.name])
+			self.assertLess(rows_read, 100)
 
 	def test_locking_previous_sle_does_not_block_other_items(self):
 		# many entries, or MariaDB picks the right index by itself

@@ -325,6 +325,7 @@ erpnext.patches.v15_0.rename_work_order_item_stock_fields
 erpnext.patches.v15_0.remove_duplicate_bins
 
 [post_model_sync]
+erpnext.patches.v15_0.replace_sle_item_warehouse_index
 erpnext.patches.v12_0.update_salary_slip_leave_with_pay
 execute:frappe.delete_doc_if_exists("Report", "Maintenance Schedules")
 erpnext.patches.v14_0.trim_packing_slip_table
