@@ -302,7 +302,7 @@ class BinRepost:
 		return sle.name in self.pending_entries
 
 	def pop_dependent_entries(self, sle):
-		return self.dependent_entries.pop((sle.voucher_type, sle.voucher_no, sle.voucher_detail_no), [])
+		return self.dependent_entries.pop(sle.name, [])
 
 	def update_bin(self):
 		self.bin_doc.update({
@@ -794,14 +794,18 @@ class BinRepost:
 		return dependency_map
 
 	def get_dependent_entries_to_fix(self, sles):
-		"""Entries in other Bins that take their value from these, by the voucher row they depend on"""
-		dependency_keys = [(d.voucher_type, d.voucher_no, d.voucher_detail_no) for d in sles]
-		if not dependency_keys:
+		"""Entries in other Bins that take their value from these, by the entry they depend on"""
+		sles_by_row = {}
+		for sle in sles:
+			dependency_key = (sle.voucher_type, sle.voucher_no, sle.voucher_detail_no)
+			sles_by_row.setdefault(dependency_key, []).append(sle)
+
+		if not sles_by_row:
 			return {}
 
 		# locked to find entries others saved since this transaction started, but blocks some of other items too
 		dependencies = self.get_dependencies(
-			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", dependency_keys, lock=True)
+			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", list(sles_by_row), lock=True)
 		if not dependencies:
 			return {}
 
@@ -809,8 +813,7 @@ class BinRepost:
 		# exclude cancelled entries
 		# exclude incompletely posted entries
 		dependent_entries = frappe.db.sql("""
-			select name, item_code, warehouse, batch_no, posting_date, posting_time, creation, voucher_type, voucher_no,
-				actual_qty
+			select name, item_code, warehouse, batch_no, posting_date, posting_time, creation, voucher_type, voucher_no
 			from `tabStock Ledger Entry` force index (primary)
 			where name in %(names)s
 				and (item_code, warehouse) != (%(item_code)s, %(warehouse)s)
@@ -829,13 +832,15 @@ class BinRepost:
 			entry = dependent_entries.get(d.parent)
 			if not entry:
 				continue
-			if d.dependency_qty_filter == "Positive" and entry.actual_qty <= 0:
-				continue
-			if d.dependency_qty_filter == "Negative" and entry.actual_qty >= 0:
-				continue
 
 			dependency_key = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
-			dependent_map.setdefault(dependency_key, []).append(entry)
+			for sle in sles_by_row.get(dependency_key, []):
+				if d.dependency_qty_filter == "Positive" and sle.actual_qty <= 0:
+					continue
+				if d.dependency_qty_filter == "Negative" and sle.actual_qty >= 0:
+					continue
+
+				dependent_map.setdefault(sle.name, []).append(entry)
 
 		return dependent_map
 
