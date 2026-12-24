@@ -8,7 +8,7 @@ from itertools import count
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_time, getdate, now, nowdate
+from frappe.utils import cint, create_batch, cstr, flt, get_time, getdate, now, nowdate
 
 import erpnext
 from erpnext.stock.utils import get_bin, get_valuation_method
@@ -750,24 +750,31 @@ class BinRepost:
 
 	def get_concurrent_entries(self, sles):
 		"""Entries others saved since this transaction started: only a locking read finds their dependencies"""
-		names = [d.name for d in sles]
+		names = {d.name for d in sles}
 		if not names:
 			return []
 
-		visible = set(frappe.db.sql_list("select name from `tabStock Ledger Entry` where name in %s", [names]))
-		return [d for d in sles if d.name not in visible]
+		if frappe.flags.concurrent_sles is None:
+			frappe.flags.concurrent_sles = set()
+
+		# remembered, as they become visible once this transaction updates them
+		visible = frappe.db.sql_list("select name from `tabStock Ledger Entry` where name in %s", [names])
+		frappe.flags.concurrent_sles |= names - set(visible)
+		return [d for d in sles if d.name in frappe.flags.concurrent_sles]
 
 	def get_dependencies(self, key_fields, keys, lock=False):
-		if not keys:
-			return []
+		dependencies = []
+		# a long list can scan the whole table, and lock it
+		for batch in create_batch(list(dict.fromkeys(keys)), 100):
+			dependencies += frappe.db.sql(f"""
+				select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
+					dependency_type, dependency_percentage, dependency_qty_filter
+				from `tabStock Ledger Entry Dependency`
+				where {key_fields} in %s
+				{"lock in share mode" if lock else ""}
+			""", [batch], as_dict=1)
 
-		return frappe.db.sql(f"""
-			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
-				dependency_type, dependency_percentage, dependency_qty_filter
-			from `tabStock Ledger Entry Dependency`
-			where {key_fields} in %s
-			{"lock in share mode" if lock else ""}
-		""", [keys], as_dict=1)
+		return dependencies
 
 	def get_sle_dependency_map(self, sles):
 		if not sles:

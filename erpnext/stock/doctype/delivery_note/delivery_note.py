@@ -758,21 +758,32 @@ def get_delivered_stock_rates(delivery_note_items):
 	if not delivery_note_items:
 		return {}
 
+	def get_stock_qtys(names, lock=False):
+		return dict(frappe.db.sql(f"""
+			select name, stock_qty
+			from `tabDelivery Note Item`
+			where name in %s and docstatus = 1
+			{"lock in share mode" if lock else ""}
+		""", [names])) if names else {}
+
+	def get_sles(names, find_with_lock=False):
+		return get_current_sles({"voucher_type": "Delivery Note", "voucher_detail_no": ["in", names]},
+			["voucher_detail_no", "stock_value_difference"], find_with_lock=find_with_lock) if names else []
+
+	delivered_stock_qtys = get_stock_qtys(delivery_note_items)
+	sles = get_sles(list(delivered_stock_qtys))
+
+	# of deliveries others submitted since this transaction started
+	concurrent_items = [d for d in delivery_note_items if d not in delivered_stock_qtys]
+	delivered_stock_qtys.update(get_stock_qtys(concurrent_items, lock=True))
+	sles += get_sles(concurrent_items, find_with_lock=True)
+
 	# each entry rounded, as the Delivery Note's stock entries post it
 	precision = frappe.get_precision("GL Entry", "debit")
-	sles = get_current_sles({"voucher_type": "Delivery Note", "voucher_detail_no": ["in", delivery_note_items]},
-		["voucher_detail_no", "stock_value_difference"])
-
 	delivered_values = {}
 	for sle in sles:
 		delivered_values[sle.voucher_detail_no] = (flt(delivered_values.get(sle.voucher_detail_no))
 			- flt(sle.stock_value_difference, precision))
-
-	delivered_stock_qtys = dict(frappe.db.sql("""
-		select name, stock_qty
-		from `tabDelivery Note Item`
-		where name in %s
-	""", [delivery_note_items]))
 
 	return {name: value / flt(delivered_stock_qtys[name]) for name, value in delivered_values.items()
 		if flt(delivered_stock_qtys.get(name))}

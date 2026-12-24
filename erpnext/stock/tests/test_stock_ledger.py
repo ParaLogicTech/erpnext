@@ -14,7 +14,7 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_retu
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.controllers import stock_controller
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
-from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
+from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote, make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import submit_landed_cost_voucher
@@ -2215,3 +2215,97 @@ class TestStockLedger(FrappeTestCase):
 		with patch.object(StockLedgerRepost, "max_restarts", 5):
 			with self.assertRaisesRegex(frappe.ValidationError, "depend on each other"):
 				repost_stock(self.item_code, WAREHOUSE)
+
+
+class TestConcurrentVouchers(FrappeTestCase):
+	"""Vouchers that another user submits after a backdated one's transaction has started. They have to be committed, so
+	they're deleted afterwards"""
+
+	def setUp(self):
+		self.item_code = make_item(f"_Test Concurrent {frappe.generate_hash(length=8)}", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		self.vouchers = []
+		self.addCleanup(self.delete_vouchers)
+		self.day1 = add_days(nowdate(), -3)
+		self.day2 = add_days(nowdate(), -2)
+		self.receive("10:00:00", 100)
+
+	def delete_vouchers(self):
+		frappe.db.rollback()
+		for doctype, name in reversed(self.vouchers):
+			doc = frappe.get_doc(doctype, name)
+			if doc.docstatus == 1:
+				doc.cancel()
+			frappe.delete_doc(doctype, name, force=True)
+		frappe.db.delete("Bin", {"item_code": self.item_code})
+		frappe.delete_doc("Item", self.item_code, force=True)
+		frappe.db.commit()
+
+	def add(self, doc):
+		self.vouchers.append((doc.doctype, doc.name))
+		return doc
+
+	def receive(self, posting_time, rate):
+		return self.add(make_stock_entry(item_code=self.item_code, target=PERPETUAL_WAREHOUSE, qty=10, basic_rate=rate,
+			posting_date=self.day1, posting_time=posting_time))
+
+	def make_draft(self, **kwargs):
+		return self.add(make_stock_entry(item_code=self.item_code, source=PERPETUAL_WAREHOUSE, qty=5,
+			posting_date=self.day2, posting_time="10:00:00", do_not_submit=True, **kwargs))
+
+	def backdate_while_submitting(self, *drafts):
+		"""Two more receipts, in a transaction that started before the drafts were submitted. The rate goes from 100 to 200"""
+		frappe.db.commit()
+		if frappe.db.sql("show variables like 'innodb_snapshot_isolation'"):
+			frappe.db.sql("set session innodb_snapshot_isolation = 0")
+			self.addCleanup(frappe.db.sql, "set session innodb_snapshot_isolation = default")
+		frappe.db.sql("select name from `tabStock Ledger Entry` limit 1")
+
+		# secondary_connection() doesn't switch back the first time
+		with self.primary_connection(), self.secondary_connection():
+			for draft in drafts:
+				frappe.get_doc(draft.doctype, draft.name).submit()
+			frappe.db.commit()
+
+		# the second one recalculates the same entries again
+		self.receive("11:00:00", 200)
+		self.receive("12:00:00", 300)
+		frappe.db.commit()
+
+	def get_stock_values(self, voucher):
+		return dict(frappe.get_all("Stock Ledger Entry", filters={"voucher_no": voucher.name},
+			fields=["warehouse", "stock_value_difference"], as_list=True))
+
+	def get_balance(self, voucher, account):
+		return sum(flt(d.debit) - flt(d.credit) for d in frappe.get_all("GL Entry", filters={
+			"voucher_no": voucher.name,
+			"account": account,
+		}, fields=["debit", "credit"]))
+
+	def test_transfer_gets_new_cost_in_both_warehouses(self):
+		transfer = self.make_draft(target=PERPETUAL_WAREHOUSE_2)
+		self.backdate_while_submitting(transfer)
+		self.assertEqual(self.get_stock_values(transfer), {PERPETUAL_WAREHOUSE: -1000, PERPETUAL_WAREHOUSE_2: 1000})
+
+	def test_issue_gets_gl_entries_at_new_cost(self):
+		issue = self.make_draft()
+		self.backdate_while_submitting(issue)
+		self.assertEqual(self.get_stock_values(issue), {PERPETUAL_WAREHOUSE: -1000})
+		self.assertEqual(self.get_balance(issue, STOCK_ACCOUNT), -1000)
+
+	def test_invoice_clears_unbilled_stock_at_new_cost(self):
+		def set_unbilled_stock_account(delivery_note):
+			for d in delivery_note.items:
+				d.unbilled_stock_account = "Cash - TCP1"
+
+		with patch.object(DeliveryNote, "set_unbilled_stock_account", set_unbilled_stock_account):
+			delivery_note = self.add(create_delivery_note(item_code=self.item_code, qty=5, rate=500,
+				company=PERPETUAL_COMPANY, warehouse=PERPETUAL_WAREHOUSE, expense_account="Cost of Goods Sold - TCP1",
+				cost_center="Main - TCP1", posting_date=self.day2, posting_time="10:00:00"))
+			invoice = self.add(make_sales_invoice(delivery_note.name).insert())
+			self.backdate_while_submitting(invoice)
+
+		self.assertEqual(self.get_balance(delivery_note, "Cash - TCP1"), 1000)
+		self.assertEqual(self.get_balance(invoice, "Cash - TCP1"), -1000)
