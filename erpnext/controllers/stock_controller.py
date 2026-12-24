@@ -7,7 +7,7 @@ import frappe
 import frappe.defaults
 from frappe import _
 from frappe.model.meta import get_field_precision
-from frappe.utils import cint, cstr, flt
+from frappe.utils import cint, create_batch, cstr, flt
 
 import erpnext
 from erpnext.accounts.general_ledger import (
@@ -20,7 +20,7 @@ from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.bin.bin import get_cached_bin_qty
-from erpnext.stock.stock_ledger import get_valuation_rate
+from erpnext.stock.stock_ledger import get_current_sles, get_valuation_rate
 
 
 class QualityInspectionRequiredError(frappe.ValidationError):
@@ -175,14 +175,11 @@ class StockController(AccountsController):
 
 	def get_stock_ledger_entry_map(self):
 		stock_ledger = {}
-		stock_ledger_entries = frappe.db.sql("""
-			select
-				name, voucher_detail_no, item_code, warehouse,
-				posting_date, posting_time,
-				stock_value_difference, valuation_rate, actual_qty, qty_after_transaction
-			from `tabStock Ledger Entry`
-			where voucher_type=%s and voucher_no=%s
-		""", (self.doctype, self.name), as_dict=True)
+		stock_ledger_entries = get_current_sles({"voucher_type": self.doctype, "voucher_no": self.name}, [
+			"name", "voucher_detail_no", "item_code", "warehouse",
+			"posting_date", "posting_time",
+			"stock_value_difference", "valuation_rate", "actual_qty", "qty_after_transaction",
+		], find_with_lock=self.flags.for_update)
 
 		for sle in stock_ledger_entries:
 			stock_ledger.setdefault(sle.voucher_detail_no, []).append(sle)
@@ -619,8 +616,13 @@ def update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers=None, only_i
 		if only_if_value_changed:
 			vouchers = [d for d in vouchers if d in frappe.flags.stock_ledger_vouchers_value_changed]
 
+		if isinstance(excluded_vouchers, tuple):
+			excluded_vouchers = [excluded_vouchers]
+
 		update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose)
 
+		# a delivery being submitted has no invoices yet, and looking for them would block those of later deliveries
+		vouchers = [d for d in vouchers if d not in (excluded_vouchers or [])]
 		update_gl_entries_for_stock_voucher(get_unbilled_stock_vouchers(vouchers),
 			excluded_vouchers=excluded_vouchers, verbose=verbose)
 
@@ -643,20 +645,41 @@ def get_unbilled_stock_vouchers(stock_vouchers):
 	if not delivery_notes:
 		return []
 
-	sales_invoices = frappe.db.sql_list("""
-		select distinct parent
-		from `tabSales Invoice Item`
-		where delivery_note in %s and ifnull(unbilled_stock_account, '') != '' and docstatus = 1
-	""", [delivery_notes])
-
-	# a return's own stock value need not change with the delivery's, e.g. a bundle's components
-	delivery_returns = frappe.db.sql_list("""
-		select distinct dn.name
+	# left out before the locks below, unless submitted by others since this transaction started
+	without_unbilled_stock = set(frappe.db.sql_list("""
+		select dn.name
 		from `tabDelivery Note` dn
-		inner join `tabDelivery Note Item` i on i.parent = dn.name
-		where dn.return_against in %s and dn.is_return = 1 and dn.docstatus = 1
-			and ifnull(i.unbilled_stock_account, '') != ''
-	""", [delivery_notes])
+		where dn.name in %s and dn.docstatus = 1 and not exists(
+			select i.name from `tabDelivery Note Item` i
+			where i.parent = dn.name and ifnull(i.unbilled_stock_account, '') != ''
+		)
+	""", [delivery_notes]))
+	delivery_notes = [d for d in delivery_notes if d not in without_unbilled_stock]
+
+	sales_invoices = []
+	delivery_returns = []
+	# locked to find those others submitted since this transaction started. A long list can scan the whole table, and lock it
+	for batch in create_batch(delivery_notes, 100):
+		sales_invoices += frappe.db.sql_list("""
+			select distinct parent
+			from `tabSales Invoice Item`
+			where delivery_note in %s and ifnull(unbilled_stock_account, '') != '' and docstatus = 1
+			lock in share mode
+		""", [batch])
+
+		# a return's own stock value need not change with the delivery's, e.g. a bundle's components
+		delivery_returns += frappe.db.sql_list("""
+			select distinct dn.name
+			from `tabDelivery Note` dn
+			inner join `tabDelivery Note Item` i on i.parent = dn.name
+			where dn.return_against in %s and dn.is_return = 1 and dn.docstatus = 1
+				and ifnull(i.unbilled_stock_account, '') != ''
+			lock in share mode
+		""", [batch])
+
+	# the same one can be found in several batches
+	sales_invoices = list(dict.fromkeys(sales_invoices))
+	delivery_returns = list(dict.fromkeys(delivery_returns))
 
 	return [("Sales Invoice", d) for d in sales_invoices] + [("Delivery Note", d) for d in delivery_returns
 		if ("Delivery Note", d) not in stock_vouchers]
@@ -673,7 +696,9 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 			continue
 
 		existing_gle = gle.get((voucher_type, voucher_no), [])
-		voucher_obj = frappe.get_doc(voucher_type, voucher_no)
+		# submitted by someone else since this transaction started: only a locking read finds it
+		submitted_concurrently = frappe.db.get_value(voucher_type, voucher_no, "docstatus") != 1
+		voucher_obj = frappe.get_doc(voucher_type, voucher_no, for_update=submitted_concurrently)
 
 		# an item's vouchers can be in several companies
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):

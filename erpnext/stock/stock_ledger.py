@@ -8,7 +8,7 @@ from itertools import count
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_time, getdate, now, nowdate
+from frappe.utils import cint, create_batch, cstr, flt, get_time, getdate, now, nowdate
 
 import erpnext
 from erpnext.stock.utils import get_bin, get_valuation_method
@@ -748,17 +748,42 @@ class BinRepost:
 			lock in share mode
 		""", values, as_dict=1)
 
-	def get_sle_dependency_map(self, sles):
-		names = [d.name for d in sles]
+	def get_concurrent_entries(self, sles):
+		"""Entries others saved since this transaction started: only a locking read finds their dependencies"""
+		names = {d.name for d in sles}
 		if not names:
 			return []
 
-		dependencies = frappe.db.sql("""
-			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
-				dependency_type, dependency_percentage, dependency_qty_filter
-			from `tabStock Ledger Entry Dependency`
-			where parent in %s
-		""", [names], as_dict=1)
+		if frappe.flags.concurrent_sles is None:
+			frappe.flags.concurrent_sles = set()
+
+		# remembered, as they become visible once this transaction updates them
+		visible = frappe.db.sql_list("select name from `tabStock Ledger Entry` where name in %s", [names])
+		frappe.flags.concurrent_sles |= names - set(visible)
+		return [d for d in sles if d.name in frappe.flags.concurrent_sles]
+
+	def get_dependencies(self, key_fields, keys, lock=False):
+		dependencies = []
+		# a long list can scan the whole table, and lock it
+		for batch in create_batch(list(dict.fromkeys(keys)), 100):
+			dependencies += frappe.db.sql(f"""
+				select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
+					dependency_type, dependency_percentage, dependency_qty_filter
+				from `tabStock Ledger Entry Dependency`
+				where {key_fields} in %s
+				{"lock in share mode" if lock else ""}
+			""", [batch], as_dict=1)
+
+		return dependencies
+
+	def get_sle_dependency_map(self, sles):
+		if not sles:
+			return []
+
+		# only these are locked: an entry's own dependencies don't change once it's saved
+		concurrent_names = {d.name for d in self.get_concurrent_entries(sles)}
+		dependencies = self.get_dependencies("parent", {d.name for d in sles} - concurrent_names)
+		dependencies += self.get_dependencies("parent", concurrent_names, lock=True)
 
 		dependency_map = {}
 		for d in dependencies:
@@ -774,13 +799,9 @@ class BinRepost:
 		if not dependency_keys:
 			return {}
 
-		# not locked, not even by joining it below: that would block new entries of other items
-		dependencies = frappe.db.sql("""
-			select parent, dependency_qty_filter,
-				dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no
-			from `tabStock Ledger Entry Dependency`
-			where (dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no) in %s
-		""", [dependency_keys], as_dict=1)
+		# locked to find entries others saved since this transaction started, but blocks some of other items too
+		dependencies = self.get_dependencies(
+			"(dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no)", dependency_keys, lock=True)
 		if not dependencies:
 			return {}
 
@@ -1027,6 +1048,26 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 		for_update=(for_update and "for update") or "",
 		order=order,
 	), previous_sle, as_dict=1, debug=debug)
+
+
+def get_current_sles(filters, fields, find_with_lock=False):
+	"""Entries with their values as they are now, not as they were when this transaction started
+
+	find_with_lock: for a voucher submitted by someone else since then, as a normal read doesn't find its entries"""
+	def get_locked(filters):
+		query, values = frappe.qb.get_query("Stock Ledger Entry", filters=filters, fields=fields).walk()
+		return frappe.db.sql(f"{query} lock in share mode", values, as_dict=1)
+
+	if find_with_lock:
+		return get_locked(filters)
+
+	names = frappe.get_all("Stock Ledger Entry", filters=filters, pluck="name", order_by=None)
+	if not names:
+		return []
+
+	# locked by name to not block new entries, unless they were made again under other names
+	sles = get_locked({"name": ["in", names]})
+	return sles if len(sles) == len(names) else get_locked(filters)
 
 
 def get_serial_nos_after_sle(args, for_update=False):
