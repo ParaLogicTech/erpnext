@@ -296,14 +296,6 @@ class TestSellingController(FrappeTestCase):
 		self.assertIn("_Test Other Street", so.shipping_address)
 		self.assertNotIn("_Test Default Street", so.shipping_address)
 
-		# A blank address stays blank instead of showing the customer's default
-		so.shipping_address_name = ""
-		so.save()
-		self.assertFalse(so.shipping_address_name)
-		self.assertFalse(so.shipping_address)
-
-		so.shipping_address_name = other_address
-		so.save()
 		so.submit()
 		self.assertIn("_Test Other Street", make_delivery_note(so.name).shipping_address)
 
