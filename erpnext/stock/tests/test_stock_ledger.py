@@ -826,6 +826,24 @@ class TestStockLedger(FrappeTestCase):
 					frappe.db.bulk_insert("Sales Invoice Item", list(item), [list(item.values())])
 				frappe.db.rollback()
 
+	def test_invoices_of_deliveries_without_unbilled_stock_do_not_wait(self):
+		self.receive(10, 100, self.day1, "10:00:00")
+		with self.primary_connection():
+			delivery_note = create_delivery_note(item_code=self.item_code, warehouse=WAREHOUSE, qty=1,
+				posting_date=self.day2, posting_time="10:00:00")
+			self.assertFalse(delivery_note.items[0].unbilled_stock_account)
+			stock_controller.get_unbilled_stock_vouchers([("Delivery Note", delivery_note.name)])
+
+			with self.secondary_connection():
+				frappe.db.sql("set innodb_lock_wait_timeout = 1")
+				item = {
+					"name": frappe.generate_hash(length=10),
+					"parent": "_Test Other Invoice",
+					"delivery_note": delivery_note.name,
+				}
+				frappe.db.bulk_insert("Sales Invoice Item", list(item), [list(item.values())])
+				frappe.db.rollback()
+
 	def test_incoming_rate_moving_average_as_of_posting_time(self):
 		self.receive(10, 100, self.day1, "10:00:00")
 		self.receive(10, 200, self.day2, "10:00:00")

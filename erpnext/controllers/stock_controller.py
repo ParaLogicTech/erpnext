@@ -645,6 +645,17 @@ def get_unbilled_stock_vouchers(stock_vouchers):
 	if not delivery_notes:
 		return []
 
+	# left out before the locks below, unless submitted by others since this transaction started
+	without_unbilled_stock = set(frappe.db.sql_list("""
+		select dn.name
+		from `tabDelivery Note` dn
+		where dn.name in %s and dn.docstatus = 1 and not exists(
+			select i.name from `tabDelivery Note Item` i
+			where i.parent = dn.name and ifnull(i.unbilled_stock_account, '') != ''
+		)
+	""", [delivery_notes]))
+	delivery_notes = [d for d in delivery_notes if d not in without_unbilled_stock]
+
 	sales_invoices = []
 	delivery_returns = []
 	# locked to find those others submitted since this transaction started. A long list can scan the whole table, and lock it
