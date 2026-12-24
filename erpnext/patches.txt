@@ -470,3 +470,4 @@ erpnext.patches.v15_0.recalculate_deduplicated_bins
 erpnext.patches.v15_0.update_billing_status_of_zero_depreciation_lines
 erpnext.patches.v15_0.delete_requested_items_to_be_transferred_report
 erpnext.patches.v15_0.delete_procurement_tracker_report
+erpnext.patches.v14_0.migrate_delivery_stop_lock_field
