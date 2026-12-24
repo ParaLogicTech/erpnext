@@ -6,6 +6,7 @@ from datetime import date
 
 import frappe
 from frappe import _
+from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
 from frappe.utils import add_days, combine_datetime, format_datetime, formatdate, getdate, today
 
@@ -209,11 +210,18 @@ def on_doctype_update():
 		index_name="posting_sort_index",
 	)
 
-	frappe.db.add_index("Stock Ledger Entry", ["voucher_no", "voucher_type"])
 	# to find an item's previous entry without reading, or locking, all of its entries
 	frappe.db.add_index(
 		"Stock Ledger Entry",
 		fields=["item_code", "warehouse", "posting_date", "posting_time", "creation"],
 		index_name="item_warehouse_posting_index",
 	)
-	frappe.db.add_index("Stock Ledger Entry", ["batch_no", "item_code", "warehouse"])
+	# the same for a batch. Batches belong to one item
+	frappe.db.add_index(
+		"Stock Ledger Entry",
+		fields=["batch_no", "warehouse", "posting_date", "posting_time", "creation"],
+		index_name="batch_warehouse_posting_index",
+	)
+
+	# every new table gets it, but the list is sorted by creation
+	drop_index_if_exists("tabStock Ledger Entry", "modified")

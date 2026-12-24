@@ -147,7 +147,8 @@
    "label": "Against Voucher",
    "oldfieldname": "against_voucher",
    "oldfieldtype": "Data",
-   "options": "against_voucher_type"
+   "options": "against_voucher_type",
+   "search_index": 1
   },
   {
    "fieldname": "voucher_type",
@@ -166,7 +167,8 @@
    "label": "Voucher No",
    "oldfieldname": "voucher_no",
    "oldfieldtype": "Data",
-   "options": "voucher_type"
+   "options": "voucher_type",
+   "search_index": 1
   },
   {
    "fieldname": "voucher_detail_no",
@@ -223,8 +225,7 @@
    "label": "Company",
    "oldfieldname": "company",
    "oldfieldtype": "Link",
-   "options": "Company",
-   "search_index": 1
+   "options": "Company"
   },
   {
    "fieldname": "finance_book",
@@ -259,7 +260,8 @@
    "fieldname": "original_against_voucher",
    "fieldtype": "Dynamic Link",
    "label": "Original Against Voucher",
-   "options": "original_against_voucher_type"
+   "options": "original_against_voucher_type",
+   "search_index": 1
   }
  ],
  "grid_page_length": 500,
@@ -267,7 +269,7 @@
  "idx": 1,
  "in_create": 1,
  "links": [],
- "modified": "2026-12-21 00:52:19.367990",
+ "modified": "2026-12-24 08:01:32.440515",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "GL Entry",
@@ -321,7 +323,7 @@
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
  "search_fields": "voucher_no,account,posting_date,against_voucher",
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

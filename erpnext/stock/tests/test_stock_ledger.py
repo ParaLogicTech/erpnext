@@ -764,21 +764,29 @@ class TestStockLedger(FrappeTestCase):
 		return rows
 
 	def test_ledger_lookups_do_not_read_all_entries_of_an_item(self):
-		self.insert_ledger_entries("_Test Large Item", self.day1, count=400)
-		entry = self.insert_ledger_entries("_Test Large Item", self.day2)[0]
+		self.insert_ledger_entries("_Test Large Item", self.day1, count=400, batch_no="_Test Large Batch")
+		entry = self.insert_ledger_entries("_Test Large Item", self.day2, batch_no="_Test Large Batch")[0]
+		# the item's newest entries are of another batch
+		day3 = add_days(self.day2, 1)
+		self.insert_ledger_entries("_Test Large Item", day3, count=400, batch_no="_Test Other Batch")
 
 		def count_rows_read():
 			return sum(cint(value) for name, value in frappe.db.sql("show session status like 'Handler_%'")
 				if name.startswith("Handler_read_") or name == "Handler_icp_attempts")
 
-		for operator, order, limit in (("<=", "desc", "limit 1"), (">=", "asc", None)):
-			args = {"item_code": entry.item_code, "warehouse": WAREHOUSE, "posting_date": self.day2, "posting_time": "10:00:00"}
+		def assert_only_reads_entry(posting_date, operator, order, limit, **kwargs):
+			args = {**entry, "posting_date": posting_date, "posting_time": "10:00:00", "name": None, "creation": None}
 			rows_read = count_rows_read()
-			sles = get_stock_ledger_entries(args, operator, order, limit, for_update=True)
+			sles = get_stock_ledger_entries(args, operator, order, limit, for_update=True, **kwargs)
 			rows_read = count_rows_read() - rows_read
 
 			self.assertEqual([d.name for d in sles], [entry.name])
 			self.assertLess(rows_read, 100)
+
+		assert_only_reads_entry(self.day2, "<=", "desc", "limit 1")
+		assert_only_reads_entry(self.day2, ">=", "asc", "limit 1")
+		assert_only_reads_entry(self.day2, ">=", "asc", None, batch_sle=True)
+		assert_only_reads_entry(day3, "<=", "desc", "limit 1", batch_sle=True)
 
 	def test_locking_previous_sle_does_not_block_other_items(self):
 		# many entries, or MariaDB picks the right index by itself

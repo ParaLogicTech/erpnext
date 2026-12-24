@@ -3,6 +3,7 @@
 
 import frappe
 from frappe import _
+from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, formatdate, getdate
@@ -324,7 +325,7 @@ def remove_dimensions_not_allowed_for_bs_account(gle):
 
 
 def on_doctype_update():
-	frappe.db.add_index("GL Entry", ["voucher_no", "voucher_type"])
-	frappe.db.add_index("GL Entry", ["against_voucher", "against_voucher_type"])
-	frappe.db.add_index("GL Entry", ["original_against_voucher", "original_against_voucher_type"])
 	frappe.db.add_index("GL Entry", ["party", "party_type"])
+
+	# every new table gets it, but the list is sorted by creation
+	drop_index_if_exists("tabGL Entry", "modified")
