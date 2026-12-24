@@ -21,7 +21,7 @@ class NegativeStockError(frappe.ValidationError):
 _exceptions = frappe.local("stockledger_exceptions")
 
 
-def make_sl_entries(sl_entries, is_amended=None, allow_negative_stock=False, via_landed_cost_voucher=False):
+def make_sl_entries(sl_entries, *, allow_negative_stock=False, via_landed_cost_voucher=False):
 	if sl_entries:
 		cancel = True if sl_entries[0].get("is_cancelled") == "Yes" else False
 		if cancel:
