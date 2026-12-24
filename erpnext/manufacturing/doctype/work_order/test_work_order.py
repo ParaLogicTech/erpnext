@@ -8,6 +8,7 @@ import frappe
 from frappe.permissions import add_user_permission
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, cint, flt, now, nowdate, time_diff_in_hours
+from rq.timeouts import JobTimeoutException
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt, make_rm_stock_entry
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
@@ -1211,23 +1212,107 @@ class TestWorkOrderActions(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, make_stock_entry, wo.name, "Material Transfer for Manufacture", 5,
 			auto_submit=True)
 
+	def finish_work_orders(self, work_orders, args=None):
+		"""Commits and rollbacks only go to a savepoint, so that the test can be undone"""
+		db = frappe.db
+		db.savepoint("work_order_finished")
+		rollback = db.rollback
+
+		with (
+			patch.object(db, "commit", side_effect=lambda: db.savepoint("work_order_finished")) as commit,
+			patch.object(db, "rollback", side_effect=lambda: rollback(save_point="work_order_finished")),
+			patch("frappe.publish_realtime") as publish_realtime,
+		):
+			try:
+				make_stock_entry_against_multiple_work_orders([
+					{"work_order": wo.name, "finished_qty": qty} for wo, qty in work_orders
+				], args=args)
+			finally:
+				self.commits = commit.call_count
+				self.messages = [d.args[1]["message"] for d in publish_realtime.call_args_list if d.args[0] == "msgprint"]
+
+	def make_work_orders_to_finish(self, *quantities):
+		return [
+			make_wo_order_test_record(production_item=FG_ITEM, qty=qty, stock_uom="Nos", skip_transfer=1,
+				source_warehouse=WIP_WAREHOUSE)
+			for qty in quantities
+		]
+
+	def assert_produced_qty(self, work_orders, quantities):
+		self.assertEqual([
+			flt(frappe.db.get_value("Work Order", wo.name, "produced_qty")) for wo in work_orders
+		], list(quantities))
+		self.assertEqual([
+			frappe.db.count("Stock Entry", {"work_order": wo.name}) for wo in work_orders
+		], [1 if qty else 0 for qty in quantities])
+
 	def test_finish_multiple_work_orders(self):
 		self.assertRaisesRegex(frappe.ValidationError, "Work Orders not selected", finish_multiple_work_orders, [])
 
-		work_orders = [
-			make_wo_order_test_record(production_item=FG_ITEM, qty=qty, stock_uom="Nos", skip_transfer=1,
-				source_warehouse=WIP_WAREHOUSE)
-			for qty in (3, 5)
-		]
-		make_stock_entry_against_multiple_work_orders([
-			{"work_order": work_orders[0].name, "finished_qty": 3},
-			{"work_order": work_orders[1].name, "finished_qty": 2},
-		], args={"remarks": "Finished together"})
+		work_orders = self.make_work_orders_to_finish(3, 5)
+		self.finish_work_orders(zip(work_orders, (3, 2), strict=True), args={"remarks": "Finished together"})
 
-		for wo, produced_qty in zip(work_orders, (3, 2), strict=True):
-			self.assertEqual(frappe.db.get_value("Work Order", wo.name, "produced_qty"), produced_qty)
+		self.assert_produced_qty(work_orders, (3, 2))
+		self.assertEqual(self.commits, 2)
+		self.assertEqual(self.messages, [])
+		for wo in work_orders:
 			self.assertEqual(frappe.db.get_value("Stock Entry", {"work_order": wo.name, "docstatus": 1}, "remarks"),
 				"Finished together")
+
+	def test_finish_multiple_work_orders_continues_after_a_failure(self):
+		work_orders = self.make_work_orders_to_finish(3, 5, 4)
+		self.finish_work_orders(zip(work_orders, (3, 500, 4), strict=True))
+
+		self.assert_produced_qty(work_orders, (3, 0, 4))
+		self.assertEqual(len(self.messages), 1)
+		self.assertIn("2 of 3 Work Orders finished", self.messages[0])
+		self.assertIn(work_orders[1].name, self.messages[0])
+		self.assertIn("should not be greater than Work Order quantity 5", self.messages[0])
+		self.assertNotIn(work_orders[0].name, self.messages[0])
+
+	def test_finish_multiple_work_orders_retries_only_the_blocked_one(self):
+		work_orders = self.make_work_orders_to_finish(3, 5, 4)
+		attempts = []
+
+		def get_blocked(times):
+			def make_blocked_stock_entry(work_order, *args, **kwargs):
+				stock_entry = make_stock_entry(work_order, *args, **kwargs)
+				attempts.append(work_order)
+				if work_order == work_orders[1].name and attempts.count(work_order) <= times:
+					raise frappe.QueryDeadlockError
+				return stock_entry
+
+			return patch("erpnext.manufacturing.doctype.work_order.work_order.make_stock_entry", make_blocked_stock_entry)
+
+		names = [wo.name for wo in work_orders]
+		with get_blocked(times=1):
+			self.finish_work_orders(zip(work_orders, (1, 2, 1), strict=True))
+		self.assertEqual(attempts, [names[0], names[1], names[1], names[2]])
+		self.assert_produced_qty(work_orders, (1, 2, 1))
+		self.assertEqual(self.messages, [])
+
+		attempts.clear()
+		with get_blocked(times=10):
+			self.finish_work_orders([(work_orders[1], 2)])
+		self.assertEqual(attempts, [names[1]] * 3)
+		self.assert_produced_qty(work_orders, (1, 2, 1))
+		self.assertIn("Other users were changing the same stock", self.messages[0])
+
+	def test_finish_multiple_work_orders_keeps_finished_ones_when_out_of_time(self):
+		work_orders = self.make_work_orders_to_finish(3, 5, 4)
+
+		def make_slow_stock_entry(work_order, *args, **kwargs):
+			if work_order == work_orders[1].name:
+				raise JobTimeoutException
+			return make_stock_entry(work_order, *args, **kwargs)
+
+		with patch("erpnext.manufacturing.doctype.work_order.work_order.make_stock_entry", make_slow_stock_entry):
+			self.assertRaises(JobTimeoutException, self.finish_work_orders,
+				list(zip(work_orders, (3, 5, 4), strict=True)))
+
+		self.assert_produced_qty(work_orders, (3, 0, 0))
+		self.assertIn("1 of 3 Work Orders finished", self.messages[0])
+		self.assertIn("time limit was reached before the other 2", self.messages[0])
 
 	def test_production_plan_produced_qty(self):
 		plan = frappe.get_doc({

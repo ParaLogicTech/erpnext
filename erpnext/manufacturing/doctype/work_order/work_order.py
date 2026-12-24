@@ -12,6 +12,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
 from frappe.utils import cint, flt, get_link_to_form, getdate, round_up
+from rq.timeouts import JobTimeoutException
 
 from erpnext.controllers.status_updater import StatusUpdaterERP
 from erpnext.manufacturing.doctype.bom.bom import get_bom_items_as_dict, validate_bom_no
@@ -1707,31 +1708,87 @@ def finish_multiple_work_orders(work_orders: str | list, args: str | dict | None
 
 @frappe.task(timeout=600)
 def _finish_multiple_work_orders(work_orders, args=None):
-	make_stock_entry_against_multiple_work_orders.catch(work_orders, args=args)
+	make_stock_entry_against_multiple_work_orders(work_orders, args=args)
 
 
-@frappe.catch_realtime_msgprint()
 def make_stock_entry_against_multiple_work_orders(work_orders, args=None):
+	"""Commits after each Work Order: one that fails doesn't undo the others, and other users don't wait for all of them"""
 	if not work_orders:
 		return
 
-	frappe.publish_progress(
-		0.5,
-		title=_("Submitting Manufacture Entries..."),
-		description=_("Submitting {0}/{1}").format(1, len(work_orders)),
-	)
-
-	for i, d in enumerate(work_orders):
-		work_order = d.get("work_order")
-		qty = flt(d.get("finished_qty"))
-
-		make_stock_entry(work_order, "Manufacture", qty, args=args, auto_submit=True)
-
+	def publish_progress(percent, current):
 		frappe.publish_progress(
-			(i + 1) * 100 / len(work_orders),
+			percent,
 			title=_("Submitting Manufacture Entries..."),
-			description=_("Submitting {0}/{1}").format(min(i + 2, len(work_orders)), len(work_orders)),
+			description=_("Submitting {0}/{1}").format(current, len(work_orders)),
 		)
+
+	finished = 0
+	errors = {}
+	try:
+		for i, d in enumerate(work_orders):
+			publish_progress(max(i * 100 / len(work_orders), 0.5), i + 1)
+
+			error = submit_manufacture_entry_with_retry(d.get("work_order"), flt(d.get("finished_qty")), args=args)
+			if error:
+				errors[d.get("work_order")] = error
+			else:
+				finished += 1
+	finally:
+		# also when the job runs out of time
+		publish_progress(100, len(work_orders))
+		if finished < len(work_orders):
+			show_unfinished_work_orders(finished, errors, len(work_orders))
+
+
+def submit_manufacture_entry_with_retry(work_order, qty, args=None):
+	"""Submits and commits the Manufacture entry. Returns the error if it fails"""
+	max_attempts = 3
+	for attempt in range(1, max_attempts + 1):
+		frappe.clear_messages()
+		try:
+			make_stock_entry(work_order, "Manufacture", qty, args=args, auto_submit=True)
+			frappe.db.commit()  # nosemgrep
+			return None
+		except JobTimeoutException:
+			raise
+		except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+			frappe.db.rollback()
+			if attempt < max_attempts:
+				continue
+			error = _("Other users were changing the same stock. Please try again.")
+		except Exception as e:
+			frappe.db.rollback()
+			message = frappe.message_log[-1] if frappe.message_log else {}
+			if message.get("raise_exception"):
+				error = message.get("message")
+			elif isinstance(e, frappe.ValidationError) and str(e):
+				error = str(e)
+			else:
+				error = _("There was an error. See the Error Log for details.")
+
+		frappe.log_error(title=_("Work Order {0} not finished").format(work_order), reference_doctype="Work Order",
+			reference_name=work_order)
+		frappe.db.commit()  # nosemgrep
+		return error
+
+
+def show_unfinished_work_orders(finished, errors, total):
+	message = _("{0} of {1} Work Orders finished.").format(finished, total)
+	if errors:
+		message += "<br><br>" + _("Not finished:") + "<ul>{0}</ul>".format("".join(
+			f"<li>{frappe.get_desk_link('Work Order', work_order)}: {error}</li>" for work_order, error in errors.items()
+		))
+
+	not_attempted = total - finished - len(errors)
+	if not_attempted:
+		message += "<br><br>" + _("The time limit was reached before the other {0}.").format(not_attempted)
+
+	frappe.publish_realtime("msgprint", {
+		"message": message,
+		"title": _("Work Orders Not Finished"),
+		"indicator": "orange" if finished else "red",
+	}, user=frappe.session.user)
 
 
 @frappe.whitelist()
