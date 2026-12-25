@@ -514,6 +514,9 @@ def get_item_tax_template(args, item):
 	item_tax_template = args.get("item_tax_template")
 	customs_tariff_number = args.get("customs_tariff_number")
 
+	if not item_tax_template:
+		item_tax_template = get_item_tax_template_from_item(args, item)
+
 	if not item_tax_template and customs_tariff_number:
 		customs_tariff_no_doc = frappe.get_cached_doc("Customs Tariff Number", customs_tariff_number)
 		item_tax_template = _get_item_tax_template(args, customs_tariff_no_doc.taxes)
@@ -523,6 +526,20 @@ def get_item_tax_template(args, item):
 		item_tax_template = _get_item_tax_template(args, default_values.taxes or [])
 
 	return item_tax_template
+
+
+def get_item_tax_template_from_item(args, item):
+	item_tax_template = item.get("item_tax_template")
+	if not item_tax_template or args.get("tax_category"):
+		return None
+
+	# a template without accounts of this company must not block the company's own rules
+	template = frappe.get_cached_doc("Item Tax Template", item_tax_template)
+	for d in template.taxes:
+		if frappe.get_cached_value("Account", d.tax_type, "company") == args.get("company"):
+			return item_tax_template
+
+	return None
 
 
 def _get_item_tax_template(args, taxes):

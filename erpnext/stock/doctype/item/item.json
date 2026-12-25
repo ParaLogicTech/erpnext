@@ -133,6 +133,7 @@
   "accounting_tab",
   "over_billing_allowance",
   "column_break_59",
+  "item_tax_template",
   "deferred_revenue",
   "no_of_months",
   "enable_deferred_revenue",
@@ -1116,6 +1117,13 @@
    "fieldtype": "Table",
    "label": "Package Types",
    "options": "Item Package Type"
+  },
+  {
+   "description": "Applies to transactions without a Tax Category. For other cases, use Item Default Rule.",
+   "fieldname": "item_tax_template",
+   "fieldtype": "Link",
+   "label": "Item Tax Template",
+   "options": "Item Tax Template"
   }
  ],
  "grid_page_length": 500,
@@ -1123,7 +1131,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-25 07:55:32.089886",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",
