@@ -37,6 +37,24 @@ class TestOpportunityHooks(FrappeTestCase):
 		opportunity.run_method("onload")
 		self.assertEqual(opportunity.get_onload().customer, "_Test Customer 1")
 
+	def test_do_not_contact(self):
+		customer = frappe.copy_doc(frappe.get_doc("Customer", "_Test Customer"))
+		customer.customer_name = "_Test Do Not Contact Customer"
+		customer.insert()
+
+		lead = make_lead(customer=customer.name)
+		from_customer = make_opportunity(
+			company="_Test Company", opportunity_from="Customer", party_name=customer.name,
+		)
+		from_lead = make_opportunity(company="_Test Company", party_name=lead.name)
+		self.assertFalse(from_customer.is_do_not_contact())
+		self.assertFalse(from_lead.is_do_not_contact())
+
+		customer.do_not_contact = 1
+		customer.save()
+		self.assertTrue(from_customer.is_do_not_contact())
+		self.assertTrue(from_lead.is_do_not_contact())
+
 	def test_item_details(self):
 		opportunity = make_customer_opportunity(items=[{
 			"item_code": ITEM,
