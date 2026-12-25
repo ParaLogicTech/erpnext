@@ -1474,6 +1474,16 @@ class TestStockLedger(FrappeTestCase):
 			lambda item_code: create_sales_invoice(item_code=item_code, qty=2, update_stock=1, do_not_save=True),
 			make_sales_invoice_return)
 
+	def test_bundle_credit_note_rate_follows_delivery_note(self):
+		def make_credit_note(delivery_note):
+			sales_invoice = self.submit_at(make_sales_invoice(delivery_note), self.day2, "10:45:00")
+			credit_note = make_sales_invoice_return(sales_invoice.name)
+			credit_note.update_stock = 1
+			return credit_note
+
+		self.check_bundle_return(
+			lambda item_code: create_delivery_note(item_code=item_code, qty=2, do_not_save=True), make_credit_note)
+
 	def test_bundle_component_delivered_from_two_warehouses_returns_at_average_rate(self):
 		self.receive(3, 100, self.day1, "10:00:00")
 		self.receive(1, 200, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
