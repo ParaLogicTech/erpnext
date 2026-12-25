@@ -7,9 +7,11 @@ import frappe
 import frappe.defaults
 from frappe import _
 from frappe.model.meta import get_field_precision
-from frappe.utils import cint, create_batch, cstr, flt
+from frappe.utils import cint, create_batch, cstr, flt, formatdate
 
 import erpnext
+from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod, is_frozen_for_user
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -703,6 +705,8 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 	if excluded_vouchers and isinstance(excluded_vouchers, tuple):
 		excluded_vouchers = [excluded_vouchers]
 
+	vouchers_in_closed_period = []
+	frozen_vouchers = []
 	for voucher_type, voucher_no in stock_vouchers:
 		if excluded_vouchers and (voucher_type, voucher_no) in excluded_vouchers:
 			continue
@@ -717,17 +721,61 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 			continue
 
 		expected_gle = voucher_obj.get_gl_entries()
-		if expected_gle:
-			if not existing_gle or not compare_existing_and_expected_gle(existing_gle, expected_gle):
-				if verbose:
-					print("Reposting GLEs for {0} {1}".format(voucher_type, voucher_no))
+		if not expected_gle and not existing_gle:
+			continue
+		if expected_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, expected_gle):
+			continue
 
-				delete_voucher_gl_entries(voucher_type, voucher_no)
-				voucher_obj.make_gl_entries(gl_entries=expected_gle, repost_future_gle=False, from_repost=True)
-		elif existing_gle:
+		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
+		if closed_period:
+			vouchers_in_closed_period.append((voucher_obj, closed_period))
+			continue
+		if is_frozen_for_user(voucher_obj.posting_date):
+			frozen_vouchers.append(voucher_obj)
+			continue
+
+		# only look for other blocked vouchers: an error in this one would replace the list
+		if vouchers_in_closed_period or frozen_vouchers:
+			continue
+
+		if expected_gle:
+			if verbose:
+				print("Reposting GLEs for {0} {1}".format(voucher_type, voucher_no))
+
+			delete_voucher_gl_entries(voucher_type, voucher_no)
+			voucher_obj.make_gl_entries(gl_entries=expected_gle, repost_future_gle=False, from_repost=True)
+		else:
 			if verbose:
 				print("Deleting GLEs for {0} {1} because expected GLEs is empty".format(voucher_type, voucher_no))
 			delete_voucher_gl_entries(voucher_type, voucher_no)
+
+	if vouchers_in_closed_period or frozen_vouchers:
+		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers)
+
+
+def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers):
+	messages = []
+	if vouchers_in_closed_period:
+		closed_periods = list(dict.fromkeys(closed_period for _doc, closed_period in vouchers_in_closed_period))
+		msg = _("This transaction changes the stock cost of these vouchers, which are within the closed Accounting Period {0}:")
+		messages.append(msg.format(frappe.bold(", ".join(closed_periods)))
+			+ get_voucher_list_html([doc for doc, _closed_period in vouchers_in_closed_period]))
+
+	if frozen_vouchers:
+		acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
+		msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
+		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
+
+	exc = ClosedAccountingPeriod if vouchers_in_closed_period else AccountsFrozen
+	frappe.throw("".join(messages), exc)
+
+
+def get_voucher_list_html(vouchers):
+	voucher_list = "".join(
+		"<li>{0} ({1})</li>".format(frappe.get_desk_link(doc.doctype, doc.name), formatdate(doc.posting_date))
+		for doc in vouchers
+	)
+	return f"<ul>{voucher_list}</ul>"
 
 
 def compare_existing_and_expected_gle(existing_gle, expected_gle):
