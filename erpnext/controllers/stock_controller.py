@@ -18,7 +18,7 @@ from erpnext.accounts.general_ledger import (
 	make_gl_entries,
 	process_gl_map,
 )
-from erpnext.accounts.stock_cost_adjustment import (
+from erpnext.accounts.stock_accounting_adjustment import (
 	can_post_adjustment,
 	cancel_adjustments,
 	get_adjustment_gl_entries,
@@ -74,7 +74,7 @@ class StockController(AccountsController):
 
 			if repost_future_gle or self.flags.repost_future_gle:
 				update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name),
-					adjustment_args=self.get_stock_cost_adjustment_args())
+					adjustment_args=self.get_stock_accounting_adjustment_args())
 
 		elif self.doctype in ["Purchase Receipt", "Purchase Invoice"] and self.docstatus == 1:
 			gl_entries = []
@@ -315,7 +315,7 @@ class StockController(AccountsController):
 			via_landed_cost_voucher=via_landed_cost_voucher,
 		)
 
-	def get_stock_cost_adjustment_args(self):
+	def get_stock_accounting_adjustment_args(self):
 		"""Lets a transaction adjust the cost of Sales Invoices in a closed or frozen period instead of being refused"""
 		return None
 
@@ -328,7 +328,7 @@ class StockController(AccountsController):
 		# later vouchers can change even if this one had no GL Entries
 		if repost_future_gle and cint(erpnext.is_perpetual_inventory_enabled(self.company)):
 			update_gl_entries_for_reposted_stock_vouchers((self.doctype, self.name),
-				adjustment_args=self.get_stock_cost_adjustment_args())
+				adjustment_args=self.get_stock_accounting_adjustment_args())
 
 	def get_incoming_rate_for_sales_return(self, item_code=None, warehouse=None, batch_no=None, voucher_detail_no=None,
 			against_document_type=None, against_document=None):

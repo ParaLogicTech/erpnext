@@ -23,14 +23,14 @@ COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestStockCostAdjustment(FrappeTestCase):
+class TestStockAccountingAdjustment(FrappeTestCase):
 	"""Received at 100 on day 1 and delivered on day 3. Its invoices are dated day 1 or day 3, and a Stock Reconciliation
 	on day 2 changes the cost"""
 
 	def setUp(self):
-		frappe.db.savepoint("stock_cost_adjustment_test")
-		self.addCleanup(rollback_to_savepoint, "stock_cost_adjustment_test")
-		self.item_code = make_item("_Test Stock Cost Adjustment Item", {
+		frappe.db.savepoint("stock_accounting_adjustment_test")
+		self.addCleanup(rollback_to_savepoint, "stock_accounting_adjustment_test")
+		self.item_code = make_item("_Test Stock Accounting Adjustment Item", {
 			"is_stock_item": 1,
 			"valuation_method": "Moving Average",
 		}).name
@@ -148,7 +148,7 @@ class TestStockCostAdjustment(FrappeTestCase):
 		return frappe._dict(posting_date=self.day2)
 
 	def allow_adjustments(self, role="Accounts Manager"):
-		frappe.db.set_single_value("Accounts Settings", "stock_cost_adjustment_role", role)
+		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
 
 	def get_adjustments(self, sales_invoice, docstatus=1):
 		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
@@ -177,7 +177,7 @@ class TestStockCostAdjustment(FrappeTestCase):
 		self.assertFalse(self.get_adjustments(open_invoice))
 
 		(adjustment,) = self.assert_adjustments(closed_invoice, [50])
-		self.assertEqual(adjustment.voucher_type, "Stock Cost Adjustment")
+		self.assertEqual(adjustment.voucher_type, "Stock Accounting Adjustment")
 		self.assertEqual(str(adjustment.posting_date), self.day2)
 		self.assertEqual(adjustment.stock_reconciliation, reconciliation.name)
 		self.assertTrue(adjustment.is_system_generated)
@@ -414,7 +414,7 @@ class TestStockCostAdjustment(FrappeTestCase):
 		self.assert_refused(ClosedAccountingPeriod, self.receive, 10, 200, self.day2)
 
 	def test_stock_user_posts_adjustments_without_access_to_journal_entries(self):
-		user = "test_stock_cost_adjustment@example.com"
+		user = "test_stock_accounting_adjustment@example.com"
 		if not frappe.db.exists("User", user):
 			frappe.get_doc({"doctype": "User", "email": user, "first_name": "Stock", "send_welcome_email": 0}).insert()
 		frappe.get_doc("User", user).add_roles("Stock Manager")
@@ -481,7 +481,7 @@ class TestStockCostAdjustment(FrappeTestCase):
 		return costs
 
 	def test_cost_center_that_had_no_cost_before(self):
-		other_item = make_item("_Test Stock Cost Adjustment Item 2", {
+		other_item = make_item("_Test Stock Accounting Adjustment Item 2", {
 			"is_stock_item": 1,
 			"valuation_method": "Moving Average",
 		}).name

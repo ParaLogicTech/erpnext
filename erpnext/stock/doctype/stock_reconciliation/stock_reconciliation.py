@@ -58,13 +58,13 @@ class StockReconciliation(StockController):
 		update_serial_nos_after_submit(self, "items")
 
 	def on_cancel(self):
-		# its stock cost adjustments stay, and others post the difference
+		# its stock accounting adjustments stay, and others post the difference
 		self.ignore_linked_doctypes = ["Journal Entry"]
 		self.update_stock_ledger()
 		self.make_gl_entries_on_cancel()
 		self.unlink_auto_created_batches()
 
-	def get_stock_cost_adjustment_args(self):
+	def get_stock_accounting_adjustment_args(self):
 		return frappe._dict({
 			"posting_date": self.posting_date,
 			"stock_reconciliation": self.name,

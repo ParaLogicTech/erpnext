@@ -32,7 +32,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 
 		return new Promise((resolve) => {
 			frappe.confirm(
-				__("The stock cost difference of {0} {1} will come back in the accounts. Cancel this entry anyway?", [
+				__("The stock accounting difference of {0} {1} will come back. Cancel this entry anyway?", [
 					__(this.frm.doc.adjustment_against_type), this.frm.doc.adjustment_against,
 				]),
 				() => resolve(),

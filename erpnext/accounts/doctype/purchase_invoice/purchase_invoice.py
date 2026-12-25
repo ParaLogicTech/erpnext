@@ -26,7 +26,7 @@ from erpnext.accounts.general_ledger import (
 	merge_similar_entries,
 )
 from erpnext.accounts.party import get_due_date
-from erpnext.accounts.stock_cost_adjustment import get_gl_entries_for_repost
+from erpnext.accounts.stock_accounting_adjustment import get_gl_entries_for_repost
 from erpnext.accounts.utils import get_account_currency, get_fiscal_year
 from erpnext.assets.doctype.asset.asset import get_asset_account, is_cwip_accounting_enabled
 from erpnext.assets.doctype.asset_category.asset_category import get_asset_category_account

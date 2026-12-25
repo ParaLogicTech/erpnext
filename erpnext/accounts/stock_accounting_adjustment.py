@@ -1,5 +1,5 @@
-"""When the stock cost of a voucher changes but its own GL Entries can't, as its period is closed or frozen, a Journal
-Entry posts the difference on an open date:
+"""When a voucher's stock accounting should change but its own GL Entries can't, as its period is closed or frozen, a
+Journal Entry posts the difference on an open date:
 
 	difference = the voucher's expected GL Entries - its own GL Entries - its adjustments so far
 """
@@ -19,7 +19,7 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 )
 from erpnext.accounts.utils import get_account_currency
 
-ADJUSTMENT_ENTRY_TYPE = "Stock Cost Adjustment"
+ADJUSTMENT_ENTRY_TYPE = "Stock Accounting Adjustment"
 
 
 def is_adjustable(doc):
@@ -28,7 +28,7 @@ def is_adjustable(doc):
 
 
 def is_adjustment_allowed():
-	role = frappe.db.get_single_value("Accounts Settings", "stock_cost_adjustment_role", cache=True)
+	role = frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True)
 	return bool(role) and role in frappe.get_roles()
 
 
@@ -65,7 +65,7 @@ def get_gl_entries_for_repost(doc, gl_entries=None, adjustments=None):
 
 def has_adjustments():
 	"""Without any, locking reads for them would only make other Journal Entries wait"""
-	if frappe.db.get_single_value("Accounts Settings", "stock_cost_adjustment_role", cache=True):
+	if frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True):
 		return True
 	return bool(frappe.db.sql("select name from `tabJournal Entry` where adjustment_against > '' limit 1"))
 
@@ -210,10 +210,10 @@ def post_adjustments(vouchers, adjustment_args):
 			journal_entries.append(make_adjustment(d.doc, rows, adjustment_args))
 
 	if journal_entries:
-		frappe.msgprint(_("Stock cost differences of vouchers posted by {0} Journal Entries: {1}").format(
+		frappe.msgprint(_("Stock accounting differences of vouchers posted by {0} Journal Entries: {1}").format(
 			len(journal_entries),
 			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
-		), title=_("Stock Cost Adjustment"))
+		), title=_("Stock Accounting Adjustment"))
 
 
 def make_adjustment(doc, rows, adjustment_args):
@@ -226,7 +226,7 @@ def make_adjustment(doc, rows, adjustment_args):
 		"adjustment_against": doc.name,
 		"stock_reconciliation": adjustment_args.stock_reconciliation,
 		"is_system_generated": 1,
-		"user_remark": _("Stock cost adjustment of {0} {1}").format(_(doc.doctype), doc.name),
+		"user_remark": _("Stock accounting adjustment of {0} {1}").format(_(doc.doctype), doc.name),
 	})
 
 	# some may be mandatory or part of the number series
@@ -244,7 +244,7 @@ def make_adjustment(doc, rows, adjustment_args):
 			"credit_in_account_currency": -amount if amount < 0 else 0,
 		})
 
-	journal_entry.flags.stock_cost_adjustment = True
+	journal_entry.flags.stock_accounting_adjustment = True
 	journal_entry.flags.ignore_permissions = True
 	journal_entry.flags.ignore_mandatory = True
 	journal_entry.flags.ignore_mandatory_dimension = True
@@ -283,7 +283,7 @@ def validate_adjustment_can_be_cancelled(journal_entry):
 		return
 
 	closed_period = get_closed_accounting_period(journal_entry.company, journal_entry.posting_date, "Journal Entry")
-	frappe.throw(_("{0} {1} can't be cancelled because its stock cost was adjusted by {2}, which is in a closed or frozen period").format(
+	frappe.throw(_("{0} {1} can't be cancelled because its stock accounting was adjusted by {2}, which is in a closed or frozen period").format(
 		_(journal_entry.adjustment_against_type),
 		frappe.bold(journal_entry.adjustment_against),
 		frappe.get_desk_link("Journal Entry", journal_entry.name),

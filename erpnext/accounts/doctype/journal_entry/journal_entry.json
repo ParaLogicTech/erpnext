@@ -95,7 +95,7 @@
    "label": "Entry Type",
    "oldfieldname": "voucher_type",
    "oldfieldtype": "Select",
-   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation\nStock Cost Adjustment",
+   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation\nStock Accounting Adjustment",
    "reqd": 1,
    "search_index": 1
   },
@@ -573,7 +573,7 @@
   },
   {
    "depends_on": "adjustment_against",
-   "description": "The voucher whose stock cost this entry corrects, as its own accounting entries can't be changed",
+   "description": "The voucher whose stock accounting this entry corrects, as its own accounting entries can't be changed",
    "fieldname": "adjustment_against",
    "fieldtype": "Dynamic Link",
    "label": "Adjustment Against",
@@ -599,7 +599,7 @@
  "idx": 176,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-25 10:29:27.091995",
+ "modified": "2026-12-25 14:04:22.403346",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",

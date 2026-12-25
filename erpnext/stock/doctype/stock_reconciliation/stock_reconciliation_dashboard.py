@@ -6,7 +6,7 @@ def get_data():
 		"fieldname": "stock_reconciliation",
 		"transactions": [
 			{
-				"label": _("Stock Cost Adjustments"),
+				"label": _("Stock Accounting Adjustments"),
 				"items": ["Journal Entry"],
 			},
 		],
