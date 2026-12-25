@@ -152,8 +152,8 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 	def get_adjustments(self, sales_invoice):
 		names = frappe.get_all("Journal Entry Account", filters={
-			"adjustment_against_type": "Sales Invoice",
-			"adjustment_against": sales_invoice.name,
+			"adjusted_stock_voucher_type": "Sales Invoice",
+			"adjusted_stock_voucher": sales_invoice.name,
 			"docstatus": 1,
 		}, pluck="parent")
 		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
@@ -356,8 +356,8 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 					"account": account,
 					"cost_center": sales_invoice.items[0].cost_center,
 					f"{fieldname}_in_account_currency": amount,
-					"adjustment_against_type": "Sales Invoice",
-					"adjustment_against": sales_invoice.name,
+					"adjusted_stock_voucher_type": "Sales Invoice",
+					"adjusted_stock_voucher": sales_invoice.name,
 				})
 		journal_entry.flags.stock_accounting_adjustment = True
 		journal_entry.insert()
@@ -692,7 +692,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		amended = frappe.copy_doc(adjustment)
 		amended.update({"amended_from": adjustment.name, "voucher_type": "Journal Entry"})
 		for d in amended.accounts:
-			d.update({"adjustment_against_type": "Sales Invoice", "adjustment_against": sales_invoice.name})
+			d.update({"adjusted_stock_voucher_type": "Sales Invoice", "adjusted_stock_voucher": sales_invoice.name})
 		self.assertRaises(frappe.ValidationError, amended.insert)
 
 	def test_unbilled_stock_balance_leaves_out_adjustments(self):

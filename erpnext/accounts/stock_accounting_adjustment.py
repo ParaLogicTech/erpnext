@@ -65,7 +65,7 @@ def has_adjustments():
 	"""Without any, locking reads for them would only make other Journal Entries wait"""
 	if frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True):
 		return True
-	return bool(frappe.db.sql("select name from `tabJournal Entry Account` where adjustment_against > '' limit 1"))
+	return bool(frappe.db.sql("select name from `tabJournal Entry Account` where adjusted_stock_voucher > '' limit 1"))
 
 
 def lock_adjustments(companies):
@@ -101,15 +101,15 @@ def get_adjustment_rows(vouchers, for_update=False):
 	# a long list can scan the whole table
 	for batch in create_batch(sorted({voucher_no for _voucher_type, voucher_no in vouchers}), 100):
 		for d in frappe.db.sql(f"""
-			select jea.adjustment_against_type, jea.adjustment_against, je.name as journal_entry, je.stock_reconciliation,
+			select jea.adjusted_stock_voucher_type, jea.adjusted_stock_voucher, je.name as journal_entry, je.stock_reconciliation,
 				jea.account, jea.account_currency, jea.party_type, jea.party, jea.against_account as against,
 				jea.debit, jea.credit, {dimensions}
 			from `tabJournal Entry Account` jea
 			inner join `tabJournal Entry` je on je.name = jea.parent
-			where jea.adjustment_against in %s and jea.docstatus = 1
+			where jea.adjusted_stock_voucher in %s and jea.docstatus = 1
 			{lock}
 		""", [batch], as_dict=True):
-			voucher = (d.adjustment_against_type, d.adjustment_against)
+			voucher = (d.adjusted_stock_voucher_type, d.adjusted_stock_voucher)
 			if voucher in vouchers:
 				adjustments.setdefault(voucher, []).append(d)
 
@@ -227,8 +227,8 @@ def make_adjustment(doc, rows, adjustment_args):
 			**d,
 			"debit_in_account_currency": amount if amount > 0 else 0,
 			"credit_in_account_currency": -amount if amount < 0 else 0,
-			"adjustment_against_type": doc.doctype,
-			"adjustment_against": doc.name,
+			"adjusted_stock_voucher_type": doc.doctype,
+			"adjusted_stock_voucher": doc.name,
 		})
 
 	journal_entry.flags.stock_accounting_adjustment = True
@@ -263,7 +263,7 @@ def get_adjustment_names(voucher_type, voucher_no, for_update=False):
 		select je.name
 		from `tabJournal Entry Account` jea
 		inner join `tabJournal Entry` je on je.name = jea.parent
-		where jea.adjustment_against_type = %s and jea.adjustment_against = %s and jea.docstatus = 1
+		where jea.adjusted_stock_voucher_type = %s and jea.adjusted_stock_voucher = %s and jea.docstatus = 1
 		order by je.creation
 		{lock}
 	""", [voucher_type, voucher_no])
