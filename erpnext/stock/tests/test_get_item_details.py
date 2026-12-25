@@ -6,7 +6,7 @@ from frappe.utils import add_days, add_months, getdate, nowdate
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
-from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.item.test_item import create_item_default_rule, make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import (
 	apply_price_list,
@@ -159,6 +159,62 @@ class TestGetItemDetails(FrappeTestCase):
 		# Accounts of another company are left out
 		out = get_multiple_item_tax_maps({**args, "company": "_Test Company 1"}, with_item_tax_template=0, as_json=0)
 		self.assertEqual(out["row-1"]["item_tax_rate"], {})
+
+	def test_item_tax_template_from_item(self):
+		def make_template(title, account):
+			return frappe.get_doc({
+				"doctype": "Item Tax Template",
+				"title": title,
+				"taxes": [{"tax_type": account, "tax_rate": 7}],
+			}).insert().name
+
+		def get_template(**kwargs):
+			args = {
+				"company": COMPANY,
+				"doctype": "Sales Invoice",
+				"name": "new-sales-invoice-1",
+				"transaction_date": "2025-01-01",
+				"items": [{"name": "row-1", "item_code": item.name}],
+				**kwargs,
+			}
+			return get_multiple_item_tax_maps(args, with_item_tax_template=1, as_json=0)["row-1"]
+
+		item = make_item("_Test Item Details Taxed Item", {"is_stock_item": 0})
+		item_template = make_template("_Test Item Details Item Tax", "VAT 4% - _TC")
+		rule_template = make_template("_Test Item Details Rule Tax", "VAT 5% - _TC")
+		category_template = make_template("_Test Item Details Category Tax", "VAT 5% - _TC")
+		tariff_template = make_template("_Test Item Details Tariff Tax", "VAT 5% - _TC")
+		create_item_default_rule(item.name, COMPANY, taxes=[
+			{"item_tax_template": rule_template},
+			{"item_tax_template": category_template, "tax_category": "_Test Tax Category 1"},
+		])
+		tariff_number = frappe.get_doc({
+			"doctype": "Customs Tariff Number",
+			"tariff_number": "_Test Item Details Tariff",
+			"description": "_Test Item Details Tariff",
+			"taxes": [{"item_tax_template": tariff_template}],
+		}).insert().name
+
+		self.assertEqual(get_template().item_tax_template, rule_template)
+		self.assertEqual(get_template(customs_tariff_number=tariff_number).item_tax_template, tariff_template)
+
+		item.item_tax_template = item_template
+		item.save()
+
+		# The item's template comes before the tariff number and the rules
+		self.assertEqual(get_template(), {"item_tax_template": item_template, "item_tax_rate": {"VAT 4% - _TC": 7}})
+		self.assertEqual(get_template(customs_tariff_number=tariff_number).item_tax_template, item_template)
+
+		# A tax category leaves it to the rules
+		self.assertEqual(get_template(tax_category="_Test Tax Category 1").item_tax_template, category_template)
+		self.assertIsNone(get_template(tax_category="_Test Tax Category 2").item_tax_template)
+
+		# So does a template without accounts of the company
+		other_company_account = frappe.db.get_value("Account",
+			{"company": "_Test Company 1", "account_type": "Tax", "is_group": 0})
+		item.item_tax_template = make_template("_Test Item Details Other Company Tax", other_company_account)
+		item.save()
+		self.assertEqual(get_template().item_tax_template, rule_template)
 
 	def test_item_defaults_info(self):
 		self.assertEqual(get_item_defaults_info({}, [{"name": "row-1", "item_code": ITEM}]), {})
