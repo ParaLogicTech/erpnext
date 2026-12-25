@@ -104,7 +104,7 @@ class UnbilledStockBalance:
 				where
 					tje.docstatus = 1
 					and tjea.account in %(accounts)s
-					and ifnull(tje.adjustment_against_type, '') != 'Sales Invoice'
+					and ifnull(tjea.adjustment_against_type, '') != 'Sales Invoice'
 					{je_conditions_str}
 				group by tje.name, tjea.account
 				order by tje.posting_date, tje.name

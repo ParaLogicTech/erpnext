@@ -66,8 +66,6 @@
   "column_break3",
   "is_opening",
   "stock_entry",
-  "adjustment_against_type",
-  "adjustment_against",
   "stock_reconciliation",
   "subscription_section",
   "auto_repeat"
@@ -562,28 +560,6 @@
    "read_only": 1
   },
   {
-   "depends_on": "adjustment_against",
-   "fieldname": "adjustment_against_type",
-   "fieldtype": "Link",
-   "label": "Adjustment Against Type",
-   "no_copy": 1,
-   "options": "DocType",
-   "print_hide": 1,
-   "read_only": 1
-  },
-  {
-   "depends_on": "adjustment_against",
-   "description": "The voucher whose stock accounting this entry corrects, as its own accounting entries can't be changed",
-   "fieldname": "adjustment_against",
-   "fieldtype": "Dynamic Link",
-   "label": "Adjustment Against",
-   "no_copy": 1,
-   "options": "adjustment_against_type",
-   "print_hide": 1,
-   "read_only": 1,
-   "search_index": 1
-  },
-  {
    "depends_on": "stock_reconciliation",
    "fieldname": "stock_reconciliation",
    "fieldtype": "Link",
@@ -599,7 +575,7 @@
  "idx": 176,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-25 14:04:22.403346",
+ "modified": "2026-12-25 14:28:48.099164",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",

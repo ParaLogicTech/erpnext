@@ -12,8 +12,6 @@ import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import (
-	AccountsFrozen,
-	ClosedAccountingPeriod,
 	is_frozen_for_user,
 	remove_dimensions_not_allowed_for_bs_account,
 )
@@ -47,7 +45,7 @@ def get_gl_entries_for_repost(doc, gl_entries=None, adjustments=None):
 
 	if adjustments is None:
 		voucher = (doc.doctype, doc.name)
-		adjustments = get_adjustment_gl_entries([voucher], for_update=has_adjustments()).get(voucher, [])
+		adjustments = get_adjustment_rows([voucher], for_update=has_adjustments()).get(voucher, [])
 
 	gl_entries = list(gl_entries)
 	for d in adjustments:
@@ -67,7 +65,7 @@ def has_adjustments():
 	"""Without any, locking reads for them would only make other Journal Entries wait"""
 	if frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True):
 		return True
-	return bool(frappe.db.sql("select name from `tabJournal Entry` where adjustment_against > '' limit 1"))
+	return bool(frappe.db.sql("select name from `tabJournal Entry Account` where adjustment_against > '' limit 1"))
 
 
 def lock_adjustments(companies):
@@ -81,50 +79,39 @@ def get_adjustments_posted_concurrently(vouchers, known_adjustments):
 	if not vouchers:
 		return {}
 
-	adjustments = get_adjustment_gl_entries(vouchers, for_update=True)
+	adjustments = get_adjustment_rows(vouchers, for_update=True)
 	changed = {}
 	for voucher in vouchers:
 		current = adjustments.get(voucher, [])
 		known = known_adjustments.get(voucher, [])
-		if {d.voucher_no for d in current} != {d.voucher_no for d in known}:
+		if {d.journal_entry for d in current} != {d.journal_entry for d in known}:
 			changed[voucher] = current
 
 	return changed
 
 
-def get_adjustment_gl_entries(vouchers, for_update=False):
-	"""GL Entries of each voucher's adjustments, with the Stock Reconciliation that caused them"""
+def get_adjustment_rows(vouchers, for_update=False):
+	"""Journal Entry rows of each voucher's adjustments, with the Stock Reconciliation that caused them"""
 	lock = "for update" if for_update else ""
 	vouchers = {d for d in vouchers if d[0] == "Sales Invoice"}
+	# as in the row's GL Entry
+	dimensions = ", ".join(f"coalesce(nullif(jea.{d}, ''), je.{d}) as {d}" for d in get_dimension_fields())
 
-	journal_entries = {}
+	adjustments = {}
 	# a long list can scan the whole table
 	for batch in create_batch(sorted({voucher_no for _voucher_type, voucher_no in vouchers}), 100):
 		for d in frappe.db.sql(f"""
-			select name, adjustment_against_type, adjustment_against, stock_reconciliation
-			from `tabJournal Entry`
-			where adjustment_against in %s and docstatus = 1
+			select jea.adjustment_against_type, jea.adjustment_against, je.name as journal_entry, je.stock_reconciliation,
+				jea.account, jea.account_currency, jea.party_type, jea.party, jea.against_account as against,
+				jea.debit, jea.credit, {dimensions}
+			from `tabJournal Entry Account` jea
+			inner join `tabJournal Entry` je on je.name = jea.parent
+			where jea.adjustment_against in %s and jea.docstatus = 1
 			{lock}
 		""", [batch], as_dict=True):
-			if (d.adjustment_against_type, d.adjustment_against) in vouchers:
-				journal_entries[d.name] = d
-
-	if not journal_entries:
-		return {}
-
-	gl_entries = frappe.db.sql(f"""
-		select *
-		from `tabGL Entry`
-		where voucher_type = 'Journal Entry' and voucher_no in %s
-		{lock}
-	""", [list(journal_entries)], as_dict=True)
-
-	adjustments = {}
-	for gle in gl_entries:
-		journal_entry = journal_entries[gle.voucher_no]
-		gle.stock_reconciliation = journal_entry.stock_reconciliation
-		key = (journal_entry.adjustment_against_type, journal_entry.adjustment_against)
-		adjustments.setdefault(key, []).append(gle)
+			voucher = (d.adjustment_against_type, d.adjustment_against)
+			if voucher in vouchers:
+				adjustments.setdefault(voucher, []).append(d)
 
 	return adjustments
 
@@ -200,7 +187,7 @@ def get_dimension_fields():
 
 def post_adjustments(vouchers, adjustment_args):
 	"""vouchers: each with its doc, expected_gle and existing_gle"""
-	adjustments = get_adjustment_gl_entries([(d.doc.doctype, d.doc.name) for d in vouchers], for_update=True)
+	adjustments = get_adjustment_rows([(d.doc.doctype, d.doc.name) for d in vouchers], for_update=True)
 
 	journal_entries = []
 	for d in vouchers:
@@ -222,8 +209,6 @@ def make_adjustment(doc, rows, adjustment_args):
 		"voucher_type": ADJUSTMENT_ENTRY_TYPE,
 		"posting_date": adjustment_args.posting_date,
 		"company": doc.company,
-		"adjustment_against_type": doc.doctype,
-		"adjustment_against": doc.name,
 		"stock_reconciliation": adjustment_args.stock_reconciliation,
 		"is_system_generated": 1,
 		"user_remark": _("Stock accounting adjustment of {0} {1}").format(_(doc.doctype), doc.name),
@@ -242,6 +227,8 @@ def make_adjustment(doc, rows, adjustment_args):
 			**d,
 			"debit_in_account_currency": amount if amount > 0 else 0,
 			"credit_in_account_currency": -amount if amount < 0 else 0,
+			"adjustment_against_type": doc.doctype,
+			"adjustment_against": doc.name,
 		})
 
 	journal_entry.flags.stock_accounting_adjustment = True
@@ -255,36 +242,29 @@ def make_adjustment(doc, rows, adjustment_args):
 	return journal_entry.name
 
 
-def cancel_adjustments(doc):
+def validate_no_adjustments(doc):
+	"""With a lock: frappe's own check for linked documents misses one that another transaction has just posted"""
 	if not is_adjustable(doc) or not has_adjustments():
 		return
 
 	lock_adjustments([doc.company])
-	for name in get_adjustment_names(doc.doctype, doc.name, for_update=True):
-		journal_entry = frappe.get_doc("Journal Entry", name)
-		validate_adjustment_can_be_cancelled(journal_entry)
-		journal_entry.flags.ignore_permissions = True
-		journal_entry.cancel()
+	journal_entries = get_adjustment_names(doc.doctype, doc.name, for_update=True)
+	if journal_entries:
+		frappe.throw(_("{0} {1} can't be cancelled because its stock accounting was adjusted. Cancel these Journal Entries first: {2}").format(
+			_(doc.doctype),
+			frappe.bold(doc.name),
+			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
+		), exc=frappe.LinkExistsError)
 
 
 def get_adjustment_names(voucher_type, voucher_no, for_update=False):
 	lock = "for update" if for_update else ""
-	return frappe.db.sql_list(f"""
-		select name
-		from `tabJournal Entry`
-		where adjustment_against_type = %s and adjustment_against = %s and docstatus = 1
-		order by creation
+	journal_entries = frappe.db.sql_list(f"""
+		select je.name
+		from `tabJournal Entry Account` jea
+		inner join `tabJournal Entry` je on je.name = jea.parent
+		where jea.adjustment_against_type = %s and jea.adjustment_against = %s and jea.docstatus = 1
+		order by je.creation
 		{lock}
 	""", [voucher_type, voucher_no])
-
-
-def validate_adjustment_can_be_cancelled(journal_entry):
-	if can_post_adjustment(journal_entry.company, journal_entry.posting_date):
-		return
-
-	closed_period = get_closed_accounting_period(journal_entry.company, journal_entry.posting_date, "Journal Entry")
-	frappe.throw(_("{0} {1} can't be cancelled because its stock accounting was adjusted by {2}, which is in a closed or frozen period").format(
-		_(journal_entry.adjustment_against_type),
-		frappe.bold(journal_entry.adjustment_against),
-		frappe.get_desk_link("Journal Entry", journal_entry.name),
-	), exc=ClosedAccountingPeriod if closed_period else AccountsFrozen)
+	return list(dict.fromkeys(journal_entries))

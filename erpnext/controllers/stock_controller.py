@@ -20,8 +20,7 @@ from erpnext.accounts.general_ledger import (
 )
 from erpnext.accounts.stock_accounting_adjustment import (
 	can_post_adjustment,
-	cancel_adjustments,
-	get_adjustment_gl_entries,
+	get_adjustment_rows,
 	get_adjustments_posted_concurrently,
 	get_difference_rows,
 	get_gl_entries_for_repost,
@@ -30,6 +29,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 	is_adjustment_allowed,
 	lock_adjustments,
 	post_adjustments,
+	validate_no_adjustments,
 )
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.accounts_controller import AccountsController
@@ -320,7 +320,7 @@ class StockController(AccountsController):
 		return None
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
-		cancel_adjustments(self)
+		validate_no_adjustments(self)
 
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
 			self.make_gl_entries(repost_future_gle=False)
@@ -734,7 +734,7 @@ def update_gl_entries_for_stock_voucher(
 ):
 	gle = get_voucherwise_gl_entries(stock_vouchers)
 	if adjustments is None:
-		adjustments = get_adjustment_gl_entries(stock_vouchers)
+		adjustments = get_adjustment_rows(stock_vouchers)
 
 	if excluded_vouchers and isinstance(excluded_vouchers, tuple):
 		excluded_vouchers = [excluded_vouchers]

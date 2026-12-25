@@ -28,13 +28,11 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 	}
 
 	before_cancel() {
-		if (!this.frm.doc.adjustment_against) return;
+		if (this.frm.doc.voucher_type != "Stock Accounting Adjustment") return;
 
 		return new Promise((resolve) => {
 			frappe.confirm(
-				__("The stock accounting difference of {0} {1} will come back. Cancel this entry anyway?", [
-					__(this.frm.doc.adjustment_against_type), this.frm.doc.adjustment_against,
-				]),
+				__("The stock accounting difference that this entry posted will come back. Cancel it anyway?"),
 				() => resolve(),
 				() => {
 					frappe.validated = false;
@@ -65,7 +63,7 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 			}
 		}
 
-		if (this.frm.doc.adjustment_against) return;
+		if (this.frm.doc.voucher_type == "Stock Accounting Adjustment") return;
 
 		if (this.frm.doc.docstatus == 1) {
 			this.frm.add_custom_button(__("Reverse Journal Entry"), () => {

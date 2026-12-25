@@ -150,11 +150,14 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 	def allow_adjustments(self, role="Accounts Manager"):
 		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
 
-	def get_adjustments(self, sales_invoice, docstatus=1):
-		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+	def get_adjustments(self, sales_invoice):
+		names = frappe.get_all("Journal Entry Account", filters={
 			"adjustment_against_type": "Sales Invoice",
 			"adjustment_against": sales_invoice.name,
-			"docstatus": docstatus,
+			"docstatus": 1,
+		}, pluck="parent")
+		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+			"name": ["in", names],
 		}, order_by="creation, name", pluck="name")]
 
 	def assert_adjustments(self, sales_invoice, amounts):
@@ -316,35 +319,62 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 100)
 		self.assert_adjustments(sales_invoice, [50])
 
-	def test_cancelling_the_invoice_cancels_its_adjustments(self):
+	def test_adjusted_invoice_can_not_be_cancelled(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
 		period = self.close_period(self.day1)
 		reconciliation = self.reconcile(150)
 		reconciliation.cancel()
 		self.reopen_period(period)
+		adjustments = self.assert_adjustments(sales_invoice, [50, -50])
 
+		sales_invoice.reload()
+		message = self.assert_refused(frappe.LinkExistsError, sales_invoice.cancel)
+		for d in adjustments:
+			self.assertIn(d.name, message)
+
+		for d in adjustments:
+			d.cancel()
 		sales_invoice.reload()
 		sales_invoice.cancel()
-		self.assertFalse(self.get_adjustments(sales_invoice))
-		cancelled = self.get_adjustments(sales_invoice, docstatus=2)
-		self.assertEqual(len(cancelled), 2)
 		self.assertFalse(frappe.get_all("GL Entry", filters={
-			"voucher_no": ["in", [sales_invoice.name, *(d.name for d in cancelled)]],
+			"voucher_no": ["in", [sales_invoice.name, *(d.name for d in adjustments)]],
 		}))
 
-	def test_invoice_with_an_adjustment_in_a_closed_period_can_not_be_cancelled(self):
+	def test_journal_entry_shared_by_several_invoices(self):
 		self.allow_adjustments()
-		(sales_invoice,) = self.deliver(self.day1)
+		invoice1, invoice2 = self.deliver(self.day1, self.day1)
+		self.change_gl_entry(invoice2, self.expense_account, debit=90)
+		self.change_gl_entry(invoice2, self.unbilled_account, credit=90)
+
+		# 10 posted for the first and 30 for the second
+		journal_entry = frappe.new_doc("Journal Entry")
+		journal_entry.update({"voucher_type": "Stock Accounting Adjustment", "posting_date": self.day2, "company": COMPANY})
+		for sales_invoice, amount in ((invoice1, 10), (invoice2, 30)):
+			for account, fieldname in ((self.expense_account, "debit"), (self.unbilled_account, "credit")):
+				journal_entry.append("accounts", {
+					"account": account,
+					"cost_center": sales_invoice.items[0].cost_center,
+					f"{fieldname}_in_account_currency": amount,
+					"adjustment_against_type": "Sales Invoice",
+					"adjustment_against": sales_invoice.name,
+				})
+		journal_entry.flags.stock_accounting_adjustment = True
+		journal_entry.insert()
+		journal_entry.submit()
+
+		# each only counts its own rows
 		period = self.close_period(self.day1)
 		self.reconcile(150)
-		self.reopen_period(period)
-		(adjustment,) = self.get_adjustments(sales_invoice)
+		for sales_invoice, amount in ((invoice1, 40), (invoice2, 30)):
+			(shared, adjustment) = self.get_adjustments(sales_invoice)
+			self.assertEqual(shared.name, journal_entry.name)
+			self.assertEqual(self.get_balance(adjustment, self.expense_account), amount)
 
-		self.close_period(self.day2, "Journal Entry")
-		sales_invoice.reload()
-		message = self.assert_refused(ClosedAccountingPeriod, sales_invoice.cancel)
-		self.assertIn(adjustment.name, message)
+		self.reopen_period(period)
+		for sales_invoice in (invoice1, invoice2):
+			sales_invoice.reload()
+			self.assertIn(journal_entry.name, self.assert_refused(frappe.LinkExistsError, sales_invoice.cancel))
 
 	def test_refused_when_the_reconciliation_date_is_closed_for_journal_entries(self):
 		self.allow_adjustments()
@@ -594,13 +624,13 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		# these would make others wait to save a Journal Entry
 		with self.record_locks() as locks:
 			receipt.cancel()
-		self.assertNotIn("Journal Entry", locks)
+		self.assertNotIn("Journal Entry Account", locks)
 
 		# in this order, two reconciliations wait for each other instead of a deadlock
 		with self.record_locks() as locks:
 			self.reconcile(150)
-		self.assertIn("Journal Entry", locks)
-		self.assertLess(locks.index("Company"), locks.index("Journal Entry"))
+		self.assertIn("Journal Entry Account", locks)
+		self.assertLess(locks.index("Company"), locks.index("Journal Entry Account"))
 
 	@contextmanager
 	def record_locks(self):
@@ -610,7 +640,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 		def record(query, *args, **kwargs):
 			if str(query).strip().endswith("for update"):
-				locks.extend(d for d in ("Company", "Journal Entry") if f"from `tab{d}`" in str(query))
+				locks.extend(d for d in ("Company", "Journal Entry Account") if f"from `tab{d}`" in str(query))
 			return sql(query, *args, **kwargs)
 
 		with patch.object(frappe.db, "sql", record):
@@ -660,8 +690,9 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 150)
 
 		amended = frappe.copy_doc(adjustment)
-		amended.update({"amended_from": adjustment.name, "adjustment_against_type": "Sales Invoice",
-			"adjustment_against": sales_invoice.name, "voucher_type": "Journal Entry"})
+		amended.update({"amended_from": adjustment.name, "voucher_type": "Journal Entry"})
+		for d in amended.accounts:
+			d.update({"adjustment_against_type": "Sales Invoice", "adjustment_against": sales_invoice.name})
 		self.assertRaises(frappe.ValidationError, amended.insert)
 
 	def test_unbilled_stock_balance_leaves_out_adjustments(self):

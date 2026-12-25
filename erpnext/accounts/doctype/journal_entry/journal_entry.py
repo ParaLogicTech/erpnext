@@ -78,7 +78,8 @@ class JournalEntry(AccountsController):
 		if self.flags.stock_accounting_adjustment:
 			return
 
-		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or self.adjustment_against or self.stock_reconciliation:
+		has_adjustment_rows = any(d.adjustment_against for d in self.accounts)
+		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or has_adjustment_rows or self.stock_reconciliation:
 			frappe.throw(_("Stock Accounting Adjustments can only be posted by the system"))
 
 	def before_submit(self):
