@@ -134,7 +134,7 @@ class StockLedgerEntry(Document):
 				and name != %s
 		""", [dependency_keys, self.name], as_dict=1)
 
-		# qty filter, some voucher_detail_no may have multiple SLEs like Delivery Note return against DN with Target Warehouse
+		# qty filter, some voucher_detail_no may have multiple SLEs like Packing Slip
 		filtered_dependent_sles = []
 		for dep_sle in dependent_sles:
 			dependency_key = (dep_sle.voucher_type, dep_sle.voucher_no, dep_sle.voucher_detail_no)

@@ -595,24 +595,24 @@ class TestSalesTracker(OrderTrackerTestCase):
 		self.assertRaises(frappe.ValidationError, run_report, execute, **no_dates)
 
 	def test_link_filters(self):
-		# Other apps' documents the lines name: a warehouse field stands in for one here
+		# Other apps' documents the lines name: the claim customer stands in for one here
 		patcher = patch("frappe.get_hooks", side_effect=get_hooks_with_link_filters)
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
-		order = self.make_sale("Sales Order", "2026-11-03", 2, target_warehouse=WAREHOUSE)
+		order = self.make_sale("Sales Order", "2026-11-03", 2, claim_customer="_Test Customer 1")
 		delivered = self.make_sale("Delivery Note", "2026-11-04", 2, **self.against("Sales Order", order))
 		self.make_sale("Sales Order", "2026-11-03", 1)
-		standalone = self.make_sale("Delivery Note", "2026-11-04", 1, target_warehouse=WAREHOUSE)
+		standalone = self.make_sale("Delivery Note", "2026-11-04", 1, claim_customer="_Test Customer 1")
 		# Quotation lines have no such field
 		self.make_sale("Quotation", "2026-11-01", 1, document={"status": "Open"})
 
 		self.assertEqual([(d.order_document, d.delivery_document) for d in run_report(execute,
-			target_warehouse=WAREHOUSE, date_based_on="start", from_date="2026-11-01", to_date="2026-11-30")],
+			claim_customer="_Test Customer 1", date_based_on="start", from_date="2026-11-01", to_date="2026-11-30")],
 			[(order, delivered), (None, standalone)])
 
 
 def get_hooks_with_link_filters(hook=None, *args, **kwargs):
 	if hook == "sales_tracker_link_filters":
-		return ["target_warehouse"]
+		return ["claim_customer"]
 	return get_hooks(hook, *args, **kwargs)

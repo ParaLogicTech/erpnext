@@ -138,7 +138,6 @@
   "force_default_warehouse",
   "is_stock_item",
   "skip_delivery_note",
-  "target_warehouse",
   "quality_inspection",
   "column_break_21",
   "has_batch_no",
@@ -641,16 +640,6 @@
    "label": "Delivery Warehouse",
    "oldfieldname": "warehouse",
    "oldfieldtype": "Link",
-   "options": "Warehouse",
-   "print_hide": 1
-  },
-  {
-   "fieldname": "target_warehouse",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "ignore_user_permissions": 1,
-   "label": "Customer Warehouse (Optional)",
-   "no_copy": 1,
    "options": "Warehouse",
    "print_hide": 1
   },
@@ -1704,7 +1693,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 14:12:44.766318",
+ "modified": "2026-12-25 01:04:19.910884",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice Item",

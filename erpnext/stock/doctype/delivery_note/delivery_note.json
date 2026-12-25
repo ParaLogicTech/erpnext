@@ -61,7 +61,6 @@
   "sec_warehouse",
   "set_warehouse",
   "col_break_warehouse",
-  "to_warehouse",
   "auto_select_batches",
   "items_section",
   "items",
@@ -549,19 +548,6 @@
   {
    "fieldname": "col_break_warehouse",
    "fieldtype": "Column Break"
-  },
-  {
-   "description": "Required only when delivering for demo purposes.",
-   "fieldname": "to_warehouse",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "ignore_user_permissions": 1,
-   "label": "Set Target Warehouse",
-   "no_copy": 1,
-   "oldfieldname": "to_warehouse",
-   "oldfieldtype": "Link",
-   "options": "Warehouse",
-   "print_hide": 1
   },
   {
    "fieldname": "items_section",
@@ -1787,7 +1773,7 @@
  "idx": 146,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-13 07:29:31.220274",
+ "modified": "2026-12-25 01:04:20.776537",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Delivery Note",

@@ -181,7 +181,8 @@ Upstream added these after the split; they aren't here, or the fork does the sam
   processing.
 - **Stock**: Serial and Batch Bundle, Stock Reservation, Inventory Dimension, Putaway Rule, Shipment, Repost Item
   Valuation. Item reorder levels (the Item Reorder table), automatic Material Requests from them and the Itemwise
-  Recommended Reorder Level report were removed: stock reordering by area replaces them.
+  Recommended Reorder Level report were removed: stock reordering by area replaces them. The target warehouse on
+  Sales Orders, Delivery Notes and Sales Invoices was removed too.
 - **Manufacturing**: the Subcontracting module (Subcontracting Order and Receipt; this fork subcontracts from the
   Work Order), BOM Creator, Plant Floor, Downtime Entry.
 - **Assets**: Asset Capitalization and Asset Depreciation Schedule.
