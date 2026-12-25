@@ -28,11 +28,12 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 	}
 
 	before_cancel() {
-		if (this.frm.doc.voucher_type != "Stock Accounting Adjustment") return;
+		let effects = this.get_effects_of_cancelling();
+		if (!effects.length) return;
 
 		return new Promise((resolve) => {
 			frappe.confirm(
-				__("The stock accounting difference that this entry posted will come back. Cancel it anyway?"),
+				`${effects.join("<br>")}<br><br>${__("Cancel this entry anyway?")}`,
 				() => resolve(),
 				() => {
 					frappe.validated = false;
@@ -40,6 +41,32 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 				},
 			);
 		});
+	}
+
+	get_effects_of_cancelling() {
+		let effects = [];
+		if (this.frm.doc.voucher_type == "Stock Accounting Adjustment") {
+			effects.push(__("The stock accounting difference that this entry posted will come back."));
+		}
+
+		let deposited = this.get_linked_vouchers("deposit_against_type", "deposit_against");
+		if (deposited.length) {
+			effects.push(__("The Deposit Date of {0} linked voucher(s) will be removed.", [deposited.length]));
+		}
+
+		let cleared = this.get_linked_vouchers("clear_against_type", "clear_against");
+		if (cleared.length) {
+			effects.push(__("The Clearance Date of {0} linked voucher(s) will be removed.", [cleared.length]));
+		}
+
+		return effects;
+	}
+
+	get_linked_vouchers(type_field, name_field) {
+		let vouchers = (this.frm.doc.accounts || [])
+			.filter((d) => d[type_field] && d[name_field])
+			.map((d) => `${d[type_field]}: ${d[name_field]}`);
+		return [...new Set(vouchers)];
 	}
 
 	onload_post_render() {
