@@ -1266,6 +1266,132 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -200, places=2)
 
+	def check_return_worth_more_than_remaining_stock(self, item_code, receipts, remaining_rate, batch_no=None):
+		"""Two are left in stock, and the one received at 1000 is returned"""
+		def receive(qty, rate, posting_time):
+			receipt = self.make_perpetual_receipt(qty, rate, item_code=item_code, do_not_save=True)
+			receipt.items[0].batch_no = batch_no
+			return self.submit_at(receipt, self.day1, posting_time)
+
+		def issue(qty, posting_time):
+			return self.issue(qty, self.day2, posting_time, item_code=item_code, warehouse=PERPETUAL_WAREHOUSE,
+				batch_no=batch_no)
+
+		def assert_returned_at_remaining_rate():
+			sle = self.get_ledger(purchase_return)
+			self.assertAlmostEqual(flt(sle.stock_value_difference), -remaining_rate, places=2)
+			self.assertEqual(flt(sle.batch_qty_after_transaction), 1)
+			self.assertAlmostEqual(flt(sle.batch_stock_value), remaining_rate, places=2)
+			self.assert_issue_value(out, remaining_rate)
+
+			# the supplier is still debited what the receipt cost
+			self.assertEqual(self.get_gl_balances(purchase_return), {
+				STOCK_ACCOUNT: -remaining_rate,
+				"Stock Received But Not Billed - TCP1": 1000,
+				STOCK_ADJUSTMENT_ACCOUNT: remaining_rate - 1000,
+			})
+
+		received = {rate: receive(qty, rate, posting_time) for qty, rate, posting_time in receipts}
+		issue(9, "10:00:00")
+		purchase_return = self.make_return(make_purchase_return(received[1000].name), -1, self.day2, "11:00:00")
+		out = issue(1, "12:00:00")
+		assert_returned_at_remaining_rate()
+
+		# with enough value left, it's returned at the receipt's rate
+		backdated = receive(10, 900, "10:30:00")
+		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -1000, places=2)
+
+		backdated.cancel()
+		assert_returned_at_remaining_rate()
+
+	def test_purchase_return_worth_more_than_remaining_stock(self):
+		self.check_return_worth_more_than_remaining_stock(self.item_code,
+			[(10, 10, "10:00:00"), (1, 1000, "11:00:00")], 100)
+
+	def test_purchase_return_worth_more_than_remaining_fifo_stock(self):
+		self.check_return_worth_more_than_remaining_stock(self.fifo_item_code,
+			[(1, 1000, "10:00:00"), (10, 10, "11:00:00")], 10)
+
+	def test_purchase_return_worth_more_than_remaining_batch_stock(self):
+		# another batch's value doesn't count
+		self.receive(5, 5000, self.day1, "08:00:00", item_code=self.batch_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.check_return_worth_more_than_remaining_stock(self.batch_item_code,
+			[(10, 10, "10:00:00"), (1, 1000, "11:00:00")], 100, batch_no=self.make_batch("_TSLE-RETURN-BATCH"))
+
+	def receive_free_stock(self, qty, item_code):
+		receipt = self.make_perpetual_receipt(qty, 0, item_code=item_code, do_not_save=True)
+		receipt.items[0].allow_zero_valuation_rate = 1
+		return self.submit_at(receipt, self.day1, "11:00:00")
+
+	def test_purchase_return_when_remaining_stock_is_worth_nothing(self):
+		receipt = self.make_perpetual_receipt(1, 1000, item_code=self.fifo_item_code)
+		self.receive_free_stock(10, self.fifo_item_code)
+		self.issue(9, self.day2, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, "11:00:00")
+
+		self.assert_ledger(purchase_return, 1, 0, 0)
+		self.assertEqual(self.get_gl_balances(purchase_return), {
+			"Stock Received But Not Billed - TCP1": 1000,
+			STOCK_ADJUSTMENT_ACCOUNT: -1000,
+		})
+
+	def test_return_of_only_rejected_qty_worth_nothing_has_no_gl_entries(self):
+		receipt = self.make_perpetual_receipt(6, 100, received_qty=10, rejected_warehouse=PERPETUAL_WAREHOUSE_2)
+		purchase_return = make_purchase_return(receipt.name)
+		purchase_return.items[0].update({"qty": 0, "received_qty": -4})
+		self.submit_at(purchase_return, self.day2, "10:00:00")
+
+		self.assertEqual(self.get_ledger(purchase_return).actual_qty, -4)
+		self.assertFalse(self.get_gl_balances(purchase_return))
+
+	def test_debit_note_worth_more_than_remaining_stock(self):
+		def receive(qty, rate, posting_time):
+			return self.submit_at(create_purchase_invoice(update_stock=1, company=PERPETUAL_COMPANY,
+				warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+				expense_account="_Test Account Cost for Goods Sold - TCP1", item_code=self.item_code, qty=qty, rate=rate,
+				do_not_save=True), self.day1, posting_time)
+
+		receive(10, 10, "10:00:00")
+		purchase_invoice = receive(1, 1000, "11:00:00")
+		self.issue(9, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		debit_note = self.make_return(make_debit_note(purchase_invoice.name), -1, self.day2, "11:00:00")
+
+		self.assert_ledger(debit_note, 1, 100, 100)
+		self.assertEqual(self.get_gl_balances(debit_note), {
+			STOCK_ACCOUNT: -100,
+			"Creditors - TCP1": 1000,
+			STOCK_ADJUSTMENT_ACCOUNT: -900,
+		})
+
+	def test_purchase_return_when_stock_value_was_already_negative(self):
+		for item_code in (self.item_code, self.fifo_item_code):
+			# as returns could leave it before
+			opening = self.make_perpetual_receipt(1, 10, item_code=item_code)
+			frappe.db.set_value("Stock Ledger Entry", self.get_ledger(opening).name, {
+				"stock_value": -800,
+				"valuation_rate": -800,
+				"stock_value_difference": -800,
+				"stock_queue": "[[1, -800]]",
+			})
+			receipt = self.submit_at(self.make_perpetual_receipt(2, 100, item_code=item_code, do_not_save=True),
+				self.day2, "10:00:00")
+			self.assertAlmostEqual(flt(self.get_ledger(receipt).stock_value), -600, places=2)
+
+			purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, "11:00:00")
+
+			self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -100, places=2)
+
+	def test_partial_purchase_returns_with_rounded_values(self):
+		for item_code in (self.item_code, self.fifo_item_code):
+			self.receive_free_stock(10, item_code)
+			receipt = self.submit_at(self.make_perpetual_receipt(3, 200 / 3, item_code=item_code, do_not_save=True),
+				self.day1, "12:00:00")
+
+			# a cent more than was received
+			for hour in (10, 11, 12):
+				purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, f"{hour}:00:00")
+				self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -66.67, places=1)
+
 	def set_unbilled_stock_account(self):
 		account = frappe.get_doc({
 			"doctype": "Account",
