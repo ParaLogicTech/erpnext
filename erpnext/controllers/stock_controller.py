@@ -734,6 +734,10 @@ def update_gl_entries_for_stock_voucher(stock_vouchers, excluded_vouchers=None, 
 			frozen_vouchers.append(voucher_obj)
 			continue
 
+		# only look for other blocked vouchers: an error in this one would replace the list
+		if vouchers_in_closed_period or frozen_vouchers:
+			continue
+
 		if expected_gle:
 			if verbose:
 				print("Reposting GLEs for {0} {1}".format(voucher_type, voucher_no))

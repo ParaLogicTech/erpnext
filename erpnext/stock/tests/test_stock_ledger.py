@@ -1305,9 +1305,11 @@ class TestStockLedger(FrappeTestCase):
 		backdated.cancel()
 		assert_billed_cost(100)
 
-	def close_accounting_period(self, date):
-		"""For Sales Invoices"""
-		period = create_accounting_period(period_name="_Test Closed Period", start_date=date, end_date=date).insert()
+	def close_accounting_period(self, date, document_type="Sales Invoice", company="_Test Company"):
+		period = create_accounting_period(period_name="_Test Closed Period", start_date=date, end_date=date,
+			company=company)
+		period.closed_documents[0].document_type = document_type
+		period.insert()
 		frappe.local.cache.pop("get_closed_accounting_period", None)
 		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
 		return period.name
@@ -1373,6 +1375,41 @@ class TestStockLedger(FrappeTestCase):
 			[delivery_note])
 		self.assertIn(formatdate(frozen_date), message)
 		self.assertIn(period, message)
+
+	def test_error_in_a_later_voucher_does_not_replace_the_list(self):
+		_delivery_note, (closed_invoice, open_invoice) = self.make_delivery_with_invoices([self.day1, self.day2])
+
+		self.close_accounting_period(self.day1)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
+		frappe.db.set_value("Account", open_invoice.items[0].expense_account, "freeze_account", "Yes")
+		self.addCleanup(frappe.db.value_cache.clear)
+
+		self.assert_refused_with_vouchers(ClosedAccountingPeriod, [closed_invoice], [open_invoice])
+
+	def test_stock_vouchers_in_closed_accounting_period_are_listed(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		issue1 = self.issue(1, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		issue2 = self.issue(1, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.close_accounting_period(self.day2, "Stock Entry", PERPETUAL_COMPANY)
+
+		with self.assertRaises(ClosedAccountingPeriod) as error:
+			self.receive(10, 200, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		self.assertIn(issue1.name, str(error.exception))
+		self.assertIn(issue2.name, str(error.exception))
+
+	def test_gl_entries_in_closed_accounting_period_are_not_deleted(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		reconciliation = create_stock_reconciliation(item_code=self.item_code, warehouse=PERPETUAL_WAREHOUSE, qty=10,
+			rate=150, company=PERPETUAL_COMPANY, posting_date=self.day2, posting_time="10:00:00",
+			expense_account="Stock Adjustment - TCP1", cost_center="Main - TCP1")
+		self.assertEqual(self.get_gl_balances(reconciliation)["Stock Adjustment - TCP1"], -500)
+		self.close_accounting_period(self.day2, "Stock Reconciliation", PERPETUAL_COMPANY)
+
+		# the stock is worth 1500 before the reconciliation too, so it has nothing left to post
+		with self.assertRaises(ClosedAccountingPeriod) as error:
+			self.receive(5, 100, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assertIn(reconciliation.name, str(error.exception))
 
 	def test_role_allowed_to_edit_frozen_entries_changes_cost_of_frozen_invoice(self):
 		_delivery_note, (sales_invoice,) = self.make_delivery_with_invoices([self.day1])
