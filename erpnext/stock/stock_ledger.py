@@ -518,7 +518,9 @@ class BinRepost:
 					new_stock_value = (prev_qty * prev_valuation_rate) + \
 						(actual_qty * sle.outgoing_rate)
 
-					new_valuation_rate = new_stock_value / new_qty
+					# a return worth more than what's left goes out at the previous rate
+					if flt(new_stock_value, self.value_precision) >= 0:
+						new_valuation_rate = new_stock_value / new_qty
 				else:
 					new_valuation_rate = sle.outgoing_rate
 
@@ -608,6 +610,12 @@ class BinRepost:
 					if index is None:
 						new_stock_value = sum(d[0] * d[1] for d in self.stock_queue) - qty_to_pop * outgoing_rate
 						new_stock_qty = flt(sum(d[0] for d in self.stock_queue) - qty_to_pop, 9)
+
+						# a return worth more than what's left goes out like an issue
+						if new_stock_qty > 0 and flt(new_stock_value, self.value_precision) < 0:
+							outgoing_rate = 0
+							continue
+
 						self.stock_queue = [[new_stock_qty, flt(new_stock_value / new_stock_qty, 9) if new_stock_qty > 0 else outgoing_rate]]
 						break
 				else:
