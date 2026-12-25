@@ -386,7 +386,9 @@ class PurchaseReceipt(BuyingController):
 
 		for d in self.get("items"):
 			stock_value_diff = flt(sle_map.get((d.name, d.item_code)))
-			if not stock_value_diff:
+			# stock worth nothing is still returned at the receipt's amount
+			is_stock_returned = self.is_return and flt(d.qty) and (d.name, d.item_code) in sle_map
+			if not stock_value_diff and not is_stock_returned:
 				continue
 
 			if not warehouse_account.get(d.warehouse):

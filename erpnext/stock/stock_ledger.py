@@ -515,11 +515,11 @@ class BinRepost:
 
 			elif sle.outgoing_rate:
 				if new_qty:
-					new_stock_value = (prev_qty * prev_valuation_rate) + \
-						(actual_qty * sle.outgoing_rate)
+					prev_stock_value = prev_qty * prev_valuation_rate
+					new_stock_value = prev_stock_value + (actual_qty * sle.outgoing_rate)
 
-					# a return worth more than what's left goes out at the previous rate
-					if flt(new_stock_value, self.value_precision) >= 0:
+					# otherwise it goes out at the previous rate
+					if self.has_enough_value_to_return(prev_stock_value, new_stock_value):
 						new_valuation_rate = new_stock_value / new_qty
 				else:
 					new_valuation_rate = sle.outgoing_rate
@@ -608,11 +608,12 @@ class BinRepost:
 
 					# If no entry found with outgoing rate, collapse stack
 					if index is None:
-						new_stock_value = sum(d[0] * d[1] for d in self.stock_queue) - qty_to_pop * outgoing_rate
+						prev_stock_value = sum(d[0] * d[1] for d in self.stock_queue)
+						new_stock_value = prev_stock_value - qty_to_pop * outgoing_rate
 						new_stock_qty = flt(sum(d[0] for d in self.stock_queue) - qty_to_pop, 9)
 
-						# a return worth more than what's left goes out like an issue
-						if new_stock_qty > 0 and flt(new_stock_value, self.value_precision) < 0:
+						# otherwise it goes out like an issue
+						if new_stock_qty > 0 and not self.has_enough_value_to_return(prev_stock_value, new_stock_value):
 							outgoing_rate = 0
 							continue
 
@@ -650,6 +651,12 @@ class BinRepost:
 
 		self.qty_after_transaction += flt(sle.actual_qty)
 		self.stock_value = sum(flt(batch[0]) * flt(batch[1]) for batch in self.stock_queue)
+
+	def has_enough_value_to_return(self, prev_stock_value, new_stock_value):
+		"""A purchase return at the receipt's rate must not turn the value of the remaining stock negative"""
+		# each partial return's value is rounded, so together they can be worth a few cents more than the receipt
+		rounding_allowance = 5 / 10 ** self.value_precision
+		return new_stock_value >= -rounding_allowance or prev_stock_value < -rounding_allowance
 
 	def set_stock_reconciliation_actual_qty(self, sle):
 		if self.batch_wise_valuation:
