@@ -22,6 +22,11 @@ from erpnext.accounts.utils import get_account_currency
 ADJUSTMENT_ENTRY_TYPE = "Stock Cost Adjustment"
 
 
+def is_adjustable(doc):
+	"""An invoice that updates stock itself would also need its stock account adjusted"""
+	return doc.doctype == "Sales Invoice" and not doc.update_stock
+
+
 def is_adjustment_allowed():
 	role = frappe.db.get_single_value("Accounts Settings", "stock_cost_adjustment_role", cache=True)
 	return bool(role) and role in frappe.get_roles()
@@ -37,6 +42,9 @@ def get_gl_entries_for_repost(doc, gl_entries=None, adjustments=None):
 	"""What the voucher's own GL Entries should be: without what its adjustments already posted"""
 	if gl_entries is None:
 		gl_entries = doc.get_gl_entries() or []
+	if not is_adjustable(doc):
+		return gl_entries
+
 	if adjustments is None:
 		voucher = (doc.doctype, doc.name)
 		adjustments = get_adjustment_gl_entries([voucher], for_update=has_adjustments()).get(voucher, [])
@@ -62,10 +70,15 @@ def has_adjustments():
 	return bool(frappe.db.sql("select name from `tabJournal Entry` where adjustment_against > '' limit 1"))
 
 
+def lock_adjustments(companies):
+	"""Before any locking read of adjustments: these also lock the place where new Journal Entries go, so two
+	transactions posting some would each wait for the other"""
+	frappe.db.sql("select name from `tabCompany` where name in %s order by name for update", [sorted(companies)])
+
+
 def get_adjustments_posted_concurrently(vouchers, known_adjustments):
 	"""The adjustments of vouchers for which another transaction posted or cancelled one since this one started"""
-	vouchers = [d for d in vouchers if d[0] == "Sales Invoice"]
-	if not vouchers or not has_adjustments():
+	if not vouchers:
 		return {}
 
 	adjustments = get_adjustment_gl_entries(vouchers, for_update=True)
@@ -82,7 +95,7 @@ def get_adjustments_posted_concurrently(vouchers, known_adjustments):
 def get_adjustment_gl_entries(vouchers, for_update=False):
 	"""GL Entries of each voucher's adjustments, with the Stock Reconciliation that caused them"""
 	lock = "for update" if for_update else ""
-	vouchers = set(vouchers)
+	vouchers = {d for d in vouchers if d[0] == "Sales Invoice"}
 
 	journal_entries = {}
 	# a long list can scan the whole table
@@ -118,19 +131,24 @@ def get_adjustment_gl_entries(vouchers, for_update=False):
 
 def get_difference_rows(doc, expected_gle, existing_gle, adjustments):
 	"""Balanced rows for a Journal Entry, or None if one can't post the difference"""
+	# the invoice's other entries can differ for good reasons, like deferred revenue posted later under its number
+	cost_accounts = set()
+	for d in doc.items:
+		if d.unbilled_stock_account:
+			cost_accounts.update([d.expense_account, d.unbilled_stock_account])
+
+	expected_gle = [d for d in expected_gle if d.account in cost_accounts]
+	existing_gle = [d for d in existing_gle if d.account in cost_accounts]
+	adjustments = [d for d in adjustments if d.account in cost_accounts]
+
 	expected_balances = get_account_balances(expected_gle)
 	existing_balances = get_account_balances(existing_gle)
 	adjusted_balances = get_account_balances(adjustments)
 	precision = frappe.get_precision("GL Entry", "debit")
-	round_off_account = frappe.get_cached_value("Company", doc.company, "round_off_account")
 
 	rows = []
 	for key in dict.fromkeys([*expected_balances, *existing_balances, *adjusted_balances]):
 		account, party_type, party = key
-		# posting an invoice adds its rounding difference, which isn't in the expected entries
-		if account == round_off_account:
-			continue
-
 		expected = expected_balances.get(key, {})
 		existing = existing_balances.get(key, {})
 		adjusted = adjusted_balances.get(key, {})
@@ -152,8 +170,11 @@ def get_difference_rows(doc, expected_gle, existing_gle, adjustments):
 
 			rows.append(frappe._dict(zip(get_dimension_fields(), dimensions, strict=True), account=account, amount=amount))
 
-	# each amount is rounded on its own
+	# each entry is rounded on its own
 	rounding_difference = flt(sum(d.amount for d in rows), precision)
+	max_rounding_difference = (len(expected_gle) + len(existing_gle) + len(adjustments)) / 10**precision
+	if abs(rounding_difference) > max_rounding_difference:
+		return None
 	if rounding_difference:
 		largest_row = max(rows, key=lambda d: abs(d.amount))
 		largest_row.amount = flt(largest_row.amount - rounding_difference, precision)
@@ -179,9 +200,6 @@ def get_dimension_fields():
 
 def post_adjustments(vouchers, adjustment_args):
 	"""vouchers: each with its doc, expected_gle and existing_gle"""
-	# one at a time: the locking read below would make two transactions deadlock on each other's new Journal Entries
-	companies = sorted({d.doc.company for d in vouchers})
-	frappe.db.sql("select name from `tabCompany` where name in %s order by name for update", [companies])
 	adjustments = get_adjustment_gl_entries([(d.doc.doctype, d.doc.name) for d in vouchers], for_update=True)
 
 	journal_entries = []
@@ -237,8 +255,12 @@ def make_adjustment(doc, rows, adjustment_args):
 	return journal_entry.name
 
 
-def cancel_adjustments(voucher_type, voucher_no):
-	for name in get_adjustment_names(voucher_type, voucher_no, for_update=has_adjustments()):
+def cancel_adjustments(doc):
+	if not is_adjustable(doc) or not has_adjustments():
+		return
+
+	lock_adjustments([doc.company])
+	for name in get_adjustment_names(doc.doctype, doc.name, for_update=True):
 		journal_entry = frappe.get_doc("Journal Entry", name)
 		validate_adjustment_can_be_cancelled(journal_entry)
 		journal_entry.flags.ignore_permissions = True

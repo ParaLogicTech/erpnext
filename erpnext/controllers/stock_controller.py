@@ -25,7 +25,10 @@ from erpnext.accounts.stock_cost_adjustment import (
 	get_adjustments_posted_concurrently,
 	get_difference_rows,
 	get_gl_entries_for_repost,
+	has_adjustments,
+	is_adjustable,
 	is_adjustment_allowed,
+	lock_adjustments,
 	post_adjustments,
 )
 from erpnext.accounts.utils import get_fiscal_year
@@ -317,7 +320,7 @@ class StockController(AccountsController):
 		return None
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
-		cancel_adjustments(self.doctype, self.name)
+		cancel_adjustments(self)
 
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
 			self.make_gl_entries(repost_future_gle=False)
@@ -738,6 +741,7 @@ def update_gl_entries_for_stock_voucher(
 
 	vouchers_in_closed_period = []
 	frozen_vouchers = []
+	adjustable_vouchers = {}
 	vouchers_to_adjust = []
 	for voucher_type, voucher_no in stock_vouchers:
 		if excluded_vouchers and (voucher_type, voucher_no) in excluded_vouchers:
@@ -751,6 +755,9 @@ def update_gl_entries_for_stock_voucher(
 		# an item's vouchers can be in several companies
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
 			continue
+
+		if is_adjustable(voucher_obj):
+			adjustable_vouchers[voucher_type, voucher_no] = voucher_obj.company
 
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
 		total_gle = voucher_obj.get_gl_entries() or []
@@ -795,8 +802,12 @@ def update_gl_entries_for_stock_voucher(
 		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers)
 
 	# last, as these lock Journal Entries and their number series until the end of the transaction
-	adjusted_vouchers = [(d.doc.doctype, d.doc.name) for d in vouchers_to_adjust]
-	other_vouchers = [d for d in stock_vouchers if d not in adjusted_vouchers]
+	if not adjustable_vouchers or not has_adjustments():
+		return
+
+	lock_adjustments(set(adjustable_vouchers.values()))
+	vouchers_being_adjusted = [(d.doc.doctype, d.doc.name) for d in vouchers_to_adjust]
+	other_vouchers = [d for d in adjustable_vouchers if d not in vouchers_being_adjusted]
 	concurrent_adjustments = get_adjustments_posted_concurrently(other_vouchers, adjustments)
 	if concurrent_adjustments:
 		update_gl_entries_for_stock_voucher(list(concurrent_adjustments), excluded_vouchers=excluded_vouchers,
@@ -808,7 +819,7 @@ def update_gl_entries_for_stock_voucher(
 
 def should_adjust_voucher(doc, is_blocked, adjustments, adjustment_args):
 	# other vouchers are dated after the change, so they're normally in an open period
-	if not adjustment_args or doc.doctype != "Sales Invoice" or doc.update_stock:
+	if not adjustment_args or not is_adjustable(doc):
 		return False
 	if not can_post_adjustment(doc.company, adjustment_args.posting_date):
 		return False

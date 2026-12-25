@@ -1,3 +1,6 @@
+from contextlib import contextmanager
+from unittest.mock import patch
+
 import frappe
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.tests.utils import FrappeTestCase
@@ -137,6 +140,13 @@ class TestStockCostAdjustment(FrappeTestCase):
 		for sales_invoice in (closed_invoice, open_invoice):
 			self.assert_billed_cost(sales_invoice, 100)
 
+	def change_gl_entry(self, voucher, account, **values):
+		values.update({f"{fieldname}_in_account_currency": value for fieldname, value in list(values.items())})
+		frappe.db.set_value("GL Entry", {"voucher_no": voucher.name, "account": account}, values)
+
+	def get_adjustment_args(self):
+		return frappe._dict(posting_date=self.day2)
+
 	def allow_adjustments(self, role="Accounts Manager"):
 		frappe.db.set_single_value("Accounts Settings", "stock_cost_adjustment_role", role)
 
@@ -218,9 +228,8 @@ class TestStockCostAdjustment(FrappeTestCase):
 	def test_difference_from_before_the_reconciliation_is_posted_too(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
-		for account, field in ((self.expense_account, "debit"), (self.unbilled_account, "credit")):
-			frappe.db.set_value("GL Entry", {"voucher_no": sales_invoice.name, "account": account},
-				{field: 90, f"{field}_in_account_currency": 90})
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
 
 		self.close_period(self.day1)
 		self.reconcile(150)
@@ -354,6 +363,34 @@ class TestStockCostAdjustment(FrappeTestCase):
 		self.assertIn(self.delivery_note.name, message)
 		self.assertFalse(self.get_adjustments(sales_invoice))
 
+	def test_nothing_is_adjusted_when_another_voucher_is_blocked(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.change_gl_entry(self.delivery_note, self.unbilled_account, debit=390)
+		self.close_period(self.day1)
+		self.close_period(self.day3, "Delivery Note")
+
+		vouchers = [("Sales Invoice", sales_invoice.name), ("Delivery Note", self.delivery_note.name)]
+		message = self.assert_refused(ClosedAccountingPeriod, update_gl_entries_for_stock_voucher, vouchers,
+			adjustment_args=self.get_adjustment_args())
+		self.assertIn(self.delivery_note.name, message)
+		self.assertNotIn(sales_invoice.name, message)
+		self.assertFalse(self.get_adjustments(sales_invoice))
+
+		# the invoice alone can be adjusted
+		update_gl_entries_for_stock_voucher(vouchers[:1], adjustment_args=self.get_adjustment_args())
+		self.assert_adjustments(sales_invoice, [10])
+
+	def test_difference_that_does_not_balance_is_refused(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.close_period(self.day1)
+		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assertIn(sales_invoice.name, message)
+
 	def test_invoice_that_updates_stock_is_still_refused(self):
 		self.allow_adjustments()
 		sales_invoice = create_sales_invoice(item_code=self.item_code, warehouse=WAREHOUSE, qty=1, rate=150, update_stock=1,
@@ -362,7 +399,12 @@ class TestStockCostAdjustment(FrappeTestCase):
 		sales_invoice.insert()
 		sales_invoice.submit()
 		self.close_period(self.day3)
-		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+
+		row = sales_invoice.items[0]
+		self.change_gl_entry(sales_invoice, row.expense_account, debit=90)
+		message = self.assert_refused(ClosedAccountingPeriod, update_gl_entries_for_stock_voucher,
+			[("Sales Invoice", sales_invoice.name)], adjustment_args=self.get_adjustment_args())
 		self.assertIn(sales_invoice.name, message)
 
 	def test_other_stock_transactions_are_still_refused(self):
@@ -486,6 +528,93 @@ class TestStockCostAdjustment(FrappeTestCase):
 			self.assertEqual(total, dict.fromkeys(cost_centers, 0))
 			rollback_to_savepoint("no_cost_before")
 			self.clear_closed_period_cache()
+
+	def test_only_stock_cost_is_adjusted(self):
+		"""Deferred revenue is posted later, under the invoice's own number"""
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		income_account = sales_invoice.items[0].income_account
+		for account, debit, credit in (("Temporary Opening - _TC", 30, 0), (income_account, 0, 30)):
+			gl_entry = frappe.copy_doc(frappe.get_doc("GL Entry", {
+				"voucher_no": sales_invoice.name,
+				"account": self.expense_account,
+			}))
+			gl_entry.update({
+				"account": account,
+				"debit": debit,
+				"debit_in_account_currency": debit,
+				"credit": credit,
+				"credit_in_account_currency": credit,
+			})
+			gl_entry.db_insert()
+
+		self.close_period(self.day1)
+		self.reconcile(150)
+		(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+		self.assertEqual({d.account for d in adjustment.accounts}, {self.expense_account, self.unbilled_account})
+
+	def test_cost_on_the_round_off_account(self):
+		self.allow_adjustments()
+		self.deliver(self.day3)
+		sales_invoice = make_sales_invoice(self.delivery_note.name)
+		sales_invoice.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
+		self.expense_account = frappe.db.get_value("Company", COMPANY, "round_off_account")
+		sales_invoice.items[0].update({"qty": 1, "expense_account": self.expense_account})
+		sales_invoice.insert()
+		sales_invoice.submit()
+		self.assert_billed_cost(sales_invoice, 100)
+
+		self.close_period(self.day1)
+		self.reconcile(150)
+		self.assert_adjustments(sales_invoice, [50])
+
+	def test_adjustment_posted_by_another_transaction_is_counted(self):
+		"""Passes no adjustments, as a transaction does that started before they were posted"""
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		self.reconcile(150)
+		voucher = ("Sales Invoice", sales_invoice.name)
+
+		update_gl_entries_for_stock_voucher([voucher], adjustment_args=self.get_adjustment_args(), adjustments={})
+		self.assert_adjustments(sales_invoice, [50])
+		self.assert_billed_cost(sales_invoice, 100)
+
+		self.reopen_period(period)
+		update_gl_entries_for_stock_voucher([voucher], adjustments={})
+		self.assert_adjustments(sales_invoice, [50])
+		self.assert_billed_cost(sales_invoice, 100)
+
+	def test_locks(self):
+		self.allow_adjustments()
+		self.deliver(self.day1, self.day3)
+		self.close_period(self.day1)
+		receipt = self.receive(1, 100, self.day3, "11:00:00")
+
+		# these would make others wait to save a Journal Entry
+		with self.record_locks() as locks:
+			receipt.cancel()
+		self.assertNotIn("Journal Entry", locks)
+
+		# in this order, two reconciliations wait for each other instead of a deadlock
+		with self.record_locks() as locks:
+			self.reconcile(150)
+		self.assertIn("Journal Entry", locks)
+		self.assertLess(locks.index("Company"), locks.index("Journal Entry"))
+
+	@contextmanager
+	def record_locks(self):
+		"""Which of these tables are read with a lock, in order"""
+		locks = []
+		sql = frappe.db.sql
+
+		def record(query, *args, **kwargs):
+			if str(query).strip().endswith("for update"):
+				locks.extend(d for d in ("Company", "Journal Entry") if f"from `tab{d}`" in str(query))
+			return sql(query, *args, **kwargs)
+
+		with patch.object(frappe.db, "sql", record):
+			yield locks
 
 	def test_round_off_of_the_invoice_is_not_a_cost_difference(self):
 		self.allow_adjustments()
