@@ -7,7 +7,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, cint, flt, formatdate, now, nowdate
 
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 	make_purchase_invoice as create_purchase_invoice,
@@ -537,7 +537,7 @@ class TestStockLedger(FrappeTestCase):
 			"acc_frozen_upto": self.day2,
 			"frozen_accounts_modifier": None,
 		})
-		assert_raises_and_rollback(self, frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code,
+		assert_raises_and_rollback(self, AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code,
 			merge=True)
 		self.assert_issue_value(out, 400)
 
@@ -609,7 +609,7 @@ class TestStockLedger(FrappeTestCase):
 			"frozen_accounts_modifier": None,
 		})
 		frappe.db.savepoint("failed_document")
-		self.assertRaises(frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
+		self.assertRaises(AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
 		self.assertTrue(frappe.flags.stock_ledger_vouchers_reposted)
 
 		self.rollback_failed_document()
@@ -1361,7 +1361,9 @@ class TestStockLedger(FrappeTestCase):
 			[self.day1, self.day1, self.day2])
 
 		self.freeze_accounts(self.day1)
-		message = self.assert_refused_with_vouchers(frappe.ValidationError, [invoice1, invoice2],
+		assert_raises_and_rollback(self, AccountsFrozen, self.receive, 1, 100, self.day1, "13:00:00")
+
+		message = self.assert_refused_with_vouchers(AccountsFrozen, [invoice1, invoice2],
 			[open_invoice, delivery_note])
 		self.assertIn(formatdate(self.day1), message)
 

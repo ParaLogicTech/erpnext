@@ -11,7 +11,7 @@ from frappe.utils import cint, create_batch, cstr, flt, formatdate
 
 import erpnext
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod, is_frozen_for_user
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod, is_frozen_for_user
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -766,7 +766,7 @@ def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers):
 		msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
 		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
 
-	exc = ClosedAccountingPeriod if vouchers_in_closed_period else frappe.ValidationError
+	exc = ClosedAccountingPeriod if vouchers_in_closed_period else AccountsFrozen
 	frappe.throw("".join(messages), exc)
 
 
