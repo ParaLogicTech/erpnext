@@ -20,6 +20,7 @@ from erpnext.accounts.doctype.loyalty_program.loyalty_program import (
 )
 from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, set_account_for_mode_of_payment
 from erpnext.accounts.party import get_due_date, get_goodwill_account_details
+from erpnext.accounts.stock_cost_adjustment import get_adjustment_names, get_gl_entries_for_repost
 from erpnext.accounts.utils import get_account_currency, get_balance_on_voucher
 from erpnext.assets.doctype.asset.depreciation import (
 	book_depreciation_due_on_return,
@@ -64,6 +65,11 @@ class SalesInvoice(SellingController):
 
 	def before_validate(self):
 		self.set_cashier(force=True)
+
+	def onload(self):
+		super().onload()
+		if self.docstatus == 1 and frappe.has_permission("Journal Entry", "read"):
+			self.set_onload("stock_cost_adjustments", get_adjustment_names(self.doctype, self.name))
 
 	def validate(self):
 		self.validate_posting_time()
@@ -1355,7 +1361,7 @@ class SalesInvoice(SellingController):
 	def make_gl_entries(self, gl_entries=None, repost_future_gle=True, from_repost=False):
 		auto_accounting_for_stock = erpnext.is_perpetual_inventory_enabled(self.company)
 		if not gl_entries:
-			gl_entries = self.get_gl_entries()
+			gl_entries = get_gl_entries_for_repost(self) if from_repost else self.get_gl_entries()
 
 		if gl_entries:
 			from erpnext.accounts.general_ledger import make_gl_entries

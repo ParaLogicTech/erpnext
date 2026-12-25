@@ -42,6 +42,8 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Expense Entry**: record many expense bills in one document, with tax, project and cost centre per bill, and
   post and pay them in one go.
 - **Proforma Invoice**: made from Sales Orders, Delivery Notes or Projects, and turned into a Sales Invoice later.
+- **Stock Cost Adjustments**: when a Stock Reconciliation changes the cost of Sales Invoices in a closed or frozen
+  period, users with a role set in Accounts Settings post the difference as Journal Entries on its own date.
 - **Letter of Credit**, advances on Landed Cost Vouchers, goodwill customers and accounts, and card types on
   payments.
 - **Sales commissions**: commission categories, commission withheld while an invoice is unpaid, and deductions for

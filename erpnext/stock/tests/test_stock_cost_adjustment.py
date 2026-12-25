@@ -1,0 +1,553 @@
+import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, flt, nowdate
+
+from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
+from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+from erpnext.accounts.general_ledger import delete_voucher_gl_entries
+from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
+from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
+from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
+from erpnext.tests.utils import rollback_to_savepoint
+
+COMPANY = "_Test Company"
+WAREHOUSE = "_Test Warehouse - _TC"
+
+
+class TestStockCostAdjustment(FrappeTestCase):
+	"""Received at 100 on day 1 and delivered on day 3. Its invoices are dated day 1 or day 3, and a Stock Reconciliation
+	on day 2 changes the cost"""
+
+	def setUp(self):
+		frappe.db.savepoint("stock_cost_adjustment_test")
+		self.addCleanup(rollback_to_savepoint, "stock_cost_adjustment_test")
+		self.item_code = make_item("_Test Stock Cost Adjustment Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		self.day1, self.day2, self.day3 = (add_days(nowdate(), -d) for d in (4, 3, 2))
+
+		self.unbilled_account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": "_Test Cost Adjustment Delivered But Not Billed",
+			"parent_account": "Current Assets - _TC",
+			"company": COMPANY,
+		}).insert().name
+		frappe.db.set_value("Company", COMPANY, "stock_delivered_but_not_billed", self.unbilled_account)
+		frappe.clear_document_cache("Company", COMPANY)
+		self.addCleanup(frappe.clear_document_cache, "Company", COMPANY)
+
+		self.receive(10, 100, self.day1)
+
+	def receive(self, qty, rate, posting_date, posting_time="10:00:00"):
+		return make_stock_entry(item_code=self.item_code, target=WAREHOUSE, qty=qty, basic_rate=rate,
+			posting_date=posting_date, posting_time=posting_time)
+
+	def deliver(self, *invoice_dates):
+		"""Delivers 4, and invoices 1 of them on each date"""
+		self.delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day3,
+			posting_time="10:00:00")
+		self.assertEqual(self.delivery_note.items[0].unbilled_stock_account, self.unbilled_account)
+
+		sales_invoices = []
+		for posting_date in invoice_dates:
+			sales_invoice = make_sales_invoice(self.delivery_note.name)
+			sales_invoice.update({"set_posting_time": 1, "posting_date": posting_date, "posting_time": "12:00:00"})
+			sales_invoice.items[0].qty = 1
+			sales_invoice.insert()
+			sales_invoice.submit()
+			sales_invoices.append(sales_invoice)
+
+		self.expense_account = sales_invoices[0].items[0].expense_account
+		return sales_invoices
+
+	def reconcile(self, rate, posting_time="10:00:00", **kwargs):
+		return create_stock_reconciliation(item_code=self.item_code, warehouse=WAREHOUSE, qty=10, rate=rate,
+			posting_date=self.day2, posting_time=posting_time, **kwargs)
+
+	def close_period(self, date, document_type="Sales Invoice"):
+		period = create_accounting_period(period_name=f"_Test Closed {document_type} {date}", start_date=date,
+			end_date=date, company=COMPANY)
+		period.closed_documents[0].document_type = document_type
+		period.insert()
+		self.clear_closed_period_cache()
+		self.addCleanup(self.clear_closed_period_cache)
+		return period
+
+	def reopen_period(self, period):
+		period.delete()
+		self.clear_closed_period_cache()
+
+	def clear_closed_period_cache(self):
+		frappe.local.cache.pop("get_closed_accounting_period", None)
+
+	def freeze_accounts(self, date):
+		frappe.db.set_single_value("Accounts Settings", {"acc_frozen_upto": date, "frozen_accounts_modifier": None})
+
+	def get_balance(self, voucher, account):
+		entries = frappe.get_all("GL Entry", filters={
+			"voucher_type": voucher.doctype,
+			"voucher_no": voucher.name,
+			"account": account,
+		}, fields=["debit", "credit"])
+		return flt(sum(flt(d.debit) - flt(d.credit) for d in entries), 2)
+
+	def assert_billed_cost(self, sales_invoice, cost):
+		"""The cost in the invoice's own GL Entries"""
+		self.assertEqual(self.get_balance(sales_invoice, self.expense_account), cost)
+		self.assertEqual(self.get_balance(sales_invoice, self.unbilled_account), -cost)
+
+	def assert_refused(self, exception, method, *args, **kwargs):
+		frappe.db.savepoint("refused")
+		with self.assertRaises(exception) as error:
+			method(*args, **kwargs)
+		rollback_to_savepoint("refused")
+		return str(error.exception)
+
+	def test_reconciliation_changes_cost_of_open_invoices(self):
+		(sales_invoice,) = self.deliver(self.day1)
+		self.assert_billed_cost(sales_invoice, 100)
+
+		reconciliation = self.reconcile(150)
+		self.assert_billed_cost(sales_invoice, 150)
+		self.assertEqual(self.get_balance(self.delivery_note, self.unbilled_account), 600)
+
+		reconciliation.cancel()
+		self.assert_billed_cost(sales_invoice, 100)
+		self.assertEqual(self.get_balance(self.delivery_note, self.unbilled_account), 400)
+
+	def test_refused_without_the_role(self):
+		closed_invoice, open_invoice = self.deliver(self.day1, self.day3)
+
+		period = self.close_period(self.day1)
+		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assertIn(closed_invoice.name, message)
+		self.assertNotIn(open_invoice.name, message)
+
+		self.reopen_period(period)
+		self.freeze_accounts(self.day1)
+		self.assert_refused(AccountsFrozen, self.reconcile, 150)
+
+		for sales_invoice in (closed_invoice, open_invoice):
+			self.assert_billed_cost(sales_invoice, 100)
+
+	def allow_adjustments(self, role="Accounts Manager"):
+		frappe.db.set_single_value("Accounts Settings", "stock_cost_adjustment_role", role)
+
+	def get_adjustments(self, sales_invoice, docstatus=1):
+		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+			"adjustment_against_type": "Sales Invoice",
+			"adjustment_against": sales_invoice.name,
+			"docstatus": docstatus,
+		}, order_by="creation, name", pluck="name")]
+
+	def assert_adjustments(self, sales_invoice, amounts):
+		"""The cost each Journal Entry adds to the invoice's"""
+		adjustments = self.get_adjustments(sales_invoice)
+		self.assertEqual(sorted(self.get_balance(d, self.expense_account) for d in adjustments), sorted(amounts))
+		for d in adjustments:
+			self.assertEqual(self.get_balance(d, self.unbilled_account), -self.get_balance(d, self.expense_account))
+		return adjustments
+
+	def test_closed_invoice_is_adjusted_by_a_journal_entry(self):
+		self.allow_adjustments()
+		closed_invoice, open_invoice = self.deliver(self.day1, self.day3)
+		self.close_period(self.day1)
+
+		reconciliation = self.reconcile(150)
+
+		self.assert_billed_cost(closed_invoice, 100)
+		self.assert_billed_cost(open_invoice, 150)
+		self.assertFalse(self.get_adjustments(open_invoice))
+
+		(adjustment,) = self.assert_adjustments(closed_invoice, [50])
+		self.assertEqual(adjustment.voucher_type, "Stock Cost Adjustment")
+		self.assertEqual(str(adjustment.posting_date), self.day2)
+		self.assertEqual(adjustment.stock_reconciliation, reconciliation.name)
+		self.assertTrue(adjustment.is_system_generated)
+
+		# 1 of the 4 delivered was billed in each invoice
+		balance = sum(self.get_balance(d, self.unbilled_account)
+			for d in (self.delivery_note, closed_invoice, open_invoice, adjustment))
+		self.assertEqual(balance, 300)
+
+	def test_adjustment_takes_header_fields_from_the_invoice(self):
+		for fieldname in ("branch", "cost_center"):
+			make_property_setter("Journal Entry", fieldname, "reqd", 1, "Check", validate_fields_for_doctype=False)
+		self.addCleanup(frappe.clear_cache, doctype="Journal Entry")
+		branch = frappe.get_doc({"doctype": "Branch", "branch": "_Test Cost Adjustment Branch"}).insert().name
+
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		sales_invoice.db_set({"branch": branch, "cost_center": "_Test Cost Center - _TC"})
+		self.close_period(self.day1)
+		self.reconcile(150)
+		(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+		self.assertEqual((adjustment.branch, adjustment.cost_center), (branch, "_Test Cost Center - _TC"))
+
+	def test_frozen_invoice_is_adjusted_by_a_journal_entry(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.freeze_accounts(self.day1)
+		self.reconcile(150)
+		self.assert_billed_cost(sales_invoice, 100)
+		self.assert_adjustments(sales_invoice, [50])
+
+	def test_each_closed_invoice_gets_its_own_journal_entry(self):
+		self.allow_adjustments()
+		invoice1, invoice2 = self.deliver(self.day1, self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+		self.assert_adjustments(invoice1, [50])
+		self.assert_adjustments(invoice2, [50])
+
+	def test_later_change_only_posts_what_is_missing(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+		self.reconcile(160, "11:00:00")
+		self.assert_adjustments(sales_invoice, [50, 10])
+
+	def test_difference_from_before_the_reconciliation_is_posted_too(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		for account, field in ((self.expense_account, "debit"), (self.unbilled_account, "credit")):
+			frappe.db.set_value("GL Entry", {"voucher_no": sales_invoice.name, "account": account},
+				{field: 90, f"{field}_in_account_currency": 90})
+
+		self.close_period(self.day1)
+		self.reconcile(150)
+		self.assert_billed_cost(sales_invoice, 90)
+		self.assert_adjustments(sales_invoice, [60])
+
+	def test_cancelling_the_reconciliation_adjusts_back(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		reconciliation = self.reconcile(150)
+		(adjustment,) = self.get_adjustments(sales_invoice)
+
+		reconciliation.cancel()
+
+		self.assert_billed_cost(sales_invoice, 100)
+		adjustments = self.assert_adjustments(sales_invoice, [50, -50])
+		self.assertIn(adjustment.name, [d.name for d in adjustments])
+		for d in adjustments:
+			self.assertEqual(str(d.posting_date), self.day2)
+
+	def test_cancelling_the_reconciliation_after_another_change(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		reconciliation = self.reconcile(150)
+
+		# the reconciliation hides it from the delivery until it's cancelled: 20 at 200
+		self.receive(10, 300, self.day1, "11:00:00")
+		self.assert_adjustments(sales_invoice, [50])
+
+		reconciliation.cancel()
+		self.assert_adjustments(sales_invoice, [50, 50])
+
+	def test_cancelling_the_reconciliation_after_the_period_was_opened_again(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		reconciliation = self.reconcile(150)
+		self.reopen_period(period)
+
+		reconciliation.cancel()
+		self.assert_billed_cost(sales_invoice, 100)
+		self.assert_adjustments(sales_invoice, [50, -50])
+
+	def test_two_reconciliations_cancelled_in_either_order(self):
+		self.allow_adjustments()
+		for first_to_cancel in (0, 1):
+			frappe.db.savepoint("two_reconciliations")
+			(sales_invoice,) = self.deliver(self.day1)
+			self.close_period(self.day1)
+			reconciliations = [self.reconcile(150), self.reconcile(170, "11:00:00")]
+			self.assert_adjustments(sales_invoice, [50, 20])
+
+			reconciliations[first_to_cancel].cancel()
+			self.assert_adjustments(sales_invoice, [[50, 20], [50, 20, -20]][first_to_cancel])
+
+			reconciliations[1 - first_to_cancel].cancel()
+			adjustments = self.get_adjustments(sales_invoice)
+			self.assertEqual(sum(self.get_balance(d, self.expense_account) for d in adjustments), 0)
+			self.assert_billed_cost(sales_invoice, 100)
+			rollback_to_savepoint("two_reconciliations")
+			self.clear_closed_period_cache()
+
+	def test_open_invoice_is_reposted_without_what_was_adjusted(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		self.reconcile(150)
+		self.reopen_period(period)
+
+		# 20 at 200
+		receipt = self.receive(10, 250, self.day2, "11:00:00")
+		self.assert_billed_cost(sales_invoice, 150)
+		self.assert_adjustments(sales_invoice, [50])
+
+		# as repost_stock_mismatch_gle and Landed Cost Voucher do, without comparing first
+		sales_invoice.reload()
+		delete_voucher_gl_entries(sales_invoice.doctype, sales_invoice.name)
+		sales_invoice.make_gl_entries(repost_future_gle=False, from_repost=True)
+		self.assert_billed_cost(sales_invoice, 150)
+
+		receipt.cancel()
+		self.assert_billed_cost(sales_invoice, 100)
+		self.assert_adjustments(sales_invoice, [50])
+
+	def test_cancelling_the_invoice_cancels_its_adjustments(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		reconciliation = self.reconcile(150)
+		reconciliation.cancel()
+		self.reopen_period(period)
+
+		sales_invoice.reload()
+		sales_invoice.cancel()
+		self.assertFalse(self.get_adjustments(sales_invoice))
+		cancelled = self.get_adjustments(sales_invoice, docstatus=2)
+		self.assertEqual(len(cancelled), 2)
+		self.assertFalse(frappe.get_all("GL Entry", filters={
+			"voucher_no": ["in", [sales_invoice.name, *(d.name for d in cancelled)]],
+		}))
+
+	def test_invoice_with_an_adjustment_in_a_closed_period_can_not_be_cancelled(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		self.reconcile(150)
+		self.reopen_period(period)
+		(adjustment,) = self.get_adjustments(sales_invoice)
+
+		self.close_period(self.day2, "Journal Entry")
+		sales_invoice.reload()
+		message = self.assert_refused(ClosedAccountingPeriod, sales_invoice.cancel)
+		self.assertIn(adjustment.name, message)
+
+	def test_refused_when_the_reconciliation_date_is_closed_for_journal_entries(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.close_period(self.day2, "Journal Entry")
+		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assertIn(sales_invoice.name, message)
+
+	def test_refused_when_another_voucher_is_blocked(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.close_period(self.day3, "Delivery Note")
+		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assertIn(self.delivery_note.name, message)
+		self.assertFalse(self.get_adjustments(sales_invoice))
+
+	def test_invoice_that_updates_stock_is_still_refused(self):
+		self.allow_adjustments()
+		sales_invoice = create_sales_invoice(item_code=self.item_code, warehouse=WAREHOUSE, qty=1, rate=150, update_stock=1,
+			posting_date=self.day3, do_not_save=True)
+		sales_invoice.set_posting_time = 1
+		sales_invoice.insert()
+		sales_invoice.submit()
+		self.close_period(self.day3)
+		message = self.assert_refused(ClosedAccountingPeriod, self.reconcile, 150)
+		self.assertIn(sales_invoice.name, message)
+
+	def test_other_stock_transactions_are_still_refused(self):
+		self.allow_adjustments()
+		self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.assert_refused(ClosedAccountingPeriod, self.receive, 10, 200, self.day2)
+
+	def test_stock_user_posts_adjustments_without_access_to_journal_entries(self):
+		user = "test_stock_cost_adjustment@example.com"
+		if not frappe.db.exists("User", user):
+			frappe.get_doc({"doctype": "User", "email": user, "first_name": "Stock", "send_welcome_email": 0}).insert()
+		frappe.get_doc("User", user).add_roles("Stock Manager")
+		self.addCleanup(frappe.set_user, "Administrator")
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		reconciliation = self.reconcile(150, do_not_submit=True)
+
+		self.allow_adjustments("Accounts Manager")
+		frappe.set_user(user)
+		self.assertFalse(frappe.has_permission("Journal Entry", "create"))
+		self.assert_refused(ClosedAccountingPeriod, frappe.get_doc("Stock Reconciliation", reconciliation.name).submit)
+
+		self.allow_adjustments("Stock Manager")
+		reconciliation = frappe.get_doc("Stock Reconciliation", reconciliation.name)
+		reconciliation.submit()
+		self.assert_adjustments(sales_invoice, [50])
+		reconciliation.cancel()
+		self.assert_adjustments(sales_invoice, [50, -50])
+
+	def test_adjustment_can_not_be_entered_by_hand(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+		(adjustment,) = self.get_adjustments(sales_invoice)
+		self.assertRaises(frappe.ValidationError, frappe.copy_doc(adjustment).insert)
+
+	def test_cost_centers_and_rounding(self):
+		self.allow_adjustments()
+		self.deliver(self.day3)
+		sales_invoice = make_sales_invoice(self.delivery_note.name)
+		sales_invoice.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
+		row = sales_invoice.items[0]
+		row.qty = 1
+		for cost_center in ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC"):
+			sales_invoice.append("items", {**frappe.copy_doc(row).as_dict(), "cost_center": cost_center})
+		sales_invoice.insert()
+		sales_invoice.submit()
+
+		self.close_period(self.day1)
+		self.reconcile(100.3375)
+		self.reconcile(133.3375, "11:00:00")
+		self.assertEqual(len(self.get_adjustments(sales_invoice)), 2)
+		for adjustment in self.get_adjustments(sales_invoice):
+			self.assertEqual(adjustment.total_debit, adjustment.total_credit)
+
+		cost = self.get_balance(sales_invoice, self.expense_account) + sum(
+			self.get_balance(d, self.expense_account) for d in self.get_adjustments(sales_invoice))
+		self.assertAlmostEqual(cost, 3 * 133.3375, delta=0.02)
+
+		# nothing left to post
+		count = len(self.get_adjustments(sales_invoice))
+		update_gl_entries_for_stock_voucher([("Sales Invoice", sales_invoice.name)],
+			adjustment_args=frappe._dict(posting_date=self.day2))
+		self.assertEqual(len(self.get_adjustments(sales_invoice)), count)
+
+	def get_cost_by_cost_center(self, voucher):
+		entries = frappe.get_all("GL Entry", filters={"voucher_no": voucher.name, "account": self.expense_account},
+			fields=["cost_center", "debit", "credit"])
+		costs = {}
+		for d in entries:
+			costs[d.cost_center] = flt(costs.get(d.cost_center, 0) + d.debit - d.credit, 2)
+		return costs
+
+	def test_cost_center_that_had_no_cost_before(self):
+		other_item = make_item("_Test Stock Cost Adjustment Item 2", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		cost_centers = ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC")
+
+		for free_items in ([other_item], [self.item_code, other_item]):
+			frappe.db.savepoint("no_cost_before")
+			for item_code in (self.item_code, other_item):
+				rate = 0 if item_code in free_items else 100
+				create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE, qty=11, rate=rate,
+					posting_date=self.day1, posting_time="11:00:00", allow_zero_valuation_rate=1)
+
+			delivery_note = create_delivery_note(item_code=self.item_code, qty=1, rate=150, posting_date=self.day3,
+				posting_time="10:00:00", do_not_save=True)
+			delivery_note.append("items", {**delivery_note.items[0].as_dict(), "name": None, "item_code": other_item})
+			for d, cost_center in zip(delivery_note.items, cost_centers, strict=True):
+				d.update({"cost_center": cost_center, "allow_zero_valuation_rate": 1})
+			delivery_note.insert()
+			delivery_note.submit()
+			sales_invoice = make_sales_invoice(delivery_note.name)
+			sales_invoice.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
+			sales_invoice.insert()
+			sales_invoice.submit()
+			self.expense_account = sales_invoice.items[0].expense_account
+
+			self.allow_adjustments()
+			self.close_period(self.day1)
+			reconciliation = frappe.copy_doc(self.reconcile(140, do_not_submit=True))
+			reconciliation.append("items", {**reconciliation.items[0].as_dict(), "name": None, "item_code": other_item,
+				"valuation_rate": 30})
+			reconciliation.insert()
+			reconciliation.submit()
+
+			(adjustment,) = self.get_adjustments(sales_invoice)
+			own_cost = 0 if self.item_code in free_items else 100
+			self.assertEqual(self.get_cost_by_cost_center(adjustment),
+				{cost_centers[0]: 140 - own_cost, cost_centers[1]: 30})
+
+			reconciliation.cancel()
+			total = {}
+			for d in self.get_adjustments(sales_invoice):
+				for cost_center, cost in self.get_cost_by_cost_center(d).items():
+					total[cost_center] = total.get(cost_center, 0) + cost
+			self.assertEqual(total, dict.fromkeys(cost_centers, 0))
+			rollback_to_savepoint("no_cost_before")
+			self.clear_closed_period_cache()
+
+	def test_round_off_of_the_invoice_is_not_a_cost_difference(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		debtors = {"voucher_no": sales_invoice.name, "account": sales_invoice.debit_to}
+		round_off = frappe.copy_doc(frappe.get_doc("GL Entry", debtors))
+		round_off.update({"account": frappe.db.get_value("Company", COMPANY, "round_off_account"), "party_type": None,
+			"party": None, "debit": 0.03, "debit_in_account_currency": 0.03, "credit": 0})
+		round_off.db_insert()
+
+		self.close_period(self.day1)
+		self.reconcile(105)
+		self.assert_adjustments(sales_invoice, [5])
+
+	def test_credit_note_is_adjusted_too(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		delivery_return = make_sales_return(self.delivery_note.name)
+		delivery_return.items[0].qty = -1
+		delivery_return.insert()
+		delivery_return.submit()
+		credit_note = make_sales_invoice(delivery_return.name)
+		credit_note.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "13:00:00"})
+		credit_note.insert()
+		credit_note.submit()
+		self.close_period(self.day1)
+		self.reconcile(150)
+		self.assert_billed_cost(credit_note, -100)
+		self.assert_adjustments(credit_note, [-50])
+		self.assert_adjustments(sales_invoice, [50])
+
+	def test_adjustment_cancelled_by_hand_is_reposted_in_the_open_invoice(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		period = self.close_period(self.day1)
+		self.reconcile(150)
+		self.reopen_period(period)
+
+		(adjustment,) = self.get_adjustments(sales_invoice)
+		adjustment.cancel()
+		self.assert_billed_cost(sales_invoice, 100)
+		update_gl_entries_for_stock_voucher([("Sales Invoice", sales_invoice.name)])
+		self.assert_billed_cost(sales_invoice, 150)
+
+		amended = frappe.copy_doc(adjustment)
+		amended.update({"amended_from": adjustment.name, "adjustment_against_type": "Sales Invoice",
+			"adjustment_against": sales_invoice.name, "voucher_type": "Journal Entry"})
+		self.assertRaises(frappe.ValidationError, amended.insert)
+
+	def test_unbilled_stock_balance_leaves_out_adjustments(self):
+		self.allow_adjustments()
+		self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+
+		_columns, rows = unbilled_stock_balance({"company": COMPANY, "from_date": self.day1, "to_date": self.day3})
+		rows = [d for d in rows if d.unbilled_stock_account == self.unbilled_account]
+		self.assertEqual([(d.delivery_note, d.delivered_value, d.billed_value, d.difference) for d in rows],
+			[(self.delivery_note.name, 600, 150, 450)])
+
+	def test_reconciliation_can_not_be_cancelled_without_the_role(self):
+		self.deliver(self.day1)
+		reconciliation = self.reconcile(150)
+		self.close_period(self.day1)
+		self.assert_refused(ClosedAccountingPeriod, reconciliation.cancel)

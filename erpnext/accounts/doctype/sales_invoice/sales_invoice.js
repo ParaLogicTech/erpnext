@@ -73,6 +73,15 @@ erpnext.accounts.SalesInvoiceController = class SalesInvoiceController extends e
 		super.refresh();
 		this.setup_buttons();
 		this.setup_indicators();
+		this.show_stock_cost_adjustments();
+	}
+
+	show_stock_cost_adjustments() {
+		let journal_entries = this.frm.doc.__onload?.stock_cost_adjustments;
+		if (this.frm.doc.docstatus == 1 && journal_entries?.length) {
+			let links = journal_entries.map((name) => frappe.utils.get_form_link("Journal Entry", name, true));
+			this.frm.dashboard.add_comment(__("Stock cost adjusted by {0}", [links.join(", ")]), "blue", true);
+		}
 	}
 
 	setup_buttons() {

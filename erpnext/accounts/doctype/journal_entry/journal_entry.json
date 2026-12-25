@@ -66,6 +66,9 @@
   "column_break3",
   "is_opening",
   "stock_entry",
+  "adjustment_against_type",
+  "adjustment_against",
+  "stock_reconciliation",
   "subscription_section",
   "auto_repeat"
  ],
@@ -92,7 +95,7 @@
    "label": "Entry Type",
    "oldfieldname": "voucher_type",
    "oldfieldtype": "Select",
-   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation",
+   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation\nStock Cost Adjustment",
    "reqd": 1,
    "search_index": 1
   },
@@ -557,13 +560,46 @@
    "label": "Is System Generated",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "depends_on": "adjustment_against",
+   "fieldname": "adjustment_against_type",
+   "fieldtype": "Link",
+   "label": "Adjustment Against Type",
+   "no_copy": 1,
+   "options": "DocType",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "adjustment_against",
+   "description": "The voucher whose stock cost this entry corrects, as its own accounting entries can't be changed",
+   "fieldname": "adjustment_against",
+   "fieldtype": "Dynamic Link",
+   "label": "Adjustment Against",
+   "no_copy": 1,
+   "options": "adjustment_against_type",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "stock_reconciliation",
+   "fieldname": "stock_reconciliation",
+   "fieldtype": "Link",
+   "label": "Stock Reconciliation",
+   "no_copy": 1,
+   "options": "Stock Reconciliation",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "icon": "fa fa-file-text",
  "idx": 176,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 23:23:10.097830",
+ "modified": "2026-12-25 10:29:27.091995",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",

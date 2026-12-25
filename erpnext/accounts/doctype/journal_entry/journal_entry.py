@@ -15,6 +15,7 @@ from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 )
 from erpnext.accounts.doctype.mode_of_payment.mode_of_payment import get_mode_of_payment_account
 from erpnext.accounts.party import get_party_account, get_party_name
+from erpnext.accounts.stock_cost_adjustment import ADJUSTMENT_ENTRY_TYPE
 from erpnext.accounts.utils import (
 	get_account_currency,
 	get_balance_on,
@@ -55,6 +56,7 @@ class JournalEntry(AccountsController):
 		if not self.is_opening:
 			self.is_opening = "No"
 
+		self.validate_stock_cost_adjustment()
 		self.validate_party()
 		self.validate_multi_currency()
 		self.set_amounts_in_company_currency()
@@ -71,6 +73,13 @@ class JournalEntry(AccountsController):
 		self.set_original_reference()
 		self.clear_clerance_date_details()
 		self.set_title()
+
+	def validate_stock_cost_adjustment(self):
+		if self.flags.stock_cost_adjustment:
+			return
+
+		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or self.adjustment_against or self.stock_reconciliation:
+			frappe.throw(_("Stock Cost Adjustments can only be posted by the system"))
 
 	def before_submit(self):
 		if self.voucher_type == "Opening Entry":
@@ -783,6 +792,7 @@ class JournalEntry(AccountsController):
 				cancel=cancel,
 				adv_adj=adv_adj,
 				merge_entries=False,
+				from_repost=bool(self.flags.stock_cost_adjustment),
 				ignore_mandatory_dimension=self.flags.ignore_mandatory_dimension,
 			)
 
@@ -922,6 +932,10 @@ class JournalEntry(AccountsController):
 			frappe.throw(_("Accounts table cannot be blank."))
 
 	def set_account_and_party_balance(self):
+		# only shown on the form, and slow when many adjustments are posted at once
+		if self.flags.stock_cost_adjustment:
+			return
+
 		account_balance = {}
 		party_balance = {}
 		for d in self.get("accounts"):

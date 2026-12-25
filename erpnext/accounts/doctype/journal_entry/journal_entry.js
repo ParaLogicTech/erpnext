@@ -27,6 +27,23 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 		this.update_totals();
 	}
 
+	before_cancel() {
+		if (!this.frm.doc.adjustment_against) return;
+
+		return new Promise((resolve) => {
+			frappe.confirm(
+				__("The stock cost difference of {0} {1} will come back in the accounts. Cancel this entry anyway?", [
+					__(this.frm.doc.adjustment_against_type), this.frm.doc.adjustment_against,
+				]),
+				() => resolve(),
+				() => {
+					frappe.validated = false;
+					resolve();
+				},
+			);
+		});
+	}
+
 	onload_post_render() {
 		this.frm.get_field("accounts").grid.set_multiple_add("account");
 	}
@@ -47,6 +64,8 @@ erpnext.accounts.JournalEntry = class JournalEntry extends frappe.ui.form.Contro
 				}, __("View"));
 			}
 		}
+
+		if (this.frm.doc.adjustment_against) return;
 
 		if (this.frm.doc.docstatus == 1) {
 			this.frm.add_custom_button(__("Reverse Journal Entry"), () => {
