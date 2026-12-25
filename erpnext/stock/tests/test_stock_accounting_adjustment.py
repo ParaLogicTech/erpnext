@@ -24,8 +24,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 
 
 class TestStockAccountingAdjustment(FrappeTestCase):
-	"""Received at 100 on day 1 and delivered on day 3. Its invoices are dated day 1 or day 3, and a Stock Reconciliation
-	on day 2 changes the cost"""
+	"""Received on day 1, cost changed on day 2, delivered on day 3, invoiced on day 1 or 3"""
 
 	def setUp(self):
 		frappe.db.savepoint("stock_accounting_adjustment_test")
@@ -102,7 +101,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		return flt(sum(flt(d.debit) - flt(d.credit) for d in entries), 2)
 
 	def assert_billed_cost(self, sales_invoice, cost):
-		"""The cost in the invoice's own GL Entries"""
 		self.assertEqual(self.get_balance(sales_invoice, self.expense_account), cost)
 		self.assertEqual(self.get_balance(sales_invoice, self.unbilled_account), -cost)
 
@@ -145,7 +143,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		frappe.db.set_value("GL Entry", {"voucher_no": voucher.name, "account": account}, values)
 
 	def get_adjustment_args(self):
-		return frappe._dict(posting_date=self.day2)
+		return frappe._dict({"posting_date": self.day2})
 
 	def allow_adjustments(self, role="Accounts Manager"):
 		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
@@ -161,7 +159,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		}, order_by="creation, name", pluck="name")]
 
 	def assert_adjustments(self, sales_invoice, amounts):
-		"""The cost each Journal Entry adds to the invoice's"""
 		adjustments = self.get_adjustments(sales_invoice)
 		self.assertEqual(sorted(self.get_balance(d, self.expense_account) for d in adjustments), sorted(amounts))
 		for d in adjustments:
@@ -185,7 +182,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertEqual(adjustment.stock_reconciliation, reconciliation.name)
 		self.assertTrue(adjustment.is_system_generated)
 
-		# 1 of the 4 delivered was billed in each invoice
 		balance = sum(self.get_balance(d, self.unbilled_account)
 			for d in (self.delivery_note, closed_invoice, open_invoice, adjustment))
 		self.assertEqual(balance, 300)
@@ -309,7 +305,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 150)
 		self.assert_adjustments(sales_invoice, [50])
 
-		# as repost_stock_mismatch_gle and Landed Cost Voucher do, without comparing first
 		sales_invoice.reload()
 		delete_voucher_gl_entries(sales_invoice.doctype, sales_invoice.name)
 		sales_invoice.make_gl_entries(repost_future_gle=False, from_repost=True)
@@ -363,7 +358,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		journal_entry.insert()
 		journal_entry.submit()
 
-		# each only counts its own rows
 		period = self.close_period(self.day1)
 		self.reconcile(150)
 		for sales_invoice, amount in ((invoice1, 40), (invoice2, 30)):
@@ -409,7 +403,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertNotIn(sales_invoice.name, message)
 		self.assertFalse(self.get_adjustments(sales_invoice))
 
-		# the invoice alone can be adjusted
 		update_gl_entries_for_stock_voucher(vouchers[:1], adjustment_args=self.get_adjustment_args())
 		self.assert_adjustments(sales_invoice, [10])
 
@@ -499,7 +492,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		# nothing left to post
 		count = len(self.get_adjustments(sales_invoice))
 		update_gl_entries_for_stock_voucher([("Sales Invoice", sales_invoice.name)],
-			adjustment_args=frappe._dict(posting_date=self.day2))
+			adjustment_args=frappe._dict({"posting_date": self.day2}))
 		self.assertEqual(len(self.get_adjustments(sales_invoice)), count)
 
 	def get_cost_by_cost_center(self, voucher):
@@ -560,7 +553,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			self.clear_closed_period_cache()
 
 	def test_only_stock_cost_is_adjusted(self):
-		"""Deferred revenue is posted later, under the invoice's own number"""
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
 		income_account = sales_invoice.items[0].income_account
@@ -599,7 +591,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_adjustments(sales_invoice, [50])
 
 	def test_adjustment_posted_by_another_transaction_is_counted(self):
-		"""Passes no adjustments, as a transaction does that started before they were posted"""
+		"""As if they were posted after this transaction started"""
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
 		period = self.close_period(self.day1)
@@ -626,21 +618,19 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			receipt.cancel()
 		self.assertNotIn("Journal Entry Account", locks)
 
-		# in this order, two reconciliations wait for each other instead of a deadlock
 		with self.record_locks() as locks:
 			self.reconcile(150)
 		self.assertIn("Journal Entry Account", locks)
-		self.assertLess(locks.index("Company"), locks.index("Journal Entry Account"))
+		self.assertLess(locks.index("Singles"), locks.index("Journal Entry Account"))
 
 	@contextmanager
 	def record_locks(self):
-		"""Which of these tables are read with a lock, in order"""
 		locks = []
 		sql = frappe.db.sql
 
 		def record(query, *args, **kwargs):
 			if str(query).strip().endswith("for update"):
-				locks.extend(d for d in ("Company", "Journal Entry Account") if f"from `tab{d}`" in str(query))
+				locks.extend(d for d in ("Singles", "Journal Entry Account") if f"from `tab{d}`" in str(query))
 			return sql(query, *args, **kwargs)
 
 		with patch.object(frappe.db, "sql", record):

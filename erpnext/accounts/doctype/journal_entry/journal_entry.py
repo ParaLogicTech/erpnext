@@ -933,7 +933,7 @@ class JournalEntry(AccountsController):
 			frappe.throw(_("Accounts table cannot be blank."))
 
 	def set_account_and_party_balance(self):
-		# only shown on the form, and slow when many adjustments are posted at once
+		# slow for many adjustments
 		if self.flags.stock_accounting_adjustment:
 			return
 

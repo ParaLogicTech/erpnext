@@ -58,7 +58,7 @@ class StockReconciliation(StockController):
 		update_serial_nos_after_submit(self, "items")
 
 	def on_cancel(self):
-		# its stock accounting adjustments stay, and others post the difference
+		# its adjustments stay, others post the difference
 		self.ignore_linked_doctypes = ["Journal Entry"]
 		self.update_stock_ledger()
 		self.make_gl_entries_on_cancel()
