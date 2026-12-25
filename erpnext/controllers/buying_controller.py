@@ -931,6 +931,16 @@ class BuyingController(TransactionController):
 				if not d.rejected_warehouse:
 					frappe.throw(_("Row #{0}: Rejected Warehouse is mandatory against rejected Item {1}").format(d.idx, d.item_code))
 
+			# a return couldn't tell the accepted stock's cost from the rejected stock's
+			if (
+				not self.get("is_return")
+				and flt(d.qty)
+				and flt(d.rejected_qty)
+				and d.rejected_warehouse == d.warehouse
+				and frappe.get_cached_value("Item", d.item_code, "is_stock_item")
+			):
+				frappe.throw(_("Row #{0}: Accepted Warehouse and Rejected Warehouse cannot be the same").format(d.idx))
+
 	# validate accepted and rejected qty
 	def validate_accepted_rejected_qty(self):
 		for d in self.get("items"):
@@ -1008,6 +1018,8 @@ class BuyingController(TransactionController):
 								"dependent_voucher_type": "Purchase Receipt",
 								"dependent_voucher_no": purchase_receipt,
 								"dependent_voucher_detail_no": d.purchase_receipt_item,
+								"dependent_warehouse": frappe.db.get_value("Purchase Receipt Item",
+									d.purchase_receipt_item, "warehouse"),
 								"dependency_type": "Rate",
 							}]
 						elif (
@@ -1020,6 +1032,8 @@ class BuyingController(TransactionController):
 								"dependent_voucher_type": "Purchase Invoice",
 								"dependent_voucher_no": self.return_against,
 								"dependent_voucher_detail_no": d.purchase_invoice_item,
+								"dependent_warehouse": frappe.db.get_value("Purchase Invoice Item",
+									d.purchase_invoice_item, "warehouse"),
 								"dependency_type": "Rate",
 							}]
 

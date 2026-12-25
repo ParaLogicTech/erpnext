@@ -11,6 +11,7 @@ from frappe import _
 from frappe.utils import cint, create_batch, cstr, flt, get_time, getdate, now, nowdate
 
 import erpnext
+from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
 from erpnext.stock.utils import get_bin, get_valuation_method
 
 
@@ -711,20 +712,22 @@ class BinRepost:
 
 			dependent_sle_value = flt(sle.additional_cost)
 
+			sources_by_key = {}
 			for dep_sle in dependency_sles:
 				dependency_key = (dep_sle.voucher_type, dep_sle.voucher_no, dep_sle.voucher_detail_no)
-				dependency_details = dependencies[dependency_key]
+				if is_dependency_source(dependencies[dependency_key], dep_sle):
+					sources_by_key.setdefault(dependency_key, []).append(dep_sle)
 
-				if dependency_details.dependency_qty_filter == "Positive" and dep_sle.actual_qty <= 0:
-					continue
-				if dependency_details.dependency_qty_filter == "Negative" and dep_sle.actual_qty >= 0:
-					continue
+			for dependency_key, sources in sources_by_key.items():
+				dependency_details = dependencies[dependency_key]
+				source_value = sum(d.stock_value_difference for d in sources)
+				source_qty = sum(d.actual_qty for d in sources)
 
 				if dependency_details.dependency_type == "Rate":
-					rate = dep_sle.stock_value_difference / dep_sle.actual_qty
+					rate = source_value / source_qty if source_qty else 0
 					current_dependency_value = rate * sle.actual_qty
 				else:
-					current_dependency_value = -1 * dep_sle.stock_value_difference
+					current_dependency_value = -1 * source_value
 
 				dependent_sle_value += current_dependency_value * dependency_details.dependency_percentage / 100
 
@@ -740,7 +743,7 @@ class BinRepost:
 
 	def get_dependency_sles(self, condition, values):
 		return frappe.db.sql(f"""
-			select voucher_type, voucher_no, voucher_detail_no,
+			select voucher_type, voucher_no, voucher_detail_no, item_code, warehouse, batch_no,
 				stock_value_difference, incoming_rate, outgoing_rate, actual_qty
 			from `tabStock Ledger Entry`
 			where {condition}
@@ -768,6 +771,7 @@ class BinRepost:
 		for batch in create_batch(list(dict.fromkeys(keys)), 100):
 			dependencies += frappe.db.sql(f"""
 				select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
+					dependent_item_code, dependent_warehouse, dependent_batch_no,
 					dependency_type, dependency_percentage, dependency_qty_filter
 				from `tabStock Ledger Entry Dependency`
 				where {key_fields} in %s
@@ -835,12 +839,8 @@ class BinRepost:
 
 			dependency_key = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
 			for sle in sles_by_row.get(dependency_key, []):
-				if d.dependency_qty_filter == "Positive" and sle.actual_qty <= 0:
-					continue
-				if d.dependency_qty_filter == "Negative" and sle.actual_qty >= 0:
-					continue
-
-				dependent_map.setdefault(sle.name, []).append(entry)
+				if is_dependency_source(d, sle):
+					dependent_map.setdefault(sle.name, []).append(entry)
 
 		return dependent_map
 

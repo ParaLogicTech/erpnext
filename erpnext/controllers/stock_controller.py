@@ -313,12 +313,20 @@ class StockController(AccountsController):
 
 		if against_document_type and against_document and voucher_detail_no:
 			incoming_rate = frappe.db.sql("""
-				select abs(stock_value_difference / actual_qty)
+				select abs(sum(stock_value_difference) / sum(actual_qty))
 				from `tabStock Ledger Entry`
-				where voucher_type = %s and voucher_no = %s
-					and voucher_detail_no = %s limit 1
-			""", (against_document_type, against_document, voucher_detail_no))
-			incoming_rate = incoming_rate[0][0] if incoming_rate else 0.0
+				where voucher_type = %(voucher_type)s and voucher_no = %(voucher_no)s
+					and voucher_detail_no = %(voucher_detail_no)s
+					and (%(item_code)s is null or item_code = %(item_code)s)
+					and (%(batch_no)s is null or batch_no = %(batch_no)s)
+			""", {
+				"voucher_type": against_document_type,
+				"voucher_no": against_document,
+				"voucher_detail_no": voucher_detail_no,
+				"item_code": item_code,
+				"batch_no": batch_no,
+			})
+			incoming_rate = flt(incoming_rate[0][0])
 		elif against_document_type and against_document and item_code:
 			incoming_rate = frappe.db.sql("""
 				select abs(sum(stock_value_difference) / sum(actual_qty))

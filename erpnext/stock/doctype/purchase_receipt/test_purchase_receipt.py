@@ -2,7 +2,6 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
-import unittest
 
 import frappe
 import frappe.defaults
@@ -199,9 +198,6 @@ class TestPurchaseReceipt(FrappeTestCase):
 			self.assertEqual(expected_values[gle.account][0], gle.debit)
 			self.assertEqual(expected_values[gle.account][1], gle.credit)
 
-	# Temporary: Stock Ledger Entry Dependency can't tell apart the entries of one row (several items or warehouses),
-	# so this fails with "Invalid reference in Stock Ledger Entry Dependency" until that is fixed
-	@unittest.expectedFailure
 	def test_purchase_return_for_rejected_qty(self):
 		from erpnext.stock.doctype.warehouse.test_warehouse import get_warehouse
 
@@ -218,6 +214,13 @@ class TestPurchaseReceipt(FrappeTestCase):
 			"voucher_no": return_pr.name, "warehouse": return_pr.items[0].rejected_warehouse}, "actual_qty")
 
 		self.assertEqual(actual_qty, -2)
+
+	def test_rejected_warehouse_must_differ_from_accepted(self):
+		pr = make_purchase_receipt(qty=2, received_qty=3, rejected_warehouse="_Test Warehouse - _TC", do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be the same", pr.insert)
+
+		pr.items[0].rejected_warehouse = "_Test Rejected Warehouse - _TC"
+		pr.insert()
 
 	def test_purchase_return_for_serialized_items(self):
 		def _check_serial_no_values(serial_no, field_values):
