@@ -20,32 +20,28 @@ from erpnext.accounts.utils import get_account_currency
 ADJUSTMENT_ENTRY_TYPE = "Stock Accounting Adjustment"
 
 
-def is_adjustable(doc):
-	"""An invoice that updates stock itself would also need its stock account adjusted"""
-	return doc.doctype == "Sales Invoice" and not doc.update_stock
-
-
-def is_adjustment_allowed():
+def is_stock_accounting_adjustment_allowed():
 	role = frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True)
 	return bool(role) and role in frappe.get_roles()
 
 
-def can_post_adjustment(company, posting_date):
+def can_post_stock_accounting_adjustment(company, posting_date):
 	if get_closed_accounting_period(company, posting_date, "Journal Entry"):
 		return False
 	return not is_frozen_for_user(posting_date)
 
 
-def get_gl_entries_for_repost(doc, gl_entries=None, adjustments=None):
+def get_gl_entries_for_stock_repost(doc, gl_entries=None, adjustments=None):
 	"""Without what its adjustments already posted"""
 	if gl_entries is None:
 		gl_entries = doc.get_gl_entries() or []
-	if not is_adjustable(doc):
+	if not doc.is_stock_accounting_adjusted_automatically():
 		return gl_entries
 
 	if adjustments is None:
 		voucher = (doc.doctype, doc.name)
-		adjustments = get_adjustment_rows([voucher], for_update=is_adjustment_in_use()).get(voucher, [])
+		for_update = is_stock_accounting_adjustment_in_use()
+		adjustments = get_stock_accounting_adjustment_rows([voucher], for_update=for_update).get(voucher, [])
 
 	gl_entries = list(gl_entries)
 	for d in adjustments:
@@ -61,14 +57,14 @@ def get_gl_entries_for_repost(doc, gl_entries=None, adjustments=None):
 	return gl_entries
 
 
-def is_adjustment_in_use():
+def is_stock_accounting_adjustment_in_use():
 	"""Skips locks that make other Journal Entries wait"""
 	if frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True):
 		return True
 	return bool(frappe.db.exists("Journal Entry Account", {"adjusted_stock_voucher": ["is", "set"]}))
 
 
-def wait_for_other_adjustments():
+def wait_for_other_stock_accounting_adjustments():
 	"""Prevents deadlocks: transactions posting adjustments go one at a time, by locking the feature's own setting"""
 	frappe.db.sql("""
 		select value
@@ -78,12 +74,12 @@ def wait_for_other_adjustments():
 	""")
 
 
-def get_adjustments_posted_concurrently(vouchers, known_adjustments):
+def get_concurrent_stock_accounting_adjustments(vouchers, known_adjustments):
 	"""Those changed by another transaction since this one started"""
 	if not vouchers:
 		return {}
 
-	adjustments = get_adjustment_rows(vouchers, for_update=True)
+	adjustments = get_stock_accounting_adjustment_rows(vouchers, for_update=True)
 	changed = {}
 	for voucher in vouchers:
 		current = adjustments.get(voucher, [])
@@ -94,7 +90,7 @@ def get_adjustments_posted_concurrently(vouchers, known_adjustments):
 	return changed
 
 
-def get_adjustment_rows(vouchers, for_update=False):
+def get_stock_accounting_adjustment_rows(vouchers, for_update=False):
 	lock = "for update" if for_update else ""
 	vouchers = {d for d in vouchers if d[0] == "Sales Invoice"}
 	# as in the row's GL Entry
@@ -119,7 +115,7 @@ def get_adjustment_rows(vouchers, for_update=False):
 	return adjustments
 
 
-def get_difference_rows(doc, expected_gle, existing_gle, adjustments):
+def get_stock_accounting_difference_rows(doc, expected_gle, existing_gle, adjustments):
 	"""None if a Journal Entry can't post the difference"""
 	# the invoice's other entries can differ for good reasons, like deferred revenue posted later under its number
 	cost_accounts = set()
@@ -188,12 +184,12 @@ def get_account_balances(gl_entries):
 	return balances
 
 
-def post_adjustments(vouchers, adjustment_args):
-	adjustments = get_adjustment_rows([(d.doc.doctype, d.doc.name) for d in vouchers], for_update=True)
+def post_stock_accounting_adjustments(vouchers, adjustment_args):
+	adjustments = get_stock_accounting_adjustment_rows([(d.doc.doctype, d.doc.name) for d in vouchers], for_update=True)
 
 	journal_entries = []
 	for d in vouchers:
-		rows = get_difference_rows(d.doc, d.expected_gle, d.existing_gle,
+		rows = get_stock_accounting_difference_rows(d.doc, d.expected_gle, d.existing_gle,
 			adjustments.get((d.doc.doctype, d.doc.name), []))
 		if rows:
 			journal_entries.append(make_adjustment(d.doc, rows, adjustment_args))
@@ -244,13 +240,13 @@ def make_adjustment(doc, rows, adjustment_args):
 	return journal_entry.name
 
 
-def validate_no_adjustments(doc):
+def validate_no_stock_accounting_adjustments(doc):
 	"""The lock finds one just posted, unlike frappe's own check"""
-	if not is_adjustable(doc) or not is_adjustment_in_use():
+	if not doc.is_stock_accounting_adjusted_automatically() or not is_stock_accounting_adjustment_in_use():
 		return
 
-	wait_for_other_adjustments()
-	journal_entries = get_adjustment_names(doc.doctype, doc.name, for_update=True)
+	wait_for_other_stock_accounting_adjustments()
+	journal_entries = get_stock_accounting_adjustment_names(doc.doctype, doc.name, for_update=True)
 	if journal_entries:
 		frappe.throw(_("{0} {1} can't be cancelled because its stock accounting was adjusted. Cancel these Journal Entries first: {2}").format(
 			_(doc.doctype),
@@ -259,7 +255,7 @@ def validate_no_adjustments(doc):
 		), exc=frappe.LinkExistsError)
 
 
-def get_adjustment_names(voucher_type, voucher_no, for_update=False):
+def get_stock_accounting_adjustment_names(voucher_type, voucher_no, for_update=False):
 	lock = "for update" if for_update else ""
 	return frappe.db.sql_list(f"""
 		select distinct je.name
