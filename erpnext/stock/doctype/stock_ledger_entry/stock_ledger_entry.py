@@ -12,6 +12,7 @@ from frappe.utils import add_days, combine_datetime, format_datetime, formatdate
 
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
+from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
 
 
 class StockFreezeError(frappe.ValidationError):
@@ -128,36 +129,34 @@ class StockLedgerEntry(Document):
 
 		dependency_keys = list(dependency_map.keys())
 		dependent_sles = frappe.db.sql("""
-			select name, voucher_type, voucher_no, voucher_detail_no, actual_qty, posting_date, posting_time
+			select name, voucher_type, voucher_no, voucher_detail_no, item_code, warehouse, batch_no,
+				actual_qty, posting_date, posting_time
 			from `tabStock Ledger Entry`
 			where (voucher_type, voucher_no, voucher_detail_no) in %s
 				and name != %s
 		""", [dependency_keys, self.name], as_dict=1)
 
-		# qty filter, some voucher_detail_no may have multiple SLEs like Packing Slip
-		filtered_dependent_sles = []
+		sources_by_key = {}
 		for dep_sle in dependent_sles:
 			dependency_key = (dep_sle.voucher_type, dep_sle.voucher_no, dep_sle.voucher_detail_no)
-			dependency_details = dependency_map[dependency_key]
-
-			if dependency_details.dependency_qty_filter == "Positive" and dep_sle.actual_qty <= 0:
-				continue
-			if dependency_details.dependency_qty_filter == "Negative" and dep_sle.actual_qty >= 0:
-				continue
-
-			filtered_dependent_sles.append(dep_sle)
-
-		# for each dependency there must be exactly one SLE
-		if len(filtered_dependent_sles) != len(dependency_keys):
-			frappe.throw(_("Invalid reference in Stock Ledger Entry Dependency"))
+			if is_dependency_source(dependency_map[dependency_key], dep_sle):
+				sources_by_key.setdefault(dependency_key, []).append(dep_sle)
 
 		posting_datetime = combine_datetime(self.posting_date, self.posting_time)
-		for dep_sle in filtered_dependent_sles:
-			dependency_datetime = combine_datetime(dep_sle.posting_date, dep_sle.posting_time)
-			if posting_datetime < dependency_datetime:
-				frappe.throw(_("Posting Date/Time cannot be before {0} ({1})").format(
-					frappe.get_desk_link(dep_sle.voucher_type, dep_sle.voucher_no), format_datetime(dependency_datetime),
-				))
+		for dependency_key, d in dependency_map.items():
+			# exactly one SLE, except that a bundle's component can be delivered in parts
+			sources = sources_by_key.get(dependency_key, [])
+			allow_multiple = d.dependency_type == "Rate" and d.dependent_item_code
+			if not sources or (len(sources) > 1 and not allow_multiple):
+				frappe.throw(_("Invalid reference in Stock Ledger Entry Dependency"))
+
+			for dep_sle in sources:
+				dependency_datetime = combine_datetime(dep_sle.posting_date, dep_sle.posting_time)
+				if posting_datetime < dependency_datetime:
+					frappe.throw(_("Posting Date/Time cannot be before {0} ({1})").format(
+						frappe.get_desk_link(dep_sle.voucher_type, dep_sle.voucher_no),
+						format_datetime(dependency_datetime),
+					))
 
 	def check_stock_frozen_date(self):
 		stock_frozen_upto = frappe.db.get_single_value("Stock Settings", "stock_frozen_upto")

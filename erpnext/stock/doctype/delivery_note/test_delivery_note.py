@@ -845,7 +845,7 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn.insert()
 		dn.submit()
 
-		# stock comes in at another rate: the components come back at the warehouse's rate, not the delivered one
+		# stock comes in at another rate, but the components come back at the delivered one
 		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=10, basic_rate=50)
 		si = make_sales_invoice(dn.name)
 		si.items[0].qty = 1
@@ -855,12 +855,8 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn_return.items[0].qty = -1
 		dn_return.submit()
 
-		# the unbilled stock account is cleared at the delivered rate, the difference goes to the stock adjustment account
-		self.assertEqual(get_gl_balances(dn_return.name), {
-			"Stock In Hand - _TC": 100,
-			account: -20,
-			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): -80,
-		})
+		# so nothing is left over for the stock adjustment account
+		self.assertEqual(get_gl_balances(dn_return.name), {"Stock In Hand - _TC": 20, account: -20})
 		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, si.name, dn_return.name)), 0)
 
 	def test_plain_item_return_posts_no_stock_adjustment(self):
@@ -903,15 +899,52 @@ class TestDeliveryNoteForkCode(FrappeTestCase):
 		dn_return.submit()
 		self.assertEqual(sum(get_gl_balances(voucher_no).get(account, 0) for voucher_no in (dn.name, dn_return.name)), 0)
 
-		# a backdated receipt revalues the delivery, but not the bundle's return, which came back at the rate of its day
+		# a backdated receipt revalues the delivery and its return
 		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=4, basic_rate=40,
 			posting_date=add_days(nowdate(), -1))
 		self.assertEqual(get_gl_balances(dn.name)[account], 50)
+		self.assertEqual(get_gl_balances(dn_return.name), {"Stock In Hand - _TC": 50, account: -50})
+
+		# bundle returns made before components were linked to their delivery keep their value
+		return_sle = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": dn_return.name})
+		frappe.db.delete("Stock Ledger Entry Dependency", {"parent": return_sle})
+		make_stock_entry(item_code=component, target="_Test Warehouse - _TC", qty=8, basic_rate=55,
+			posting_date=add_days(nowdate(), -1))
+		self.assertEqual(get_gl_balances(dn.name)[account], 80)
 		self.assertEqual(get_gl_balances(dn_return.name), {
-			"Stock In Hand - _TC": 20,
-			account: -50,
+			"Stock In Hand - _TC": 50,
+			account: -80,
 			frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account"): 30,
 		})
+
+	def test_credit_note_with_a_component_that_was_not_delivered(self):
+		from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return as make_credit_note
+		from erpnext.stock.doctype.item.test_item import make_item
+
+		bundle_item = make_bundle_with_qty_on_order()
+		other_item = make_item("_Test Undelivered Bundle Part", {
+			"is_stock_item": 1,
+			"item_group": "_Test Item Group",
+		}).name
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=4, basic_rate=100)
+		make_stock_entry(item_code=other_item, target="_Test Warehouse - _TC", qty=4, basic_rate=30)
+
+		dn = create_delivery_note(item_code=bundle_item, qty=1, do_not_submit=True)
+		dn.bundled_items[0].update({"item_code": "_Test Item", "qty": 2})
+		dn.submit()
+		si = make_sales_invoice(dn.name)
+		si.submit()
+
+		# the invoice has no components, so the credit note's are selected on it
+		credit_note = make_credit_note(si.name)
+		credit_note.update_stock = 1
+		credit_note.insert()
+		credit_note.bundled_items[0].update({"item_code": other_item, "qty": -2})
+		credit_note.submit()
+
+		# comes in at the warehouse's rate
+		sle = frappe.get_doc("Stock Ledger Entry", {"voucher_no": credit_note.name})
+		self.assertEqual((sle.item_code, sle.actual_qty, sle.incoming_rate, sle.dependencies), (other_item, 2, 30, []))
 
 	def test_partial_bundle_return(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note

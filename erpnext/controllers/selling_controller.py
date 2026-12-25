@@ -669,6 +669,9 @@ class SellingController(TransactionController):
 							"voucher_type": self.doctype,
 							"allow_zero_valuation": d.get("allow_zero_valuation_rate"),
 							"delivery_note": d.get("delivery_note"),
+							"delivery_note_item": d.get("delivery_note_item"),
+							"sales_invoice_item": d.get("sales_invoice_item"),
+							"is_bundled_item": 1,
 						}))
 			else:
 				il.append(frappe._dict({
@@ -775,42 +778,72 @@ class SellingController(TransactionController):
 		for d in self.get_item_list():
 			if frappe.db.get_value("Item", d.item_code, "is_stock_item", cache=1) and flt(d.qty):
 				return_rate = 0
-				return_dependency = []
-
+				return_dependencies = []
 				if (cint(self.is_return) or flt(d.qty) < 0) and self.docstatus == 1:
-					delivery_note = self.return_against if self.doctype == "Delivery Note" else d.get("delivery_note")
-					if d.get("delivery_note_item") and delivery_note:
-						return_dependency = [{
-							"dependent_voucher_type": "Delivery Note",
-							"dependent_voucher_no": delivery_note,
-							"dependent_voucher_detail_no": d.delivery_note_item,
-							"dependency_type": "Rate",
-						}]
-						return_rate = self.get_incoming_rate_for_sales_return(voucher_detail_no=d.delivery_note_item,
-							against_document_type="Delivery Note", against_document=delivery_note)
-					elif self.doctype == "Sales Invoice" and d.get("sales_invoice_item") and self.get("return_against")\
-							and frappe.db.get_value("Sales Invoice", self.return_against, "update_stock", cache=1):
-						return_dependency = [{
-							"dependent_voucher_type": "Sales Invoice",
-							"dependent_voucher_no": self.return_against,
-							"dependent_voucher_detail_no": d.sales_invoice_item,
-							"dependency_type": "Rate",
-						}]
-						return_rate = self.get_incoming_rate_for_sales_return(voucher_detail_no=d.sales_invoice_item,
-							against_document_type="Sales Invoice", against_document=self.return_against)
-					else:
-						return_rate = self.get_incoming_rate_for_sales_return(item_code=d.item_code,
-							warehouse=d.warehouse, batch_no=d.batch_no)
+					return_rate, return_dependencies = self.get_return_rate_and_dependencies(d)
 
 				if d.warehouse:
 					sl_entries.append(self.get_sl_entries(d, {
 						"actual_qty": -1 * flt(d.qty),
 						"bundle_qty": -1 * flt(d.bundle_qty),
 						"incoming_rate": return_rate,
-						"dependencies": return_dependency if cint(self.is_return) else [],
+						"dependencies": return_dependencies if cint(self.is_return) else [],
 					}))
 
 		self.make_sl_entries(sl_entries)
+
+	def get_return_rate_and_dependencies(self, row):
+		"""Returned stock comes in at the rate it was delivered at, or else at the warehouse's rate"""
+		delivery_note = self.return_against if self.doctype == "Delivery Note" else row.get("delivery_note")
+		dependency = None
+		if row.get("delivery_note_item") and delivery_note:
+			dependency = frappe._dict({
+				"dependent_voucher_type": "Delivery Note",
+				"dependent_voucher_no": delivery_note,
+				"dependent_voucher_detail_no": row.delivery_note_item,
+				"dependency_type": "Rate",
+			})
+		elif (
+			self.doctype == "Sales Invoice"
+			and row.get("sales_invoice_item")
+			and self.get("return_against")
+			and frappe.db.get_value("Sales Invoice", self.return_against, "update_stock", cache=1)
+		):
+			dependency = frappe._dict({
+				"dependent_voucher_type": "Sales Invoice",
+				"dependent_voucher_no": self.return_against,
+				"dependent_voucher_detail_no": row.sales_invoice_item,
+				"dependency_type": "Rate",
+			})
+
+		if dependency and row.get("is_bundled_item"):
+			dependency.dependent_item_code = row.item_code
+			dependency.dependent_batch_no = row.batch_no or None
+			delivered_entry = {
+				"voucher_type": dependency.dependent_voucher_type,
+				"voucher_no": dependency.dependent_voucher_no,
+				"voucher_detail_no": dependency.dependent_voucher_detail_no,
+				"item_code": row.item_code,
+			}
+			if row.batch_no:
+				delivered_entry["batch_no"] = row.batch_no
+
+			# a credit note of an invoice without Update Stock can return another component
+			if not frappe.db.exists("Stock Ledger Entry", delivered_entry):
+				dependency = None
+
+		if not dependency:
+			return self.get_incoming_rate_for_sales_return(item_code=row.item_code,
+				warehouse=row.warehouse, batch_no=row.batch_no), []
+
+		return_rate = self.get_incoming_rate_for_sales_return(
+			item_code=dependency.dependent_item_code,
+			batch_no=dependency.dependent_batch_no,
+			voucher_detail_no=dependency.dependent_voucher_detail_no,
+			against_document_type=dependency.dependent_voucher_type,
+			against_document=dependency.dependent_voucher_no,
+		)
+		return return_rate, [dependency]
 
 	def remove_partial_packing_slip_for_return(self):
 		if not self.get("is_return"):

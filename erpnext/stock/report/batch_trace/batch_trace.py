@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 
+from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
 from erpnext.stock.report.stock_ledger.stock_ledger import get_item_details
 
 
@@ -46,8 +47,8 @@ class StockTraceReport:
 		source_sle_names = [d.name for d in parent_sles]
 
 		for parent_sle in parent_sles:
-			dependency_keys = dependency_map.get(parent_sle.name)
-			if not dependency_map.get(parent_sle.name):
+			dependencies = dependency_map.get(parent_sle.name)
+			if not dependencies:
 				continue
 
 			conditions = """
@@ -55,10 +56,14 @@ class StockTraceReport:
 				and sle.name not in %(source_sle_names)s
 			"""
 
-			parent_sle.dependent_sles = self._get_sles(conditions, {
-				"dependency_keys": dependency_keys,
+			dependent_sles = self._get_sles(conditions, {
+				"dependency_keys": list(dependencies),
 				"source_sle_names": source_sle_names,
 			})
+			parent_sle.dependent_sles = [
+				d for d in dependent_sles
+				if is_dependency_source(dependencies[d.voucher_type, d.voucher_no, d.voucher_detail_no], d)
+			]
 
 			for child_sle in parent_sle.dependent_sles:
 				if not child_sle.batch_no:
@@ -69,10 +74,11 @@ class StockTraceReport:
 	def get_sle_dependency_map(self, sles):
 		names = [d.name for d in sles]
 		if not names:
-			return []
+			return {}
 
 		dependencies = frappe.db.sql("""
-			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no
+			select parent, dependent_voucher_type, dependent_voucher_no, dependent_voucher_detail_no,
+				dependent_item_code, dependent_warehouse, dependent_batch_no, dependency_qty_filter
 			from `tabStock Ledger Entry Dependency`
 			where parent in %s
 		""", [names], as_dict=1)
@@ -80,7 +86,7 @@ class StockTraceReport:
 		dependency_map = {}
 		for d in dependencies:
 			dependency_key = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
-			dependency_map.setdefault(d.parent, []).append(dependency_key)
+			dependency_map.setdefault(d.parent, {})[dependency_key] = d
 
 		return dependency_map
 
