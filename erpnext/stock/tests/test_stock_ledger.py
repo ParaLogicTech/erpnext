@@ -4,8 +4,10 @@ from unittest.mock import patch
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, cint, flt, now, nowdate
+from frappe.utils import add_days, cint, flt, formatdate, now, nowdate
 
+from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
+from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 	make_purchase_invoice as create_purchase_invoice,
@@ -1264,7 +1266,7 @@ class TestStockLedger(FrappeTestCase):
 
 		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -200, places=2)
 
-	def test_unbilled_stock_of_sales_invoice_follows_delivery_note(self):
+	def set_unbilled_stock_account(self):
 		account = frappe.get_doc({
 			"doctype": "Account",
 			"account_name": "_Test Stock Ledger Delivered But Not Billed",
@@ -1274,6 +1276,10 @@ class TestStockLedger(FrappeTestCase):
 		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
 		frappe.clear_document_cache("Company", "_Test Company")
 		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		return account
+
+	def test_unbilled_stock_of_sales_invoice_follows_delivery_note(self):
+		account = self.set_unbilled_stock_account()
 
 		self.receive(10, 100, self.day1, "10:00:00")
 		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
@@ -1298,6 +1304,92 @@ class TestStockLedger(FrappeTestCase):
 
 		backdated.cancel()
 		assert_billed_cost(100)
+
+	def close_accounting_period(self, date):
+		"""For Sales Invoices"""
+		period = create_accounting_period(period_name="_Test Closed Period", start_date=date, end_date=date).insert()
+		frappe.local.cache.pop("get_closed_accounting_period", None)
+		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
+		return period.name
+
+	def freeze_accounts(self, date, allowed_role=None):
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": date,
+			"frozen_accounts_modifier": allowed_role,
+		})
+
+	def make_delivery_with_invoices(self, invoice_dates):
+		"""Delivered on day 2 at 10:00, with an invoice for 1 on each date"""
+		self.set_unbilled_stock_account()
+		self.receive(10, 100, self.day1, "10:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00")
+
+		sales_invoices = []
+		for posting_date in invoice_dates:
+			sales_invoice = make_sales_invoice(delivery_note.name)
+			sales_invoice.items[0].qty = 1
+			sales_invoices.append(self.submit_at(sales_invoice, posting_date, "12:00:00"))
+
+		return delivery_note, sales_invoices
+
+	def assert_refused_with_vouchers(self, exception, vouchers, other_vouchers):
+		"""The cost of the delivery on day 2 can't change because of the vouchers"""
+		with self.assertRaises(exception) as error:
+			self.receive(10, 200, self.day2, "09:00:00")
+
+		message = str(error.exception)
+		for doc in vouchers:
+			self.assertIn(doc.name, message)
+		for doc in other_vouchers:
+			self.assertNotIn(doc.name, message)
+		return message
+
+	def test_vouchers_in_closed_accounting_period_are_listed(self):
+		delivery_note, (invoice1, invoice2, open_invoice) = self.make_delivery_with_invoices(
+			[self.day1, self.day1, self.day2])
+
+		period = self.close_accounting_period(self.day1)
+		message = self.assert_refused_with_vouchers(ClosedAccountingPeriod, [invoice1, invoice2],
+			[open_invoice, delivery_note])
+		self.assertIn(period, message)
+
+	def test_vouchers_before_accounts_freezing_date_are_listed(self):
+		delivery_note, (invoice1, invoice2, open_invoice) = self.make_delivery_with_invoices(
+			[self.day1, self.day1, self.day2])
+
+		self.freeze_accounts(self.day1)
+		message = self.assert_refused_with_vouchers(frappe.ValidationError, [invoice1, invoice2],
+			[open_invoice, delivery_note])
+		self.assertIn(formatdate(self.day1), message)
+
+	def test_vouchers_in_closed_period_and_before_freezing_date_are_listed_together(self):
+		frozen_date = add_days(self.day1, -1)
+		delivery_note, (frozen_invoice, closed_invoice) = self.make_delivery_with_invoices([frozen_date, self.day1])
+
+		self.freeze_accounts(frozen_date)
+		period = self.close_accounting_period(self.day1)
+		message = self.assert_refused_with_vouchers(ClosedAccountingPeriod, [frozen_invoice, closed_invoice],
+			[delivery_note])
+		self.assertIn(formatdate(frozen_date), message)
+		self.assertIn(period, message)
+
+	def test_role_allowed_to_edit_frozen_entries_changes_cost_of_frozen_invoice(self):
+		_delivery_note, (sales_invoice,) = self.make_delivery_with_invoices([self.day1])
+		expense_account = sales_invoice.items[0].expense_account
+		self.assertEqual(self.get_gl_balances(sales_invoice)[expense_account], 100)
+
+		self.freeze_accounts(self.day1, allowed_role="Accounts Manager")
+		self.receive(10, 200, self.day2, "09:00:00")
+		self.assertEqual(self.get_gl_balances(sales_invoice)[expense_account], 150)
+
+	def test_backdated_entry_at_the_same_cost_ignores_closed_and_frozen_invoices(self):
+		delivery_note, _sales_invoices = self.make_delivery_with_invoices([self.day1])
+
+		self.freeze_accounts(self.day1)
+		self.close_accounting_period(self.day1)
+		self.receive(10, 100, self.day2, "09:00:00")
+		self.assert_ledger(delivery_note, 16, 100, 1600)
 
 	def test_cancel_receipt_that_later_entries_depend_on(self):
 		in1 = self.receive(10, 100, self.day1, "10:00:00")
