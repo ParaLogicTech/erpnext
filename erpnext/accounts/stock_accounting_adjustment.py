@@ -33,8 +33,12 @@ ADJUSTABLE_VOUCHER_TYPES = [
 
 
 def is_stock_accounting_adjustment_allowed():
-	role = frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True)
+	role = get_stock_accounting_adjustment_role()
 	return bool(role) and role in frappe.get_roles()
+
+
+def get_stock_accounting_adjustment_role():
+	return frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True)
 
 
 def can_post_stock_accounting_adjustment(company, posting_date):
@@ -74,7 +78,7 @@ def get_gl_entries_for_stock_repost(doc, gl_entries=None, adjustments=None):
 
 def is_stock_accounting_adjustment_in_use():
 	"""Skips locks that make other Journal Entries wait"""
-	if frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True):
+	if get_stock_accounting_adjustment_role():
 		return True
 	return bool(frappe.db.exists("Journal Entry Account", {"adjusted_stock_voucher": ["is", "set"]}))
 

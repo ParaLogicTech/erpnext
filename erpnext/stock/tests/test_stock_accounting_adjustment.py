@@ -9,9 +9,10 @@ from frappe.utils import add_days, flt, nowdate
 
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
+from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
-from erpnext.accounts.general_ledger import delete_voucher_gl_entries
+from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
 from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_VOUCHER_TYPES
 from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
@@ -672,6 +673,27 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.reconcile(150)
 		(adjustment,) = self.get_adjustments(sales_invoice)
 		self.assertRaises(frappe.ValidationError, frappe.copy_doc(adjustment).insert)
+
+	def test_only_the_role_posts_journal_entries_to_stock_accounts(self):
+		stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.change_gl_entry(self.receive(1, 100, self.day2), stock_account, debit=50)
+
+		def post(voucher_type="Journal Entry"):
+			journal_entry = make_journal_entry(stock_account, self.unbilled_account, 5, save=False)
+			journal_entry.voucher_type = voucher_type
+			journal_entry.insert()
+			journal_entry.submit()
+
+		make_restricted_user(self, ["Accounts User"])
+		post()
+
+		self.allow_adjustments("Accounts Manager")
+		message = self.assert_refused(StockAccountInvalidTransaction, post)
+		self.assertIn("Stock and Account Value Comparison", message)
+		post("Opening Entry")
+
+		self.allow_adjustments("Accounts User")
+		post()
 
 	def test_cost_centers_and_rounding(self):
 		self.allow_adjustments()

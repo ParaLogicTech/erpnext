@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe import _, scrub
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, flt, fmt_money, get_link_to_form
+from frappe.utils import cint, cstr, flt, fmt_money, get_link_to_form, get_link_to_report
 
 import erpnext
 from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
@@ -15,7 +15,10 @@ from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 )
 from erpnext.accounts.doctype.mode_of_payment.mode_of_payment import get_mode_of_payment_account
 from erpnext.accounts.party import get_party_account, get_party_name
-from erpnext.accounts.stock_accounting_adjustment import ADJUSTMENT_ENTRY_TYPE
+from erpnext.accounts.stock_accounting_adjustment import (
+	ADJUSTMENT_ENTRY_TYPE,
+	get_stock_accounting_adjustment_role,
+)
 from erpnext.accounts.utils import (
 	get_account_currency,
 	get_balance_on,
@@ -689,6 +692,15 @@ class JournalEntry(AccountsController):
 
 		stock_accounts = {d.account for d in self.get("accounts")
 			if d.account and frappe.get_cached_value("Account", d.account, "account_type") == "Stock"}
+
+		role = get_stock_accounting_adjustment_role()
+		if stock_accounts and role and role not in frappe.get_roles() and self.voucher_type != "Opening Entry":
+			frappe.throw(_("Only users with the role {0} can post a Journal Entry to stock account {1}. "
+				"To correct a difference with the stock value, use the report {2}.").format(
+					frappe.bold(_(role)),
+					frappe.bold(", ".join(sorted(stock_accounts))),
+					get_link_to_report("Stock and Account Value Comparison"),
+				), StockAccountInvalidTransaction)
 
 		for account in sorted(stock_accounts):
 			account_balance, stock_value, _warehouses = get_stock_and_account_balance(account, self.posting_date,
