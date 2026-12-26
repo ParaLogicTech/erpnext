@@ -253,12 +253,16 @@ def check_freezing_date(posting_date, adv_adj=False):
 
 
 def is_frozen_for_user(posting_date):
-	acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
-	if not acc_frozen_upto or getdate(posting_date) > getdate(acc_frozen_upto):
+	if not is_in_frozen_period(posting_date):
 		return False
 
 	frozen_accounts_modifier = frappe.db.get_single_value("Accounts Settings", "frozen_accounts_modifier", cache=1)
 	return frozen_accounts_modifier not in frappe.get_roles()
+
+
+def is_in_frozen_period(posting_date):
+	acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
+	return bool(acc_frozen_upto) and getdate(posting_date) <= getdate(acc_frozen_upto)
 
 
 def validate_frozen_account(account, adv_adj=False):

@@ -11,7 +11,7 @@ from frappe.utils import cint, create_batch, cstr, flt, formatdate
 
 import erpnext
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod, is_frozen_for_user
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -19,11 +19,13 @@ from erpnext.accounts.general_ledger import (
 	process_gl_map,
 )
 from erpnext.accounts.stock_accounting_adjustment import (
+	ADJUSTABLE_STOCK_VOUCHER_TYPES,
 	can_post_stock_accounting_adjustment,
 	get_concurrent_stock_accounting_adjustments,
 	get_gl_entries_for_stock_repost,
 	get_stock_accounting_adjustment_rows,
 	get_stock_accounting_difference_rows,
+	is_frozen_for_stock_accounting,
 	is_stock_accounting_adjustment_allowed,
 	is_stock_accounting_adjustment_in_use,
 	post_stock_accounting_adjustments,
@@ -313,6 +315,9 @@ class StockController(AccountsController):
 			allow_negative_stock=allow_negative_stock,
 			via_landed_cost_voucher=via_landed_cost_voucher,
 		)
+
+	def is_stock_accounting_adjustable(self):
+		return self.doctype in ADJUSTABLE_STOCK_VOUCHER_TYPES
 
 	def can_adjust_stock_accounting_automatically(self):
 		return False
@@ -733,6 +738,7 @@ def update_gl_entries_for_stock_voucher(
 	adjustment_args=None,
 	adjustments=None,
 ):
+	"""Returns the vouchers it corrected"""
 	gle = get_voucherwise_gl_entries(stock_vouchers)
 	if adjustments is None:
 		adjustments = get_stock_accounting_adjustment_rows(stock_vouchers)
@@ -744,6 +750,7 @@ def update_gl_entries_for_stock_voucher(
 	frozen_vouchers = []
 	adjustable_vouchers = []
 	vouchers_to_adjust = []
+	corrected_vouchers = set()
 	for voucher_type, voucher_no in stock_vouchers:
 		if excluded_vouchers and (voucher_type, voucher_no) in excluded_vouchers:
 			continue
@@ -757,13 +764,13 @@ def update_gl_entries_for_stock_voucher(
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
 			continue
 
-		if voucher_obj.can_adjust_stock_accounting_automatically():
+		if can_transaction_adjust_voucher(voucher_obj, adjustment_args):
 			adjustable_vouchers.append((voucher_type, voucher_no))
 
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
 		total_gle = voucher_obj.get_gl_entries() or []
 		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
-		is_blocked = closed_period or is_frozen_for_user(voucher_obj.posting_date)
+		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.posting_date, adjustment_args)
 
 		# even without a difference: adjustments just posted are read later
 		if should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args):
@@ -808,29 +815,45 @@ def update_gl_entries_for_stock_voucher(
 				print("Deleting GLEs for {0} {1} because expected GLEs is empty".format(voucher_type, voucher_no))
 			delete_voucher_gl_entries(voucher_type, voucher_no)
 
+		corrected_vouchers.add((voucher_type, voucher_no))
+
 	if vouchers_in_closed_period or frozen_vouchers:
-		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers)
+		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment_args)
 
 	# last, as other Journal Entries wait for these locks
 	if not adjustable_vouchers or not is_stock_accounting_adjustment_in_use():
-		return
+		return corrected_vouchers
 
 	wait_for_other_stock_accounting_adjustments()
 	vouchers_being_adjusted = [(d.doc.doctype, d.doc.name) for d in vouchers_to_adjust]
 	other_vouchers = [d for d in adjustable_vouchers if d not in vouchers_being_adjusted]
 	concurrent_adjustments = get_concurrent_stock_accounting_adjustments(other_vouchers, adjustments)
 	if concurrent_adjustments:
-		update_gl_entries_for_stock_voucher(list(concurrent_adjustments), excluded_vouchers=excluded_vouchers,
-			verbose=verbose, adjustment_args=adjustment_args, adjustments=concurrent_adjustments)
+		corrected_vouchers.update(update_gl_entries_for_stock_voucher(
+			list(concurrent_adjustments),
+			excluded_vouchers=excluded_vouchers,
+			verbose=verbose,
+			adjustment_args=adjustment_args,
+			adjustments=concurrent_adjustments,
+		))
 
 	if vouchers_to_adjust:
-		post_stock_accounting_adjustments(vouchers_to_adjust, adjustment_args)
+		corrected_vouchers.update(post_stock_accounting_adjustments(vouchers_to_adjust, adjustment_args))
+
+	return corrected_vouchers
+
+
+def can_transaction_adjust_voucher(doc, adjustment_args):
+	if adjustment_args and adjustment_args.is_manual:
+		return doc.is_stock_accounting_adjustable()
+
+	return doc.can_adjust_stock_accounting_automatically()
 
 
 def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args):
-	if not adjustment_args or not doc.can_adjust_stock_accounting_automatically():
+	if not adjustment_args or not adjustment_args.posting_date or not can_transaction_adjust_voucher(doc, adjustment_args):
 		return False
-	if not can_post_stock_accounting_adjustment(doc.company, adjustment_args.posting_date):
+	if not can_post_stock_accounting_adjustment(doc.company, adjustment_args):
 		return False
 	if is_blocked:
 		return is_stock_accounting_adjustment_allowed()
@@ -841,17 +864,28 @@ def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args
 		(d.stock_adjustment_source_type, d.stock_adjustment_source) == adjustment_source for d in adjustments)
 
 
-def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers):
+def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment_args=None):
+	is_manual = adjustment_args and adjustment_args.is_manual
 	messages = []
+	if is_manual and adjustment_args.posting_date:
+		messages.append(_("A Journal Entry can't post the difference of these vouchers on {0}.").format(
+			formatdate(adjustment_args.posting_date)) + "<br><br>")
+
 	if vouchers_in_closed_period:
 		closed_periods = list(dict.fromkeys(closed_period for _doc, closed_period in vouchers_in_closed_period))
-		msg = _("This transaction changes the stock cost of these vouchers, which are within the closed Accounting Period {0}:")
+		if is_manual:
+			msg = _("These vouchers are within the closed Accounting Period {0}:")
+		else:
+			msg = _("This transaction changes the stock cost of these vouchers, which are within the closed Accounting Period {0}:")
 		messages.append(msg.format(frappe.bold(", ".join(closed_periods)))
 			+ get_voucher_list_html([doc for doc, _closed_period in vouchers_in_closed_period]))
 
 	if frozen_vouchers:
 		acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
-		msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
+		if is_manual:
+			msg = _("Accounts are frozen up to {0}, which includes these vouchers:")
+		else:
+			msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
 		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
 
 	exc = ClosedAccountingPeriod if vouchers_in_closed_period else AccountsFrozen

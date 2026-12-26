@@ -59,6 +59,7 @@ class AccountingPeriod(Document):
 			"Stock Entry",
 			"Stock Reconciliation",
 			"Delivery Note",
+			"Packing Slip",
 			"Payment Entry",
 			"Purchase Receipt",
 			"Period Closing Voucher",

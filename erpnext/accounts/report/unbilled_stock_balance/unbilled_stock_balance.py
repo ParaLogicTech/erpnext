@@ -104,7 +104,7 @@ class UnbilledStockBalance:
 				where
 					tje.docstatus = 1
 					and tjea.account in %(accounts)s
-					and ifnull(tjea.adjusted_stock_voucher_type, '') != 'Sales Invoice'
+					and ifnull(tjea.adjusted_stock_voucher_type, '') not in ('Sales Invoice', 'Delivery Note')
 					{je_conditions_str}
 				group by tje.name, tjea.account
 				order by tje.posting_date, tje.name
@@ -145,6 +145,26 @@ class UnbilledStockBalance:
 					and account in %(unbilled_stock_accounts)s
 				group by voucher_no, account
 				order by posting_date, voucher_no, account
+			""", {
+				"delivery_notes": self.all_delivery_notes,
+				"unbilled_stock_accounts": self.all_unbilled_stock_accounts,
+			}, as_dict=1)
+
+			self.delivery_note_gle_data += frappe.db.sql("""
+				select
+					tjea.adjusted_stock_voucher as delivery_note,
+					tje.company,
+					tjea.account as unbilled_stock_account,
+					sum(tjea.debit) as debit,
+					sum(tjea.credit) as credit
+				from `tabJournal Entry Account` tjea
+				inner join `tabJournal Entry` tje on tje.name = tjea.parent
+				where
+					tjea.docstatus = 1
+					and tjea.adjusted_stock_voucher_type = 'Delivery Note'
+					and tjea.adjusted_stock_voucher in %(delivery_notes)s
+					and tjea.account in %(unbilled_stock_accounts)s
+				group by tjea.adjusted_stock_voucher, tjea.account
 			""", {
 				"delivery_notes": self.all_delivery_notes,
 				"unbilled_stock_accounts": self.all_unbilled_stock_accounts,
