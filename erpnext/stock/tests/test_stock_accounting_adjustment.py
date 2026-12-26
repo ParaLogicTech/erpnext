@@ -603,6 +603,29 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertFalse(self.get_adjustments(open_invoice))
 		self.assert_billed_cost(open_invoice, 100)
 
+	def test_user_enters_the_branch_of_one_journal_entry(self):
+		make_property_setter("Journal Entry", "branch", "reqd", 1, "Check", validate_fields_for_doctype=False)
+		self.addCleanup(frappe.clear_cache, doctype="Journal Entry")
+		branches = [frappe.get_doc({"doctype": "Branch", "branch": f"_Test Adjustment Branch {i}"}).insert().name for i in (1, 2)]
+
+		self.allow_adjustments()
+		sales_invoices = self.deliver(self.day1, self.day1)
+		for sales_invoice in sales_invoices:
+			self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+			self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.close_period(self.day1)
+		vouchers = [("Sales Invoice", d.name) for d in sales_invoices]
+
+		args = {"posting_date": self.day3, "one_journal_entry": 1}
+		message = self.assert_refused(frappe.ValidationError, post_journal_entry_for_report, vouchers, **args)
+		self.assertIn("Branch", message)
+
+		sales_invoices[0].db_set("branch", branches[0])
+		post_journal_entry_for_report(vouchers, branch=branches[1], **args)
+		for sales_invoice in sales_invoices:
+			(adjustment,) = self.assert_adjustments(sales_invoice, [20])
+			self.assertEqual(adjustment.branch, branches[1])
+
 	def test_voucher_adjusted_by_a_user_is_marked_as_modified(self):
 		self.allow_adjustments()
 		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
@@ -690,7 +713,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.allow_adjustments("Accounts Manager")
 		message = self.assert_refused(StockAccountInvalidTransaction, post)
 		self.assertIn("Stock and Account Value Comparison", message)
-		post("Opening Entry")
+		self.assert_refused(StockAccountInvalidTransaction, post, "Opening Entry")
 
 		self.allow_adjustments("Accounts User")
 		post()
@@ -833,6 +856,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			adjustment_args=frappe._dict({"posting_date": self.day2}))
 
 		(adjustment,) = self.assert_adjustments(sales_invoice, [-100])
+		self.assertEqual(adjustment.project, project)
 		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "project": project}))
 
 	def test_cost_moved_between_projects_only_is_not_adjusted(self):
@@ -947,8 +971,10 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		sql = frappe.db.sql
 
 		def record(query, *args, **kwargs):
-			if str(query).strip().endswith("for update"):
-				locks.extend(d for d in ("Singles", "Journal Entry Account") if f"from `tab{d}`" in str(query))
+			query_text = str(query).strip().lower()
+			if query_text.endswith(("for update", "lock in share mode")):
+				locks.extend(d for d in ("Singles", "Journal Entry Account", "Stock Ledger Entry", "Delivery Note Item")
+					if f"from `tab{d.lower()}`" in query_text)
 			return sql(query, *args, **kwargs)
 
 		with patch.object(frappe.db, "sql", record):
@@ -1003,11 +1029,87 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			d.update({"adjusted_stock_voucher_type": "Sales Invoice", "adjusted_stock_voucher": sales_invoice.name})
 		self.assertRaises(frappe.ValidationError, amended.insert)
 
+	def test_report_totals_each_comparison(self):
+		(sales_invoice,) = self.deliver(self.day1)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		filters = frappe._dict({"company": COMPANY, "from_date": self.day1, "to_date": nowdate()})
+
+		for compared_with in ("Stock Account", "Unbilled Stock Account"):
+			_columns, rows, _message, _chart, cards, skip_total_row = execute(frappe._dict(filters, compared_with=compared_with))
+			self.assertEqual([d["label"] for d in cards], [f"{compared_with} Difference"] if rows else [])
+			self.assertFalse(skip_total_row)
+
+		(card,) = cards
+		self.assertAlmostEqual(card["value"], sum(d.difference_value for d in rows), 2)
+		self.assertIn(sales_invoice.name, [d.voucher_no for d in rows])
+
+		self.change_gl_entry(self.receive(1, 100, self.day2), get_warehouse_account_map(COMPANY)[WAREHOUSE].account, debit=50)
+		*_others, cards, skip_total_row = execute(filters)
+		self.assertEqual([d["label"] for d in cards], ["Stock Account Difference", "Unbilled Stock Account Difference"])
+		self.assertEqual(cards[1]["value"], card["value"])
+		self.assertTrue(skip_total_row)
+
+	def test_report_shows_manual_journal_entries_on_stock_accounts(self):
+		self.allow_adjustments()
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		receipt = self.receive(1, 100, self.day1, "11:00:00")
+		self.add_difference(receipt, receipt.items[0].expense_account)
+		journal_entry = make_journal_entry(self.stock_account, self.unbilled_account, 5, save=False)
+		journal_entry.posting_date = self.day3
+		journal_entry.insert()
+		journal_entry.submit()
+
+		def get_differences():
+			_columns, rows, *_others = execute(frappe._dict({
+				"company": COMPANY,
+				"from_date": self.day1,
+				"to_date": nowdate(),
+				"compared_with": "Stock Account",
+				"show_adjusted": 1,
+			}))
+			return {d.voucher_no: d.difference_value for d in rows
+				if d.voucher_type == "Journal Entry" or d.voucher_no == receipt.name}
+
+		self.assertEqual(get_differences(), {receipt.name: -10, journal_entry.name: -5})
+
+		# the adjustment is counted with its voucher
+		self.close_period(self.day1, "Stock Entry")
+		correct_vouchers([(receipt.doctype, receipt.name)], posting_date=self.day3)
+		self.assertTrue(self.get_adjustments(receipt))
+		self.assertEqual(get_differences(), {receipt.name: 0, journal_entry.name: -5})
+
+	def test_report_does_not_lock(self):
+		self.deliver(self.day1)
+		with self.record_locks() as locks:
+			self.get_comparison()
+		self.assertEqual(locks, [])
+
+	def test_report_rounds_invoices_as_their_gl_entries(self):
+		self.item_code = make_item("_Test Stock Accounting Adjustment Rounding", {"is_stock_item": 1}).name
+		self.receive(4, 33.335, self.day1)
+		self.delivery_note = create_delivery_note(item_code=self.item_code, qty=2, rate=150, posting_date=self.day3,
+			posting_time="10:00:00", do_not_save=True)
+		self.delivery_note.append("items", frappe.copy_doc(self.delivery_note.items[0]).as_dict())
+		self.delivery_note.items[1].cost_center = "_Test Cost Center 2 - _TC"
+		self.delivery_note.insert()
+		self.delivery_note.submit()
+
+		sales_invoice = make_sales_invoice(self.delivery_note.name)
+		for d in sales_invoice.items:
+			d.qty = 1
+		sales_invoice.insert()
+		sales_invoice.submit()
+		self.sales_invoices = [sales_invoice.name]
+		self.assertEqual(len({d.cost_center for d in sales_invoice.items}), 2)
+		self.assertEqual(self.get_balance(sales_invoice, self.unbilled_account), -66.67)
+		self.assertEqual(self.get_comparison(), {})
+
 	def get_comparison(self, **filters):
-		_columns, rows, *_others = execute(frappe._dict({"company": COMPANY, "from_date": self.day1, "to_date": nowdate(), **filters}))
+		columns, rows, *_others = execute(frappe._dict({"company": COMPANY, "from_date": self.day1, "to_date": nowdate(), **filters}))
+		journal_entry_fields = [d["fieldname"] for d in columns if d.get("options") == "Journal Entry"]
 		return {
 			d.voucher_no: (flt(d.stock_value, 2), flt(d.account_value, 2), flt(d.adjusted_value, 2), flt(d.difference_value, 2),
-				d.journal_entries)
+				[d[fieldname] for fieldname in journal_entry_fields if d.get(fieldname)])
 			for d in rows if d.voucher_no in (self.delivery_note.name, *self.sales_invoices)
 		}
 
@@ -1019,7 +1121,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
 		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
-		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -90, 0, -10, None)})
+		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -90, 0, -10, [])})
 		self.assertEqual(self.get_comparison(compared_with="Stock Account"), {})
 		self.assertEqual(self.get_comparison(account=get_warehouse_account_map(COMPANY)[WAREHOUSE].account), {})
 
@@ -1027,15 +1129,21 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		correct_vouchers([("Sales Invoice", sales_invoice.name)], posting_date=self.day3)
 		(adjustment,) = self.assert_adjustments(sales_invoice, [10])
 		self.assertEqual(self.get_comparison(), {})
-		self.assertEqual(self.get_comparison(show_adjusted=1), {sales_invoice.name: (-100, -90, -10, 0, adjustment.name)})
+		self.assertEqual(self.get_comparison(show_adjusted=1), {sales_invoice.name: (-100, -90, -10, 0, [adjustment.name])})
 		self.assertEqual(self.get_comparison(to_date=self.day2)[sales_invoice.name][3], -10)
 
 		# partly adjusted
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=80)
 		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=80)
-		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -80, -10, -10, adjustment.name)})
+		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -80, -10, -10, [adjustment.name])})
+		correct_vouchers([("Sales Invoice", sales_invoice.name)], posting_date=self.day3)
+		names = [d.name for d in self.get_adjustments(sales_invoice)]
+		self.assertEqual(self.get_comparison(show_adjusted=1), {sales_invoice.name: (-100, -80, -20, 0, names)})
 
+		other_adjustment = next(d for d in self.get_adjustments(sales_invoice) if d.name != adjustment.name)
+		other_adjustment.cancel()
 		adjustment.cancel()
-		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -80, 0, -20, None)})
+		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -80, 0, -20, [])})
 
 	def test_report_offers_the_delivery_and_its_other_invoices(self):
 		first, second = self.deliver(self.day1, self.day3)
@@ -1049,6 +1157,10 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		):
 			linked_vouchers = get_linked_vouchers_for_report(selected)
 			self.assertEqual(sorted(map(list, linked_vouchers)), sorted(expected))
+
+		make_restricted_user(self, ["Stock User"])
+		self.assertFalse(frappe.has_permission("Sales Invoice", "read"))
+		self.assertEqual(get_linked_vouchers_for_report([delivery_note]), [])
 
 	def test_report_methods_check_permissions(self):
 		(sales_invoice,) = self.deliver(self.day1)
@@ -1068,6 +1180,9 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_refused(frappe.PermissionError, repost_for_report, vouchers)
 		frappe.set_user("Administrator")
 
+		# the database ignores case
+		vouchers.append(["Sales Invoice", sales_invoice.name.lower()])
+		self.assertNotEqual(*vouchers)
 		post_journal_entry_for_report(vouchers, self.day3)
 		self.assert_adjustments(sales_invoice, [10])
 

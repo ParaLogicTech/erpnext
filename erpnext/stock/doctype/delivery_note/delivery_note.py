@@ -752,7 +752,7 @@ class DeliveryNote(SellingController):
 						d.unbilled_stock_account = None
 
 
-def get_delivered_stock_rates(delivery_note_items):
+def get_delivered_stock_rates(delivery_note_items, lock=True):
 	"""The stock value each Delivery Note row delivered, per unit of its stock qty, so a return or invoice in another UOM
 	clears the same value"""
 	if not delivery_note_items:
@@ -767,14 +767,20 @@ def get_delivered_stock_rates(delivery_note_items):
 		""", [names])) if names else {}
 
 	def get_sles(names, find_with_lock=False):
-		return get_current_sles({"voucher_type": "Delivery Note", "voucher_detail_no": ["in", names]},
-			["voucher_detail_no", "stock_value_difference"], find_with_lock=find_with_lock) if names else []
+		if not names:
+			return []
+
+		filters = {"voucher_type": "Delivery Note", "voucher_detail_no": ["in", names]}
+		fields = ["voucher_detail_no", "stock_value_difference"]
+		if not lock:
+			return frappe.get_all("Stock Ledger Entry", filters=filters, fields=fields, order_by=None)
+		return get_current_sles(filters, fields, find_with_lock=find_with_lock)
 
 	delivered_stock_qtys = get_stock_qtys(delivery_note_items)
 	sles = get_sles(list(delivered_stock_qtys))
 
 	# of deliveries others submitted since this transaction started
-	concurrent_items = [d for d in delivery_note_items if d not in delivered_stock_qtys]
+	concurrent_items = [d for d in delivery_note_items if d not in delivered_stock_qtys] if lock else []
 	delivered_stock_qtys.update(get_stock_qtys(concurrent_items, lock=True))
 	sles += get_sles(concurrent_items, find_with_lock=True)
 

@@ -13,6 +13,7 @@ import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.stock_accounting_adjustment import (
 	ADJUSTABLE_VOUCHER_TYPES,
+	get_dimensions,
 	is_stock_accounting_adjustment_allowed,
 )
 from erpnext.accounts.utils import get_stock_accounts
@@ -34,10 +35,30 @@ def execute(filters=None):
 			.format(filters.company))
 
 	data = get_data(filters)
-	columns = get_columns(filters)
+	columns = get_columns(data)
 
-	skip_total_row = len({d.compared_with for d in data}) > 1
-	return columns, data, None, None, None, skip_total_row
+	report_summary = get_report_summary(data, filters)
+
+	# the two differences are on unrelated accounts
+	skip_total_row = len(report_summary) > 1
+	return columns, data, None, None, report_summary, skip_total_row
+
+
+def get_report_summary(data, filters):
+	currency = frappe.get_cached_value("Company", filters.company, "default_currency") if filters.company else None
+
+	differences = {}
+	for d in data:
+		differences[d.compared_with] = differences.get(d.compared_with, 0) + d.difference_value
+
+	labels = {
+		STOCK_ACCOUNT: _("Stock Account Difference"),
+		UNBILLED_STOCK_ACCOUNT: _("Unbilled Stock Account Difference"),
+	}
+	return [
+		{"label": label, "value": differences[compared_with], "datatype": "Currency", "currency": currency}
+		for compared_with, label in labels.items() if compared_with in differences
+	]
 
 
 def get_data(report_filters):
@@ -57,10 +78,13 @@ def get_data(report_filters):
 
 	data = []
 	for d in rows:
-		d.difference_value = d.stock_value - d.account_value - d.adjusted_value
-		has_difference = flt(d.difference_value, precision)
-		if has_difference or (cint(report_filters.show_adjusted) and d.journal_entries):
-			d.journal_entries = (", ".join(d.journal_entries) if show_journal_entries else None) or None
+		d.difference_value = flt(d.stock_value - d.account_value - d.adjusted_value, precision)
+		journal_entries = d.pop("journal_entries")
+		if d.difference_value or (cint(report_filters.show_adjusted) and journal_entries):
+			if show_journal_entries:
+				d.update({f"journal_entry_{i}": name for i, name in enumerate(journal_entries, 1)})
+			elif d.voucher_type == "Journal Entry":
+				d.voucher_no = None
 			data.append(d)
 
 	return sorted(data, key=lambda d: (d.posting_date, d.posting_time or datetime.timedelta()))
@@ -116,7 +140,26 @@ def get_stock_account_rows(report_filters, adjustments):
 		})
 		rows.append(d)
 
-	return rows
+	return rows + get_manual_journal_entry_rows(voucher_wise_gl_data, adjustments)
+
+
+def get_manual_journal_entry_rows(voucher_wise_gl_data, adjustments):
+	"""They have no stock value, but change the account's balance"""
+	adjustment_names = {name for adjustment in adjustments.values() for name in adjustment.journal_entries}
+	return [
+		frappe._dict({
+			"voucher_type": voucher_type,
+			"voucher_no": voucher_no,
+			"posting_date": d.posting_date,
+			"compared_with": STOCK_ACCOUNT,
+			"stock_value": 0,
+			"account_value": d.account_value,
+			"adjusted_value": 0,
+			"journal_entries": [],
+		})
+		for (voucher_type, voucher_no), d in voucher_wise_gl_data.items()
+		if voucher_type == "Journal Entry" and voucher_no not in adjustment_names and d.visible
+	]
 
 
 def get_unbilled_stock_account_rows(report_filters, adjustments):
@@ -165,7 +208,7 @@ def get_billed_stock_data(report_filters):
 	# the invoice rows' own value can be outdated
 	delivered_rates = {}
 	for batch in create_batch(sorted({d.delivery_note_item for d in items if d.delivery_note_item}), 1000):
-		delivered_rates.update(get_delivered_stock_rates(batch))
+		delivered_rates.update(get_delivered_stock_rates(batch, lock=False))
 
 	invoices = {}
 	for d in items:
@@ -178,7 +221,8 @@ def get_billed_stock_data(report_filters):
 			"values": {},
 		}))
 		invoice.accounts.add(d.unbilled_stock_account)
-		key = (d.unbilled_stock_account, *(d.get(fieldname) for fieldname in dimensions))
+		d.account = d.unbilled_stock_account
+		key = (d.account, get_dimensions(d))
 		value = flt(delivered_rates.get(d.delivery_note_item)) * flt(d.stock_qty)
 		invoice["values"][key] = invoice["values"].get(key, 0) - value
 
@@ -245,7 +289,7 @@ def get_gl_data(report_filters, conditions, accounts):
 		visible = f"sum(case when {match_conditions} then 0 else 1 end) = 0"
 
 	gl_entries = frappe.db.sql(f"""
-		select voucher_type, voucher_no,
+		select voucher_type, voucher_no, min(posting_date) as posting_date,
 			sum(debit_in_account_currency) - sum(credit_in_account_currency) as account_value,
 			{visible} as visible
 		from `tabGL Entry`
@@ -265,8 +309,8 @@ def get_where(conditions):
 	return "where " + " and ".join(conditions) if conditions else ""
 
 
-def get_columns(filters):
-	return [
+def get_columns(data):
+	columns = [
 		{
 			"label": _("Stock Ledger ID"),
 			"fieldname": "name",
@@ -326,13 +370,20 @@ def get_columns(filters):
 			"fieldtype": "Data",
 			"width": "150",
 		},
-		{
-			"label": _("Journal Entries"),
-			"fieldname": "journal_entries",
-			"fieldtype": "Data",
-			"width": "200",
-		},
 	]
+
+	# one each, to open and export them separately
+	fieldnames = {fieldname for d in data for fieldname in d if fieldname.startswith("journal_entry_")}
+	for i in range(1, len(fieldnames) + 1):
+		columns.append({
+			"label": _("Journal Entry {0}").format(i) if len(fieldnames) > 1 else _("Journal Entry"),
+			"fieldname": f"journal_entry_{i}",
+			"fieldtype": "Link",
+			"options": "Journal Entry",
+			"width": "120",
+		})
+
+	return columns
 
 
 @frappe.whitelist()
@@ -346,13 +397,15 @@ def post_journal_entry_for_report(
 	vouchers: str | list,
 	posting_date: str | datetime.date,
 	one_journal_entry: bool | int | str = False,
+	branch: str | None = None,
 ):
 	vouchers = get_permitted_vouchers(vouchers)
 	if not is_stock_accounting_adjustment_allowed():
 		frappe.throw(_("You need the role set in {0} to post Stock Accounting Adjustments").format(
 			frappe.bold(_("Accounts Settings"))), exc=frappe.PermissionError)
 
-	return run_or_enqueue(vouchers, posting_date=str(getdate(posting_date)), one_journal_entry=cint(one_journal_entry))
+	return run_or_enqueue(vouchers, posting_date=str(getdate(posting_date)), one_journal_entry=cint(one_journal_entry),
+		branch=branch)
 
 
 @frappe.whitelist()
@@ -373,8 +426,15 @@ def get_linked_vouchers_for_report(vouchers: str | list):
 
 	linked_invoices = frappe.get_all("Sales Invoice Item",
 		filters={**filters, "delivery_note": ["in", list(delivery_notes)]}, pluck="parent", distinct=True, order_by=None)
-	linked_vouchers = [("Delivery Note", d) for d in delivery_notes] + [("Sales Invoice", d) for d in linked_invoices]
+	linked_vouchers = [("Delivery Note", d) for d in get_readable_names("Delivery Note", delivery_notes)]
+	linked_vouchers += [("Sales Invoice", d) for d in get_readable_names("Sales Invoice", linked_invoices)]
 	return [d for d in linked_vouchers if d not in vouchers]
+
+
+def get_readable_names(doctype, names):
+	if not names or not frappe.has_permission(doctype, "read"):
+		return []
+	return frappe.get_list(doctype, filters={"name": ["in", list(names)]}, pluck="name", limit_page_length=0)
 
 
 def get_permitted_vouchers(vouchers):
@@ -385,12 +445,16 @@ def get_permitted_vouchers(vouchers):
 	if not vouchers:
 		frappe.throw(_("Please select vouchers first"))
 
+	permitted_vouchers = []
 	for voucher_type, voucher_no in vouchers:
 		if voucher_type not in ADJUSTABLE_VOUCHER_TYPES:
 			frappe.throw(_("The accounting entries of {0} can't be corrected here").format(_(voucher_type)))
-		frappe.has_permission(voucher_type, "submit", voucher_no, throw=True)
+		doc = frappe.get_doc(voucher_type, voucher_no)
+		doc.check_permission("submit")
+		# the name as saved: the database ignores case
+		permitted_vouchers.append((doc.doctype, doc.name))
 
-	return vouchers
+	return list(dict.fromkeys(permitted_vouchers))
 
 
 def get_voucher_keys(vouchers):
@@ -423,7 +487,7 @@ def correct_vouchers_in_background(vouchers, **kwargs):
 		after_commit=True)
 
 
-def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False):
+def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, branch=None):
 	"""With a posting date, Journal Entries correct those in a closed period"""
 	from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
 
@@ -438,6 +502,7 @@ def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False):
 	adjustment_args = frappe._dict({
 		"posting_date": posting_date,
 		"one_journal_entry": one_journal_entry,
+		"branch": branch,
 		"is_manual": True,
 	})
 	update_gl_entries_for_stock_voucher(vouchers, adjustment_args=adjustment_args)

@@ -112,8 +112,7 @@ def get_concurrent_stock_accounting_adjustments(vouchers, known_adjustments):
 def get_stock_accounting_adjustment_rows(vouchers, for_update=False):
 	lock = "for update" if for_update else ""
 	vouchers = set(vouchers)
-	# as in the row's GL Entry
-	dimensions = ", ".join(f"coalesce(nullif(jea.{d}, ''), je.{d}) as {d}" for d in get_all_dimension_fields())
+	dimensions = ", ".join(f"jea.{d}" for d in get_all_dimension_fields())
 
 	adjustments = {}
 	# a long list can scan the whole table
@@ -331,25 +330,22 @@ def make_adjustment(vouchers, adjustment_args):
 	})
 
 	# some may be mandatory or part of the number series
-	for fieldname in {"branch", *get_all_dimension_fields()}:
-		if not journal_entry.meta.has_field(fieldname):
-			continue
-
-		values = list(dict.fromkeys(doc.get(fieldname) for doc in docs))
-		value = next((d for d in values if d), None)
-		if fieldname != "branch" and len(values) > 1:
-			continue
-		if fieldname not in ("branch", "cost_center"):
-			if any(is_posted_with_header_dimension(row, fieldname, value) for row in rows):
-				continue
-
-		journal_entry.set(fieldname, value)
+	for fieldname in get_all_dimension_fields():
+		values = {doc.get(fieldname) for doc in docs}
+		if len(values) == 1 and journal_entry.meta.has_field(fieldname):
+			journal_entry.set(fieldname, values.pop())
 	if not journal_entry.cost_center:
 		journal_entry.cost_center = next((row.cost_center for row in rows if row.cost_center), None)
+	journal_entry.branch = get_adjustment_branch(docs, adjustment_args)
+	if not journal_entry.branch and adjustment_args.is_manual and journal_entry.meta.get_field("branch").reqd:
+		frappe.throw(_("Please enter a Branch for the Journal Entry"), frappe.MandatoryError)
 
 	for voucher in vouchers:
 		for d in voucher.rows:
 			amount = d.pop("amount")
+			# mandatory in their GL Entries
+			if not d.cost_center and frappe.get_cached_value("Account", d.account, "report_type") == "Profit and Loss":
+				d.cost_center = journal_entry.cost_center
 			journal_entry.append("accounts", {
 				**d,
 				"debit_in_account_currency": amount if amount > 0 else 0,
@@ -369,13 +365,14 @@ def make_adjustment(vouchers, adjustment_args):
 	return journal_entry.name
 
 
-def is_posted_with_header_dimension(row, fieldname, value):
-	if row.get(fieldname):
-		return False
+def get_adjustment_branch(docs, adjustment_args):
+	branches = [doc.get("branch") for doc in docs]
+	if adjustment_args.one_journal_entry:
+		branches.insert(0, adjustment_args.branch)
+	else:
+		branches.append(adjustment_args.branch)
 
-	gl_entry = frappe._dict({"account": row.account, fieldname: value})
-	remove_dimensions_not_allowed_for_bs_account(gl_entry)
-	return bool(gl_entry.get(fieldname))
+	return next((d for d in branches if d), None)
 
 
 def validate_no_stock_accounting_adjustments(doc):

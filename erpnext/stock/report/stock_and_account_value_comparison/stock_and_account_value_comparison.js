@@ -59,15 +59,13 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		report.page.add_inner_button(__("Post Journal Entry"), () => this.post_journal_entry(report));
 	},
 
-	formatter(value, row, column, data, default_formatter) {
-		if (column.fieldname == "journal_entries" && value) {
-			return value.split(", ").map((name) => frappe.utils.get_form_link("Journal Entry", name, true)).join(", ");
-		}
-		return default_formatter(value, row, column, data);
-	},
-
 	get_datatable_options(options) {
 		return Object.assign(options, {checkboxColumn: true});
+	},
+
+	after_datatable_render(datatable) {
+		// ticks stay on row numbers, which now have other vouchers
+		datatable.rowmanager.checkAll(false);
 	},
 
 	async repost(report) {
@@ -75,7 +73,8 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		if (!vouchers) return;
 
 		frappe.confirm(
-			this.get_selection_message(vouchers) + "<br><br>" + __("Repost their accounting entries?"),
+			this.get_selection_message(vouchers) + "<br><br>" + this.get_corrected_twice_message()
+				+ "<br><br>" + __("Repost their accounting entries?"),
 			() => this.correct_vouchers(report, "repost_for_report", {vouchers: vouchers.all}),
 		);
 	},
@@ -84,13 +83,17 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		let vouchers = await this.get_vouchers_to_correct(report);
 		if (!vouchers) return;
 
+		await frappe.model.with_doctype("Journal Entry");
+		let is_branch_mandatory = frappe.meta.get_docfield("Journal Entry", "branch").reqd;
+
 		let dialog = new frappe.ui.Dialog({
 			title: __("Post Journal Entry"),
 			fields: [
 				{
 					fieldtype: "HTML",
 					options: `<p>${this.get_selection_message(vouchers)}</p>
-						<p>${__("Vouchers in an open period are reposted instead.")}</p>`,
+						<p>${__("Vouchers in an open period are reposted instead.")}</p>
+						<p>${this.get_corrected_twice_message()}</p>`,
 				},
 				{
 					label: __("Posting Date"),
@@ -106,6 +109,15 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 					fieldtype: "Check",
 					description: __("To cancel one of the vouchers later, the whole Journal Entry has to be cancelled first"),
 				},
+				{
+					label: __("Branch"),
+					fieldname: "branch",
+					fieldtype: "Link",
+					options: "Branch",
+					hidden: !is_branch_mandatory,
+					mandatory_depends_on: is_branch_mandatory ? "eval:doc.one_journal_entry" : "",
+					description: __("Of the Journal Entry itself. Its rows keep the branch of their voucher"),
+				},
 			],
 			primary_action_label: __("Post"),
 			primary_action: (values) => {
@@ -117,11 +129,12 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 	},
 
 	async get_vouchers_to_correct(report) {
-		let selected = report.datatable.rowmanager.getCheckedRows()
+		let checked_rows = report.datatable ? report.datatable.rowmanager.getCheckedRows() : [];
+		let selected = checked_rows
 			.map((i) => report.data[i])
-			.filter((d) => d && d.voucher_no && flt(d.difference_value, 2));
+			.filter((d) => d && d.voucher_no && d.voucher_type != "Journal Entry" && d.difference_value);
 		if (!selected.length) {
-			frappe.msgprint(__("Please select vouchers that have a difference"));
+			frappe.msgprint(__("Please select vouchers that have a difference. Journal Entries can't be corrected here"));
 			return;
 		}
 
@@ -132,10 +145,14 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		});
 
 		let with_difference = new Set(
-			report.data.filter((d) => flt(d.difference_value, 2)).map((d) => `${d.voucher_type}: ${d.voucher_no}`),
+			report.data.filter((d) => d.difference_value).map((d) => `${d.voucher_type}: ${d.voucher_no}`),
 		);
 		let linked = (r.message || []).filter((d) => with_difference.has(`${d[0]}: ${d[1]}`));
 		return {selected: selected, linked: linked, all: [...selected, ...linked]};
+	},
+
+	get_corrected_twice_message() {
+		return __("Check first that no other Journal Entry already corrected them, or they'll be corrected twice.");
 	},
 
 	get_selection_message(vouchers) {

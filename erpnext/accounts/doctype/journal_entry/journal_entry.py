@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, cstr, flt, fmt_money, get_link_to_form, get_link_to_report
 
 import erpnext
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 	get_party_account_based_on_invoice_discounting,
 )
@@ -694,7 +695,7 @@ class JournalEntry(AccountsController):
 			if d.account and frappe.get_cached_value("Account", d.account, "account_type") == "Stock"}
 
 		role = get_stock_accounting_adjustment_role()
-		if stock_accounts and role and role not in frappe.get_roles() and self.voucher_type != "Opening Entry":
+		if stock_accounts and role and role not in frappe.get_roles():
 			frappe.throw(_("Only users with the role {0} can post a Journal Entry to stock account {1}. "
 				"To correct a difference with the stock value, use the report {2}.").format(
 					frappe.bold(_(role)),
@@ -832,6 +833,8 @@ class JournalEntry(AccountsController):
 
 	def get_gl_entries(self):
 		gl_map = []
+		# adjustments post each row's own dimensions, even if empty
+		own_dimensions = get_all_dimension_fields() if self.voucher_type == ADJUSTMENT_ENTRY_TYPE else []
 		for d in self.get("accounts"):
 			if d.debit or d.credit:
 				gl_map.append(
@@ -858,6 +861,7 @@ class JournalEntry(AccountsController):
 						"cost_center": d.cost_center or self.get("cost_center"),
 						"project": d.project or self.get("project"),
 						"finance_book": self.finance_book,
+						**{fieldname: d.get(fieldname) for fieldname in own_dimensions},
 					}, item=d),
 				)
 		return gl_map
