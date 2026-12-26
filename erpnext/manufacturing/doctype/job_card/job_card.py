@@ -5,7 +5,9 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.mapper import get_mapped_doc
-from frappe.utils import cint, flt, get_datetime, get_link_to_form, time_diff_in_hours
+from frappe.utils import cint, flt, get_datetime, get_link_to_form, now_datetime, time_diff_in_hours
+
+from erpnext.hr.doctype.employee.employee import get_employee_from_user
 
 
 class OperationMismatchError(frappe.ValidationError):
@@ -131,7 +133,7 @@ class JobCard(Document):
 				.format(frappe.bold(self.operation), work_order), OperationMismatchError)
 
 	def set_status(self, update_status=False):
-		if self.status == "On Hold":
+		if self.status == "On Hold" and self.docstatus == 0:
 			return
 
 		self.status = {
@@ -141,7 +143,7 @@ class JobCard(Document):
 		}[self.docstatus or 0]
 
 		if self.time_logs:
-			self.status = "Work In Progress"
+			self.status = "In Progress"
 
 		if self.docstatus == 1 and (self.for_quantity == self.transferred_qty or not self.material_transfer_required):
 			self.status = "Completed"
@@ -189,6 +191,9 @@ class JobCard(Document):
 		if not self.time_logs and self.track_time:
 			frappe.throw(_("Time logs are required for {0} {1}")
 				.format(frappe.bold("Job Card"), get_link_to_form("Job Card", self.name)))
+
+		if self.get_open_time_log():
+			frappe.throw(_("Job Card {0} is still running. Pause or finish it first").format(frappe.bold(self.name)))
 
 		for_quantity = flt(self.for_quantity, self.precision("for_quantity"))
 		completed_qty = flt(flt(self.total_completed_qty) + flt(self.process_loss_qty), self.precision("for_quantity"))
@@ -277,6 +282,117 @@ class JobCard(Document):
 			self.actual_end_dt = max(get_datetime(d.to_time) for d in self.time_logs)
 		else:
 			self.actual_start_dt = self.actual_end_dt = get_datetime()
+
+	@frappe.whitelist()
+	def start_job_card(self):
+		self.check_permission("write")
+
+		if self.docstatus != 0:
+			frappe.throw(_("Only a draft Job Card can be started"))
+		if not self.track_time:
+			frappe.throw(_("Time tracking is off for operation {0}").format(frappe.bold(self.operation)))
+		if self.time_logs:
+			frappe.throw(_("Job Card {0} has already been started").format(frappe.bold(self.name)))
+
+		if not self.employee:
+			self.employee = get_employee_from_user()
+
+		self.validate_employee_not_running()
+		self.append("time_logs", {"from_time": now_datetime()})
+		self.save()
+
+	@frappe.whitelist()
+	def pause_job_card(self, completed_qty: float):
+		self.check_permission("write")
+
+		if self.docstatus != 0:
+			frappe.throw(_("Only a draft Job Card can be paused"))
+		if flt(completed_qty) < 0:
+			frappe.throw(_("Completed Qty cannot be negative"))
+
+		open_log = self.get_open_time_log()
+		if not open_log:
+			frappe.throw(_("Job Card {0} is not running").format(frappe.bold(self.name)))
+
+		open_log.to_time = now_datetime()
+		open_log.completed_qty = flt(completed_qty)
+		self.status = "On Hold"
+		self.save()
+
+	@frappe.whitelist()
+	def resume_job_card(self):
+		self.check_permission("write")
+
+		if self.docstatus != 0:
+			frappe.throw(_("Only a draft Job Card can be resumed"))
+		if not self.track_time:
+			frappe.throw(_("Time tracking is off for operation {0}").format(frappe.bold(self.operation)))
+		if not self.time_logs:
+			frappe.throw(_("Job Card {0} has not been started").format(frappe.bold(self.name)))
+		if self.get_open_time_log():
+			frappe.throw(_("Job Card {0} is already running").format(frappe.bold(self.name)))
+
+		self.validate_employee_not_running()
+		self.append("time_logs", {"from_time": now_datetime()})
+		self.status = "In Progress"
+		self.save()
+
+	@frappe.whitelist()
+	def finish_job_card(self, completed_qty: float, process_loss_qty: float = 0):
+		if self.docstatus != 0:
+			frappe.throw(_("Only a draft Job Card can be finished"))
+		if not self.track_time:
+			frappe.throw(_("Time tracking is off for operation {0}").format(frappe.bold(self.operation)))
+		if not self.time_logs:
+			frappe.throw(_("Job Card {0} has not been started").format(frappe.bold(self.name)))
+		if flt(completed_qty) < 0:
+			frappe.throw(_("Completed Qty cannot be negative"))
+
+		# A paused Job Card has no open log, so the qty goes on the last one
+		log = self.get_open_time_log() or self.time_logs[-1]
+		if not log.to_time:
+			log.to_time = now_datetime()
+		log.completed_qty = flt(log.completed_qty) + flt(completed_qty)
+
+		self.process_loss_qty = flt(process_loss_qty)
+		total_completed_qty = sum(flt(d.completed_qty) for d in self.time_logs)
+
+		# Finished short: the rest goes back to the Work Order's unplanned balance
+		if total_completed_qty + self.process_loss_qty < flt(self.for_quantity):
+			self.set_for_quantity(total_completed_qty + self.process_loss_qty)
+
+		self.submit()
+
+	def set_for_quantity(self, for_quantity):
+		old_qty = flt(self.for_quantity)
+		for d in self.items:
+			d.required_qty = flt(d.required_qty * for_quantity / old_qty, d.precision("required_qty")) if old_qty else 0
+
+		self.for_quantity = for_quantity
+
+	def validate_employee_not_running(self):
+		if not self.employee:
+			return
+
+		running_job_card = frappe.db.sql("""
+			select jc.name
+			from `tabJob Card Time Log` jctl
+			inner join `tabJob Card` jc on jc.name = jctl.parent
+			where jc.employee = %s and jc.name != %s and jc.docstatus = 0
+				and jctl.from_time is not null and jctl.to_time is null
+			limit 1
+		""", (self.employee, self.name or ""))
+
+		if running_job_card:
+			frappe.throw(_("{0} is already working on Job Card {1}. Pause or finish it first").format(
+				frappe.bold(self.employee_name or self.employee),
+				get_link_to_form("Job Card", running_job_card[0][0]),
+			))
+
+	def get_open_time_log(self):
+		for d in self.time_logs:
+			if not d.to_time:
+				return d
 
 
 @frappe.whitelist()
@@ -405,7 +521,7 @@ def get_job_details(start: str, end: str, filters: str | list | None = None):
 	event_color = {
 		"Completed": "#cdf5a6",
 		"Material Transferred": "#ffdd9e",
-		"Work In Progress": "#D3D3D3",
+		"In Progress": "#D3D3D3",
 	}
 
 	from frappe.desk.reportview import get_filters_cond
