@@ -663,7 +663,7 @@ class JournalEntry(AccountsController):
 		balance differs from its warehouses' stock value, to bring the two back in line."""
 		from erpnext.accounts.general_ledger import StockAccountInvalidTransaction
 
-		if not cint(erpnext.is_perpetual_inventory_enabled(self.company)):
+		if self.flags.stock_accounting_adjustment or not cint(erpnext.is_perpetual_inventory_enabled(self.company)):
 			return
 
 		stock_accounts = {d.account for d in self.get("accounts")
