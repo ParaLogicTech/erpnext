@@ -680,6 +680,28 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.reopen_period(period)
 		self.assert_refused(frappe.TimestampMismatchError, receipt.cancel)
 
+	def test_user_who_may_change_a_frozen_period_posts_a_journal_entry_too(self):
+		self.allow_adjustments()
+		adjusted_invoice, reposted_invoice = self.deliver(self.day1, self.day1)
+		for sales_invoice in (adjusted_invoice, reposted_invoice):
+			self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+			self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.freeze_accounts(self.day1)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
+
+		vouchers = [("Sales Invoice", adjusted_invoice.name)]
+		self.assert_refused(AccountsFrozen, correct_vouchers, vouchers, posting_date=self.day1)
+		correct_vouchers(vouchers, posting_date=self.day3)
+		self.assert_billed_cost(adjusted_invoice, 90)
+		self.assert_adjustments(adjusted_invoice, [10])
+
+		correct_vouchers([("Sales Invoice", reposted_invoice.name)])
+		self.assert_billed_cost(reposted_invoice, 100)
+
+	def test_only_submitted_vouchers_are_corrected(self):
+		reconciliation = self.reconcile(150, do_not_submit=True)
+		self.assert_refused(frappe.ValidationError, correct_vouchers, [(reconciliation.doctype, reconciliation.name)])
+
 	def test_difference_that_does_not_balance_is_refused(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
@@ -1270,6 +1292,16 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		adjustment.cancel()
 		self.assertEqual(self.get_comparison(), {sales_invoice.name: (-100, -80, 0, -20, [])})
 
+	def test_report_hides_invoices_the_user_can_not_read(self):
+		(sales_invoice,) = self.deliver(self.day1)
+		self.sales_invoices = [sales_invoice.name]
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+
+		for customer, visible in ((sales_invoice.customer, True), ("_Test Customer 1", False)):
+			make_restricted_user(self, ["Accounts Manager", "Stock Manager"], allow="Customer", for_value=customer)
+			self.assertEqual(sales_invoice.name in self.get_comparison(compared_with="Unbilled Stock Account"), visible)
+
 	def test_report_offers_the_delivery_and_its_other_invoices(self):
 		first, second = self.deliver(self.day1, self.day3)
 		delivery_note = ["Delivery Note", self.delivery_note.name]
@@ -1318,6 +1350,47 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		with patch.object(comparison, "MAX_VOUCHERS_IN_REQUEST", 0):
 			repost_for_report([["Sales Invoice", sales_invoice.name]])
 		self.assert_billed_cost(sales_invoice, 100)
+
+	def test_nothing_is_corrected_when_the_background_run_fails(self):
+		open_invoice, closed_invoice = self.deliver(self.day3, self.day1)
+		for sales_invoice in (open_invoice, closed_invoice):
+			self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+			self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.close_period(self.day1)
+
+		rollback = frappe.db.rollback
+		frappe.db.savepoint("background_run")
+		with (
+			patch.object(comparison, "MAX_VOUCHERS_IN_REQUEST", 0),
+			patch.object(frappe.db, "rollback", lambda: rollback(save_point="background_run")),
+			patch.object(frappe, "publish_realtime") as publish_realtime,
+			self.assertRaises(ClosedAccountingPeriod),
+		):
+			repost_for_report([["Sales Invoice", d.name] for d in (open_invoice, closed_invoice)])
+
+		self.assert_billed_cost(open_invoice, 90)
+		self.assertIn(closed_invoice.name, publish_realtime.call_args.args[1]["message"])
+
+	def test_user_is_told_how_many_vouchers_were_corrected(self):
+		wrong_invoice, matching_invoice = self.deliver(self.day3, self.day3)
+		self.change_gl_entry(wrong_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(wrong_invoice, self.unbilled_account, credit=90)
+		vouchers = [["Sales Invoice", d.name] for d in (wrong_invoice, matching_invoice)]
+
+		for message in ("1 of 2 vouchers corrected. The others didn't need it", "None of the 2 vouchers needed a correction"):
+			frappe.clear_messages()
+			repost_for_report(vouchers)
+			self.assertIn(message, [d["message"] for d in frappe.get_message_log()])
+
+	def test_adjusted_vouchers_count_as_corrected(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.close_period(self.day1)
+		vouchers = [("Sales Invoice", sales_invoice.name)]
+		self.assertEqual(correct_vouchers(vouchers, posting_date=self.day3), set(vouchers))
+		self.assertEqual(correct_vouchers(vouchers, posting_date=self.day3), set())
 
 	def test_unbilled_stock_balance_counts_adjustments_of_deliveries(self):
 		self.allow_adjustments()

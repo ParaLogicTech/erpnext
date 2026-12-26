@@ -479,7 +479,8 @@ def get_voucher_keys(vouchers):
 
 def run_or_enqueue(vouchers, **kwargs):
 	if len(vouchers) <= MAX_VOUCHERS_IN_REQUEST:
-		correct_vouchers(vouchers, **kwargs)
+		corrected_vouchers = correct_vouchers(vouchers, **kwargs)
+		frappe.msgprint(get_corrected_message(vouchers, corrected_vouchers), alert=True)
 		return
 
 	frappe.enqueue(correct_vouchers_in_background, vouchers=vouchers, queue="long", timeout=3600,
@@ -490,15 +491,23 @@ def run_or_enqueue(vouchers, **kwargs):
 
 def correct_vouchers_in_background(vouchers, **kwargs):
 	try:
-		correct_vouchers(vouchers, **kwargs)
+		corrected_vouchers = correct_vouchers(vouchers, **kwargs)
 	except Exception as e:
 		frappe.db.rollback()
 		message = _("None of the {0} vouchers were corrected: {1}").format(len(vouchers), str(e))
 		frappe.publish_realtime("msgprint", {"message": message, "indicator": "red"}, user=frappe.session.user)
 		raise
 
-	frappe.publish_realtime("msgprint", _("{0} vouchers corrected").format(len(vouchers)), user=frappe.session.user,
+	frappe.publish_realtime("msgprint", get_corrected_message(vouchers, corrected_vouchers), user=frappe.session.user,
 		after_commit=True)
+
+
+def get_corrected_message(vouchers, corrected_vouchers):
+	if not corrected_vouchers:
+		return _("None of the {0} vouchers needed a correction").format(len(vouchers))
+	if len(corrected_vouchers) < len(vouchers):
+		return _("{0} of {1} vouchers corrected. The others didn't need it").format(len(corrected_vouchers), len(vouchers))
+	return _("{0} vouchers corrected").format(len(vouchers))
 
 
 def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, header_dimensions=None):
@@ -519,4 +528,4 @@ def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, heade
 		"header_dimensions": header_dimensions,
 		"is_manual": True,
 	})
-	update_gl_entries_for_stock_voucher(vouchers, adjustment_args=adjustment_args)
+	return update_gl_entries_for_stock_voucher(vouchers, adjustment_args=adjustment_args)

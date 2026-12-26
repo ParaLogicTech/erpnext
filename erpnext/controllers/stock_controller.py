@@ -11,7 +11,7 @@ from frappe.utils import cint, create_batch, cstr, flt, formatdate
 
 import erpnext
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod, is_frozen_for_user
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -25,6 +25,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 	get_gl_entries_for_stock_repost,
 	get_stock_accounting_adjustment_rows,
 	get_stock_accounting_difference_rows,
+	is_frozen_for_stock_accounting,
 	is_stock_accounting_adjustment_allowed,
 	is_stock_accounting_adjustment_in_use,
 	post_stock_accounting_adjustments,
@@ -737,6 +738,7 @@ def update_gl_entries_for_stock_voucher(
 	adjustment_args=None,
 	adjustments=None,
 ):
+	"""Returns the vouchers it corrected"""
 	gle = get_voucherwise_gl_entries(stock_vouchers)
 	if adjustments is None:
 		adjustments = get_stock_accounting_adjustment_rows(stock_vouchers)
@@ -748,6 +750,7 @@ def update_gl_entries_for_stock_voucher(
 	frozen_vouchers = []
 	adjustable_vouchers = []
 	vouchers_to_adjust = []
+	corrected_vouchers = set()
 	for voucher_type, voucher_no in stock_vouchers:
 		if excluded_vouchers and (voucher_type, voucher_no) in excluded_vouchers:
 			continue
@@ -767,7 +770,7 @@ def update_gl_entries_for_stock_voucher(
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
 		total_gle = voucher_obj.get_gl_entries() or []
 		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
-		is_blocked = closed_period or is_frozen_for_user(voucher_obj.posting_date)
+		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.posting_date, adjustment_args)
 
 		# even without a difference: adjustments just posted are read later
 		if should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args):
@@ -812,23 +815,32 @@ def update_gl_entries_for_stock_voucher(
 				print("Deleting GLEs for {0} {1} because expected GLEs is empty".format(voucher_type, voucher_no))
 			delete_voucher_gl_entries(voucher_type, voucher_no)
 
+		corrected_vouchers.add((voucher_type, voucher_no))
+
 	if vouchers_in_closed_period or frozen_vouchers:
 		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment_args)
 
 	# last, as other Journal Entries wait for these locks
 	if not adjustable_vouchers or not is_stock_accounting_adjustment_in_use():
-		return
+		return corrected_vouchers
 
 	wait_for_other_stock_accounting_adjustments()
 	vouchers_being_adjusted = [(d.doc.doctype, d.doc.name) for d in vouchers_to_adjust]
 	other_vouchers = [d for d in adjustable_vouchers if d not in vouchers_being_adjusted]
 	concurrent_adjustments = get_concurrent_stock_accounting_adjustments(other_vouchers, adjustments)
 	if concurrent_adjustments:
-		update_gl_entries_for_stock_voucher(list(concurrent_adjustments), excluded_vouchers=excluded_vouchers,
-			verbose=verbose, adjustment_args=adjustment_args, adjustments=concurrent_adjustments)
+		corrected_vouchers.update(update_gl_entries_for_stock_voucher(
+			list(concurrent_adjustments),
+			excluded_vouchers=excluded_vouchers,
+			verbose=verbose,
+			adjustment_args=adjustment_args,
+			adjustments=concurrent_adjustments,
+		))
 
 	if vouchers_to_adjust:
-		post_stock_accounting_adjustments(vouchers_to_adjust, adjustment_args)
+		corrected_vouchers.update(post_stock_accounting_adjustments(vouchers_to_adjust, adjustment_args))
+
+	return corrected_vouchers
 
 
 def can_transaction_adjust_voucher(doc, adjustment_args):
@@ -841,7 +853,7 @@ def can_transaction_adjust_voucher(doc, adjustment_args):
 def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args):
 	if not adjustment_args or not adjustment_args.posting_date or not can_transaction_adjust_voucher(doc, adjustment_args):
 		return False
-	if not can_post_stock_accounting_adjustment(doc.company, adjustment_args.posting_date):
+	if not can_post_stock_accounting_adjustment(doc.company, adjustment_args):
 		return False
 	if is_blocked:
 		return is_stock_accounting_adjustment_allowed()

@@ -453,7 +453,7 @@ def repost_all_stock_vouchers():
 				doc.validate()
 
 			doc.update_stock_ledger()
-			doc.make_gl_entries(repost_future_gle=False)
+			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
 
 			frappe.db.commit()
 			i += 1

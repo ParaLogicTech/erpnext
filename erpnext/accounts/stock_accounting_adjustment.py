@@ -13,6 +13,7 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import g
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import (
 	is_frozen_for_user,
+	is_in_frozen_period,
 	remove_dimensions_not_allowed_for_bs_account,
 )
 from erpnext.accounts.general_ledger import process_gl_map, round_off_debit_credit
@@ -41,10 +42,17 @@ def get_stock_accounting_adjustment_role():
 	return frappe.db.get_single_value("Accounts Settings", "stock_accounting_adjustment_role", cache=True)
 
 
-def can_post_stock_accounting_adjustment(company, posting_date):
-	if get_closed_accounting_period(company, posting_date, "Journal Entry"):
+def can_post_stock_accounting_adjustment(company, adjustment_args):
+	if get_closed_accounting_period(company, adjustment_args.posting_date, "Journal Entry"):
 		return False
-	return not is_frozen_for_user(posting_date)
+	return not is_frozen_for_stock_accounting(adjustment_args.posting_date, adjustment_args)
+
+
+def is_frozen_for_stock_accounting(posting_date, adjustment_args):
+	# a user who posts a Journal Entry doesn't expect changes in a frozen period, even with the role for it
+	if adjustment_args and adjustment_args.is_manual and adjustment_args.posting_date:
+		return is_in_frozen_period(posting_date)
+	return is_frozen_for_user(posting_date)
 
 
 def get_gl_entries_for_stock_repost(doc, gl_entries=None, adjustments=None):
@@ -272,6 +280,8 @@ def post_stock_accounting_adjustments(vouchers, adjustment_args):
 			len(journal_entries),
 			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
 		), title=_("Stock Accounting Adjustment"))
+
+	return [(doc.doctype, doc.name) for _journal_entry, doc in adjusted_vouchers]
 
 
 def add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args):
