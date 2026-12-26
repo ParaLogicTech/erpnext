@@ -359,7 +359,8 @@ def repost_stock_mismatch_gle(company=None, from_date=None, to_date=None, auto_c
 	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import get_data
 
 	mismatch_data = get_data({"company": company, "from_date": from_date, "to_date": to_date})
-	stock_vouchers = list(dict.fromkeys((d.voucher_type, d.voucher_no) for d in mismatch_data))
+	stock_vouchers = list(dict.fromkeys((d.voucher_type, d.voucher_no) for d in mismatch_data
+		if d.voucher_type != "Journal Entry"))
 	count = len(stock_vouchers)
 
 	print("REPOSTING Stock Vouchers with GLE And SLE mismatch")
