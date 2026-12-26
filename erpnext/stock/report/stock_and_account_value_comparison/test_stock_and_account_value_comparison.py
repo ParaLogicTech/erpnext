@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from erpnext.accounts.utils import get_stock_accounts
+from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
@@ -54,7 +54,7 @@ def make_voucher(stock_entries, gl_entries=()):
 			docstatus=1,
 		)
 
-	account = get_stock_accounts("_Test Company")[0].name
+	account = get_warehouse_account_map("_Test Company")[stock_entries[0][0]].account
 	for cost_center, value in gl_entries:
 		insert_record(
 			"GL Entry",

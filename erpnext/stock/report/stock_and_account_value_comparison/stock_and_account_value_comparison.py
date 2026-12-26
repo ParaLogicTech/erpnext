@@ -18,7 +18,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 )
 from erpnext.accounts.utils import get_stock_accounts
 from erpnext.permissions import check_report_permission, check_valuation_read_permission, get_report_match_conditions
-from erpnext.stock.doctype.warehouse.warehouse import get_warehouses_based_on_account
+from erpnext.stock import get_warehouse_account_map
 
 REPORT = "Stock and Account Value Comparison"
 STOCK_ACCOUNT = "Stock Account"
@@ -40,25 +40,38 @@ def execute(filters=None):
 	report_summary = get_report_summary(data, filters)
 
 	# the two differences are on unrelated accounts
-	skip_total_row = len(report_summary) > 1
+	skip_total_row = len({d.compared_with for d in data}) > 1
 	return columns, data, None, None, report_summary, skip_total_row
 
 
 def get_report_summary(data, filters):
 	currency = frappe.get_cached_value("Company", filters.company, "default_currency") if filters.company else None
+	cards = []
 
-	differences = {}
-	for d in data:
-		differences[d.compared_with] = differences.get(d.compared_with, 0) + d.difference_value
+	def add_card(label, rows, title=None):
+		if rows:
+			cards.append({
+				"label": label,
+				"title": title,
+				"value": sum(d.difference_value for d in rows),
+				"datatype": "Currency",
+				"currency": currency,
+			})
 
-	labels = {
-		STOCK_ACCOUNT: _("Stock Account Difference"),
-		UNBILLED_STOCK_ACCOUNT: _("Unbilled Stock Account Difference"),
-	}
-	return [
-		{"label": label, "value": differences[compared_with], "datatype": "Currency", "currency": currency}
-		for compared_with, label in labels.items() if compared_with in differences
-	]
+	for compared_with, total_label, manual_label in (
+		(STOCK_ACCOUNT, _("Total Stock Account Difference"), _("Manual Entries on Stock Accounts")),
+		(UNBILLED_STOCK_ACCOUNT, _("Total Unbilled Stock Account Difference"), _("Manual Entries on Unbilled Stock Accounts")),
+	):
+		rows = [d for d in data if d.compared_with == compared_with]
+		accounts = sorted({d.account for d in rows})
+		for account in accounts:
+			account_name = frappe.get_cached_value("Account", account, "account_name")
+			add_card(_("{0} Difference").format(account_name), [d for d in rows if d.account == account])
+		if len(accounts) > 1:
+			add_card(total_label, rows)
+		add_card(manual_label, [d for d in rows if d.voucher_type == "Journal Entry"], _("Included in the difference"))
+
+	return cards
 
 
 def get_data(report_filters):
@@ -90,6 +103,47 @@ def get_data(report_filters):
 	return sorted(data, key=lambda d: (d.posting_date, d.posting_time or datetime.timedelta()))
 
 
+def get_account_rows(compared_with, vouchers, gl_data, adjustments, accounts):
+	"""One for each account of a voucher"""
+	rows = []
+
+	def add_row(voucher_type, voucher_no, voucher, account, gl_entries, adjustment=None):
+		rows.append(frappe._dict({
+			"name": voucher.name,
+			"posting_date": voucher.posting_date,
+			"posting_time": voucher.posting_time,
+			"voucher_type": voucher_type,
+			"voucher_no": voucher_no,
+			"account": account,
+			"account_doctype": "Account",
+			"compared_with": compared_with,
+			"stock_value": flt(voucher.stock_values.get(account)) if voucher.stock_values else 0,
+			"account_value": flt(gl_entries.get(account)),
+			"adjusted_value": adjustment.value if adjustment else 0,
+			"journal_entries": list(adjustment.journal_entries) if adjustment else [],
+		}))
+
+	for key, voucher in vouchers.items():
+		gl_entries = gl_data.get(key)
+		# Only whole vouchers: part of one would show a difference that isn't there
+		if gl_entries and not gl_entries.visible:
+			continue
+
+		account_values = gl_entries.account_values if gl_entries else {}
+		voucher_adjustments = {k: v for k, v in adjustments.get(key, {}).items() if k in accounts}
+		for account in dict.fromkeys([*voucher.stock_values, *account_values, *voucher_adjustments]):
+			add_row(*key, voucher, account, account_values, voucher_adjustments.get(account))
+
+	# manual ones have no stock value, but change the account's balance
+	adjustment_names = {name for d in adjustments.values() for adjustment in d.values() for name in adjustment.journal_entries}
+	for (voucher_type, voucher_no), gl_entries in gl_data.items():
+		if voucher_type == "Journal Entry" and voucher_no not in adjustment_names and gl_entries.visible:
+			for account in gl_entries.account_values:
+				add_row(voucher_type, voucher_no, gl_entries, account, gl_entries.account_values)
+
+	return rows
+
+
 def get_adjustments(report_filters):
 	conditions = ["jea.docstatus = 1", "jea.adjusted_stock_voucher != '' and jea.adjusted_stock_voucher is not null"]
 	if report_filters.company:
@@ -106,85 +160,32 @@ def get_adjustments(report_filters):
 		order by je.creation
 	""", report_filters, as_dict=1):
 		key = (d.adjusted_stock_voucher_type, d.adjusted_stock_voucher)
-		adjustment = adjustments.setdefault(key, frappe._dict({"accounts": {}, "journal_entries": {}}))
-		adjustment.accounts[d.account] = adjustment.accounts.get(d.account, 0) + flt(d.debit) - flt(d.credit)
+		adjustment = adjustments.setdefault(key, {}).setdefault(d.account, frappe._dict({"value": 0, "journal_entries": {}}))
+		adjustment.value += flt(d.debit) - flt(d.credit)
 		adjustment.journal_entries[d.parent] = True
 
 	return adjustments
 
 
-def get_adjusted_value(adjustment, accounts):
-	return sum(value for account, value in adjustment.accounts.items() if account in accounts) if adjustment else 0
-
-
 def get_stock_account_rows(report_filters, adjustments):
-	stock_accounts = get_compared_stock_accounts(report_filters)
+	warehouse_accounts = get_warehouse_accounts(report_filters)
+	accounts = {*get_compared_stock_accounts(report_filters), *warehouse_accounts.values()}
 	conditions = get_conditions(report_filters)
-	stock_ledger_entries = get_stock_ledger_data(report_filters, conditions)
-	voucher_wise_gl_data = get_gl_data(report_filters, conditions, stock_accounts)
-
-	rows = []
-	for d in stock_ledger_entries:
-		key = (d.voucher_type, d.voucher_no)
-		gl_data = voucher_wise_gl_data.get(key) or {}
-		# Only whole vouchers: part of one would show a difference that isn't there
-		if gl_data and not gl_data.visible:
-			continue
-
-		adjustment = adjustments.get(key)
-		d.update({
-			"compared_with": STOCK_ACCOUNT,
-			"account_value": gl_data.get("account_value", 0),
-			"adjusted_value": get_adjusted_value(adjustment, stock_accounts),
-			"journal_entries": list(adjustment.journal_entries) if adjustment else [],
-		})
-		rows.append(d)
-
-	return rows + get_manual_journal_entry_rows(voucher_wise_gl_data, adjustments)
-
-
-def get_manual_journal_entry_rows(voucher_wise_gl_data, adjustments):
-	"""They have no stock value, but change the account's balance"""
-	adjustment_names = {name for adjustment in adjustments.values() for name in adjustment.journal_entries}
-	return [
-		frappe._dict({
-			"voucher_type": voucher_type,
-			"voucher_no": voucher_no,
-			"posting_date": d.posting_date,
-			"compared_with": STOCK_ACCOUNT,
-			"stock_value": 0,
-			"account_value": d.account_value,
-			"adjusted_value": 0,
-			"journal_entries": [],
-		})
-		for (voucher_type, voucher_no), d in voucher_wise_gl_data.items()
-		if voucher_type == "Journal Entry" and voucher_no not in adjustment_names and d.visible
-	]
+	vouchers = get_stock_ledger_data(report_filters, conditions, warehouse_accounts)
+	gl_data = get_gl_data(report_filters, conditions, accounts)
+	return get_account_rows(STOCK_ACCOUNT, vouchers, gl_data, adjustments, accounts)
 
 
 def get_unbilled_stock_account_rows(report_filters, adjustments):
 	invoices = get_billed_stock_data(report_filters)
-	unbilled_stock_accounts = {account for d in invoices for account in d.accounts}
-	conditions = [*get_conditions(report_filters), "voucher_type = 'Sales Invoice'"]
-	voucher_wise_gl_data = get_gl_data(report_filters, conditions, unbilled_stock_accounts)
+	accounts = {account for d in invoices.values() for account in d.stock_values}
+	if report_filters.company:
+		accounts.add(frappe.get_cached_value("Company", report_filters.company, "stock_delivered_but_not_billed"))
+	accounts.discard(None)
 
-	rows = []
-	for d in invoices:
-		key = (d.voucher_type, d.voucher_no)
-		gl_data = voucher_wise_gl_data.get(key) or {}
-		if gl_data and not gl_data.visible:
-			continue
-
-		adjustment = adjustments.get(key)
-		d.update({
-			"compared_with": UNBILLED_STOCK_ACCOUNT,
-			"account_value": gl_data.get("account_value", 0),
-			"adjusted_value": get_adjusted_value(adjustment, d.accounts),
-			"journal_entries": list(adjustment.journal_entries) if adjustment else [],
-		})
-		rows.append(d)
-
-	return rows
+	conditions = [*get_conditions(report_filters), "voucher_type in ('Sales Invoice', 'Journal Entry')"]
+	gl_data = get_gl_data(report_filters, conditions, accounts)
+	return get_account_rows(UNBILLED_STOCK_ACCOUNT, invoices, gl_data, adjustments, accounts)
 
 
 def get_billed_stock_data(report_filters):
@@ -212,26 +213,24 @@ def get_billed_stock_data(report_filters):
 
 	invoices = {}
 	for d in items:
-		invoice = invoices.setdefault(d.voucher_no, frappe._dict({
-			"voucher_type": "Sales Invoice",
-			"voucher_no": d.voucher_no,
+		invoice = invoices.setdefault(("Sales Invoice", d.voucher_no), frappe._dict({
 			"posting_date": d.posting_date,
 			"posting_time": d.posting_time,
-			"accounts": set(),
-			"values": {},
+			"stock_values": {},
+			"values_by_dimensions": {},
 		}))
-		invoice.accounts.add(d.unbilled_stock_account)
 		d.account = d.unbilled_stock_account
 		key = (d.account, get_dimensions(d))
 		value = flt(delivered_rates.get(d.delivery_note_item)) * flt(d.stock_qty)
-		invoice["values"][key] = invoice["values"].get(key, 0) - value
+		invoice.values_by_dimensions[key] = invoice.values_by_dimensions.get(key, 0) - value
 
 	# each entry is rounded on its own
 	precision = frappe.get_precision("GL Entry", "debit")
 	for d in invoices.values():
-		d.stock_value = sum(flt(value, precision) for value in d.pop("values").values())
+		for (account, _dimensions), value in d.values_by_dimensions.items():
+			d.stock_values[account] = d.stock_values.get(account, 0) + flt(value, precision)
 
-	return list(invoices.values())
+	return invoices
 
 
 def get_conditions(report_filters):
@@ -254,30 +253,58 @@ def get_compared_stock_accounts(report_filters):
 	return [k.name for k in get_stock_accounts(report_filters.company)]
 
 
-def get_stock_ledger_data(report_filters, conditions):
+def get_warehouse_accounts(report_filters):
+	companies = [report_filters.company] if report_filters.company else frappe.get_all("Company", pluck="name",
+		filters={"enable_perpetual_inventory": 1})
+	return {
+		warehouse: d.account
+		for company in companies for warehouse, d in get_warehouse_account_map(company).items()
+		if not report_filters.account or d.account == report_filters.account
+	}
+
+
+def get_stock_ledger_data(report_filters, conditions, warehouse_accounts):
 	conditions = list(conditions)
 	values = dict(report_filters)
 	if report_filters.account:
-		values["warehouses"] = get_warehouses_based_on_account(report_filters.account)
+		values["warehouses"] = list(warehouse_accounts)
 		if not values["warehouses"]:
-			return []
+			return {}
 
 		conditions.append("warehouse in %(warehouses)s")
 
-	# Vouchers whose entries the user can all see
-	having = ""
+	visible = "1"
 	if match_conditions := get_report_match_conditions("Stock Ledger Entry"):
-		having = f"having sum(case when {match_conditions} then 0 else 1 end) = 0"
+		visible = f"sum(case when {match_conditions} then 0 else 1 end) = 0"
 
 	# Grouped in the voucher index's column order, so the database can read the index instead of sorting
-	return frappe.db.sql(f"""
-		select name, voucher_type, voucher_no, sum(stock_value_difference) as stock_value, posting_date, posting_time
+	stock_ledger_entries = frappe.db.sql(f"""
+		select name, voucher_type, voucher_no, warehouse, sum(stock_value_difference) as stock_value,
+			posting_date, posting_time, {visible} as visible
 		from `tabStock Ledger Entry`
 		{get_where(conditions)}
-		group by voucher_no, voucher_type
-		{having}
-		order by posting_date, posting_time
+		group by voucher_no, voucher_type, warehouse
 	""", values, as_dict=1)
+
+	vouchers = {}
+	hidden_vouchers = set()
+	for d in stock_ledger_entries:
+		key = (d.voucher_type, d.voucher_no)
+		if not d.visible:
+			hidden_vouchers.add(key)
+
+		account = warehouse_accounts.get(d.warehouse)
+		if account:
+			voucher = vouchers.setdefault(key, frappe._dict({
+				"name": d.name,
+				"posting_date": d.posting_date,
+				"posting_time": d.posting_time,
+				"stock_values": {},
+			}))
+			voucher.stock_values[account] = voucher.stock_values.get(account, 0) + d.stock_value
+
+	# only those whose entries the user can all see
+	return {key: d for key, d in vouchers.items() if key not in hidden_vouchers}
 
 
 def get_gl_data(report_filters, conditions, accounts):
@@ -289,20 +316,25 @@ def get_gl_data(report_filters, conditions, accounts):
 		visible = f"sum(case when {match_conditions} then 0 else 1 end) = 0"
 
 	gl_entries = frappe.db.sql(f"""
-		select voucher_type, voucher_no, min(posting_date) as posting_date,
+		select voucher_type, voucher_no, account, min(posting_date) as posting_date,
 			sum(debit_in_account_currency) - sum(credit_in_account_currency) as account_value,
 			{visible} as visible
 		from `tabGL Entry`
 		{get_where([*conditions, "account in %(accounts)s"])}
-		group by voucher_no, voucher_type
+		group by voucher_no, voucher_type, account
 	""", {**report_filters, "accounts": list(accounts)}, as_dict=1)
 
-	voucher_wise_gl_data = {}
+	gl_data = {}
 	for d in gl_entries:
-		key = (d.voucher_type, d.voucher_no)
-		voucher_wise_gl_data[key] = d
+		voucher = gl_data.setdefault((d.voucher_type, d.voucher_no), frappe._dict({
+			"posting_date": d.posting_date,
+			"visible": True,
+			"account_values": {},
+		}))
+		voucher.account_values[d.account] = d.account_value
+		voucher.visible = voucher.visible and d.visible
 
-	return voucher_wise_gl_data
+	return gl_data
 
 
 def get_where(conditions):
@@ -341,6 +373,14 @@ def get_columns(data):
 			"width": "110",
 		},
 		{
+			"label": _("Account"),
+			"fieldname": "account",
+			# with a Link, frappe refuses the report to users who can't read accounts
+			"fieldtype": "Dynamic Link",
+			"options": "account_doctype",
+			"width": "180",
+		},
+		{
 			"label": _("Stock Value"),
 			"fieldname": "stock_value",
 			"fieldtype": "Currency",
@@ -364,17 +404,11 @@ def get_columns(data):
 			"fieldtype": "Currency",
 			"width": "120",
 		},
-		{
-			"label": _("Compared With"),
-			"fieldname": "compared_with",
-			"fieldtype": "Data",
-			"width": "150",
-		},
 	]
 
 	# one each, to open and export them separately
 	fieldnames = {fieldname for d in data for fieldname in d if fieldname.startswith("journal_entry_")}
-	for i in range(1, len(fieldnames) + 1):
+	for i in range(1, max(len(fieldnames), 1) + 1):
 		columns.append({
 			"label": _("Journal Entry {0}").format(i) if len(fieldnames) > 1 else _("Journal Entry"),
 			"fieldname": f"journal_entry_{i}",

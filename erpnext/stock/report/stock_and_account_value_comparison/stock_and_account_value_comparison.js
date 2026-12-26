@@ -30,6 +30,7 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 			"label": __("From Date"),
 			"fieldname": "from_date",
 			"fieldtype": "Date",
+			"default": frappe.defaults.get_user_default("year_start_date"),
 		},
 		{
 			"label": __("To Date"),
@@ -138,7 +139,10 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 			return;
 		}
 
-		selected = selected.map((d) => [d.voucher_type, d.voucher_no]);
+		// a voucher has a row for each account
+		selected = Object.values(Object.fromEntries(
+			selected.map((d) => [`${d.voucher_type}: ${d.voucher_no}`, [d.voucher_type, d.voucher_no]]),
+		));
 		let r = await frappe.call({
 			method: this.get_method("get_linked_vouchers_for_report"),
 			args: {vouchers: selected},
