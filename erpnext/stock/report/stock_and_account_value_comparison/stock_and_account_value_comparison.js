@@ -9,6 +9,7 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 			"fieldname": "company",
 			"fieldtype": "Link",
 			"options": "Company",
+			"reqd": 1,
 			"default": frappe.defaults.get_user_default("Company")
 		},
 		{

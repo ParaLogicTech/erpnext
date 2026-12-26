@@ -345,14 +345,12 @@ def make_adjustment(vouchers, adjustment_args):
 		if not value and field.reqd and adjustment_args.is_manual:
 			frappe.throw(_("Please enter {0} for the Journal Entry").format(frappe.bold(_(field.label))), frappe.MandatoryError)
 
-		journal_entry.set(fieldname, value)
+		# frappe fills in the user's default for None
+		journal_entry.set(fieldname, value or "")
 
 	for voucher in vouchers:
 		for d in voucher.rows:
 			amount = d.pop("amount")
-			# mandatory in their GL Entries
-			if not d.cost_center and frappe.get_cached_value("Account", d.account, "report_type") == "Profit and Loss":
-				d.cost_center = journal_entry.cost_center
 			journal_entry.append("accounts", {
 				**d,
 				"debit_in_account_currency": amount if amount > 0 else 0,

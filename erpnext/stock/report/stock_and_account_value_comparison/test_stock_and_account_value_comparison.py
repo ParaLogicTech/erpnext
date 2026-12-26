@@ -72,5 +72,5 @@ def make_voucher(stock_entries, gl_entries=()):
 
 
 def get_differences():
-	data = execute(frappe._dict({"from_date": "2045-06-01", "to_date": "2045-06-30"}))[1]
+	data = execute(frappe._dict({"company": "_Test Company", "from_date": "2045-06-01", "to_date": "2045-06-30"}))[1]
 	return {d.voucher_no: d.difference_value for d in data}

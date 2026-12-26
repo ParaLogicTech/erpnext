@@ -350,7 +350,7 @@ def repost_gle_for_stock_transactions(posting_date=None, posting_time=None, for_
 	frappe.db.auto_commit_on_many_writes = 0
 
 
-def repost_stock_mismatch_gle(company=None, from_date=None, to_date=None, auto_commit=False):
+def repost_stock_mismatch_gle(company, from_date=None, to_date=None, auto_commit=False):
 	from erpnext.controllers.stock_controller import (
 		delete_voucher_gl_entries,
 		get_unbilled_stock_vouchers,

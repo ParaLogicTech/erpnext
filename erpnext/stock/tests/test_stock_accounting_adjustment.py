@@ -583,6 +583,44 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			if d.account == contra_account}
 		self.assertEqual(set(projects), expected_projects)
 
+	def test_cost_without_a_cost_center_is_adjusted_once(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		self.change_gl_entry(sales_invoice, self.unbilled_account, credit=110)
+		gl_entry = frappe.copy_doc(frappe.get_doc("GL Entry", {
+			"voucher_no": sales_invoice.name,
+			"account": self.expense_account,
+		}))
+		gl_entry.update({"debit": 20, "debit_in_account_currency": 20, "cost_center": ""})
+		gl_entry.db_insert()
+		self.close_period(self.day1)
+
+		for _i in range(2):
+			correct_vouchers([("Sales Invoice", sales_invoice.name)], posting_date=self.day3)
+		(adjustment,) = self.get_adjustments(sales_invoice)
+		self.assertEqual(self.get_cost_by_cost_center(adjustment), {sales_invoice.items[0].cost_center: 10, "": -20})
+
+	def test_header_only_takes_what_the_vouchers_share(self):
+		projects = [frappe.get_doc({"doctype": "Project", "project_name": f"_Test Adjustment {i}", "company": COMPANY}).insert().name
+			for i in range(3)]
+		self.allow_adjustments()
+		sales_invoices = self.deliver(self.day1, self.day1)
+		for sales_invoice, project in zip(sales_invoices, projects, strict=False):
+			sales_invoice.db_set("project", project)
+			self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+			self.change_gl_entry(sales_invoice, self.unbilled_account, credit=90)
+		self.close_period(self.day1)
+
+		frappe.defaults.set_user_default("project", projects[2])
+		self.addCleanup(frappe.clear_cache)
+		frappe.local.new_doc_templates.clear()
+		self.assertEqual(frappe.new_doc("Journal Entry").project, projects[2])
+
+		correct_vouchers([("Sales Invoice", d.name) for d in sales_invoices], posting_date=self.day3, one_journal_entry=True)
+		(adjustment,) = self.get_adjustments(sales_invoices[0])
+		self.assertFalse(adjustment.project)
+
 	def test_one_journal_entry_for_the_vouchers_a_user_selects(self):
 		self.allow_adjustments()
 		closed_invoice, open_invoice = self.deliver(self.day1, self.day3)
@@ -1086,6 +1124,17 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			card["label"]: card["value"],
 		})
 		self.assertTrue(skip_total_row)
+
+	def test_account_filter_shows_vouchers_posted_to_another_account(self):
+		transfer, stock_account, other_account = self.transfer_to_other_account()
+		receipt = self.receive(1, 100, self.day3, "16:00:00")
+		frappe.db.set_value("GL Entry", {"voucher_no": receipt.name, "account": stock_account}, "account", other_account)
+		filters = frappe._dict({"company": COMPANY, "from_date": self.day3, "to_date": self.day3})
+
+		for account, difference in ((stock_account, 100), (other_account, -100)):
+			_columns, rows, _message, _chart, cards, _skip_total_row = execute(frappe._dict(filters, account=account))
+			self.assertEqual([(d.voucher_no, d.account, d.difference_value) for d in rows], [(receipt.name, account, difference)])
+			self.assertEqual([d["value"] for d in cards], [difference])
 
 	def test_report_shows_manual_journal_entries_on_stock_accounts(self):
 		self.allow_adjustments()

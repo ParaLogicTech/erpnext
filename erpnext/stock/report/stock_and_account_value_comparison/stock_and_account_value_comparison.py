@@ -30,7 +30,10 @@ def execute(filters=None):
 	# Stock values against the stock accounts: for users who may see valuation
 	check_valuation_read_permission()
 
-	if filters.company and not erpnext.is_perpetual_inventory_enabled(filters.company):
+	filters = frappe._dict(filters)
+	if not filters.company:
+		frappe.throw(_("Company is mandatory"))
+	if not erpnext.is_perpetual_inventory_enabled(filters.company):
 		frappe.throw(_("Perpetual inventory required for the company {0} to view this report.")
 			.format(filters.company))
 
@@ -45,7 +48,7 @@ def execute(filters=None):
 
 
 def get_report_summary(data, filters):
-	currency = frappe.get_cached_value("Company", filters.company, "default_currency") if filters.company else None
+	currency = frappe.get_cached_value("Company", filters.company, "default_currency")
 	cards = []
 
 	def add_card(label, rows, title=None):
@@ -91,6 +94,9 @@ def get_data(report_filters):
 
 	data = []
 	for d in rows:
+		if report_filters.account and d.account != report_filters.account:
+			continue
+
 		d.difference_value = flt(d.stock_value - d.account_value - d.adjusted_value, precision)
 		journal_entries = d.pop("journal_entries")
 		if d.difference_value or (cint(report_filters.show_adjusted) and journal_entries):
@@ -145,9 +151,11 @@ def get_account_rows(compared_with, vouchers, gl_data, adjustments, accounts):
 
 
 def get_adjustments(report_filters):
-	conditions = ["jea.docstatus = 1", "jea.adjusted_stock_voucher != '' and jea.adjusted_stock_voucher is not null"]
-	if report_filters.company:
-		conditions.append("je.company = %(company)s")
+	conditions = [
+		"jea.docstatus = 1",
+		"jea.adjusted_stock_voucher != '' and jea.adjusted_stock_voucher is not null",
+		"je.company = %(company)s",
+	]
 	if report_filters.to_date:
 		conditions.append("je.posting_date <= %(to_date)s")
 
@@ -168,8 +176,8 @@ def get_adjustments(report_filters):
 
 
 def get_stock_account_rows(report_filters, adjustments):
-	warehouse_accounts = get_warehouse_accounts(report_filters)
-	accounts = {*get_compared_stock_accounts(report_filters), *warehouse_accounts.values()}
+	warehouse_accounts = {k: d.account for k, d in get_warehouse_account_map(report_filters.company).items()}
+	accounts = {*(d.name for d in get_stock_accounts(report_filters.company)), *warehouse_accounts.values()}
 	conditions = get_conditions(report_filters)
 	vouchers = get_stock_ledger_data(report_filters, conditions, warehouse_accounts)
 	gl_data = get_gl_data(report_filters, conditions, accounts)
@@ -179,8 +187,7 @@ def get_stock_account_rows(report_filters, adjustments):
 def get_unbilled_stock_account_rows(report_filters, adjustments):
 	invoices = get_billed_stock_data(report_filters)
 	accounts = {account for d in invoices.values() for account in d.stock_values}
-	if report_filters.company:
-		accounts.add(frappe.get_cached_value("Company", report_filters.company, "stock_delivered_but_not_billed"))
+	accounts.add(frappe.get_cached_value("Company", report_filters.company, "stock_delivered_but_not_billed"))
 	accounts.discard(None)
 
 	conditions = [*get_conditions(report_filters), "voucher_type in ('Sales Invoice', 'Journal Entry')"]
@@ -234,9 +241,7 @@ def get_billed_stock_data(report_filters):
 
 
 def get_conditions(report_filters):
-	conditions = []
-	if report_filters.company:
-		conditions.append("company = %(company)s")
+	conditions = ["company = %(company)s"]
 
 	if report_filters.from_date:
 		conditions.append("posting_date >= %(from_date)s")
@@ -247,32 +252,7 @@ def get_conditions(report_filters):
 	return conditions
 
 
-def get_compared_stock_accounts(report_filters):
-	if report_filters.account:
-		return [report_filters.account]
-	return [k.name for k in get_stock_accounts(report_filters.company)]
-
-
-def get_warehouse_accounts(report_filters):
-	companies = [report_filters.company] if report_filters.company else frappe.get_all("Company", pluck="name",
-		filters={"enable_perpetual_inventory": 1})
-	return {
-		warehouse: d.account
-		for company in companies for warehouse, d in get_warehouse_account_map(company).items()
-		if not report_filters.account or d.account == report_filters.account
-	}
-
-
 def get_stock_ledger_data(report_filters, conditions, warehouse_accounts):
-	conditions = list(conditions)
-	values = dict(report_filters)
-	if report_filters.account:
-		values["warehouses"] = list(warehouse_accounts)
-		if not values["warehouses"]:
-			return {}
-
-		conditions.append("warehouse in %(warehouses)s")
-
 	visible = "1"
 	if match_conditions := get_report_match_conditions("Stock Ledger Entry"):
 		visible = f"sum(case when {match_conditions} then 0 else 1 end) = 0"
@@ -284,7 +264,7 @@ def get_stock_ledger_data(report_filters, conditions, warehouse_accounts):
 		from `tabStock Ledger Entry`
 		{get_where(conditions)}
 		group by voucher_no, voucher_type, warehouse
-	""", values, as_dict=1)
+	""", report_filters, as_dict=1)
 
 	vouchers = {}
 	hidden_vouchers = set()
