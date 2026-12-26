@@ -19,7 +19,7 @@ from erpnext.accounts.general_ledger import (
 	process_gl_map,
 )
 from erpnext.accounts.stock_accounting_adjustment import (
-	ADJUSTABLE_VOUCHER_TYPES,
+	ADJUSTABLE_STOCK_VOUCHER_TYPES,
 	can_post_stock_accounting_adjustment,
 	get_concurrent_stock_accounting_adjustments,
 	get_gl_entries_for_stock_repost,
@@ -317,7 +317,7 @@ class StockController(AccountsController):
 		)
 
 	def is_stock_accounting_adjustable(self):
-		return self.doctype in ADJUSTABLE_VOUCHER_TYPES
+		return self.doctype in ADJUSTABLE_STOCK_VOUCHER_TYPES
 
 	def can_adjust_stock_accounting_automatically(self):
 		return False

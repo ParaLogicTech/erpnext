@@ -15,7 +15,7 @@ from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
-from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_VOUCHER_TYPES
+from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_STOCK_VOUCHER_TYPES
 from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
@@ -563,7 +563,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 				self.assertIn(adjustment.name, self.assert_refused(frappe.LinkExistsError, frappe.get_doc(*key).cancel))
 				tested.append(voucher.doctype)
 
-		self.assertEqual(sorted(tested), sorted(ADJUSTABLE_VOUCHER_TYPES))
+		self.assertEqual(sorted(tested), sorted(ADJUSTABLE_STOCK_VOUCHER_TYPES))
 
 	def test_adjustment_keeps_rows_without_the_project_of_the_voucher(self):
 		self.allow_adjustments()

@@ -22,7 +22,7 @@ from erpnext.stock import get_warehouse_account_map
 
 ADJUSTMENT_ENTRY_TYPE = "Stock Accounting Adjustment"
 
-ADJUSTABLE_VOUCHER_TYPES = [
+ADJUSTABLE_STOCK_VOUCHER_TYPES = [
 	"Purchase Receipt",
 	"Purchase Invoice",
 	"Stock Entry",
@@ -208,7 +208,7 @@ def get_stock_accounting_accounts(invoice):
 	if invoice.update_stock:
 		accounts.update(d.account for d in get_warehouse_account_map(invoice.company).values() if d.account)
 		if invoice.doctype == "Sales Invoice":
-			accounts.update(d.account for d in invoice.get_stock_ledger_gl_entries())
+			accounts.update(d.expense_account for d in invoice.items if d.expense_account)
 		else:
 			accounts.add(invoice.get_company_default("stock_adjustment_account"))
 

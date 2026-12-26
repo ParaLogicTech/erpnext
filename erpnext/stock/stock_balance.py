@@ -356,9 +356,12 @@ def repost_stock_mismatch_gle(company, from_date=None, to_date=None, auto_commit
 		get_unbilled_stock_vouchers,
 		update_gl_entries_for_stock_voucher,
 	)
-	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import get_data
+	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import (
+		StockAndAccountValueComparison,
+	)
 
-	mismatch_data = get_data({"company": company, "from_date": from_date, "to_date": to_date})
+	filters = {"company": company, "from_date": from_date, "to_date": to_date}
+	mismatch_data = StockAndAccountValueComparison(filters).get_data()
 	stock_vouchers = list(dict.fromkeys((d.voucher_type, d.voucher_no) for d in mismatch_data
 		if d.voucher_type != "Journal Entry"))
 	count = len(stock_vouchers)
