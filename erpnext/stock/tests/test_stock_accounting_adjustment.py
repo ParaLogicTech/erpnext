@@ -318,6 +318,22 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 100)
 		self.assert_adjustments(sales_invoice, [50])
 
+	def test_adjusted_invoice_gets_comments(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+		(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+
+		filters = {
+			"reference_doctype": "Sales Invoice",
+			"reference_name": sales_invoice.name,
+			"content": ["like", f"%{adjustment.name}%"],
+		}
+		self.assertEqual(frappe.db.count("Comment", filters), 1)
+		adjustment.cancel()
+		self.assertEqual(frappe.db.count("Comment", filters), 2)
+
 	def test_adjusted_invoice_can_not_be_cancelled(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
