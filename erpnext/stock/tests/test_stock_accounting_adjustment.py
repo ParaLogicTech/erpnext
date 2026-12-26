@@ -610,6 +610,28 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		(adjustment,) = self.assert_adjustments(sales_invoice, [-100])
 		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "project": project}))
 
+	def test_cost_moved_between_projects_only_is_not_adjusted(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		project = frappe.get_doc({
+			"doctype": "Project",
+			"project_name": "_Test Stock Accounting Adjustment",
+			"company": COMPANY,
+		}).insert().name
+		self.change_gl_entry(sales_invoice, self.expense_account, debit=90)
+		gl_entry = frappe.copy_doc(frappe.get_last_doc("GL Entry", {
+			"voucher_no": sales_invoice.name,
+			"account": self.expense_account,
+		}))
+		gl_entry.update({"project": project, "debit": 10, "debit_in_account_currency": 10})
+		gl_entry.db_insert()
+		self.assert_billed_cost(sales_invoice, 100)
+		self.close_period(self.day1)
+
+		update_gl_entries_for_stock_voucher([("Sales Invoice", sales_invoice.name)],
+			adjustment_args=self.get_adjustment_args())
+		self.assertFalse(self.get_adjustments(sales_invoice))
+
 	def test_cost_center_changed_after_posting(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
