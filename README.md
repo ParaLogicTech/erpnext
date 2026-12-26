@@ -150,3 +150,4 @@ in [attributions.md](attributions.md).
 ERPNext and the ERPNext logo are trademarks of Frappe Technologies Pvt. Ltd., used here to identify the software this
 fork is based on. This fork is not affiliated with or endorsed by Frappe Technologies. See Frappe's
 [Logo and Trademark Policy](https://github.com/frappe/erpnext/blob/version-15/TRADEMARK_POLICY.md).
+
