@@ -104,6 +104,7 @@ class UnbilledStockBalance:
 				where
 					tje.docstatus = 1
 					and tjea.account in %(accounts)s
+					and ifnull(tjea.adjusted_stock_voucher_type, '') != 'Sales Invoice'
 					{je_conditions_str}
 				group by tje.name, tjea.account
 				order by tje.posting_date, tje.name

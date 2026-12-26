@@ -66,6 +66,8 @@
   "column_break3",
   "is_opening",
   "stock_entry",
+  "stock_adjustment_source_type",
+  "stock_adjustment_source",
   "subscription_section",
   "auto_repeat"
  ],
@@ -92,7 +94,7 @@
    "label": "Entry Type",
    "oldfieldname": "voucher_type",
    "oldfieldtype": "Select",
-   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation",
+   "options": "Journal Entry\nBank Entry\nCash Entry\nWrite Off Entry\nOpening Entry\nDepreciation Entry\nExchange Rate Revaluation\nBank Clearance Entry\nDeposit Entry\nPayment Reconciliation\nStock Accounting Adjustment",
    "reqd": 1,
    "search_index": 1
   },
@@ -557,13 +559,35 @@
    "label": "Is System Generated",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "depends_on": "stock_adjustment_source",
+   "fieldname": "stock_adjustment_source_type",
+   "fieldtype": "Link",
+   "label": "Stock Adjustment Source Type",
+   "no_copy": 1,
+   "options": "DocType",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "stock_adjustment_source",
+   "description": "The transaction that made this stock accounting adjustment necessary",
+   "fieldname": "stock_adjustment_source",
+   "fieldtype": "Dynamic Link",
+   "label": "Stock Adjustment Source",
+   "no_copy": 1,
+   "options": "stock_adjustment_source_type",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "icon": "fa fa-file-text",
  "idx": 176,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-09-12 23:23:10.097830",
+ "modified": "2026-12-26 02:39:41.182948",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",

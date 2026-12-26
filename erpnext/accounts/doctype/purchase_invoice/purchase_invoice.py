@@ -26,6 +26,7 @@ from erpnext.accounts.general_ledger import (
 	merge_similar_entries,
 )
 from erpnext.accounts.party import get_due_date
+from erpnext.accounts.stock_accounting_adjustment import get_gl_entries_for_stock_repost
 from erpnext.accounts.utils import get_account_currency, get_fiscal_year
 from erpnext.assets.doctype.asset.asset import get_asset_account, is_cwip_accounting_enabled
 from erpnext.assets.doctype.asset_category.asset_category import get_asset_category_account
@@ -822,7 +823,7 @@ class PurchaseInvoice(BuyingController):
 
 	def make_gl_entries(self, gl_entries=None, repost_future_gle=True, from_repost=False):
 		if not gl_entries:
-			gl_entries = self.get_gl_entries()
+			gl_entries = get_gl_entries_for_stock_repost(self) if from_repost else self.get_gl_entries()
 
 		if gl_entries:
 			make_gl_entries(gl_entries, cancel=(self.docstatus == 2), merge_entries=False, from_repost=from_repost)

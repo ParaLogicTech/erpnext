@@ -9,6 +9,7 @@
  "field_order": [
   "acc_frozen_upto",
   "frozen_accounts_modifier",
+  "stock_accounting_adjustment_role",
   "column_break_3",
   "auto_accounting_for_stock",
   "allow_cost_center_in_entry_of_bs_account",
@@ -316,6 +317,13 @@
   {
    "fieldname": "column_break_ynqn",
    "fieldtype": "Column Break"
+  },
+  {
+   "description": "When a Stock Reconciliation changes the cost of Sales Invoices in a closed or frozen period, users with this role post the difference as Journal Entries on its own date. Leave empty to refuse such Stock Reconciliations",
+   "fieldname": "stock_accounting_adjustment_role",
+   "fieldtype": "Link",
+   "label": "Role Allowed to Post Stock Accounting Adjustments",
+   "options": "Role"
   }
  ],
  "grid_page_length": 500,
@@ -323,7 +331,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-04 16:47:09.816972",
+ "modified": "2026-12-25 14:04:22.780210",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",
