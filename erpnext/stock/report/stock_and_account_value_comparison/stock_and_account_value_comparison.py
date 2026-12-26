@@ -415,7 +415,7 @@ def correct_vouchers_in_background(vouchers, **kwargs):
 		correct_vouchers(vouchers, **kwargs)
 	except Exception as e:
 		frappe.db.rollback()
-		message = _("None of the {0} vouchers were corrected: {1}").format(len(vouchers), e)
+		message = _("None of the {0} vouchers were corrected: {1}").format(len(vouchers), str(e))
 		frappe.publish_realtime("msgprint", {"message": message, "indicator": "red"}, user=frappe.session.user)
 		raise
 
