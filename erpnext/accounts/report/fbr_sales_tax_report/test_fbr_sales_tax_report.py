@@ -30,7 +30,7 @@ class TestFBRSalesTaxReport(FrappeTestCase):
 	def setUp(self):
 		setup_tax_report_test(self, sales_tax_account=SALES_TAX, further_tax_account=FURTHER_TAX,
 			extra_tax_account=EXTRA_TAX)
-		frappe.db.set_value("Customer", REGISTERED, {"tax_id": "1234567-8", "tax_strn": "3277876175852"})
+		frappe.db.set_value("Customer", REGISTERED, {"tax_id": "1234567-8", "tax_strn": "1234567890123"})
 		frappe.db.set_value("Customer", UNREGISTERED, {"tax_id": None, "tax_cnic": "35202-1234567-1", "tax_strn": None})
 
 	def test_invoice_rows(self):
