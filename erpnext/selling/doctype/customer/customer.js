@@ -93,6 +93,12 @@ frappe.ui.form.on("Customer", {
 		} else {
 			frappe.contacts.clear_address_and_contact(frm);
 		}
+
+		crm.utils.set_do_not_contact_headline(frm, frm.doc.do_not_contact);
+	},
+
+	do_not_contact: function(frm) {
+		crm.utils.set_do_not_contact_headline(frm, frm.doc.do_not_contact);
 	},
 
 	validate: function(frm) {

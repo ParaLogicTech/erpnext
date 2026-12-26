@@ -275,6 +275,8 @@ get_customer_feedback_contact_details = [
 	"erpnext.overrides.customer_feedback.customer_feedback_hooks.get_customer_feedback_contact_details_hook",
 ]
 
+get_blocked_recipients = ["erpnext.overrides.do_not_contact.do_not_contact_hooks.get_blocked_recipients"]
+
 get_primary_contact = "erpnext.accounts.party.get_primary_contact_hook"
 get_primary_address = "erpnext.accounts.party.get_primary_address_hook"
 
