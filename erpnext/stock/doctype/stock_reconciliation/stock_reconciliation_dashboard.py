@@ -3,7 +3,10 @@ from frappe import _
 
 def get_data():
 	return {
-		"fieldname": "stock_reconciliation",
+		"fieldname": "adjustment_source",
+		"dynamic_links": {
+			"adjustment_source": ["Stock Reconciliation", "adjustment_source_type"],
+		},
 		"transactions": [
 			{
 				"label": _("Stock Accounting Adjustments"),

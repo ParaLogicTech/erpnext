@@ -1361,7 +1361,7 @@ class SalesInvoice(SellingController):
 				else:
 					d.unbilled_stock_account = None
 
-	def is_stock_accounting_adjusted_automatically(self):
+	def can_adjust_stock_accounting_automatically(self):
 		return not self.update_stock
 
 	def make_gl_entries(self, gl_entries=None, repost_future_gle=True, from_repost=False):

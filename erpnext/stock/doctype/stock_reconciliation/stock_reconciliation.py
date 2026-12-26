@@ -67,7 +67,8 @@ class StockReconciliation(StockController):
 	def get_stock_accounting_adjustment_args(self):
 		return frappe._dict({
 			"posting_date": self.posting_date,
-			"stock_reconciliation": self.name,
+			"source_type": self.doctype,
+			"source": self.name,
 			"is_cancelled": self.docstatus == 2,
 		})
 

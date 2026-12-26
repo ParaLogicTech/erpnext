@@ -66,7 +66,8 @@
   "column_break3",
   "is_opening",
   "stock_entry",
-  "stock_reconciliation",
+  "adjustment_source_type",
+  "adjustment_source",
   "subscription_section",
   "auto_repeat"
  ],
@@ -560,12 +561,23 @@
    "read_only": 1
   },
   {
-   "depends_on": "stock_reconciliation",
-   "fieldname": "stock_reconciliation",
+   "depends_on": "adjustment_source",
+   "fieldname": "adjustment_source_type",
    "fieldtype": "Link",
-   "label": "Stock Reconciliation",
+   "label": "Adjustment Source Type",
    "no_copy": 1,
-   "options": "Stock Reconciliation",
+   "options": "DocType",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "adjustment_source",
+   "description": "The transaction that made this stock accounting adjustment necessary",
+   "fieldname": "adjustment_source",
+   "fieldtype": "Dynamic Link",
+   "label": "Adjustment Source",
+   "no_copy": 1,
+   "options": "adjustment_source_type",
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
@@ -575,7 +587,7 @@
  "idx": 176,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-25 14:28:48.099164",
+ "modified": "2026-12-26 02:28:48.167270",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Journal Entry",

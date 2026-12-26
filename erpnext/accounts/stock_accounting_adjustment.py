@@ -35,7 +35,7 @@ def get_gl_entries_for_stock_repost(doc, gl_entries=None, adjustments=None):
 	"""Without what its adjustments already posted"""
 	if gl_entries is None:
 		gl_entries = doc.get_gl_entries() or []
-	if not doc.is_stock_accounting_adjusted_automatically():
+	if not doc.can_adjust_stock_accounting_automatically():
 		return gl_entries
 
 	if adjustments is None:
@@ -100,7 +100,8 @@ def get_stock_accounting_adjustment_rows(vouchers, for_update=False):
 	# a long list can scan the whole table
 	for batch in create_batch(sorted({voucher_no for _voucher_type, voucher_no in vouchers}), 100):
 		for d in frappe.db.sql(f"""
-			select jea.adjusted_stock_voucher_type, jea.adjusted_stock_voucher, je.name as journal_entry, je.stock_reconciliation,
+			select jea.adjusted_stock_voucher_type, jea.adjusted_stock_voucher, je.name as journal_entry,
+				je.adjustment_source_type, je.adjustment_source,
 				jea.account, jea.account_currency, jea.party_type, jea.party, jea.against_account as against,
 				jea.debit, jea.credit, {dimensions}
 			from `tabJournal Entry Account` jea
@@ -207,7 +208,8 @@ def make_adjustment(doc, rows, adjustment_args):
 		"voucher_type": ADJUSTMENT_ENTRY_TYPE,
 		"posting_date": adjustment_args.posting_date,
 		"company": doc.company,
-		"stock_reconciliation": adjustment_args.stock_reconciliation,
+		"adjustment_source_type": adjustment_args.source_type,
+		"adjustment_source": adjustment_args.source,
 		"is_system_generated": 1,
 		"user_remark": _("Stock accounting adjustment of {0} {1}").format(_(doc.doctype), doc.name),
 	})
@@ -233,7 +235,7 @@ def make_adjustment(doc, rows, adjustment_args):
 	journal_entry.flags.ignore_permissions = True
 	journal_entry.flags.ignore_mandatory = True
 	journal_entry.flags.ignore_mandatory_dimension = True
-	# its Stock Reconciliation is being cancelled
+	# its source is being cancelled
 	journal_entry.flags.ignore_links = adjustment_args.is_cancelled
 	journal_entry.insert()
 	journal_entry.submit()
@@ -242,7 +244,7 @@ def make_adjustment(doc, rows, adjustment_args):
 
 def validate_no_stock_accounting_adjustments(doc):
 	"""The lock finds one just posted, unlike frappe's own check"""
-	if not doc.is_stock_accounting_adjusted_automatically() or not is_stock_accounting_adjustment_in_use():
+	if not doc.can_adjust_stock_accounting_automatically() or not is_stock_accounting_adjustment_in_use():
 		return
 
 	wait_for_other_stock_accounting_adjustments()

@@ -314,7 +314,7 @@ class StockController(AccountsController):
 			via_landed_cost_voucher=via_landed_cost_voucher,
 		)
 
-	def is_stock_accounting_adjusted_automatically(self):
+	def can_adjust_stock_accounting_automatically(self):
 		return False
 
 	def get_stock_accounting_adjustment_args(self):
@@ -757,7 +757,7 @@ def update_gl_entries_for_stock_voucher(
 		if not cint(erpnext.is_perpetual_inventory_enabled(voucher_obj.company)):
 			continue
 
-		if voucher_obj.is_stock_accounting_adjusted_automatically():
+		if voucher_obj.can_adjust_stock_accounting_automatically():
 			adjustable_vouchers.append((voucher_type, voucher_no))
 
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
@@ -823,7 +823,7 @@ def update_gl_entries_for_stock_voucher(
 
 
 def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args):
-	if not adjustment_args or not doc.is_stock_accounting_adjusted_automatically():
+	if not adjustment_args or not doc.can_adjust_stock_accounting_automatically():
 		return False
 	if not can_post_stock_accounting_adjustment(doc.company, adjustment_args.posting_date):
 		return False
@@ -831,8 +831,9 @@ def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args
 		return is_stock_accounting_adjustment_allowed()
 
 	# period opened again: undo it on the adjustment's date
+	adjustment_source = (adjustment_args.source_type, adjustment_args.source)
 	return adjustment_args.is_cancelled and any(
-		d.stock_reconciliation == adjustment_args.stock_reconciliation for d in adjustments)
+		(d.adjustment_source_type, d.adjustment_source) == adjustment_source for d in adjustments)
 
 
 def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers):
