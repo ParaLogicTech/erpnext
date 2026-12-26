@@ -472,6 +472,26 @@ class TestPaymentReconciliationTool(FrappeTestCase):
 		self.assertEqual(get_outstanding_amount(self.invoice_2), 100)
 		self.assertEqual(get_outstanding_amount(credit_note), 0)
 
+	def test_reconcile_credit_note_without_journal_entry_permission(self):
+		# Submitting an invoice reconciles its advances as the user who submits it
+		credit_note = create_sales_invoice(customer=self.customer, rate=200, qty=-1, is_return=1)
+
+		tool = make_reconciliation_tool(self.customer)
+		tool.get_unreconciled_entries()
+		tool.allocate_entries({
+			"payments": [d.as_dict() for d in tool.payments if d.reference_name == credit_note.name],
+			"invoices": [d.as_dict() for d in tool.invoices if d.invoice_number == self.invoice_2.name],
+		})
+		reconciliation_list = [tool.get_reconciliation_args(d) for d in tool.allocation]
+
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(get_user_without_roles())
+		reconcile_payments_against_invoices(reconciliation_list)
+		frappe.set_user("Administrator")
+
+		self.assertEqual(get_outstanding_amount(self.invoice_2), 100)
+		self.assertEqual(get_outstanding_amount(credit_note), 0)
+
 	def test_partial_allocation(self):
 		tool = make_reconciliation_tool(self.customer)
 		tool.get_unreconciled_entries()
