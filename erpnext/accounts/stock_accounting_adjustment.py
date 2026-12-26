@@ -245,7 +245,7 @@ def post_stock_accounting_adjustments(vouchers, adjustment_args):
 	for d in vouchers:
 		d.rows = get_stock_accounting_difference_rows(d.doc, d.expected_gle, d.existing_gle,
 			adjustments.get((d.doc.doctype, d.doc.name), []))
-		if d.rows:
+		if d.rows and is_stock_accounting_balance_changed(d.rows):
 			vouchers_with_difference.append(d)
 
 	if adjustment_args.one_journal_entry:
@@ -263,6 +263,17 @@ def post_stock_accounting_adjustments(vouchers, adjustment_args):
 			len(journal_entries),
 			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
 		), title=_("Stock Accounting Adjustment"))
+
+
+def is_stock_accounting_balance_changed(rows):
+	"""Reposting ignores differences in other dimensions too"""
+	balances = {}
+	for d in rows:
+		key = (d.account, d.cost_center)
+		balances[key] = balances.get(key, 0) + d.amount
+
+	precision = frappe.get_precision("GL Entry", "debit")
+	return any(flt(balance, precision) for balance in balances.values())
 
 
 def make_adjustment(vouchers, adjustment_args):
