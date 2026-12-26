@@ -507,19 +507,19 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			costs[d.cost_center] = flt(costs.get(d.cost_center, 0) + d.debit - d.credit, 2)
 		return costs
 
-	def test_cost_center_that_had_no_cost_before(self):
+	def test_cost_centers_that_had_or_get_no_cost(self):
 		other_item = make_item("_Test Stock Accounting Adjustment Item 2", {
 			"is_stock_item": 1,
 			"valuation_method": "Moving Average",
 		}).name
 		cost_centers = ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC")
 
-		for free_items in ([other_item], [self.item_code, other_item]):
+		for free_items, rate in (([other_item], 140), ([self.item_code, other_item], 140), ([other_item], 0)):
 			frappe.db.savepoint("no_cost_before")
 			for item_code in (self.item_code, other_item):
-				rate = 0 if item_code in free_items else 100
-				create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE, qty=11, rate=rate,
-					posting_date=self.day1, posting_time="11:00:00", allow_zero_valuation_rate=1)
+				create_stock_reconciliation(item_code=item_code, warehouse=WAREHOUSE, qty=11,
+					rate=0 if item_code in free_items else 100, posting_date=self.day1, posting_time="11:00:00",
+					allow_zero_valuation_rate=1)
 
 			delivery_note = create_delivery_note(item_code=self.item_code, qty=1, rate=150, posting_date=self.day3,
 				posting_time="10:00:00", do_not_save=True)
@@ -537,6 +537,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			self.allow_adjustments()
 			self.close_period(self.day1)
 			reconciliation = frappe.copy_doc(self.reconcile(140, do_not_submit=True))
+			reconciliation.items[0].update({"valuation_rate": rate, "allow_zero_valuation_rate": 1})
 			reconciliation.append("items", {**reconciliation.items[0].as_dict(), "name": None, "item_code": other_item,
 				"valuation_rate": 30})
 			reconciliation.insert()
@@ -545,7 +546,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			(adjustment,) = self.get_adjustments(sales_invoice)
 			own_cost = 0 if self.item_code in free_items else 100
 			self.assertEqual(self.get_cost_by_cost_center(adjustment),
-				{cost_centers[0]: 140 - own_cost, cost_centers[1]: 30})
+				{cost_centers[0]: rate - own_cost, cost_centers[1]: 30})
 
 			reconciliation.cancel()
 			total = {}
@@ -555,6 +556,19 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			self.assertEqual(total, dict.fromkeys(cost_centers, 0))
 			rollback_to_savepoint("no_cost_before")
 			self.clear_closed_period_cache()
+
+	def test_cost_center_changed_after_posting(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		cost_center = sales_invoice.items[0].cost_center
+		frappe.db.set_value("GL Entry", {"voucher_no": sales_invoice.name, "account": self.expense_account},
+			"cost_center", "_Test Cost Center 2 - _TC")
+		self.close_period(self.day1)
+
+		self.reconcile(150)
+
+		(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+		self.assertEqual(self.get_cost_by_cost_center(adjustment), {cost_center: 50})
 
 	def test_only_stock_cost_is_adjusted(self):
 		self.allow_adjustments()

@@ -140,8 +140,9 @@ def get_stock_accounting_difference_rows(doc, expected_gle, existing_gle, adjust
 		existing = existing_balances.get(key, {})
 		adjusted = adjusted_balances.get(key, {})
 
-		if expected.keys() - existing.keys() and existing.keys() - expected.keys():
-			# only the dimensions changed
+		no_longer_expected = existing.keys() - expected.keys()
+		if expected.keys() - existing.keys() and no_longer_expected - get_item_dimensions(doc, account):
+			# the voucher's dimensions changed after posting
 			main_dimensions = max(expected, key=lambda d: abs(expected[d]))
 			expected = {main_dimensions: sum(expected.values())}
 			existing = {main_dimensions: sum(existing.values())}
@@ -177,12 +178,27 @@ def get_account_balances(gl_entries):
 	balances = {}
 	for d in gl_entries:
 		d = frappe._dict(d)
-		remove_dimensions_not_allowed_for_bs_account(d)
 		account_balances = balances.setdefault((d.account, cstr(d.party_type), cstr(d.party)), {})
-		dimensions = tuple(cstr(d.get(fieldname)) for fieldname in get_all_dimension_fields())
+		dimensions = get_dimensions(d)
 		account_balances[dimensions] = account_balances.get(dimensions, 0) + flt(d.debit) - flt(d.credit)
 
 	return balances
+
+
+def get_item_dimensions(doc, account):
+	"""Includes items without a cost, which have no GL Entries"""
+	item_dimensions = set()
+	for d in doc.get("items"):
+		gle = frappe._dict({fieldname: d.get(fieldname) or doc.get(fieldname) for fieldname in get_all_dimension_fields()})
+		gle.account = account
+		item_dimensions.add(get_dimensions(gle))
+
+	return item_dimensions
+
+
+def get_dimensions(gle):
+	remove_dimensions_not_allowed_for_bs_account(gle)
+	return tuple(cstr(gle.get(fieldname)) for fieldname in get_all_dimension_fields())
 
 
 def post_stock_accounting_adjustments(vouchers, adjustment_args):
