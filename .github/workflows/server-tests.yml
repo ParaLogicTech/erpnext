@@ -6,9 +6,8 @@ on:
       - version-15
     paths-ignore:
       - "**.md"
+  # Always starts on PRs, since a required check that never reports blocks merging: see the changes job
   pull_request:
-    paths-ignore:
-      - "**.md"
   schedule:
     # Weekly, Sunday 00:00 UTC, to catch frappe and crm changes that break erpnext
     - cron: "0 0 * * 0"
@@ -39,8 +38,35 @@ permissions:
   contents: read
 
 jobs:
+  # Docs-only PRs skip the jobs below, and GitHub counts a skipped job as passed. If this job fails, they run.
+  changes:
+    name: Detect Changes
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+
+    steps:
+      - name: Check for changes other than docs
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.number }}/files
+        run: |
+          files=$(gh api --paginate "$FILES_URL" --jq '.[] | .filename, (.previous_filename // empty)')
+          echo "$files"
+
+          if [ -n "$files" ] && ! grep -qv '\.md$' <<< "$files"; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   install:
     name: Install
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -139,7 +165,10 @@ jobs:
   # The site only has before_tests' records, so patches that depend on client data still need a migrate on a site copy.
   patch:
     name: Patch
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000') }}
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.docs_only != 'true'
+      && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -220,7 +249,8 @@ jobs:
   # (FrappeTestCase), and the shared test records are made once by before_tests
   test:
     name: Test (${{ matrix.build }}/5)
-    needs: timings
+    needs: [changes, timings]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.timings.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 
@@ -324,6 +354,22 @@ jobs:
             echo "Printing log: $f"
             cat "$f"
           done
+
+  # A skipped matrix job doesn't report a check per build, so docs-only PRs get theirs from this one
+  test-docs-only:
+    name: Test (${{ matrix.build }}/5)
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    strategy:
+      matrix:
+        build: [1, 2, 3, 4, 5]
+
+    steps:
+      - name: Skip Tests
+        run: echo "Only docs changed"
 
   # Only version-15's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
   # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one.
