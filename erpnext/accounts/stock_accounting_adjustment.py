@@ -6,7 +6,7 @@ Journal Entry posts the difference on an open date:
 
 import frappe
 from frappe import _
-from frappe.utils import create_batch, cstr, flt
+from frappe.utils import create_batch, cstr, flt, get_link_to_form
 
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
@@ -256,13 +256,44 @@ def post_stock_accounting_adjustments(vouchers, adjustment_args):
 	else:
 		vouchers_by_journal_entry = [[d] for d in vouchers_with_difference]
 
-	journal_entries = [make_adjustment(d, adjustment_args) for d in vouchers_by_journal_entry]
+	journal_entries = []
+	adjusted_vouchers = []
+	for vouchers_to_post in vouchers_by_journal_entry:
+		journal_entry = make_adjustment(vouchers_to_post, adjustment_args)
+		journal_entries.append(journal_entry)
+		adjusted_vouchers += [(journal_entry, d.doc) for d in vouchers_to_post]
 
 	if journal_entries:
+		add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args)
 		frappe.msgprint(_("Stock accounting differences of vouchers posted by {0} Journal Entries: {1}").format(
 			len(journal_entries),
 			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
 		), title=_("Stock Accounting Adjustment"))
+
+
+def add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args):
+	if not adjustment_args.source:
+		return
+
+	if adjustment_args.is_cancelled:
+		comment = _("Stock accounting adjustments posted on cancellation:")
+	else:
+		comment = _("Stock accounting adjustments posted:")
+
+	links = "".join("<li>{0}</li>".format(_("Journal Entry {0} for {1} {2}").format(
+		get_link_to_form("Journal Entry", journal_entry),
+		_(doc.doctype),
+		get_link_to_form(doc.doctype, doc.name),
+	)) for journal_entry, doc in adjusted_vouchers)
+
+	frappe.get_doc({
+		"doctype": "Comment",
+		"comment_type": "Comment",
+		"comment_email": frappe.session.user,
+		"reference_doctype": adjustment_args.source_type,
+		"reference_name": adjustment_args.source,
+		"content": f"{frappe.bold(comment)}<ol>{links}</ol>",
+	}).insert(ignore_permissions=True)
 
 
 def is_stock_accounting_balance_changed(rows):

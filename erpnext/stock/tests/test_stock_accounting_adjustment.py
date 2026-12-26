@@ -165,6 +165,13 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 	def allow_adjustments(self, role="Accounts Manager"):
 		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
 
+	def get_comments(self, doc):
+		return frappe.get_all("Comment", filters={
+			"reference_doctype": doc.doctype,
+			"reference_name": doc.name,
+			"content": ["like", "%tock accounting adjust%"],
+		}, pluck="content")
+
 	def get_adjustments(self, voucher):
 		names = frappe.get_all("Journal Entry Account", filters={
 			"adjusted_stock_voucher_type": voucher.doctype,
@@ -333,6 +340,33 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		receipt.cancel()
 		self.assert_billed_cost(sales_invoice, 100)
 		self.assert_adjustments(sales_invoice, [50])
+
+	def test_adjusted_invoice_gets_comments(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		self.close_period(self.day1)
+		self.reconcile(150)
+		(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+
+		(comment,) = self.get_comments(sales_invoice)
+		self.assertIn(adjustment.name, comment)
+		adjustment.cancel()
+		self.assertEqual(len(self.get_comments(sales_invoice)), 2)
+
+	def test_reconciliation_gets_one_comment_with_all_its_adjustments(self):
+		self.allow_adjustments()
+		sales_invoices = self.deliver(self.day1, self.day1)
+		self.close_period(self.day1)
+
+		reconciliation = self.reconcile(150)
+		(comment,) = self.get_comments(reconciliation)
+		for sales_invoice in sales_invoices:
+			(adjustment,) = self.assert_adjustments(sales_invoice, [50])
+			self.assertIn(adjustment.name, comment)
+			self.assertIn(sales_invoice.name, comment)
+
+		reconciliation.cancel()
+		self.assertEqual(len(self.get_comments(reconciliation)), 2)
 
 	def test_adjusted_invoice_can_not_be_cancelled(self):
 		self.allow_adjustments()
