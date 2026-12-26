@@ -101,7 +101,7 @@ def get_stock_accounting_adjustment_rows(vouchers, for_update=False):
 	for batch in create_batch(sorted({voucher_no for _voucher_type, voucher_no in vouchers}), 100):
 		for d in frappe.db.sql(f"""
 			select jea.adjusted_stock_voucher_type, jea.adjusted_stock_voucher, je.name as journal_entry,
-				je.adjustment_source_type, je.adjustment_source,
+				je.stock_adjustment_source_type, je.stock_adjustment_source,
 				jea.account, jea.account_currency, jea.party_type, jea.party, jea.against_account as against,
 				jea.debit, jea.credit, {dimensions}
 			from `tabJournal Entry Account` jea
@@ -208,8 +208,8 @@ def make_adjustment(doc, rows, adjustment_args):
 		"voucher_type": ADJUSTMENT_ENTRY_TYPE,
 		"posting_date": adjustment_args.posting_date,
 		"company": doc.company,
-		"adjustment_source_type": adjustment_args.source_type,
-		"adjustment_source": adjustment_args.source,
+		"stock_adjustment_source_type": adjustment_args.source_type,
+		"stock_adjustment_source": adjustment_args.source,
 		"is_system_generated": 1,
 		"user_remark": _("Stock accounting adjustment of {0} {1}").format(_(doc.doctype), doc.name),
 	})

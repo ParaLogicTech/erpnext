@@ -833,7 +833,7 @@ def should_adjust_stock_accounting(doc, is_blocked, adjustments, adjustment_args
 	# period opened again: undo it on the adjustment's date
 	adjustment_source = (adjustment_args.source_type, adjustment_args.source)
 	return adjustment_args.is_cancelled and any(
-		(d.adjustment_source_type, d.adjustment_source) == adjustment_source for d in adjustments)
+		(d.stock_adjustment_source_type, d.stock_adjustment_source) == adjustment_source for d in adjustments)
 
 
 def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers):

@@ -79,7 +79,7 @@ class JournalEntry(AccountsController):
 			return
 
 		has_adjustment_rows = any(d.adjusted_stock_voucher for d in self.accounts)
-		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or has_adjustment_rows or self.adjustment_source:
+		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or has_adjustment_rows or self.stock_adjustment_source:
 			frappe.throw(_("Stock Accounting Adjustments can only be posted by the system"))
 
 	def before_submit(self):

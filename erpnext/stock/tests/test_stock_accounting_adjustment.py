@@ -180,8 +180,8 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		(adjustment,) = self.assert_adjustments(closed_invoice, [50])
 		self.assertEqual(adjustment.voucher_type, "Stock Accounting Adjustment")
 		self.assertEqual(str(adjustment.posting_date), self.day2)
-		self.assertEqual(adjustment.adjustment_source_type, "Stock Reconciliation")
-		self.assertEqual(adjustment.adjustment_source, reconciliation.name)
+		self.assertEqual(adjustment.stock_adjustment_source_type, "Stock Reconciliation")
+		self.assertEqual(adjustment.stock_adjustment_source, reconciliation.name)
 		connections = get_open_count("Stock Reconciliation", reconciliation.name)["count"]["external_links_found"]
 		self.assertEqual([(d["doctype"], d["count"]) for d in connections], [("Journal Entry", 1)])
 		self.assertTrue(adjustment.is_system_generated)
