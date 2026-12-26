@@ -85,7 +85,7 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		if (!vouchers) return;
 
 		await frappe.model.with_doctype("Journal Entry");
-		let is_branch_mandatory = frappe.meta.get_docfield("Journal Entry", "branch").reqd;
+		let dimension_fields = this.get_mandatory_dimension_fields(report);
 
 		let dialog = new frappe.ui.Dialog({
 			title: __("Post Journal Entry"),
@@ -110,23 +110,37 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 					fieldtype: "Check",
 					description: __("To cancel one of the vouchers later, the whole Journal Entry has to be cancelled first"),
 				},
-				{
-					label: __("Branch"),
-					fieldname: "branch",
-					fieldtype: "Link",
-					options: "Branch",
-					hidden: !is_branch_mandatory,
-					mandatory_depends_on: is_branch_mandatory ? "eval:doc.one_journal_entry" : "",
-					description: __("Of the Journal Entry itself. Its rows keep the branch of their voucher"),
-				},
+				...dimension_fields,
 			],
 			primary_action_label: __("Post"),
 			primary_action: (values) => {
 				dialog.hide();
-				this.correct_vouchers(report, "post_journal_entry_for_report", {vouchers: vouchers.all, ...values});
+				this.correct_vouchers(report, "post_journal_entry_for_report", {
+					vouchers: vouchers.all,
+					posting_date: values.posting_date,
+					one_journal_entry: values.one_journal_entry,
+					header_dimensions: Object.fromEntries(dimension_fields.map((d) => [d.fieldname, values[d.fieldname]])),
+				});
 			},
 		});
 		dialog.show();
+	},
+
+	get_mandatory_dimension_fields(report) {
+		let company = report.get_filter_value("company");
+		let fieldnames = ["branch", "cost_center", "project", ...erpnext.dimension_filters.map((d) => d.fieldname)];
+		return [...new Set(fieldnames)]
+			.map((fieldname) => frappe.meta.get_docfield("Journal Entry", fieldname))
+			.filter((df) => df && df.reqd)
+			.map((df) => ({
+				label: __(df.label),
+				fieldname: df.fieldname,
+				fieldtype: "Link",
+				options: df.options,
+				mandatory_depends_on: "eval:doc.one_journal_entry",
+				description: __("Of the Journal Entry itself. Its rows keep their voucher's own"),
+				get_query: () => df.fieldname == "cost_center" ? {filters: {company: company, is_group: 0}} : {},
+			}));
 	},
 
 	async get_vouchers_to_correct(report) {

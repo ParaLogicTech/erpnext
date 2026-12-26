@@ -431,7 +431,7 @@ def post_journal_entry_for_report(
 	vouchers: str | list,
 	posting_date: str | datetime.date,
 	one_journal_entry: bool | int | str = False,
-	branch: str | None = None,
+	header_dimensions: str | dict | None = None,
 ):
 	vouchers = get_permitted_vouchers(vouchers)
 	if not is_stock_accounting_adjustment_allowed():
@@ -439,7 +439,7 @@ def post_journal_entry_for_report(
 			frappe.bold(_("Accounts Settings"))), exc=frappe.PermissionError)
 
 	return run_or_enqueue(vouchers, posting_date=str(getdate(posting_date)), one_journal_entry=cint(one_journal_entry),
-		branch=branch)
+		header_dimensions=frappe.parse_json(header_dimensions))
 
 
 @frappe.whitelist()
@@ -521,7 +521,7 @@ def correct_vouchers_in_background(vouchers, **kwargs):
 		after_commit=True)
 
 
-def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, branch=None):
+def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, header_dimensions=None):
 	"""With a posting date, Journal Entries correct those in a closed period"""
 	from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
 
@@ -536,7 +536,7 @@ def correct_vouchers(vouchers, posting_date=None, one_journal_entry=False, branc
 	adjustment_args = frappe._dict({
 		"posting_date": posting_date,
 		"one_journal_entry": one_journal_entry,
-		"branch": branch,
+		"header_dimensions": header_dimensions,
 		"is_manual": True,
 	})
 	update_gl_entries_for_stock_voucher(vouchers, adjustment_args=adjustment_args)

@@ -605,8 +605,9 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertFalse(self.get_adjustments(open_invoice))
 		self.assert_billed_cost(open_invoice, 100)
 
-	def test_user_enters_the_branch_of_one_journal_entry(self):
-		make_property_setter("Journal Entry", "branch", "reqd", 1, "Check", validate_fields_for_doctype=False)
+	def test_user_enters_the_mandatory_dimensions_of_one_journal_entry(self):
+		for fieldname in ("branch", "cost_center"):
+			make_property_setter("Journal Entry", fieldname, "reqd", 1, "Check", validate_fields_for_doctype=False)
 		self.addCleanup(frappe.clear_cache, doctype="Journal Entry")
 		branches = [frappe.get_doc({"doctype": "Branch", "branch": f"_Test Adjustment Branch {i}"}).insert().name for i in (1, 2)]
 
@@ -623,10 +624,12 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertIn("Branch", message)
 
 		sales_invoices[0].db_set("branch", branches[0])
-		post_journal_entry_for_report(vouchers, branch=branches[1], **args)
+		cost_center = "_Test Cost Center 2 - _TC"
+		post_journal_entry_for_report(vouchers, header_dimensions={"branch": branches[1], "cost_center": cost_center}, **args)
 		for sales_invoice in sales_invoices:
 			(adjustment,) = self.assert_adjustments(sales_invoice, [20])
-			self.assertEqual(adjustment.branch, branches[1])
+			self.assertEqual((adjustment.branch, adjustment.cost_center), (branches[1], cost_center))
+			self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "cost_center": cost_center}))
 
 	def test_voucher_adjusted_by_a_user_is_marked_as_modified(self):
 		self.allow_adjustments()

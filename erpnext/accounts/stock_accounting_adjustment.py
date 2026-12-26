@@ -330,15 +330,22 @@ def make_adjustment(vouchers, adjustment_args):
 	})
 
 	# some may be mandatory or part of the number series
-	for fieldname in get_all_dimension_fields():
+	for fieldname in dict.fromkeys(["branch", *get_all_dimension_fields()]):
+		field = journal_entry.meta.get_field(fieldname)
+		if not field:
+			continue
+
 		values = {doc.get(fieldname) for doc in docs}
-		if len(values) == 1 and journal_entry.meta.has_field(fieldname):
-			journal_entry.set(fieldname, values.pop())
-	if not journal_entry.cost_center:
-		journal_entry.cost_center = next((row.cost_center for row in rows if row.cost_center), None)
-	journal_entry.branch = get_adjustment_branch(docs, adjustment_args)
-	if not journal_entry.branch and adjustment_args.is_manual and journal_entry.meta.get_field("branch").reqd:
-		frappe.throw(_("Please enter a Branch for the Journal Entry"), frappe.MandatoryError)
+		value = values.pop() if len(values) == 1 else None
+		entered_value = (adjustment_args.header_dimensions or {}).get(fieldname)
+		if entered_value and (adjustment_args.one_journal_entry or not value):
+			value = entered_value
+		if not value and fieldname == "cost_center":
+			value = next((row.cost_center for row in rows if row.cost_center), None)
+		if not value and field.reqd and adjustment_args.is_manual:
+			frappe.throw(_("Please enter {0} for the Journal Entry").format(frappe.bold(_(field.label))), frappe.MandatoryError)
+
+		journal_entry.set(fieldname, value)
 
 	for voucher in vouchers:
 		for d in voucher.rows:
@@ -363,16 +370,6 @@ def make_adjustment(vouchers, adjustment_args):
 	journal_entry.insert()
 	journal_entry.submit()
 	return journal_entry.name
-
-
-def get_adjustment_branch(docs, adjustment_args):
-	branches = [doc.get("branch") for doc in docs]
-	if adjustment_args.one_journal_entry:
-		branches.insert(0, adjustment_args.branch)
-	else:
-		branches.append(adjustment_args.branch)
-
-	return next((d for d in branches if d), None)
 
 
 def validate_no_stock_accounting_adjustments(doc):
