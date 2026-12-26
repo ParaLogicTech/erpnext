@@ -781,6 +781,11 @@ def update_gl_entries_for_stock_voucher(
 		if expected_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, expected_gle):
 			continue
 
+		# a cent moved to balance an adjustment
+		if is_blocked and voucher_adjustments:
+			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) == []:
+				continue
+
 		if closed_period:
 			vouchers_in_closed_period.append((voucher_obj, closed_period))
 			continue

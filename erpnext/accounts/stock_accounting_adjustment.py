@@ -232,8 +232,15 @@ def make_adjustment(doc, rows, adjustment_args):
 
 	# some may be mandatory or part of the number series
 	for fieldname in {"branch", *get_all_dimension_fields()}:
-		if journal_entry.meta.has_field(fieldname):
-			journal_entry.set(fieldname, doc.get(fieldname))
+		if not journal_entry.meta.has_field(fieldname):
+			continue
+
+		value = doc.get(fieldname)
+		if fieldname not in ("branch", "cost_center"):
+			if any(is_posted_with_header_dimension(row, fieldname, value) for row in rows):
+				continue
+
+		journal_entry.set(fieldname, value)
 	if not journal_entry.cost_center:
 		journal_entry.cost_center = next((d.cost_center for d in rows if d.cost_center), None)
 
@@ -256,6 +263,15 @@ def make_adjustment(doc, rows, adjustment_args):
 	journal_entry.insert()
 	journal_entry.submit()
 	return journal_entry.name
+
+
+def is_posted_with_header_dimension(row, fieldname, value):
+	if row.get(fieldname):
+		return False
+
+	gl_entry = frappe._dict({"account": row.account, fieldname: value})
+	remove_dimensions_not_allowed_for_bs_account(gl_entry)
+	return bool(gl_entry.get(fieldname))
 
 
 def validate_no_stock_accounting_adjustments(doc):

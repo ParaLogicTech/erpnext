@@ -557,6 +557,59 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			rollback_to_savepoint("no_cost_before")
 			self.clear_closed_period_cache()
 
+	def test_cent_moved_to_balance_an_adjustment_does_not_block_others(self):
+		other_item = make_item("_Test Stock Accounting Adjustment Item 2", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		make_stock_entry(item_code=other_item, target=WAREHOUSE, qty=10, basic_rate=30, posting_date=self.day1,
+			posting_time="09:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=2, rate=150, posting_date=self.day3,
+			posting_time="10:00:00", do_not_save=True)
+		delivery_note.append("items", {**delivery_note.items[0].as_dict(), "name": None, "item_code": other_item})
+		delivery_note.insert()
+		delivery_note.submit()
+
+		sales_invoice = make_sales_invoice(delivery_note.name)
+		sales_invoice.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
+		(row,) = (d for d in sales_invoice.items if d.item_code == self.item_code)
+		row.qty = 1
+		sales_invoice.items = [row]
+		sales_invoice.append("items", {**frappe.copy_doc(row).as_dict(), "cost_center": "_Test Cost Center 2 - _TC"})
+		sales_invoice.insert()
+		sales_invoice.submit()
+
+		self.allow_adjustments()
+		self.close_period(self.day1)
+		self.reconcile(33.335)
+		(adjustment,) = self.get_adjustments(sales_invoice)
+		self.assertEqual(adjustment.total_debit, 133.32)
+
+		make_stock_entry(item_code=other_item, target=WAREHOUSE, qty=5, basic_rate=90, posting_date=self.day2,
+			posting_time="12:00:00")
+		self.assertEqual(len(self.get_adjustments(sales_invoice)), 1)
+
+	def test_cost_without_a_project_is_not_adjusted_in_the_invoice_project(self):
+		self.allow_adjustments()
+		(sales_invoice,) = self.deliver(self.day1)
+		project = frappe.get_doc({
+			"doctype": "Project",
+			"project_name": "_Test Stock Accounting Adjustment",
+			"company": COMPANY,
+		}).insert().name
+		sales_invoice.db_set("project", project)
+		self.close_period(self.day1)
+
+		reconciliation = frappe.copy_doc(self.reconcile(1, do_not_submit=True))
+		reconciliation.items[0].update({"valuation_rate": 0, "allow_zero_valuation_rate": 1})
+		reconciliation.insert()
+		reconciliation.submit()
+		update_gl_entries_for_stock_voucher([("Sales Invoice", sales_invoice.name)],
+			adjustment_args=frappe._dict({"posting_date": self.day2}))
+
+		(adjustment,) = self.assert_adjustments(sales_invoice, [-100])
+		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "project": project}))
+
 	def test_cost_center_changed_after_posting(self):
 		self.allow_adjustments()
 		(sales_invoice,) = self.deliver(self.day1)
