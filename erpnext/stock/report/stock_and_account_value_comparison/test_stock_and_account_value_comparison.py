@@ -37,6 +37,12 @@ class TestStockAndAccountValueComparison(FrappeTestCase):
 		make_restricted_user(self, ["Stock User"], "Cost Center", "_Test Cost Center - _TC")
 		self.assertEqual(get_differences(), {allowed: 10})
 
+	def test_rounded_account_value(self):
+		# Only the company currency amounts are rounded when saved
+		voucher_no = make_voucher([("_Test Warehouse - _TC", 40)], gl_entries=[("_Test Cost Center - _TC", 40)])
+		frappe.db.set_value("GL Entry", {"voucher_no": voucher_no}, "debit_in_account_currency", 40.006)
+		self.assertEqual(get_differences(), {})
+
 
 def make_voucher(stock_entries, gl_entries=()):
 	voucher_no = frappe.generate_hash(length=10)
@@ -64,6 +70,8 @@ def make_voucher(stock_entries, gl_entries=()):
 			posting_date="2045-06-15",
 			voucher_type="Stock Entry",
 			voucher_no=voucher_no,
+			debit=value,
+			credit=0,
 			debit_in_account_currency=value,
 			credit_in_account_currency=0,
 		)

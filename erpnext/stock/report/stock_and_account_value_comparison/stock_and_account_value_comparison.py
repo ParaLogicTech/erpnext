@@ -213,7 +213,7 @@ class StockAndAccountValueComparison:
 
 		gl_entries = frappe.db.sql(f"""
 			select voucher_type, voucher_no, account, min(posting_date) as posting_date,
-				sum(debit_in_account_currency) - sum(credit_in_account_currency) as account_value,
+				sum(debit) - sum(credit) as account_value,
 				{visible} as visible
 			from `tabGL Entry`
 			where {" and ".join(conditions)}
