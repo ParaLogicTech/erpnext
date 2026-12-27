@@ -20,10 +20,7 @@ from erpnext.accounts.doctype.loyalty_program.loyalty_program import (
 )
 from erpnext.accounts.doctype.pos_profile.pos_profile import get_pos_profile, set_account_for_mode_of_payment
 from erpnext.accounts.party import get_due_date, get_goodwill_account_details
-from erpnext.accounts.stock_accounting_adjustment import (
-	get_gl_entries_for_stock_repost,
-	get_stock_accounting_adjustment_names,
-)
+from erpnext.accounts.stock_accounting_adjustment import get_gl_entries_for_stock_repost
 from erpnext.accounts.utils import get_account_currency, get_balance_on_voucher
 from erpnext.assets.doctype.asset.depreciation import (
 	book_depreciation_due_on_return,
@@ -68,11 +65,6 @@ class SalesInvoice(SellingController):
 
 	def before_validate(self):
 		self.set_cashier(force=True)
-
-	def onload(self):
-		super().onload()
-		if self.docstatus == 1 and frappe.has_permission("Journal Entry", "read"):
-			self.set_onload("stock_accounting_adjustments", get_stock_accounting_adjustment_names(self.doctype, self.name))
 
 	def validate(self):
 		self.validate_posting_time()

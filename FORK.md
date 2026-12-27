@@ -44,7 +44,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Proforma Invoice**: made from Sales Orders, Delivery Notes or Projects, and turned into a Sales Invoice later.
 - **Stock Accounting Adjustments**: Journal Entries that post what a stock transaction's own accounting entries should
   have, when those are in a closed or frozen period. Users with a role set in Accounts Settings post them automatically
-  for Sales Invoices whose cost a Stock Reconciliation changes, on the reconciliation's date.
+  for Sales Invoices whose cost a Stock Reconciliation changes, on the reconciliation's date, and for any stock
+  voucher from the Stock and Account Value Comparison report, which also compares invoices with the deliveries they bill.
+  Once the role is set, only its users can post other Journal Entries to stock accounts.
 - **Letter of Credit**, advances on Landed Cost Vouchers, goodwill customers and accounts, and card types on
   payments.
 - **Sales commissions**: commission categories, commission withheld while an invoice is unpaid, and deductions for

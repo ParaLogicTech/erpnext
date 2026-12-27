@@ -350,16 +350,20 @@ def repost_gle_for_stock_transactions(posting_date=None, posting_time=None, for_
 	frappe.db.auto_commit_on_many_writes = 0
 
 
-def repost_stock_mismatch_gle(company=None, from_date=None, to_date=None, auto_commit=False):
+def repost_stock_mismatch_gle(company, from_date=None, to_date=None, auto_commit=False):
 	from erpnext.controllers.stock_controller import (
 		delete_voucher_gl_entries,
 		get_unbilled_stock_vouchers,
 		update_gl_entries_for_stock_voucher,
 	)
-	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import get_data
+	from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import (
+		StockAndAccountValueComparison,
+	)
 
-	mismatch_data = get_data({"company": company, "from_date": from_date, "to_date": to_date})
-	stock_vouchers = [(d.voucher_type, d.voucher_no) for d in mismatch_data]
+	filters = {"company": company, "from_date": from_date, "to_date": to_date}
+	mismatch_data = StockAndAccountValueComparison(filters).get_data()
+	stock_vouchers = list(dict.fromkeys((d.voucher_type, d.voucher_no) for d in mismatch_data
+		if d.voucher_type != "Journal Entry"))
 	count = len(stock_vouchers)
 
 	print("REPOSTING Stock Vouchers with GLE And SLE mismatch")
@@ -452,7 +456,7 @@ def repost_all_stock_vouchers():
 				doc.validate()
 
 			doc.update_stock_ledger()
-			doc.make_gl_entries(repost_future_gle=False)
+			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
 
 			frappe.db.commit()
 			i += 1

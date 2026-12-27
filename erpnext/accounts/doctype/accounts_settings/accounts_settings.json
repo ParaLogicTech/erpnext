@@ -319,7 +319,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "When a Stock Reconciliation changes the cost of Sales Invoices in a closed or frozen period, users with this role post the difference as Journal Entries on its own date. Leave empty to refuse such Stock Reconciliations",
+   "description": "Posts stock value differences of closed or frozen periods as Journal Entries. Once set, only this role can post Journal Entries to stock accounts",
    "fieldname": "stock_accounting_adjustment_role",
    "fieldtype": "Link",
    "label": "Role Allowed to Post Stock Accounting Adjustments",
@@ -331,7 +331,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-25 14:04:22.780210",
+ "modified": "2026-12-26 06:31:47.769526",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",
