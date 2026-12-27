@@ -58,7 +58,7 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 
 	onload(report) {
 		report.page.add_inner_button(__("Repost"), () => this.repost(report));
-		report.page.add_inner_button(__("Post Journal Entry"), () => this.post_journal_entry(report));
+		report.page.add_inner_button(__("Repost and Adjust"), () => this.repost_and_adjust(report));
 	},
 
 	get_datatable_options(options) {
@@ -70,35 +70,35 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		datatable.rowmanager.checkAll(false);
 	},
 
-	async repost(report) {
-		let vouchers = await this.get_vouchers_to_correct(report);
+	repost(report) {
+		let vouchers = this.get_selected_vouchers(report);
 		if (!vouchers) return;
 
 		frappe.confirm(
 			this.get_selection_message(vouchers) + "<br><br>" + this.get_corrected_twice_message()
 				+ "<br><br>" + __("Repost their accounting entries?"),
-			() => this.correct_vouchers(report, "repost_for_report", {vouchers: vouchers.all}),
+			() => this.correct_vouchers(report, "repost_for_report", {vouchers: vouchers}),
 		);
 	},
 
-	async post_journal_entry(report) {
-		let vouchers = await this.get_vouchers_to_correct(report);
+	async repost_and_adjust(report) {
+		let vouchers = this.get_selected_vouchers(report);
 		if (!vouchers) return;
 
 		await frappe.model.with_doctype("Journal Entry");
 		let dimension_fields = this.get_mandatory_dimension_fields(report);
 
 		let dialog = new frappe.ui.Dialog({
-			title: __("Post Journal Entry"),
+			title: __("Repost and Adjust"),
 			fields: [
 				{
 					fieldtype: "HTML",
 					options: `<p>${this.get_selection_message(vouchers)}</p>
-						<p>${__("Vouchers in an open period are reposted instead.")}</p>
+						<p>${__("Those in an open period are reposted. For those in a closed or frozen period, a Journal Entry posts the difference.")}</p>
 						<p>${this.get_corrected_twice_message()}</p>`,
 				},
 				{
-					label: __("Posting Date"),
+					label: __("Journal Entry Posting Date"),
 					fieldname: "posting_date",
 					fieldtype: "Date",
 					default: frappe.datetime.get_today(),
@@ -113,11 +113,11 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 				},
 				...dimension_fields,
 			],
-			primary_action_label: __("Post"),
+			primary_action_label: __("Repost and Adjust"),
 			primary_action: (values) => {
 				dialog.hide();
 				this.correct_vouchers(report, "post_journal_entry_for_report", {
-					vouchers: vouchers.all,
+					vouchers: vouchers,
 					posting_date: values.posting_date,
 					one_journal_entry: values.one_journal_entry,
 					header_dimensions: Object.fromEntries(dimension_fields.map((d) => [d.fieldname, values[d.fieldname]])),
@@ -144,7 +144,7 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 			}));
 	},
 
-	async get_vouchers_to_correct(report) {
+	get_selected_vouchers(report) {
 		let checked_rows = report.datatable ? report.datatable.rowmanager.getCheckedRows() : [];
 		let selected = checked_rows
 			.map((i) => report.data[i])
@@ -155,33 +155,18 @@ frappe.query_reports["Stock and Account Value Comparison"] = {
 		}
 
 		// a voucher has a row for each account
-		selected = Object.values(Object.fromEntries(
+		return Object.values(Object.fromEntries(
 			selected.map((d) => [`${d.voucher_type}: ${d.voucher_no}`, [d.voucher_type, d.voucher_no]]),
 		));
-		let r = await frappe.call({
-			method: this.get_method("get_linked_vouchers_for_report"),
-			args: {vouchers: selected},
-		});
+	},
 
-		let with_difference = new Set(
-			report.data.filter((d) => d.difference_value).map((d) => `${d.voucher_type}: ${d.voucher_no}`),
-		);
-		let linked = (r.message || []).filter((d) => with_difference.has(`${d[0]}: ${d[1]}`));
-		return {selected: selected, linked: linked, all: [...selected, ...linked]};
+	get_selection_message(vouchers) {
+		return __("{0} selected voucher(s).", [vouchers.length]) + " "
+			+ __("Deliveries and invoices linked to them aren't included: select those too if they have a difference.");
 	},
 
 	get_corrected_twice_message() {
 		return __("Check first that no other Journal Entry already corrected them, or they'll be corrected twice.");
-	},
-
-	get_selection_message(vouchers) {
-		let message = __("{0} selected voucher(s).", [vouchers.selected.length]);
-		if (vouchers.linked.length) {
-			message += " " + __("{0} linked deliveries or invoices with a difference are included, to correct them together.", [
-				vouchers.linked.length,
-			]);
-		}
-		return message;
 	},
 
 	correct_vouchers(report, method, args) {

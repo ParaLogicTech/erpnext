@@ -23,6 +23,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 	can_post_stock_accounting_adjustment,
 	get_concurrent_stock_accounting_adjustments,
 	get_gl_entries_for_stock_repost,
+	get_stock_accounting_adjustment_names,
 	get_stock_accounting_adjustment_rows,
 	get_stock_accounting_difference_rows,
 	is_frozen_for_stock_accounting,
@@ -56,6 +57,10 @@ class WarehouseRequired(frappe.ValidationError):
 
 
 class StockController(AccountsController):
+	def onload(self):
+		super().onload()
+		self.set_stock_accounting_adjustments_onload()
+
 	def validate(self):
 		super().validate()
 		self.validate_inspection()
@@ -315,6 +320,14 @@ class StockController(AccountsController):
 			allow_negative_stock=allow_negative_stock,
 			via_landed_cost_voucher=via_landed_cost_voucher,
 		)
+
+	def set_stock_accounting_adjustments_onload(self):
+		if (
+			self.docstatus == 1
+			and self.doctype in ADJUSTABLE_STOCK_VOUCHER_TYPES
+			and frappe.has_permission("Journal Entry", "read")
+		):
+			self.set_onload("stock_accounting_adjustments", get_stock_accounting_adjustment_names(self.doctype, self.name))
 
 	def is_stock_accounting_adjustable(self):
 		return self.doctype in ADJUSTABLE_STOCK_VOUCHER_TYPES
@@ -887,6 +900,10 @@ def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment
 		else:
 			msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
 		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
+
+	if is_manual and not adjustment_args.posting_date and is_stock_accounting_adjustment_allowed():
+		messages.append(_("Use {0} to post their difference as a Journal Entry on an open date.").format(
+			frappe.bold(_("Repost and Adjust"))))
 
 	exc = ClosedAccountingPeriod if vouchers_in_closed_period else AccountsFrozen
 	frappe.throw("".join(messages), exc)

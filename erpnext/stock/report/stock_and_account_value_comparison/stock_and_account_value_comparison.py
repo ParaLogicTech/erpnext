@@ -66,7 +66,6 @@ class StockAndAccountValueComparison:
 		stock_precision = get_field_precision(frappe.get_meta("Stock Ledger Entry").get_field("stock_value"))
 		gl_precision = get_field_precision(frappe.get_meta("GL Entry").get_field("debit"))
 		precision = max(stock_precision, gl_precision)
-		show_journal_entries = frappe.has_permission("Journal Entry", "read")
 
 		self.data = []
 		for d in rows:
@@ -76,10 +75,7 @@ class StockAndAccountValueComparison:
 			d.difference_value = flt(d.stock_value - d.account_value - d.adjusted_value, precision)
 			journal_entries = d.pop("journal_entries")
 			if d.difference_value or (cint(self.filters.show_adjusted) and journal_entries):
-				if show_journal_entries:
-					d.update({f"journal_entry_{i}": name for i, name in enumerate(journal_entries, 1)})
-				elif d.voucher_type == "Journal Entry":
-					d.voucher_no = None
+				d.update({f"journal_entry_{i}": name for i, name in enumerate(journal_entries, 1)})
 				self.data.append(d)
 
 		self.data.sort(key=lambda d: (d.posting_date, d.posting_time or datetime.timedelta()))
@@ -287,7 +283,6 @@ class StockAndAccountValueComparison:
 			"voucher_type": voucher_type,
 			"voucher_no": voucher_no,
 			"account": account,
-			"account_doctype": "Account",
 			"compared_with": compared_with,
 			"stock_value": flt(voucher.stock_values.get(account)) if voucher.stock_values else 0,
 			"account_value": flt(account_values.get(account)),
@@ -331,7 +326,7 @@ class StockAndAccountValueComparison:
 				"fieldname": "name",
 				"fieldtype": "Link",
 				"options": "Stock Ledger Entry",
-				"width": "80",
+				"width": 80,
 			},
 			{
 				"label": _("Posting Date"),
@@ -346,46 +341,46 @@ class StockAndAccountValueComparison:
 			{
 				"label": _("Voucher Type"),
 				"fieldname": "voucher_type",
-				"width": "110",
+				"width": 110,
 			},
 			{
 				"label": _("Voucher No"),
 				"fieldname": "voucher_no",
 				"fieldtype": "Dynamic Link",
 				"options": "voucher_type",
-				"width": "110",
+				"width": 110,
 			},
 			{
 				"label": _("Account"),
 				"fieldname": "account",
-				# with a Link, frappe refuses the report to users who can't read accounts
-				"fieldtype": "Dynamic Link",
-				"options": "account_doctype",
-				"width": "180",
+				"fieldtype": "Link",
+				"options": "Account",
+				"width": 180,
+				"ignore_user_permissions": 1,
 			},
 			{
 				"label": _("Stock Value"),
 				"fieldname": "stock_value",
 				"fieldtype": "Currency",
-				"width": "120",
+				"width": 120,
 			},
 			{
 				"label": _("Account Value"),
 				"fieldname": "account_value",
 				"fieldtype": "Currency",
-				"width": "120",
+				"width": 120,
 			},
 			{
 				"label": _("Adjusted Value"),
 				"fieldname": "adjusted_value",
 				"fieldtype": "Currency",
-				"width": "120",
+				"width": 120,
 			},
 			{
 				"label": _("Difference Value"),
 				"fieldname": "difference_value",
 				"fieldtype": "Currency",
-				"width": "120",
+				"width": 120,
 			},
 		]
 
@@ -397,7 +392,8 @@ class StockAndAccountValueComparison:
 				"fieldname": f"journal_entry_{i}",
 				"fieldtype": "Link",
 				"options": "Journal Entry",
-				"width": "120",
+				"width": 120,
+				"ignore_user_permissions": 1,
 			})
 
 		return columns
@@ -423,35 +419,6 @@ def post_journal_entry_for_report(
 
 	return run_or_enqueue(vouchers, posting_date=str(getdate(posting_date)), one_journal_entry=cint(one_journal_entry),
 		header_dimensions=frappe.parse_json(header_dimensions))
-
-
-@frappe.whitelist()
-def get_linked_vouchers_for_report(vouchers: str | list):
-	"""Correcting only a delivery or its invoice moves the difference to the other"""
-	check_report_permission(REPORT)
-	vouchers = get_voucher_keys(vouchers)
-	delivery_notes = {voucher_no for voucher_type, voucher_no in vouchers if voucher_type == "Delivery Note"}
-	sales_invoices = [voucher_no for voucher_type, voucher_no in vouchers if voucher_type == "Sales Invoice"]
-
-	filters = {"docstatus": 1, "unbilled_stock_account": ["is", "set"]}
-	if sales_invoices:
-		delivery_notes.update(frappe.get_all("Sales Invoice Item",
-			filters={**filters, "parent": ["in", sales_invoices], "delivery_note": ["is", "set"]},
-			pluck="delivery_note", distinct=True, order_by=None))
-	if not delivery_notes:
-		return []
-
-	linked_invoices = frappe.get_all("Sales Invoice Item",
-		filters={**filters, "delivery_note": ["in", list(delivery_notes)]}, pluck="parent", distinct=True, order_by=None)
-	linked_vouchers = [("Delivery Note", d) for d in get_readable_names("Delivery Note", delivery_notes)]
-	linked_vouchers += [("Sales Invoice", d) for d in get_readable_names("Sales Invoice", linked_invoices)]
-	return [d for d in linked_vouchers if d not in vouchers]
-
-
-def get_readable_names(doctype, names):
-	if not names or not frappe.has_permission(doctype, "read"):
-		return []
-	return frappe.get_list(doctype, filters={"name": ["in", list(names)]}, pluck="name", limit_page_length=0)
 
 
 def get_permitted_vouchers(vouchers):

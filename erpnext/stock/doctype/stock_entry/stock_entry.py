@@ -86,6 +86,7 @@ class StockEntry(TransactionController):
 	def onload(self):
 		for item in self.get("items"):
 			item.update(get_bin_details(item.item_code, item.s_warehouse))
+		self.set_stock_accounting_adjustments_onload()
 
 	def before_print(self, print_settings=None):
 		super().before_print(print_settings)

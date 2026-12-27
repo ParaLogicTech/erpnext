@@ -19,6 +19,14 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		});
 	}
 
+	show_stock_accounting_adjustments() {
+		let journal_entries = this.frm.doc.__onload?.stock_accounting_adjustments;
+		if (this.frm.doc.docstatus == 1 && journal_entries?.length) {
+			let links = journal_entries.map((name) => frappe.utils.get_form_link("Journal Entry", name, true));
+			this.frm.dashboard.add_comment(__("Stock accounting adjusted by {0}", [links.join(", ")]), "blue", true);
+		}
+	}
+
 	setup_posting_date_time_check() {
 		// make posting date default and read only unless explictly checked
 		frappe.ui.form.on(this.frm.doctype, "set_posting_date_and_time_read_only", function(frm) {
