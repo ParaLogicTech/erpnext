@@ -8,6 +8,9 @@
   "dependent_voucher_type",
   "dependent_voucher_no",
   "dependent_voucher_detail_no",
+  "dependent_item_code",
+  "dependent_warehouse",
+  "dependent_batch_no",
   "dependency_type",
   "dependency_percentage",
   "dependency_qty_filter"
@@ -67,12 +70,33 @@
    "options": "\nPositive\nNegative",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "dependent_item_code",
+   "fieldtype": "Link",
+   "label": "Dependent Item Code",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dependent_warehouse",
+   "fieldtype": "Link",
+   "label": "Dependent Warehouse",
+   "options": "Warehouse",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dependent_batch_no",
+   "fieldtype": "Link",
+   "label": "Dependent Batch No",
+   "options": "Batch",
+   "read_only": 1
   }
  ],
  "istable": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:14.004112",
+ "modified": "2026-12-27 18:08:57.971746",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Ledger Entry Dependency",

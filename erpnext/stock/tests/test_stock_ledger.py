@@ -4,8 +4,10 @@ from unittest.mock import patch
 import frappe
 from frappe.model.rename_doc import rename_doc
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, cint, flt, now, nowdate
+from frappe.utils import add_days, cint, flt, formatdate, now, nowdate
 
+from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 	make_purchase_invoice as create_purchase_invoice,
@@ -14,6 +16,7 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_retu
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.controllers import stock_controller
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
+from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
 from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote, make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
@@ -32,6 +35,7 @@ from erpnext.stock.doctype.packing_slip.test_packing_slip import (
 from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice, make_purchase_return
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 from erpnext.stock.stock_balance import get_last_sle, repost_stock
@@ -533,7 +537,7 @@ class TestStockLedger(IntegrationTestCase):
 			"acc_frozen_upto": self.day2,
 			"frozen_accounts_modifier": None,
 		})
-		assert_raises_and_rollback(self, frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code,
+		assert_raises_and_rollback(self, AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code,
 			merge=True)
 		self.assert_issue_value(out, 400)
 
@@ -605,7 +609,7 @@ class TestStockLedger(IntegrationTestCase):
 			"frozen_accounts_modifier": None,
 		})
 		frappe.db.savepoint("failed_document")
-		self.assertRaises(frappe.ValidationError, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
+		self.assertRaises(AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
 		self.assertTrue(frappe.flags.stock_ledger_vouchers_reposted)
 
 		self.rollback_failed_document()
@@ -1262,7 +1266,133 @@ class TestStockLedger(IntegrationTestCase):
 
 		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -200, places=2)
 
-	def test_unbilled_stock_of_sales_invoice_follows_delivery_note(self):
+	def check_return_worth_more_than_remaining_stock(self, item_code, receipts, remaining_rate, batch_no=None):
+		"""Two are left in stock, and the one received at 1000 is returned"""
+		def receive(qty, rate, posting_time):
+			receipt = self.make_perpetual_receipt(qty, rate, item_code=item_code, do_not_save=True)
+			receipt.items[0].batch_no = batch_no
+			return self.submit_at(receipt, self.day1, posting_time)
+
+		def issue(qty, posting_time):
+			return self.issue(qty, self.day2, posting_time, item_code=item_code, warehouse=PERPETUAL_WAREHOUSE,
+				batch_no=batch_no)
+
+		def assert_returned_at_remaining_rate():
+			sle = self.get_ledger(purchase_return)
+			self.assertAlmostEqual(flt(sle.stock_value_difference), -remaining_rate, places=2)
+			self.assertEqual(flt(sle.batch_qty_after_transaction), 1)
+			self.assertAlmostEqual(flt(sle.batch_stock_value), remaining_rate, places=2)
+			self.assert_issue_value(out, remaining_rate)
+
+			# the supplier is still debited what the receipt cost
+			self.assertEqual(self.get_gl_balances(purchase_return), {
+				STOCK_ACCOUNT: -remaining_rate,
+				"Stock Received But Not Billed - TCP1": 1000,
+				STOCK_ADJUSTMENT_ACCOUNT: remaining_rate - 1000,
+			})
+
+		received = {rate: receive(qty, rate, posting_time) for qty, rate, posting_time in receipts}
+		issue(9, "10:00:00")
+		purchase_return = self.make_return(make_purchase_return(received[1000].name), -1, self.day2, "11:00:00")
+		out = issue(1, "12:00:00")
+		assert_returned_at_remaining_rate()
+
+		# with enough value left, it's returned at the receipt's rate
+		backdated = receive(10, 900, "10:30:00")
+		self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -1000, places=2)
+
+		backdated.cancel()
+		assert_returned_at_remaining_rate()
+
+	def test_purchase_return_worth_more_than_remaining_stock(self):
+		self.check_return_worth_more_than_remaining_stock(self.item_code,
+			[(10, 10, "10:00:00"), (1, 1000, "11:00:00")], 100)
+
+	def test_purchase_return_worth_more_than_remaining_fifo_stock(self):
+		self.check_return_worth_more_than_remaining_stock(self.fifo_item_code,
+			[(1, 1000, "10:00:00"), (10, 10, "11:00:00")], 10)
+
+	def test_purchase_return_worth_more_than_remaining_batch_stock(self):
+		# another batch's value doesn't count
+		self.receive(5, 5000, self.day1, "08:00:00", item_code=self.batch_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		self.check_return_worth_more_than_remaining_stock(self.batch_item_code,
+			[(10, 10, "10:00:00"), (1, 1000, "11:00:00")], 100, batch_no=self.make_batch("_TSLE-RETURN-BATCH"))
+
+	def receive_free_stock(self, qty, item_code):
+		receipt = self.make_perpetual_receipt(qty, 0, item_code=item_code, do_not_save=True)
+		receipt.items[0].allow_zero_valuation_rate = 1
+		return self.submit_at(receipt, self.day1, "11:00:00")
+
+	def test_purchase_return_when_remaining_stock_is_worth_nothing(self):
+		receipt = self.make_perpetual_receipt(1, 1000, item_code=self.fifo_item_code)
+		self.receive_free_stock(10, self.fifo_item_code)
+		self.issue(9, self.day2, "10:00:00", item_code=self.fifo_item_code, warehouse=PERPETUAL_WAREHOUSE)
+		purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, "11:00:00")
+
+		self.assert_ledger(purchase_return, 1, 0, 0)
+		self.assertEqual(self.get_gl_balances(purchase_return), {
+			"Stock Received But Not Billed - TCP1": 1000,
+			STOCK_ADJUSTMENT_ACCOUNT: -1000,
+		})
+
+	def test_return_of_only_rejected_qty_worth_nothing_has_no_gl_entries(self):
+		receipt = self.make_perpetual_receipt(6, 100, received_qty=10, rejected_warehouse=PERPETUAL_WAREHOUSE_2)
+		purchase_return = make_purchase_return(receipt.name)
+		purchase_return.items[0].update({"qty": 0, "received_qty": -4})
+		self.submit_at(purchase_return, self.day2, "10:00:00")
+
+		self.assertEqual(self.get_ledger(purchase_return).actual_qty, -4)
+		self.assertFalse(self.get_gl_balances(purchase_return))
+
+	def test_debit_note_worth_more_than_remaining_stock(self):
+		def receive(qty, rate, posting_time):
+			return self.submit_at(create_purchase_invoice(update_stock=1, company=PERPETUAL_COMPANY,
+				warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+				expense_account="_Test Account Cost for Goods Sold - TCP1", item_code=self.item_code, qty=qty, rate=rate,
+				do_not_save=True), self.day1, posting_time)
+
+		receive(10, 10, "10:00:00")
+		purchase_invoice = receive(1, 1000, "11:00:00")
+		self.issue(9, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		debit_note = self.make_return(make_debit_note(purchase_invoice.name), -1, self.day2, "11:00:00")
+
+		self.assert_ledger(debit_note, 1, 100, 100)
+		self.assertEqual(self.get_gl_balances(debit_note), {
+			STOCK_ACCOUNT: -100,
+			"Creditors - TCP1": 1000,
+			STOCK_ADJUSTMENT_ACCOUNT: -900,
+		})
+
+	def test_purchase_return_when_stock_value_was_already_negative(self):
+		for item_code in (self.item_code, self.fifo_item_code):
+			# as returns could leave it before
+			opening = self.make_perpetual_receipt(1, 10, item_code=item_code)
+			frappe.db.set_value("Stock Ledger Entry", self.get_ledger(opening).name, {
+				"stock_value": -800,
+				"valuation_rate": -800,
+				"stock_value_difference": -800,
+				"stock_queue": "[[1, -800]]",
+			})
+			receipt = self.submit_at(self.make_perpetual_receipt(2, 100, item_code=item_code, do_not_save=True),
+				self.day2, "10:00:00")
+			self.assertAlmostEqual(flt(self.get_ledger(receipt).stock_value), -600, places=2)
+
+			purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, "11:00:00")
+
+			self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -100, places=2)
+
+	def test_partial_purchase_returns_with_rounded_values(self):
+		for item_code in (self.item_code, self.fifo_item_code):
+			self.receive_free_stock(10, item_code)
+			receipt = self.submit_at(self.make_perpetual_receipt(3, 200 / 3, item_code=item_code, do_not_save=True),
+				self.day1, "12:00:00")
+
+			# a cent more than was received
+			for hour in (10, 11, 12):
+				purchase_return = self.make_return(make_purchase_return(receipt.name), -1, self.day2, f"{hour}:00:00")
+				self.assertAlmostEqual(flt(self.get_ledger(purchase_return).stock_value_difference), -66.67, places=1)
+
+	def set_unbilled_stock_account(self):
 		account = frappe.get_doc({
 			"doctype": "Account",
 			"account_name": "_Test Stock Ledger Delivered But Not Billed",
@@ -1272,6 +1402,10 @@ class TestStockLedger(IntegrationTestCase):
 		frappe.db.set_value("Company", "_Test Company", "stock_delivered_but_not_billed", account)
 		frappe.clear_document_cache("Company", "_Test Company")
 		self.addCleanup(frappe.clear_document_cache, "Company", "_Test Company")
+		return account
+
+	def test_unbilled_stock_of_sales_invoice_follows_delivery_note(self):
+		account = self.set_unbilled_stock_account()
 
 		self.receive(10, 100, self.day1, "10:00:00")
 		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
@@ -1296,6 +1430,131 @@ class TestStockLedger(IntegrationTestCase):
 
 		backdated.cancel()
 		assert_billed_cost(100)
+
+	def close_accounting_period(self, date, document_type="Sales Invoice", company="_Test Company"):
+		period = create_accounting_period(period_name="_Test Closed Period", start_date=date, end_date=date,
+			company=company)
+		period.closed_documents[0].document_type = document_type
+		period.insert()
+		frappe.local.cache.pop("get_closed_accounting_period", None)
+		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
+		return period.name
+
+	def freeze_accounts(self, date, allowed_role=None):
+		frappe.db.set_single_value("Accounts Settings", {
+			"acc_frozen_upto": date,
+			"frozen_accounts_modifier": allowed_role,
+		})
+
+	def make_delivery_with_invoices(self, invoice_dates):
+		"""Delivered on day 2 at 10:00, with an invoice for 1 on each date"""
+		self.set_unbilled_stock_account()
+		self.receive(10, 100, self.day1, "10:00:00")
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00")
+
+		sales_invoices = []
+		for posting_date in invoice_dates:
+			sales_invoice = make_sales_invoice(delivery_note.name)
+			sales_invoice.items[0].qty = 1
+			sales_invoices.append(self.submit_at(sales_invoice, posting_date, "12:00:00"))
+
+		return delivery_note, sales_invoices
+
+	def assert_refused_with_vouchers(self, exception, vouchers, other_vouchers):
+		"""The cost of the delivery on day 2 can't change because of the vouchers"""
+		with self.assertRaises(exception) as error:
+			self.receive(10, 200, self.day2, "09:00:00")
+
+		message = str(error.exception)
+		for doc in vouchers:
+			self.assertIn(doc.name, message)
+		for doc in other_vouchers:
+			self.assertNotIn(doc.name, message)
+		return message
+
+	def test_vouchers_in_closed_accounting_period_are_listed(self):
+		delivery_note, (invoice1, invoice2, open_invoice) = self.make_delivery_with_invoices(
+			[self.day1, self.day1, self.day2])
+
+		period = self.close_accounting_period(self.day1)
+		message = self.assert_refused_with_vouchers(ClosedAccountingPeriod, [invoice1, invoice2],
+			[open_invoice, delivery_note])
+		self.assertIn(period, message)
+
+	def test_vouchers_before_accounts_freezing_date_are_listed(self):
+		delivery_note, (invoice1, invoice2, open_invoice) = self.make_delivery_with_invoices(
+			[self.day1, self.day1, self.day2])
+
+		self.freeze_accounts(self.day1)
+		assert_raises_and_rollback(self, AccountsFrozen, self.receive, 1, 100, self.day1, "13:00:00")
+
+		message = self.assert_refused_with_vouchers(AccountsFrozen, [invoice1, invoice2],
+			[open_invoice, delivery_note])
+		self.assertIn(formatdate(self.day1), message)
+
+	def test_vouchers_in_closed_period_and_before_freezing_date_are_listed_together(self):
+		frozen_date = add_days(self.day1, -1)
+		delivery_note, (frozen_invoice, closed_invoice) = self.make_delivery_with_invoices([frozen_date, self.day1])
+
+		self.freeze_accounts(frozen_date)
+		period = self.close_accounting_period(self.day1)
+		message = self.assert_refused_with_vouchers(ClosedAccountingPeriod, [frozen_invoice, closed_invoice],
+			[delivery_note])
+		self.assertIn(formatdate(frozen_date), message)
+		self.assertIn(period, message)
+
+	def test_error_in_a_later_voucher_does_not_replace_the_list(self):
+		_delivery_note, (closed_invoice, open_invoice) = self.make_delivery_with_invoices([self.day1, self.day2])
+
+		self.close_accounting_period(self.day1)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
+		frappe.db.set_value("Account", open_invoice.items[0].expense_account, "freeze_account", "Yes")
+		self.addCleanup(frappe.db.value_cache.clear)
+
+		self.assert_refused_with_vouchers(ClosedAccountingPeriod, [closed_invoice], [open_invoice])
+
+	def test_stock_vouchers_in_closed_accounting_period_are_listed(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		issue1 = self.issue(1, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		issue2 = self.issue(1, self.day2, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.close_accounting_period(self.day2, "Stock Entry", PERPETUAL_COMPANY)
+
+		with self.assertRaises(ClosedAccountingPeriod) as error:
+			self.receive(10, 200, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+
+		self.assertIn(issue1.name, str(error.exception))
+		self.assertIn(issue2.name, str(error.exception))
+
+	def test_gl_entries_in_closed_accounting_period_are_not_deleted(self):
+		self.receive(10, 100, self.day1, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		reconciliation = create_stock_reconciliation(item_code=self.item_code, warehouse=PERPETUAL_WAREHOUSE, qty=10,
+			rate=150, company=PERPETUAL_COMPANY, posting_date=self.day2, posting_time="10:00:00",
+			expense_account="Stock Adjustment - TCP1", cost_center="Main - TCP1")
+		self.assertEqual(self.get_gl_balances(reconciliation)["Stock Adjustment - TCP1"], -500)
+		self.close_accounting_period(self.day2, "Stock Reconciliation", PERPETUAL_COMPANY)
+
+		# the stock is worth 1500 before the reconciliation too, so it has nothing left to post
+		with self.assertRaises(ClosedAccountingPeriod) as error:
+			self.receive(5, 100, self.day1, "11:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assertIn(reconciliation.name, str(error.exception))
+
+	def test_role_allowed_to_edit_frozen_entries_changes_cost_of_frozen_invoice(self):
+		_delivery_note, (sales_invoice,) = self.make_delivery_with_invoices([self.day1])
+		expense_account = sales_invoice.items[0].expense_account
+		self.assertEqual(self.get_gl_balances(sales_invoice)[expense_account], 100)
+
+		self.freeze_accounts(self.day1, allowed_role="Accounts Manager")
+		self.receive(10, 200, self.day2, "09:00:00")
+		self.assertEqual(self.get_gl_balances(sales_invoice)[expense_account], 150)
+
+	def test_backdated_entry_at_the_same_cost_ignores_closed_and_frozen_invoices(self):
+		delivery_note, _sales_invoices = self.make_delivery_with_invoices([self.day1])
+
+		self.freeze_accounts(self.day1)
+		self.close_accounting_period(self.day1)
+		self.receive(10, 100, self.day2, "09:00:00")
+		self.assert_ledger(delivery_note, 16, 100, 1600)
 
 	def test_cancel_receipt_that_later_entries_depend_on(self):
 		in1 = self.receive(10, 100, self.day1, "10:00:00")
@@ -1429,6 +1688,168 @@ class TestStockLedger(IntegrationTestCase):
 		lcv.cancel()
 
 		self.assertAlmostEqual(flt(self.get_ledger(debit_note).stock_value_difference), -200, places=2)
+
+	def check_bundle_return(self, make_delivery, make_return_doc):
+		"""Components of a bundle come back at the cost each was delivered at, also when it changes later"""
+		bundle_item = make_item("_Test Stock Ledger Bundle", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [self.item_code, self.fifo_item_code], qty=2)
+		for item_code, rate in ((self.item_code, 100), (self.fifo_item_code, 10)):
+			self.receive(10, rate, self.day1, "10:00:00", item_code=item_code)
+
+		delivery = self.submit_at(make_delivery(bundle_item), self.day2, "10:00:00")
+		for item_code in (self.item_code, self.fifo_item_code):
+			self.receive(10, 500, self.day2, "10:30:00", item_code=item_code)
+		sales_return = self.make_return(make_return_doc(delivery.name), -1, self.day2, "11:00:00")
+
+		def assert_rates(*rates):
+			for item_code, rate in zip((self.item_code, self.fifo_item_code), rates, strict=True):
+				sle = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": sales_return.name, "item_code": item_code},
+					["actual_qty", "incoming_rate", "stock_value_difference"], as_dict=1)
+				self.assertEqual(sle.actual_qty, 2)
+				self.assertAlmostEqual(sle.incoming_rate, rate, places=2)
+				self.assertAlmostEqual(sle.stock_value_difference, 2 * rate, places=2)
+			self.assert_ledger_adds_up([self.item_code, self.fifo_item_code])
+
+		assert_rates(100, 10)
+
+		backdated = self.receive(10, 200, self.day1, "11:00:00")
+		assert_rates(150, 10)
+
+		backdated_fifo = self.receive(10, 40, self.day1, "09:00:00", item_code=self.fifo_item_code)
+		assert_rates(150, 40)
+
+		backdated.cancel()
+		backdated_fifo.cancel()
+		assert_rates(100, 10)
+
+	def test_bundle_return_rate_follows_delivery_note(self):
+		self.check_bundle_return(
+			lambda item_code: create_delivery_note(item_code=item_code, qty=2, do_not_save=True), make_sales_return)
+
+	def test_bundle_return_rate_follows_sales_invoice(self):
+		self.check_bundle_return(
+			lambda item_code: create_sales_invoice(item_code=item_code, qty=2, update_stock=1, do_not_save=True),
+			make_sales_invoice_return)
+
+	def test_bundle_credit_note_rate_follows_delivery_note(self):
+		def make_credit_note(delivery_note):
+			sales_invoice = self.submit_at(make_sales_invoice(delivery_note), self.day2, "10:45:00")
+			credit_note = make_sales_invoice_return(sales_invoice.name)
+			credit_note.update_stock = 1
+			return credit_note
+
+		self.check_bundle_return(
+			lambda item_code: create_delivery_note(item_code=item_code, qty=2, do_not_save=True), make_credit_note)
+
+	def test_bundle_component_delivered_from_two_warehouses_returns_at_average_rate(self):
+		self.receive(3, 100, self.day1, "10:00:00")
+		self.receive(1, 200, self.day1, "10:00:00", warehouse=WAREHOUSE_2)
+		bundle_item = make_item("_Test Stock Ledger Split Bundle", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [self.item_code], qty=2)
+
+		delivery_note = create_delivery_note(item_code=bundle_item, qty=2, do_not_submit=True)
+		row = delivery_note.bundled_items[0]
+		row.qty = 3
+		delivery_note.append("bundled_items", row.as_dict(no_default_fields=True)).update({"qty": 1, "warehouse": WAREHOUSE_2})
+		delivery_note.set_posting_time = 1
+		delivery_note.posting_date = self.day2
+		delivery_note.posting_time = "10:00:00"
+		delivery_note.save()
+		delivery_note.submit()
+		self.assertAlmostEqual(flt(self.get_ledger(delivery_note, warehouse=WAREHOUSE).stock_value_difference), -300)
+		self.assertAlmostEqual(flt(self.get_ledger(delivery_note, warehouse=WAREHOUSE_2).stock_value_difference), -200)
+
+		sales_return = self.submit_at(make_sales_return(delivery_note.name), self.day2, "11:00:00")
+
+		def assert_returned_rate(rate):
+			sles = frappe.get_all("Stock Ledger Entry", filters={"voucher_no": sales_return.name},
+				fields=["actual_qty", "incoming_rate"])
+			self.assertEqual(sum(d.actual_qty for d in sles), 4)
+			for d in sles:
+				self.assertAlmostEqual(d.incoming_rate, rate, places=2)
+			self.assert_ledger_adds_up([self.item_code])
+
+		assert_returned_rate(125)
+
+		# only one of the warehouses is revalued, 200 -> 300
+		backdated = self.receive(1, 400, self.day1, "11:00:00", warehouse=WAREHOUSE_2)
+		assert_returned_rate(150)
+
+		backdated.cancel()
+		assert_returned_rate(125)
+
+	def test_bundle_component_delivered_from_two_batches_returns_at_each_batch_rate(self):
+		batches = [self.make_batch(f"_TEST-BUNDLE-{i}") for i in (1, 2)]
+		for batch_no, rate in zip(batches, (100, 200), strict=True):
+			self.receive(5, rate, self.day1, "10:00:00", item_code=self.batch_item_code, batch_no=batch_no)
+
+		bundle_item = make_item("_Test Stock Ledger Batch Bundle", {"is_stock_item": 0}).name
+		make_product_bundle(bundle_item, [self.batch_item_code], qty=2)
+		delivery_note = create_delivery_note(item_code=bundle_item, qty=2, do_not_submit=True)
+		row = delivery_note.bundled_items[0]
+		row.update({"qty": 3, "batch_no": batches[0]})
+		delivery_note.append("bundled_items", row.as_dict(no_default_fields=True)).update({"qty": 1, "batch_no": batches[1]})
+		delivery_note.update({"set_posting_time": 1, "posting_date": self.day2, "posting_time": "10:00:00"})
+		delivery_note.save()
+		delivery_note.submit()
+
+		sales_return = self.submit_at(make_sales_return(delivery_note.name), self.day2, "11:00:00")
+
+		def assert_returned_rates(*rates):
+			sles = frappe.get_all("Stock Ledger Entry", filters={"voucher_no": sales_return.name},
+				fields=["batch_no", "actual_qty", "incoming_rate", "batch_valuation_rate"], order_by="batch_no")
+			self.assertEqual([(d.batch_no, d.actual_qty) for d in sles], [(batches[0], 3), (batches[1], 1)])
+			for d, rate in zip(sles, rates, strict=True):
+				self.assertAlmostEqual(d.incoming_rate, rate, places=2)
+				self.assertAlmostEqual(d.batch_valuation_rate, rate, places=2)
+			self.assert_ledger_adds_up([self.batch_item_code])
+
+		assert_returned_rates(100, 200)
+
+		# only the second batch is revalued, 200 -> 300
+		backdated = self.receive(5, 400, self.day1, "11:00:00", item_code=self.batch_item_code, batch_no=batches[1])
+		assert_returned_rates(100, 300)
+
+		backdated.cancel()
+		assert_returned_rates(100, 200)
+
+	def check_purchase_return_with_rejected_qty(self, receipt, return_doc):
+		accepted = {"warehouse": PERPETUAL_WAREHOUSE}
+		rejected = {"warehouse": PERPETUAL_WAREHOUSE_2}
+		self.assertEqual([self.get_ledger(receipt, **d).actual_qty for d in (accepted, rejected)], [6, 4])
+
+		row = return_doc.items[0]
+		self.assertEqual((row.qty, row.rejected_qty, row.received_qty), (-6, -4, -10))
+		row.update({"qty": -2, "rejected_qty": -1, "received_qty": -3})
+		self.submit_at(return_doc, self.day2, "10:00:00")
+
+		def assert_returned_values(value):
+			accepted_sle, rejected_sle = [self.get_ledger(return_doc, **d) for d in (accepted, rejected)]
+			self.assertEqual((accepted_sle.actual_qty, rejected_sle.actual_qty), (-2, -1))
+			self.assertAlmostEqual(flt(accepted_sle.stock_value_difference), value, places=2)
+			self.assertEqual(flt(rejected_sle.stock_value_difference), 0)
+			self.assert_ledger_adds_up([self.item_code])
+
+		assert_returned_values(-200)
+
+		# the accepted qty's rate goes from 100 to 110
+		lcv = submit_landed_cost_voucher(receipt.doctype, receipt.name, charges=60)
+		assert_returned_values(-220)
+
+		lcv.cancel()
+		assert_returned_values(-200)
+
+	def test_purchase_return_of_receipt_with_rejected_qty(self):
+		receipt = self.make_perpetual_receipt(6, 100, received_qty=10, rejected_warehouse=PERPETUAL_WAREHOUSE_2)
+		self.check_purchase_return_with_rejected_qty(receipt, make_purchase_return(receipt.name))
+
+	def test_debit_note_of_invoice_with_rejected_qty(self):
+		purchase_invoice = create_purchase_invoice(update_stock=1, company=PERPETUAL_COMPANY,
+			warehouse=PERPETUAL_WAREHOUSE, supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+			expense_account="_Test Account Cost for Goods Sold - TCP1", item_code=self.item_code, qty=6, rate=100,
+			received_qty=10, rejected_qty=4, rejected_warehouse=PERPETUAL_WAREHOUSE_2, do_not_save=True)
+		self.submit_at(purchase_invoice, self.day1, "10:00:00")
+		self.check_purchase_return_with_rejected_qty(purchase_invoice, make_debit_note(purchase_invoice.name))
 
 	def test_debit_note_revalues_receipt_and_reposts_later_entries(self):
 		receipt = self.make_perpetual_receipt(10, 100)
@@ -1609,27 +2030,24 @@ class TestStockLedger(IntegrationTestCase):
 			"parent": ["in", [d.name for d in sles]],
 		}, fields=[
 			"parent", "dependent_voucher_type", "dependent_voucher_no", "dependent_voucher_detail_no", "dependency_type",
-			"dependency_percentage", "dependency_qty_filter",
+			"dependency_percentage", "dependency_qty_filter", "dependent_item_code", "dependent_warehouse",
+			"dependent_batch_no",
 		])
 
 		expected_values = {}
 		for d in dependencies:
 			sle = next(sle for sle in sles if sle.name == d.parent)
 			row = (d.dependent_voucher_type, d.dependent_voucher_no, d.dependent_voucher_detail_no)
-			for source in sles_by_row[row]:
-				if source.name == sle.name:
-					continue
-				if d.dependency_qty_filter == "Positive" and source.actual_qty <= 0:
-					continue
-				if d.dependency_qty_filter == "Negative" and source.actual_qty >= 0:
-					continue
+			sources = [source for source in sles_by_row[row]
+				if source.name != sle.name and is_dependency_source(d, source)]
+			self.assertTrue(sources)
 
-				value = -source.stock_value_difference
-				if d.dependency_type == "Rate":
-					value = source.stock_value_difference / source.actual_qty * sle.actual_qty
+			value = -sum(source.stock_value_difference for source in sources)
+			if d.dependency_type == "Rate":
+				value = -value / sum(source.actual_qty for source in sources) * sle.actual_qty
 
-				expected_values.setdefault(sle.name, flt(sle.additional_cost))
-				expected_values[sle.name] += value * d.dependency_percentage / 100
+			expected_values.setdefault(sle.name, flt(sle.additional_cost))
+			expected_values[sle.name] += value * d.dependency_percentage / 100
 
 		for sle in sles:
 			if sle.name in expected_values:

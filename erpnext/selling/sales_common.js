@@ -632,13 +632,6 @@ erpnext.selling.SellingController = class SellingController extends erpnext.Tran
 		}
 	}
 
-	to_warehouse() {
-		var me = this;
-		$.each(this.frm.doc.items || [], function(i, item) {
-			frappe.model.set_value(me.frm.doctype + " Item", item.name, "target_warehouse", me.frm.doc.to_warehouse);
-		});
-	}
-
 	update_auto_repeat_reference(doc) {
 		if (doc.auto_repeat) {
 			frappe.call({

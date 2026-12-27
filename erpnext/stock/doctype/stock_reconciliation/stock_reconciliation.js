@@ -298,6 +298,8 @@ erpnext.stock.StockReconciliation = class StockReconciliation extends erpnext.st
 	}
 
 	refresh() {
+		this.show_stock_accounting_adjustments();
+
 		if (this.frm.doc.docstatus == 0) {
 			this.frm.add_custom_button(__("Set Qty as Packed Qty"), () => {
 				this.set_qty_zero();

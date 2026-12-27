@@ -34,7 +34,6 @@
   "force_default_warehouse",
   "column_break_14",
   "allow_zero_valuation_rate",
-  "target_warehouse_validation",
   "column_break_6",
   "validate_min_margin",
   "min_margin",
@@ -117,13 +116,6 @@
    "ignore_user_permissions": 1,
    "label": "Allow Zero Valuation Rate",
    "options": "\nNo\nYes"
-  },
-  {
-   "fieldname": "target_warehouse_validation",
-   "fieldtype": "Select",
-   "ignore_user_permissions": 1,
-   "label": "Target Warehouse Validation",
-   "options": "\nMandatory\nNot Allowed"
   },
   {
    "fieldname": "buying_cost_center",
@@ -494,7 +486,7 @@
  "grid_page_length": 500,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:08.021256",
+ "modified": "2026-12-27 18:08:57.967746",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Item Default Rule",

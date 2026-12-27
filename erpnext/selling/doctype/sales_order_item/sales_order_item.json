@@ -127,7 +127,6 @@
   "is_stock_item",
   "is_fixed_asset",
   "column_break_111",
-  "target_warehouse",
   "item_tax_template",
   "col_break4",
   "quotation",
@@ -553,17 +552,6 @@
    "print_hide": 1,
    "print_width": "150px",
    "width": "150px"
-  },
-  {
-   "depends_on": "eval:doc.delivered_by_supplier!=1",
-   "fieldname": "target_warehouse",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "ignore_user_permissions": 1,
-   "label": "Target Warehouse (Optional)",
-   "no_copy": 1,
-   "options": "Warehouse",
-   "print_hide": 1
   },
   {
    "fieldname": "brand",
@@ -1417,7 +1405,7 @@
  "istable": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:06.919742",
+ "modified": "2026-12-27 18:08:57.966746",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Sales Order Item",

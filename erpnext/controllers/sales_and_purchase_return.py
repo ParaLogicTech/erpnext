@@ -397,8 +397,8 @@ def make_return_doc(doctype, source_name, target_doc=None):
 		if doctype == "Purchase Receipt":
 			target_doc.qty = -1 * flt(source_doc.qty - source_doc.billed_qty - source_doc.returned_qty,
 				target_doc.precision("qty"))
-			target_doc.received_qty = target_doc.qty if target_doc.qty else -1 * source_doc.rejected_qty
 			target_doc.rejected_qty = -1 * source_doc.rejected_qty
+			target_doc.received_qty = flt(target_doc.qty + target_doc.rejected_qty, target_doc.precision("received_qty"))
 			target_doc.stock_qty = -1 * source_doc.stock_qty
 			target_doc.purchase_order = source_doc.purchase_order
 			target_doc.purchase_receipt_item = source_doc.name
@@ -435,7 +435,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			target_doc.packing_slip = source_doc.packing_slip
 			target_doc.packing_slip_item = source_doc.packing_slip_item
 
-			target_doc.target_warehouse = source_doc.target_warehouse
 			target_doc.expense_account = source_doc.expense_account
 			if default_warehouse_for_sales_return:
 				target_doc.warehouse = default_warehouse_for_sales_return
@@ -452,7 +451,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 			target_doc.packing_slip = source_doc.packing_slip
 			target_doc.packing_slip_item = source_doc.packing_slip_item
 
-			target_doc.target_warehouse = source_doc.target_warehouse
 			target_doc.expense_account = source_doc.expense_account
 			if default_warehouse_for_sales_return:
 				target_doc.warehouse = default_warehouse_for_sales_return
@@ -467,7 +465,6 @@ def make_return_doc(doctype, source_name, target_doc=None):
 				"docstatus": ["=", 1],
 			},
 			"field_map": {
-				"to_warehouse": "to_warehouse",
 				"supplier_warehouse": "supplier_warehouse",
 				"po_no": "po_no",
 				"po_date": "po_date",

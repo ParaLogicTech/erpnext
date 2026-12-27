@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from erpnext.accounts.utils import get_stock_accounts
+from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
 
@@ -37,6 +37,12 @@ class TestStockAndAccountValueComparison(IntegrationTestCase):
 		make_restricted_user(self, ["Stock User"], "Cost Center", "_Test Cost Center - _TC")
 		self.assertEqual(get_differences(), {allowed: 10})
 
+	def test_rounded_account_value(self):
+		# Only the company currency amounts are rounded when saved
+		voucher_no = make_voucher([("_Test Warehouse - _TC", 40)], gl_entries=[("_Test Cost Center - _TC", 40)])
+		frappe.db.set_value("GL Entry", {"voucher_no": voucher_no}, "debit_in_account_currency", 40.006)
+		self.assertEqual(get_differences(), {})
+
 
 def make_voucher(stock_entries, gl_entries=()):
 	voucher_no = frappe.generate_hash(length=10)
@@ -54,7 +60,7 @@ def make_voucher(stock_entries, gl_entries=()):
 			docstatus=1,
 		)
 
-	account = get_stock_accounts("_Test Company")[0].name
+	account = get_warehouse_account_map("_Test Company")[stock_entries[0][0]].account
 	for cost_center, value in gl_entries:
 		insert_record(
 			"GL Entry",
@@ -64,6 +70,8 @@ def make_voucher(stock_entries, gl_entries=()):
 			posting_date="2045-06-15",
 			voucher_type="Stock Entry",
 			voucher_no=voucher_no,
+			debit=value,
+			credit=0,
 			debit_in_account_currency=value,
 			credit_in_account_currency=0,
 		)
@@ -72,5 +80,5 @@ def make_voucher(stock_entries, gl_entries=()):
 
 
 def get_differences():
-	data = execute(frappe._dict({"from_date": "2045-06-01", "to_date": "2045-06-30"}))[1]
+	data = execute(frappe._dict({"company": "_Test Company", "from_date": "2045-06-01", "to_date": "2045-06-30"}))[1]
 	return {d.voucher_no: d.difference_value for d in data}

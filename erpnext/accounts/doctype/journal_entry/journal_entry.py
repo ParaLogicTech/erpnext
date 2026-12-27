@@ -7,14 +7,19 @@ import json
 import frappe
 from frappe import _, scrub
 from frappe.model.document import Document
-from frappe.utils import cint, cstr, flt, fmt_money, get_link_to_form
+from frappe.utils import cint, cstr, flt, fmt_money, get_link_to_form, get_link_to_report
 
 import erpnext
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 	get_party_account_based_on_invoice_discounting,
 )
 from erpnext.accounts.doctype.mode_of_payment.mode_of_payment import get_mode_of_payment_account
 from erpnext.accounts.party import get_party_account, get_party_name
+from erpnext.accounts.stock_accounting_adjustment import (
+	ADJUSTMENT_ENTRY_TYPE,
+	get_stock_accounting_adjustment_role,
+)
 from erpnext.accounts.utils import (
 	get_account_currency,
 	get_balance_on,
@@ -55,6 +60,7 @@ class JournalEntry(AccountsController):
 		if not self.is_opening:
 			self.is_opening = "No"
 
+		self.validate_stock_accounting_adjustment()
 		self.validate_party()
 		self.validate_multi_currency()
 		self.set_amounts_in_company_currency()
@@ -72,6 +78,14 @@ class JournalEntry(AccountsController):
 		self.clear_clerance_date_details()
 		self.set_title()
 
+	def validate_stock_accounting_adjustment(self):
+		if self.flags.stock_accounting_adjustment:
+			return
+
+		has_adjustment_rows = any(d.adjusted_stock_voucher for d in self.accounts)
+		if self.voucher_type == ADJUSTMENT_ENTRY_TYPE or has_adjustment_rows or self.stock_adjustment_source:
+			frappe.throw(_("Stock Accounting Adjustments can only be posted by the system"))
+
 	def before_submit(self):
 		if self.voucher_type == "Opening Entry":
 			self.is_opening = "Yes"
@@ -88,6 +102,7 @@ class JournalEntry(AccountsController):
 		self.update_inter_company_jv()
 		self.update_invoice_discounting()
 		self.update_deposit_dates()
+		self.add_comments_on_adjusted_stock_vouchers()
 
 	def on_cancel(self):
 		from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation import unlink_voucher_from_payments
@@ -105,6 +120,7 @@ class JournalEntry(AccountsController):
 		self.update_invoice_discounting()
 		self.update_deposit_dates()
 		self.update_clearance_date()
+		self.add_comments_on_adjusted_stock_vouchers()
 
 	def set_title(self):
 		# Keep titles set by the user or by code
@@ -289,6 +305,25 @@ class JournalEntry(AccountsController):
 				"comment_email": frappe.session.user,
 				"reference_doctype": deposit_against_type,
 				"reference_name": deposit_against,
+				"content": comment,
+			}).insert(ignore_permissions=True)
+
+	def add_comments_on_adjusted_stock_vouchers(self):
+		link = frappe.get_desk_link(self.doctype, self.name)
+		if self.docstatus == 1:
+			comment = _("Stock accounting adjusted on {0} by {1}").format(frappe.utils.formatdate(self.posting_date), link)
+		else:
+			comment = _("Cancelled stock accounting adjustment by {0}").format(link)
+
+		adjusted_vouchers = {(d.adjusted_stock_voucher_type, d.adjusted_stock_voucher)
+			for d in self.accounts if d.adjusted_stock_voucher}
+		for voucher_type, voucher_no in adjusted_vouchers:
+			frappe.get_doc({
+				"doctype": "Comment",
+				"comment_type": "Label",
+				"comment_email": frappe.session.user,
+				"reference_doctype": voucher_type,
+				"reference_name": voucher_no,
 				"content": comment,
 			}).insert(ignore_permissions=True)
 
@@ -653,11 +688,20 @@ class JournalEntry(AccountsController):
 		balance differs from its warehouses' stock value, to bring the two back in line."""
 		from erpnext.accounts.general_ledger import StockAccountInvalidTransaction
 
-		if not cint(erpnext.is_perpetual_inventory_enabled(self.company)):
+		if self.flags.stock_accounting_adjustment or not cint(erpnext.is_perpetual_inventory_enabled(self.company)):
 			return
 
 		stock_accounts = {d.account for d in self.get("accounts")
 			if d.account and frappe.get_cached_value("Account", d.account, "account_type") == "Stock"}
+
+		role = get_stock_accounting_adjustment_role()
+		if stock_accounts and role and role not in frappe.get_roles():
+			frappe.throw(_("Only users with the role {0} can post a Journal Entry to stock account {1}. "
+				"To correct a difference with the stock value, use the report {2}.").format(
+					frappe.bold(_(role)),
+					frappe.bold(", ".join(sorted(stock_accounts))),
+					get_link_to_report("Stock and Account Value Comparison"),
+				), StockAccountInvalidTransaction)
 
 		for account in sorted(stock_accounts):
 			account_balance, stock_value, _warehouses = get_stock_and_account_balance(account, self.posting_date,
@@ -783,11 +827,14 @@ class JournalEntry(AccountsController):
 				cancel=cancel,
 				adv_adj=adv_adj,
 				merge_entries=False,
+				from_repost=bool(self.flags.stock_accounting_adjustment),
 				ignore_mandatory_dimension=self.flags.ignore_mandatory_dimension,
 			)
 
 	def get_gl_entries(self):
 		gl_map = []
+		# adjustments post each row's own dimensions, even if empty
+		own_dimensions = get_all_dimension_fields() if self.voucher_type == ADJUSTMENT_ENTRY_TYPE else []
 		for d in self.get("accounts"):
 			if d.debit or d.credit:
 				gl_map.append(
@@ -814,6 +861,7 @@ class JournalEntry(AccountsController):
 						"cost_center": d.cost_center or self.get("cost_center"),
 						"project": d.project or self.get("project"),
 						"finance_book": self.finance_book,
+						**{fieldname: d.get(fieldname) for fieldname in own_dimensions},
 					}, item=d),
 				)
 		return gl_map
@@ -922,6 +970,10 @@ class JournalEntry(AccountsController):
 			frappe.throw(_("Accounts table cannot be blank."))
 
 	def set_account_and_party_balance(self):
+		# slow for many adjustments
+		if self.flags.stock_accounting_adjustment:
+			return
+
 		account_balance = {}
 		party_balance = {}
 		for d in self.get("accounts"):
