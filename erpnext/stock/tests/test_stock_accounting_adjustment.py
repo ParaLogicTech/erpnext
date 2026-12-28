@@ -16,11 +16,13 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sal
 from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
 from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_STOCK_VOUCHER_TYPES
-from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
+from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
+from erpnext.controllers.stock_controller import repost_revalued_receipts, update_gl_entries_for_stock_voucher
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice, make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
+from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import make_landed_cost_voucher
 from erpnext.stock.doctype.packing_slip.test_packing_slip import create_packing_slip
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -1050,6 +1052,55 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 		with patch.object(frappe.db, "sql", record):
 			yield locks
+
+	def test_landed_cost_on_asset_of_adjusted_invoice_is_refused(self):
+		set_depreciation_settings_in_company()
+		create_asset_data()
+		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1,
+			posting_date=self.day1, do_not_save=True)
+		purchase_invoice.set_posting_time = 1
+		purchase_invoice.append("items", {
+			"item_code": "Macbook Pro",
+			"warehouse": WAREHOUSE,
+			"qty": 1,
+			"rate": 1000,
+			"asset_location": "Test Location",
+			"cost_center": purchase_invoice.items[0].cost_center,
+		})
+		purchase_invoice.submit()
+
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.add_difference(purchase_invoice, purchase_invoice.get_company_default("stock_adjustment_account"))
+		self.close_period(self.day1, "Purchase Invoice")
+		self.allow_adjustments()
+		correct_vouchers([(purchase_invoice.doctype, purchase_invoice.name)], posting_date=self.day2)
+		self.assertEqual(len(self.get_adjustments(purchase_invoice)), 1)
+
+		# its stock accounts don't change
+		landed_cost_voucher = make_landed_cost_voucher(receipt_document_type=purchase_invoice.doctype,
+			receipt_document=purchase_invoice.name, charges=400, account_head="Expenses Included In Valuation - _TC",
+			do_not_save=True)
+		landed_cost_voucher.items = [d for d in landed_cost_voucher.items if d.is_fixed_asset]
+		landed_cost_voucher.insert()
+		message = self.assert_refused(ClosedAccountingPeriod, landed_cost_voucher.submit)
+		self.assertIn(purchase_invoice.name, message)
+
+	def test_unchanged_receipt_with_an_adjustment_is_not_refused(self):
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		receipt = make_purchase_receipt(item_code=self.item_code, qty=10, rate=100, posting_date=self.day1)
+		make_landed_cost_voucher(receipt_document_type=receipt.doctype, receipt_document=receipt.name, charges=50,
+			account_head="Expenses Included In Valuation - _TC")
+		# as posted before the landed cost, which its Journal Entry then adds
+		frappe.db.delete("GL Entry", {"voucher_no": receipt.name, "account": "Expenses Included In Valuation - _TC"})
+		self.change_gl_entry(receipt, self.stock_account, debit=1000)
+
+		self.close_period(self.day1, "Purchase Receipt")
+		self.allow_adjustments()
+		correct_vouchers([(receipt.doctype, receipt.name)], posting_date=self.day2)
+		self.assertEqual(len(self.get_adjustments(receipt)), 1)
+
+		repost_revalued_receipts([frappe.get_doc(receipt.doctype, receipt.name)])
+		self.assertEqual(self.get_balance(receipt, self.stock_account), 1000)
 
 	def test_round_off_of_the_invoice_is_not_a_cost_difference(self):
 		self.allow_adjustments()
