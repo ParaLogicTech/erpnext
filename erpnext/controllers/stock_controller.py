@@ -322,6 +322,13 @@ class StockController(AccountsController):
 
 	def make_sl_entries(self, sl_entries, *, allow_negative_stock=False, via_landed_cost_voucher=False):
 		from erpnext.stock.stock_ledger import make_sl_entries
+
+		# a revalued receipt's entries keep their place among others at the same time
+		if self.flags.stock_ledger_creation:
+			for sle in sl_entries:
+				key = (sle.voucher_detail_no, sle.item_code, sle.warehouse)
+				sle.original_creation = self.flags.stock_ledger_creation.get(key)
+
 		make_sl_entries(
 			sl_entries,
 			allow_negative_stock=allow_negative_stock,
@@ -671,9 +678,14 @@ class StockController(AccountsController):
 def lock_receipts_to_revalue(receipts):
 	"""Before anything is saved: another transaction's change to their cost can't be seen in this one"""
 	for doctype, name in sorted(set(receipts)):
-		items = frappe.get_doc(doctype, name).get("items")
-		current_items = frappe.get_doc(doctype, name, for_update=True).get("items")
-		if [d.as_dict() for d in items] != [d.as_dict() for d in current_items]:
+		item_doctype = f"{doctype} Item"
+		item_names = frappe.get_all(item_doctype, filters={"parent": name, "parenttype": doctype}, pluck="name")
+		items = frappe.db.get_values(item_doctype, item_names, "*", order_by="name", as_dict=True)
+
+		# by name, as locking them by parent would block new receipts
+		frappe.db.get_value(doctype, name, "name", for_update=True)
+		current_items = frappe.db.get_values(item_doctype, item_names, "*", order_by="name", as_dict=True, for_update=True)
+		if items != current_items:
 			frappe.throw(_("{0} was changed by another user. Please try again.").format(frappe.get_desk_link(doctype, name)),
 				exc=frappe.TimestampMismatchError)
 
@@ -693,6 +705,7 @@ def repost_revalued_receipts(receipts, transaction=None):
 		adjustment_args = get_adjustment_args_for_revalued_receipts(receipts, transaction)
 
 	for doc in receipts:
+		doc.flags.stock_ledger_creation = get_stock_ledger_creation(doc)
 		doc.docstatus = 2
 		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
 		doc.docstatus = 1
@@ -705,6 +718,12 @@ def repost_revalued_receipts(receipts, transaction=None):
 
 	update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers, adjustment_args=adjustment_args,
 		revalued_receipts=[(doc.doctype, doc.name) for doc in receipts])
+
+
+def get_stock_ledger_creation(doc):
+	sles = frappe.get_all("Stock Ledger Entry", filters={"voucher_type": doc.doctype, "voucher_no": doc.name},
+		fields=["voucher_detail_no", "item_code", "warehouse", "creation"])
+	return {(d.voucher_detail_no, d.item_code, d.warehouse): d.creation for d in sles}
 
 
 def get_adjustment_args_for_revalued_receipts(receipts, transaction):

@@ -13,7 +13,7 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAcc
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
-from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries
+from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries, make_gl_entries
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
 from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_STOCK_VOUCHER_TYPES, get_rounded_gl_entries
 from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
@@ -1270,6 +1270,57 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertEqual(self.get_total_balance(purchase_invoice, self.stock_account), 1000)
 		self.assertEqual(self.get_total_balance(purchase_invoice, FREIGHT), 0)
 
+	def test_deferred_expense_is_not_adjusted(self):
+		self.allow_adjustments()
+		service_item = make_item("_Test Landed Cost Adjustment Service Item", {
+			"is_stock_item": 0,
+			"enable_deferred_expense": 1,
+			"no_of_months_exp": 12,
+		}).name
+		deferred_account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": "_Test Cost Adjustment Deferred Expense",
+			"parent_account": "Current Assets - _TC",
+			"company": COMPANY,
+		}).insert().name
+
+		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1, do_not_save=True)
+		row = purchase_invoice.items[0].as_dict()
+		row.update({
+			"name": None,
+			"idx": None,
+			"item_code": service_item,
+			"qty": 1,
+			"rate": 1200,
+			"enable_deferred_expense": 1,
+			"service_start_date": self.day1,
+			"service_end_date": add_days(self.day1, 364),
+			"deferred_expense_account": deferred_account,
+		})
+		purchase_invoice.append("items", row)
+		self.submit_on_day1(purchase_invoice)
+		# as posted each month, but that commits
+		make_gl_entries([purchase_invoice.get_gl_dict({
+			"account": account,
+			"debit": debit,
+			"debit_in_account_currency": debit,
+			"credit": 50 - debit,
+			"credit_in_account_currency": 50 - debit,
+			"voucher_detail_no": purchase_invoice.items[1].name,
+			"posting_date": self.day2,
+		}, item=purchase_invoice.items[1]) for account, debit in (
+			(purchase_invoice.items[1].expense_account, 50), (deferred_account, 0),
+		)])
+		self.assertEqual(self.get_balance(purchase_invoice, deferred_account), 1150)
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.close_stock_vouchers(self.day1)
+
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher", purchase_invoice)
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertEqual({d.account for d in adjustment.accounts}, {self.stock_account, FREIGHT})
+		self.assertEqual(self.get_balance(purchase_invoice, deferred_account), 1150)
+
 	def test_landed_cost_through_production(self):
 		self.allow_adjustments()
 		vouchers = self.receive_and_deliver_on_day1()
@@ -1334,6 +1385,17 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
 		self.assertGreater(len(vouchers), 1)
 		self.assertEqual((adjustment.branch, adjustment.cost_center), (branch, landed_cost_voucher.cost_center))
+
+	def test_header_the_vouchers_share_wins_over_the_transaction(self):
+		self.allow_adjustments()
+		for voucher in self.receive_and_deliver_on_day1():
+			voucher.db_set("cost_center", "_Test Cost Center 2 - _TC")
+		self.close_stock_vouchers(self.day1)
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertNotEqual(landed_cost_voucher.cost_center, "_Test Cost Center 2 - _TC")
+		self.assertEqual(adjustment.cost_center, "_Test Cost Center 2 - _TC")
 
 	def test_landed_cost_on_asset_of_adjusted_invoice(self):
 		set_depreciation_settings_in_company()

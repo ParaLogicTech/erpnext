@@ -41,6 +41,10 @@ class StockLedgerEntry(Document):
 		self.validate_and_set_fiscal_year()
 		self.block_transactions_against_group_warehouse()
 
+		# frappe always sets the current time on a new document
+		if self.get("original_creation"):
+			self.creation = self.original_creation
+
 	def before_submit(self):
 		self.validate_dependency()
 		self.check_stock_frozen_date()
