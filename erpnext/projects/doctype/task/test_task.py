@@ -204,9 +204,22 @@ class TestTask(FrappeTestCase):
 		reopen_task(task.name)
 		task.reload()
 		self.assertEqual(task.status, "On Hold")
+		self.assertFalse(task.finish_date)
 		with self.assertRaises(frappe.ValidationError) as cm:
 			reopen_task(task.name)
 		self.assertIn("Cannot reopen", str(cm.exception))
+
+	def test_finish_date_of_recompleted_task(self):
+		task = make_project_task(create_project(), assigned_to=None)
+		task.status = "Completed"
+		task.finish_date = add_days(getdate(), -3)
+		task.save()
+		self.assertEqual(getdate(task.finish_date), add_days(getdate(), -3))
+
+		reopen_task(task.name)
+		complete_task(task.name)
+		task.reload()
+		self.assertEqual(getdate(task.finish_date), getdate())
 
 	def test_assign_without_timesheet_permission(self):
 		# Assigning a task looks up the employee's activity cost, which the user's Timesheet permission doesn't limit
