@@ -833,9 +833,8 @@ def update_gl_entries_for_stock_voucher(
 				all_dimensions=is_revalued_receipt and not is_blocked, ignore_zero_balances=is_revalued_receipt):
 			continue
 
-		# a cent moved to balance an adjustment. A revalued invoice's asset and landed cost accounts aren't compared there
-		is_revalued_invoice = is_revalued_receipt and voucher_type == "Purchase Invoice"
-		if is_blocked and voucher_adjustments and not is_revalued_invoice:
+		# a cent moved to balance an adjustment. Too lenient for receipts, which are compared rounded above
+		if is_blocked and voucher_adjustments and not is_revalued_receipt:
 			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) == []:
 				continue
 
