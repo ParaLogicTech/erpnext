@@ -868,6 +868,36 @@ class TestPurchaseInvoice(FrappeTestCase):
 		self.assertEqual([sle3[0].stock_value_difference, sle3[0].incoming_rate],
 			[800, 80])  # 5*(100) + 5*(50+50/5)
 
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_gl_entries_of_revalued_receipt(self):
+		from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
+
+		item_code = make_item("_Test Revalued Item", {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
+		pr = make_purchase_receipt(item_code=item_code, qty=10, rate=100, posting_date=add_days(nowdate(), -2))
+		delivery = create_delivery_note(item_code=item_code, qty=4, posting_date=add_days(nowdate(), -1))
+		stock_account = get_inventory_account(pr.company, pr.items[0].warehouse)
+
+		def get_balances():
+			return [self.get_gl_balance(d, stock_account) for d in (pr, delivery)]
+
+		self.assertEqual(get_balances(), [1000, -400])
+
+		pi = make_purchase_invoice(pr.name)
+		pi.items[0].rate = 150
+		pi.insert()
+		pi.submit()
+		self.assertEqual(get_balances(), [1500, -600])
+		self.assertEqual(self.get_gl_balance(pr, "Stock Received But Not Billed - _TC"), -1500)
+
+		pi.cancel()
+		self.assertEqual(get_balances(), [1000, -400])
+
+	def get_gl_balance(self, doc, account):
+		filters = {"voucher_type": doc.doctype, "voucher_no": doc.name, "account": account}
+		return flt(frappe.db.get_value("GL Entry", filters, "sum(debit - credit)"), 2)
+
 	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})
 	def test_purchase_invoice_with_project_link(self):
 		project = make_project({

@@ -9,7 +9,7 @@ from frappe.utils import flt, fmt_money
 
 import erpnext
 from erpnext.accounts.doctype.account.account import get_account_currency
-from erpnext.accounts.general_ledger import delete_voucher_gl_entries, make_gl_entries
+from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.accounts.party import (
 	get_party_account,
 	get_party_cost_center,
@@ -17,7 +17,7 @@ from erpnext.accounts.party import (
 	get_party_name,
 )
 from erpnext.controllers.accounts_controller import AccountsController, validate_conversion_rate
-from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
+from erpnext.controllers.stock_controller import repost_revalued_receipts
 from erpnext.permissions import check_form_permission
 
 
@@ -461,22 +461,8 @@ class LandedCostVoucher(AccountsController):
 			for item in doc.get("items"):
 				item.db_update()
 
-		excluded_vouchers = []
-		for doc in docs:
-			# update stock & gl entries for cancelled state of PR
-			doc.docstatus = 2
-			doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
-			delete_voucher_gl_entries(doc.doctype, doc.name)
-
-			# update stock & gl entries for submit state of PR
-			doc.docstatus = 1
-			doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
-			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
-
-			excluded_vouchers.append((doc.doctype, doc.name))
-
 		if docs:
-			update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers)
+			repost_revalued_receipts(docs)
 
 	def make_gl_entries(self, cancel=False):
 		if flt(self.grand_total) > 0:

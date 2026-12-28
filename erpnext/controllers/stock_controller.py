@@ -661,19 +661,42 @@ class StockController(AccountsController):
 		update_bin_packed_qty_for_customers(item_warehouses)
 
 
+def repost_revalued_receipts(receipts, excluded_vouchers=None):
+	"""Updates the stock ledger of receipts whose cost changed, then the GL Entries of the receipts and later vouchers"""
+	for doc in receipts:
+		doc.docstatus = 2
+		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
+		doc.docstatus = 1
+		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
+
+		# skipped below, but assets and expenses are still posted
+		if not cint(erpnext.is_perpetual_inventory_enabled(doc.company)):
+			delete_voucher_gl_entries(doc.doctype, doc.name)
+			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
+
+	update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers,
+		revalued_receipts=[(doc.doctype, doc.name) for doc in receipts])
+
+
 def update_gl_entries_for_reposted_stock_vouchers(
 	excluded_vouchers=None,
 	only_if_value_changed=True,
 	verbose=False,
 	adjustment_args=None,
+	revalued_receipts=None,
 ):
-	if frappe.flags.stock_ledger_vouchers_reposted:
-		stock_ledger_vouchers_reposted_sorted = sorted(frappe.flags.stock_ledger_vouchers_reposted,
+	# also without a changed stock value, e.g. for assets
+	revalued_receipts = revalued_receipts or []
+
+	if frappe.flags.stock_ledger_vouchers_reposted or revalued_receipts:
+		stock_ledger_vouchers_reposted_sorted = sorted(frappe.flags.stock_ledger_vouchers_reposted or [],
 			key=lambda d: (d.posting_date, d.posting_time))
 		vouchers = [(d.voucher_type, d.voucher_no) for d in stock_ledger_vouchers_reposted_sorted]
 
 		if only_if_value_changed:
 			vouchers = [d for d in vouchers if d in frappe.flags.stock_ledger_vouchers_value_changed]
+
+		vouchers = revalued_receipts + [d for d in vouchers if d not in revalued_receipts]
 
 		if isinstance(excluded_vouchers, tuple):
 			excluded_vouchers = [excluded_vouchers]
