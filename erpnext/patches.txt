@@ -478,4 +478,3 @@ erpnext.patches.v15_0.delete_requested_items_to_be_transferred_report
 erpnext.patches.v15_0.delete_procurement_tracker_report
 erpnext.patches.v15_0.move_job_card_settings_to_operation
 erpnext.patches.v15_0.reset_ledger_list_sorting
-erpnext.patches.v15_0.clear_finish_date_of_reopened_tasks
