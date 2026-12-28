@@ -5,7 +5,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, nowdate
 
 from erpnext.accounts.doctype.bank_account.bank_account import get_party_bank_account
@@ -35,7 +35,7 @@ from erpnext.tests.utils import get_user_without_roles
 test_dependencies = ["Item"]
 
 
-class TestPaymentEntry(FrappeTestCase):
+class TestPaymentEntry(IntegrationTestCase):
 	def test_payment_entry_against_order(self):
 		so = make_sales_order()
 		pe = get_payment_entry("Sales Order", so.name, bank_account="_Test Cash - _TC")
@@ -768,7 +768,7 @@ class TestPaymentEntry(FrappeTestCase):
 		self.assertEqual(expected_party_account_balance, party_account_balance)
 
 
-class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
+class TestPaymentEntryTaxesAndReferences(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_payment_entry")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_payment_entry")
@@ -867,9 +867,9 @@ class TestPaymentEntryTaxesAndReferences(FrappeTestCase):
 		self.assertEqual((pe.taxes[0].tax_amount, pe.taxes[0].base_tax_amount), (10, 500))
 
 		gl_entries = frappe.get_all("GL Entry", filters={"voucher_type": "Payment Entry", "voucher_no": pe.name},
-			fields=["account", "sum(debit) as debit", "sum(credit) as credit",
-				"sum(debit_in_account_currency) as debit_in_account_currency",
-				"sum(credit_in_account_currency) as credit_in_account_currency"],
+			fields=["account", {"SUM": "debit", "as": "debit"}, {"SUM": "credit", "as": "credit"},
+				{"SUM": "debit_in_account_currency", "as": "debit_in_account_currency"},
+				{"SUM": "credit_in_account_currency", "as": "credit_in_account_currency"}],
 			group_by="account")
 		self.assertEqual(
 			{d.account: (d.debit, d.credit, d.debit_in_account_currency, d.credit_in_account_currency) for d in gl_entries},
@@ -1082,7 +1082,7 @@ def get_gl_entries(doc):
 	return {d.account: (d.debit, d.credit) for d in frappe.get_all("GL Entry", filters={
 		"voucher_type": doc.doctype,
 		"voucher_no": doc.name,
-	}, fields=["account", "sum(debit) as debit", "sum(credit) as credit"], group_by="account")}
+	}, fields=["account", {"SUM": "debit", "as": "debit"}, {"SUM": "credit", "as": "credit"}], group_by="account")}
 
 
 def get_voucher_amounts(documents):

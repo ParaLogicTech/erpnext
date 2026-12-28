@@ -28,8 +28,9 @@
   }
  ],
  "grid_page_length": 500,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-22 06:35:14.788592",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Warehouse Type",
@@ -130,7 +131,7 @@
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": [],
  "track_changes": 1

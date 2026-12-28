@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_import": 1,
  "autoname": "Prompt",
  "creation": "2018-04-13 15:18:53.698553",
@@ -51,7 +52,9 @@
    "options": "Payroll Period Date"
   }
  ],
- "modified": "2020-03-18 18:13:23.859980",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:56.868117",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Payroll Period",
@@ -94,7 +97,9 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

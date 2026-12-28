@@ -44,8 +44,9 @@
  "grid_page_length": 500,
  "icon": "fa fa-bookmark",
  "idx": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-01-06 11:35:29.972349",
+ "modified": "2026-12-22 06:34:50.556274",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Designation",
@@ -81,7 +82,7 @@
  "quick_entry": 1,
  "row_format": "Dynamic",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": []
 }

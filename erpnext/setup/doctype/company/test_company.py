@@ -5,7 +5,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, formatdate, random_string, today
 
 from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import get_charts_for_country
@@ -15,7 +15,7 @@ test_dependencies = ["Fiscal Year"]
 test_records = frappe.get_test_records("Company")
 
 
-class TestCompany(FrappeTestCase):
+class TestCompany(IntegrationTestCase):
 	def test_get_children(self):
 		from erpnext.setup.doctype.company.company import get_children
 

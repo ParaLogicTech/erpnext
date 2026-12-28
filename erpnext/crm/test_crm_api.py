@@ -1,12 +1,12 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.crm.crm_api import get_customer_or_lead, search_customer, search_lead
 
 TEST_USER = "crm_api_sales_user@example.com"
 
 
-class TestCRMAPI(FrappeTestCase):
+class TestCRMAPI(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

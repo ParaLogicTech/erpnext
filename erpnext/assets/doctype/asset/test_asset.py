@@ -6,7 +6,7 @@ from itertools import groupby
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, cstr, flt, get_last_day, getdate, nowdate
 
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
@@ -25,7 +25,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_pu
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestAsset(FrappeTestCase):
+class TestAsset(IntegrationTestCase):
 	def setUp(self):
 		set_depreciation_settings_in_company()
 		create_asset_data()
@@ -687,7 +687,7 @@ class TestAsset(FrappeTestCase):
 		self.assertEqual("Asset Received But Not Billed - _TC", doc.items[0].expense_account)
 
 
-class TestAssetDepreciationAndDisposal(FrappeTestCase):
+class TestAssetDepreciationAndDisposal(IntegrationTestCase):
 	def setUp(self):
 		set_depreciation_settings_in_company()
 		create_asset_data()

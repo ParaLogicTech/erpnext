@@ -75,7 +75,7 @@ def create_charts(
 		frappe.local.flags.ignore_update_nsm = True
 		try:
 			_import_accounts(chart, None, None, root_account=True)
-			rebuild_tree("Account", "parent_account")
+			rebuild_tree("Account")
 		finally:
 			frappe.local.flags.ignore_update_nsm = False
 

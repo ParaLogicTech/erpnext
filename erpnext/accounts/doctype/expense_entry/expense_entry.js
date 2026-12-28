@@ -10,8 +10,6 @@ frappe.provide("erpnext.accounts.expense_entry");
 
 frappe.ui.form.on("Expense Entry", {
 	setup: function(frm) {
-		frm.page.toggle_sidebar(false);
-
 		frm.set_query("payable_account", function() {
 			if (!frm.doc.company) {
 				frappe.msgprint(__("Please select Company first"));

@@ -1,5 +1,6 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.desk.query_report import run
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 
 from erpnext.stock.report.stock_ledger.stock_ledger import execute
@@ -47,7 +48,7 @@ def get_group_headers(rows):
 	return headers
 
 
-class TestStockLedgerReport(FrappeTestCase):
+class TestStockLedgerReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -105,6 +106,24 @@ class TestStockLedgerReport(FrappeTestCase):
 		columns, data = run_report(item_code=item_code)[:2]
 		self.assertIn("serial_no", [c["fieldname"] for c in columns])
 		self.assertTrue(data[-1].serial_no)
+
+	def test_accounts_user_can_open_serial_nos_and_batches(self):
+		from erpnext.stock.doctype.item.test_item import make_item
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		batch_item = make_item("_Test Stock Ledger Batch Item", {
+			"is_stock_item": 1, "has_batch_no": 1, "create_new_batch": 1, "batch_number_series": "TSLB.#####",
+		}).name
+		items = {"_Test Serialized Item With Series": "serial_no", batch_item: "batch_no"}
+		for item_code in items:
+			make_stock_entry(item_code=item_code, target=WAREHOUSE, qty=1, rate=10, posting_date="2026-09-03")
+
+		make_restricted_user(self, ["Accounts User"])
+		for item_code, fieldname in items.items():
+			result = run("Stock Ledger", {
+				"company": "_Test Company", "from_date": FROM_DATE, "to_date": TO_DATE, "item_code": item_code,
+			})["result"]
+			self.assertTrue(result[-1].get(fieldname))
 
 	def test_without_valuation_role(self):
 		frappe.db.set_single_value("Stock Settings", "restrict_stock_valuation_to_role", "System Manager")

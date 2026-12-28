@@ -1,5 +1,6 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.desk.doctype.dock.dock import get_app_entry_set
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.report.accounts_receivable.accounts_receivable import execute as accounts_receivable
 from erpnext.accounts.report.budget_variance_report.budget_variance_report import execute as budget_variance
@@ -12,6 +13,7 @@ from erpnext.permissions import (
 	check_report_permission,
 	check_website_user_fields,
 	get_report_match_conditions,
+	has_app_permission,
 	has_valuation_read_permission,
 )
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -19,13 +21,34 @@ from erpnext.stock.get_item_details import get_bin_details_for_form, get_item_de
 from erpnext.tests.utils import get_user_without_roles, make_restricted_user
 
 
-class TestPermissions(FrappeTestCase):
+class TestPermissions(IntegrationTestCase):
 	def test_page_permission(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		check_page_permission("sales-funnel")
 
 		frappe.set_user(get_user_without_roles())
 		self.assertRaises(frappe.PermissionError, check_page_permission, "sales-funnel")
+
+	def test_home_screen_icon_and_dock(self):
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertTrue(has_app_permission())
+
+		# The dock follows the workspaces' roles
+		make_restricted_user(self, ["HR User"])
+		self.assertEqual([d["link_to"] for d in get_app_entry_set("erpnext")], ["HR"])
+		self.assertTrue(has_app_permission())
+
+		# crm's dock is mounted on erpnext's
+		make_restricted_user(self, ["CR User"])
+		self.assertEqual([d["link_to"] for d in get_app_entry_set("erpnext")], ["CRM"])
+		self.assertTrue(has_app_permission())
+
+		# A desk user without any of them
+		make_restricted_user(self, ["Website Manager"])
+		self.assertFalse(has_app_permission())
+
+		frappe.set_user(get_user_without_roles())
+		self.assertFalse(has_app_permission())
 
 	def test_report_permission(self):
 		self.addCleanup(frappe.set_user, "Administrator")
@@ -84,7 +107,7 @@ class TestPermissions(FrappeTestCase):
 		make_restricted_user(self, ["HR User"], "Cost Center", "_Test Cost Center - _TC")
 		self.assertFalse(frappe.has_permission("GL Entry", "read"))
 		conditions = get_report_match_conditions("GL Entry", alias="gle")
-		self.assertIn("gle.`cost_center` in ('_Test Cost Center - _TC')", conditions)
+		self.assertIn("gle.`cost_center` IN ('_Test Cost Center - _TC')", conditions)
 		self.assertNotIn("tabGL Entry", conditions)
 
 	def test_gl_report_permission(self):

@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import frappe
 from dateutil.relativedelta import relativedelta
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt
 
 import erpnext
@@ -34,7 +34,7 @@ PAYROLL_BRANCH = "_Test Payroll Entry Branch"
 PAYROLL_STRUCTURE = "_Test Payroll Entry Salary Structure"
 
 
-class TestPayrollEntry(FrappeTestCase):
+class TestPayrollEntry(IntegrationTestCase):
 	def setUp(self):
 		# submitting salary slips sets it for the rest of the request, which is the whole test run here
 		self.addCleanup(setattr, frappe.flags, "via_payroll_entry", False)

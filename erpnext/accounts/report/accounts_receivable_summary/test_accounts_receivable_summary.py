@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.accounts_receivable_summary.accounts_receivable_summary import execute
 
@@ -14,7 +14,7 @@ def get_rows(**filters):
 	})[1]}
 
 
-class TestAccountsReceivableSummary(FrappeTestCase):
+class TestAccountsReceivableSummary(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

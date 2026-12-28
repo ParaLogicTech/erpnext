@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report import (
@@ -20,7 +20,7 @@ from erpnext.accounts.report.srb_service_tax_report.srb_service_tax_report impor
 SERVICE_TAX = "_Test Account Service Tax - _TC"
 
 
-class TestSRBServiceTaxReport(FrappeTestCase):
+class TestSRBServiceTaxReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

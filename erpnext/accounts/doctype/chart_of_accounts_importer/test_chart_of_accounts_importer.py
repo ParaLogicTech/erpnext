@@ -6,7 +6,7 @@ import io
 import os
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils.xlsxutils import make_xlsx
 
 from erpnext.accounts.doctype.chart_of_accounts_importer.chart_of_accounts_importer import (
@@ -34,7 +34,7 @@ def get_sample_rows(company=COMPANY):
 	return list(csv.reader(io.StringIO(get_template("Sample Template", company).getvalue())))[1:]
 
 
-class TestChartofAccountsImporter(FrappeTestCase):
+class TestChartofAccountsImporter(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_coa_importer")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_coa_importer")

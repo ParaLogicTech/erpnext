@@ -158,8 +158,9 @@
  "icon": "fa fa-archive",
  "idx": 1,
  "image_field": "image",
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 23:17:38.966989",
+ "modified": "2026-12-28 17:14:22.356780",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch",
@@ -225,6 +226,11 @@
   {
    "read": 1,
    "role": "Packing User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "quick_entry": 1,
@@ -232,7 +238,7 @@
  "rows_threshold_for_grid_search": 20,
  "search_fields": "item, item_name",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

@@ -514,8 +514,8 @@ def get_loyalty_programs(doc: Document):
 	lp_details = []
 	loyalty_programs = frappe.get_all("Loyalty Program",
 		fields=["name", "customer_group", "customer_territory"],
-		filters={"auto_opt_in": 1, "from_date": ["<=", today()],
-			"ifnull(to_date, '2500-01-01')": [">=", today()]})
+		filters={"auto_opt_in": 1, "from_date": ["<=", today()]},
+		or_filters=[["to_date", ">=", today()], ["to_date", "is", "not set"]])
 
 	for loyalty_program in loyalty_programs:
 		if (

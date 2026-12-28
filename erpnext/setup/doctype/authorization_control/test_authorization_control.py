@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.selling.doctype.quotation.test_quotation import make_quotation
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
@@ -14,7 +14,7 @@ OTHER_USER = "test2@example.com"
 APPROVING_ROLE = "_Test Role"
 
 
-class TestAuthorizationControl(FrappeTestCase):
+class TestAuthorizationControl(IntegrationTestCase):
 	def setUp(self):
 		# The orders set their own price list rates
 		self.enterContext(change_settings("Selling Settings", {"restrict_price_list_rate": 0}))

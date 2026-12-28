@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.selling.report.sales_partner_target_variance_based_on_item_group.item_group_wise_sales_target_variance import (
@@ -13,7 +13,7 @@ CUSTOMER = "_Test Target Customer"
 DISTRIBUTION = "_Test Target Distribution"
 
 
-class TestItemGroupWiseSalesTargetVariance(FrappeTestCase):
+class TestItemGroupWiseSalesTargetVariance(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

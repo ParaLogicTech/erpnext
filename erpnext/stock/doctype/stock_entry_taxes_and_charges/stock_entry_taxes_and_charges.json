@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2019-01-14 01:58:43.133869",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -36,14 +37,18 @@
   }
  ],
  "istable": 1,
- "modified": "2020-09-07 23:35:16.476353",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:13.922407",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Taxes and Charges",
  "owner": "Administrator",
  "permissions": [],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

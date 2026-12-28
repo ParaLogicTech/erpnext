@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 from erpnext.accounts.doctype.proforma_invoice.proforma_invoice import make_sales_invoice, update_status
@@ -13,7 +13,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 ITEM = "_Test Proforma Item"
 
 
-class TestProformaInvoice(FrappeTestCase):
+class TestProformaInvoice(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

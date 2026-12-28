@@ -4,11 +4,11 @@
 
 import frappe
 import frappe.defaults
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days
 
 
-class TestPurchaseOrder(FrappeTestCase):
+class TestPurchaseOrder(IntegrationTestCase):
 	def test_make_purchase_order(self):
 		from erpnext.buying.doctype.supplier_quotation.supplier_quotation import make_purchase_order
 

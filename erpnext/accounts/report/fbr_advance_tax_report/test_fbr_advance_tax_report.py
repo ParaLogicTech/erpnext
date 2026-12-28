@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.fbr_advance_tax_report.fbr_advance_tax_report import execute
 from erpnext.accounts.report.fbr_sales_tax_report.test_fbr_sales_tax_report import (
@@ -16,7 +16,7 @@ ADVANCE_TAX = "_Test Account Education Cess - _TC"
 OTHER_ADVANCE_TAX = "_Test Account S&H Education Cess - _TC"
 
 
-class TestFBRAdvanceTaxReport(FrappeTestCase):
+class TestFBRAdvanceTaxReport(IntegrationTestCase):
 	def setUp(self):
 		setup_tax_report_test(self)
 		for account in (ADVANCE_TAX, OTHER_ADVANCE_TAX):

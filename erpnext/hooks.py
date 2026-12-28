@@ -14,7 +14,29 @@ required_apps = [
 	"payments",
 	"ParaLogicTech/crm",
 ]
-develop_version = "15.x.x-develop"
+develop_version = "16.x.x-develop"
+
+# The icon opens the first workspace in the dock the user can see
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": app_logo_url,
+		"title": app_title,
+		"route": "/desk",
+		"has_permission": "erpnext.permissions.has_app_permission",
+	},
+]
+
+# Modules without a sidebar of their own, and the modules whose sidebars list their screens
+code_only_modules = {
+	"ERPNext Integrations": ["Accounts"],
+	"Maintenance": ["Projects"],
+	"Regional": ["Accounts"],
+	"Setup": ["Accounts", "Stock", "Selling", "Buying", "HR"],
+	"Support": ["Projects"],
+	"Utilities": ["Stock"],
+	"Vehicles": ["Projects"],
+}
 
 # Whitelisted methods are for desk users; mark any a website user needs with @frappe.whitelist(allow_website=True)
 desk_only_whitelist = True
@@ -154,7 +176,6 @@ after_install = "erpnext.setup.install.after_install"
 
 boot_session = "erpnext.startup.boot.boot_session"
 notification_config = "erpnext.startup.notifications.get_notification_config"
-leaderboards = "erpnext.startup.leaderboard.get_leaderboards"
 
 treeviews = [
 	"Account",

@@ -91,14 +91,16 @@
   }
  ],
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-09-16 15:50:19.087097",
+ "modified": "2026-12-22 06:35:11.414113",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Landed Cost Taxes and Charges",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

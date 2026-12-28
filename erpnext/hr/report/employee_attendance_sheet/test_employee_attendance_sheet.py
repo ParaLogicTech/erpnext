@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from erpnext.hr.report.employee_attendance_sheet.employee_attendance_sheet import (
@@ -19,7 +19,7 @@ FROM_DATE = "2026-11-02"
 TO_DATE = "2026-11-10"
 
 
-class TestEmployeeAttendanceSheet(FrappeTestCase):
+class TestEmployeeAttendanceSheet(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

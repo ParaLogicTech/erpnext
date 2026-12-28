@@ -4,7 +4,7 @@
 import datetime
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, now_datetime, nowdate
 from frappe.utils.make_random import get_random
 
@@ -23,7 +23,7 @@ from erpnext.projects.doctype.timesheet.timesheet import (
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestTimesheet(FrappeTestCase):
+class TestTimesheet(IntegrationTestCase):
 	def setUp(self):
 		for dt in ["Salary Slip", "Salary Structure", "Salary Structure Assignment", "Timesheet"]:
 			frappe.db.sql("delete from `tab%s`" % dt)

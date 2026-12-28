@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "HR-EMP-ONT-.#####",
  "creation": "2018-05-09 05:27:02.393377",
  "doctype": "DocType",
@@ -57,7 +58,9 @@
    "options": "Employee Boarding Activity"
   }
  ],
- "modified": "2020-03-03 15:41:05.057068",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:52.219334",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Onboarding Template",
@@ -76,8 +79,10 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "title_field": "designation",
  "track_changes": 1
 }

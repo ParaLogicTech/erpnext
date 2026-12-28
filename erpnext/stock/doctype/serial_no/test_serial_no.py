@@ -8,7 +8,7 @@
 from contextlib import contextmanager
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
@@ -25,7 +25,7 @@ test_records = frappe.get_test_records("Serial No")
 from erpnext.stock.doctype.serial_no.serial_no import *
 
 
-class TestSerialNo(FrappeTestCase):
+class TestSerialNo(IntegrationTestCase):
 	def test_cannot_create_direct(self):
 		frappe.delete_doc_if_exists("Serial No", "_TCSER0001")
 
@@ -64,7 +64,7 @@ class TestSerialNo(FrappeTestCase):
 		frappe.db.rollback()
 
 
-class TestSerialNoForkCode(FrappeTestCase):
+class TestSerialNoForkCode(IntegrationTestCase):
 	ITEM = "_Test Serial No Fork Item"
 	WAREHOUSE = "_Test Warehouse - _TC"
 

@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.profit_and_loss_statement.profit_and_loss_statement import (
@@ -30,7 +30,7 @@ def make_cost_center_entries():
 	make_journal_entry(BANK, INCOME_ACCOUNT, 1000, cost_center=OTHER_COST_CENTER, posting_date=POSTING_DATE, submit=True)
 
 
-class TestFinancialStatements(FrappeTestCase):
+class TestFinancialStatements(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_financial_statements")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_financial_statements")

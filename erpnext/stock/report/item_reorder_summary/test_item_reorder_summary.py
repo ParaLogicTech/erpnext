@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
 	AREA,
@@ -14,7 +14,7 @@ from erpnext.stock.report.item_reorder_status.test_item_reorder_status import ma
 from erpnext.stock.report.item_reorder_summary.item_reorder_summary import execute
 
 
-class TestItemReorderSummary(FrappeTestCase):
+class TestItemReorderSummary(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -3,14 +3,14 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.quality_management.doctype.quality_feedback_template.test_quality_feedback_template import create_template
 
 test_dependencies = ["Customer Group", "Territory"]
 
 
-class TestQualityFeedback(FrappeTestCase):
+class TestQualityFeedback(IntegrationTestCase):
 
 	def test_quality_feedback(self):
 		create_template()

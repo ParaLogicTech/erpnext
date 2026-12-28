@@ -1243,7 +1243,7 @@ def get_dashboard_info(party_type, party, loyalty_program=None):
 				"expiry_date": (">=", getdate()),
 				},
 				group_by="company",
-				fields=["company", "sum(loyalty_points) as loyalty_points"],
+				fields=["company", {"SUM": "loyalty_points", "as": "loyalty_points"}],
 				as_list=1,
 			))
 

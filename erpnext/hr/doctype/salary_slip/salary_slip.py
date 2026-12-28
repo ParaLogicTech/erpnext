@@ -959,7 +959,7 @@ class SalarySlip(TransactionBase):
 				"company": self.company,
 				"docstatus": 1,
 			},
-			fields="SUM(amount) as total_amount",
+			fields=[{"SUM": "amount", "as": "total_amount"}],
 		)[0].total_amount
 
 	def calculate_tax_by_tax_slab(self, annual_taxable_earning, tax_slab):

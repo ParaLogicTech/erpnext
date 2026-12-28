@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, random_string
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
@@ -36,7 +36,7 @@ SOURCE_WAREHOUSE = "_Test Warehouse - _TC"
 COMPANY = "_Test Company"
 
 
-class TestJobCard(FrappeTestCase):
+class TestJobCard(IntegrationTestCase):
 	def test_job_card(self):
 		data = frappe.get_cached_value("BOM",
 			{"docstatus": 1, "with_operations": 1, "company": "_Test Company"}, ["name", "item"])
@@ -96,7 +96,7 @@ class TestJobCard(FrappeTestCase):
 				doc.cancel()
 
 
-class TestJobCardFlow(FrappeTestCase):
+class TestJobCardFlow(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2018-04-13 15:17:30.513630",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -24,14 +25,18 @@
   }
  ],
  "istable": 1,
- "modified": "2020-03-03 15:42:12.507035",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:56.933224",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Payroll Period Date",
  "owner": "Administrator",
  "permissions": [],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

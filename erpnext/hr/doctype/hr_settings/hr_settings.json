@@ -200,8 +200,9 @@
  "icon": "fa fa-cog",
  "idx": 1,
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2024-08-15 17:46:22.981145",
+ "modified": "2026-12-22 06:34:54.414308",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "HR Settings",
@@ -226,7 +227,8 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": [],
  "track_changes": 1

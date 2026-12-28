@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from erpnext.accounts.report.item_wise_purchase_register.item_wise_purchase_register import execute
@@ -39,7 +39,7 @@ def get_rows(**filters):
 	return [row for row in run_report(**filters)[1] if row and not row.get("bold")]
 
 
-class TestItemWisePurchaseRegister(FrappeTestCase):
+class TestItemWisePurchaseRegister(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_item_wise_purchase_register")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_item_wise_purchase_register")

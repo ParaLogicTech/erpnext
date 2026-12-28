@@ -3,7 +3,7 @@
 
 import frappe
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate
 
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
@@ -23,7 +23,7 @@ VEHICLE_ITEM = "_Test Vehicle Item"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestVehicle(FrappeTestCase):
+class TestVehicle(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

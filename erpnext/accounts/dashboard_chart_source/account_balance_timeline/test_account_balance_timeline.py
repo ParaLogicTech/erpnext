@@ -4,7 +4,7 @@
 from itertools import pairwise
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import formatdate, getdate
 
 from erpnext.accounts.dashboard_chart_source.account_balance_timeline.account_balance_timeline import (
@@ -21,7 +21,7 @@ INCOME = "_Test ABT Income - _TC"
 EXPENSE = "_Test ABT Expense - _TC"
 
 
-class TestAccountBalanceTimeline(FrappeTestCase):
+class TestAccountBalanceTimeline(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

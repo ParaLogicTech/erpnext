@@ -6,8 +6,8 @@ import json
 from unittest.mock import patch
 
 import frappe
-from frappe.test_runner import make_test_records
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
+from frappe.tests.utils import make_test_records
 from frappe.utils import cstr, flt, getdate, now_datetime
 
 from erpnext.accounts.party import get_due_date
@@ -20,7 +20,7 @@ test_dependencies = ["Payment Term", "Payment Terms Template"]
 test_records = frappe.get_test_records("Customer")
 
 
-class TestCustomer(FrappeTestCase):
+class TestCustomer(IntegrationTestCase):
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")
@@ -291,7 +291,7 @@ class TestCustomer(FrappeTestCase):
 		self.assertEqual(due_date, getdate("2017-01-22"))
 
 
-class TestCustomerContactsAndNotifications(FrappeTestCase):
+class TestCustomerContactsAndNotifications(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_customer")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_customer")

@@ -1,7 +1,7 @@
 # Agent instructions
 
 This repository is **ParaLogic's fork of ERPNext**. It split from ERPNext's development branch at the end of 2019 and
-upstream hasn't been merged in since, so it is **not upstream ERPNext v15**, even though the branch is `version-15`.
+upstream hasn't been merged in since, so it is **not upstream ERPNext v16**, even though the branch is `version-16`.
 It runs on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe), not stock Frappe.
 
 ## Read FORK.md first
@@ -25,7 +25,8 @@ Dependencies point downward:
 
 ## Rules for changes
 
-- **Branch** from `version-15` and target `version-15` in pull requests.
+- **Branch** from `version-16` and target `version-16` in pull requests. A change that also applies to v15 goes to
+  `version-15` first and reaches `version-16` with the next forward merge.
 - **Style**: tabs and double quotes. ruff `check --fix` and ESLint (with ESLint Stylistic) fix code but don't
   reformat it, so line breaks are the author's choice (aim for 120 characters). Hug brackets, put `and`/`or` at the
   start of a continued line, and add a trailing comma after the last item of a multi-line call, list or dict. When a
@@ -46,7 +47,7 @@ Dependencies point downward:
   before model sync whose follow-up needs new columns is split into a `[pre_model_sync]` and a `[post_model_sync]`
   patch that hand over through `frappe.db.set_global`.
 - **Whitelisted methods**: new or changed ones get type hints that match what callers send (frappe validates them; see
-  [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-15/AGENTS.md#type-hints-on-whitelisted-methods)),
+  [frappe's guide](https://github.com/ParaLogicTech/frappe/blob/version-16/AGENTS.md#type-hints-on-whitelisted-methods)),
   and check permissions as described in [Permission checks](#permission-checks-in-whitelisted-methods).
 - **SQL**: pass values as query parameters, never formatted into the query. Semgrep and CodeQL check pull requests.
 - **DocType changes**: save through the Desk or `bench console` in developer mode, which exports the JSON. Don't
@@ -73,7 +74,12 @@ Dependencies point downward:
   describe the change: that belongs in the pull request.
 - **Names**: name functions for what they do (`set_default_dimensions`, not `update_dimension`). A variable means what
   its name says: don't fold extra conditions into it (`has_company` stays "has a company field"). Put hardcoded
-  exceptions in a short, named list (`exclude_doctypes`) so they can be extended.
+  exceptions in a short, named list (`exclude_doctypes`) so they can be extended. Use the words the fork already uses
+  ("Pricing Rule", "free item"). In shared code or on a shared DocType, a feature's functions and fields carry its
+  name: `post_stock_accounting_adjustments`, not `post_adjustments`.
+- **Existing helpers**: search for one before writing it, also under a similar name.
+- **Behaviour that differs per DocType**: a method on the base controller with the usual answer, overridden in the
+  DocTypes that differ, instead of checking `doc.doctype` in shared code.
 - **Module layout**: classes first, module-level functions below them. A function goes below the code that calls it
   (`validate_budget_against` above `get_budget_against_doctypes`).
 - **Status updates**: a document that affects another's status notifies it, and the other document decides and sets
@@ -88,6 +94,12 @@ Dependencies point downward:
 - **Division**: guard any divisor that can be 0 or empty (qty, exchange or conversion rates, totals), with a fallback
   that fits the case, usually 0: `amount / qty if qty else 0`, `qty ? amount / qty : 0`. An exchange rate is 0 until
   the user enters it when none is on record for the date.
+- **Reads after waiting for a lock**: a transaction's normal reads keep showing the database as it was at its first
+  read. Read with a lock what another user may have changed since. Don't count on MariaDB's "Record has changed" error:
+  it depends on a server setting.
+- **Lock little**: a locking read also locks rows it only scans, so give it an index that finds just the rows it needs.
+  When a feature's transactions have to run one at a time, lock a row of its own (e.g. its setting), not Company or
+  another shared record.
 - **JS**: loops are `for (let x of list)`, not `.forEach()`. New code uses `this` and arrow callbacks; `let me = this`
   is the old style, fine where it's already used.
 - **Form scripts** (`frappe.ui.form.on` objects and controller classes):

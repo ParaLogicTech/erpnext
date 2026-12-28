@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.projects.doctype.project.project_mappers import make_sales_order
@@ -34,7 +34,7 @@ LABOUR_ITEM = "_Test Task Labour Item"
 NON_SALES_ITEM = "_Test Task Non Sales Item"
 
 
-class TestTask(FrappeTestCase):
+class TestTask(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

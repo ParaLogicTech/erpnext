@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, now_datetime, nowdate
 
 from erpnext.manufacturing.doctype.production_plan.production_plan import (
@@ -15,7 +15,7 @@ from erpnext.stock.doctype.item.test_item import create_item
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 
 
-class TestProductionPlan(FrappeTestCase):
+class TestProductionPlan(IntegrationTestCase):
 	def setUp(self):
 		for item in ["Test Production Item 1", "Subassembly Item 1",
 			"Raw Material Item 1", "Raw Material Item 2"]:
@@ -44,7 +44,7 @@ class TestProductionPlan(FrappeTestCase):
 
 		pln = frappe.get_doc("Production Plan", pln.name)
 		self.assertEqual(pln.status, "Material Requested")
-		material_requests = frappe.get_all("Material Request Item", fields=["distinct parent"],
+		material_requests = frappe.get_all("Material Request Item", fields=["parent"], distinct=True,
 			filters={"production_plan": pln.name}, as_list=1)
 
 		# One per Material Request Type, and the raw materials share one

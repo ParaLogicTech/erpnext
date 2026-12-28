@@ -452,9 +452,10 @@ def get_item_condition(area):
 	filters = [["Item", "is_stock_item", "=", 1], ["Item", "has_variants", "=", 0]]
 	filters += area.get_item_filters()
 
-	query = frappe.get_all("Item", filters=filters, fields=["`tabItem`.`name`"], order_by=None, run=0)
-	# Callers pass query parameters
-	return f"item_code in ({query.replace('%', '%%')})"
+	query, values = frappe.get_all("Item", filters=filters, fields=["`tabItem`.`name`"], order_by=None, run=0).walk()
+	# escape also doubles %, as callers pass query parameters
+	query = query % {key: frappe.db.escape(value) for key, value in values.items()}
+	return f"item_code in ({query})"
 
 
 def get_reordered_items(area, item_codes):

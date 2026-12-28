@@ -1,6 +1,6 @@
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, getdate, nowdate
 
 from erpnext.hr.doctype.leave_allocation.leave_allocation import expire_leave_allocation
@@ -8,7 +8,7 @@ from erpnext.hr.doctype.leave_ledger_entry.leave_ledger_entry import expire_allo
 from erpnext.hr.doctype.leave_type.test_leave_type import create_leave_type
 
 
-class TestLeaveAllocation(FrappeTestCase):
+class TestLeaveAllocation(IntegrationTestCase):
 	def test_overlapping_allocation(self):
 		frappe.db.sql("delete from `tabLeave Allocation`")
 

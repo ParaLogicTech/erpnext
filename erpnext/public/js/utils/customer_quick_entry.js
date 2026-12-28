@@ -6,13 +6,13 @@ frappe.ui.form.CustomerQuickEntryForm = class CustomerQuickEntryForm extends fra
 	render_dialog() {
 		let additional_fields = this.get_customer_fields();
 		let additional_fieldnames = additional_fields.map(f => f.fieldname);
-		this.mandatory = this.mandatory.filter(f => !additional_fieldnames.includes(f.fieldname));
-		this.mandatory = this.mandatory.concat(additional_fields);
+		this.docfields = this.docfields.filter(f => !additional_fieldnames.includes(f.fieldname));
+		this.docfields = this.docfields.concat(additional_fields);
 		super.render_dialog();
-		this.setup_events();
+		this.setup_field_events();
 	}
 
-	setup_events() {
+	setup_field_events() {
 		let me = this;
 
 		if (me.dialog.fields_dict["customer_group"]) {

@@ -5,7 +5,7 @@
 from datetime import date
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, get_last_day, getdate, today
 
 from erpnext.buying.doctype.supplier_scorecard.supplier_scorecard import (
@@ -24,7 +24,7 @@ SUPPLIER = "_Test Scorecard Supplier"
 QUALITY_CRITERIA = "_Test Quality"
 
 
-class TestSupplierScorecard(FrappeTestCase):
+class TestSupplierScorecard(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_supplier_scorecard")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_supplier_scorecard")

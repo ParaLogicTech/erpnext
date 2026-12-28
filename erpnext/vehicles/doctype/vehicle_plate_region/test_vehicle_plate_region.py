@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.vehicles.doctype.vehicle_plate_region.vehicle_plate_region import (
@@ -16,7 +16,7 @@ MOTOR_BIKE_ITEM = "_Test Plate Region Motor Bike"
 CAR_ITEM = "_Test Plate Region Car"
 
 
-class TestVehiclePlateRegion(FrappeTestCase):
+class TestVehiclePlateRegion(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

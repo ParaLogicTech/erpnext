@@ -103,7 +103,7 @@ frappe.query_reports["Employee Checkin Sheet"] = {
 
 		if (["attendance_status", "attendance_abbr", "working_hours"].includes(column.fieldname)) {
 			if (data["attendance"]) {
-				link = "/app/attendance/" + encodeURIComponent(data["attendance"]);
+				link = "/desk/attendance/" + encodeURIComponent(data["attendance"]);
 			} else if (status != "Holiday") {
 				style["opacity"] = "0.8";
 			}
@@ -112,7 +112,7 @@ frappe.query_reports["Employee Checkin Sheet"] = {
 		if (column.checkin_idx) {
 			var checkin_name = data["checkin_" + column.checkin_idx];
 			if (checkin_name) {
-				link = "/app/employee-checkin/" + encodeURIComponent(checkin_name);
+				link = "/desk/employee-checkin/" + encodeURIComponent(checkin_name);
 			}
 		}
 

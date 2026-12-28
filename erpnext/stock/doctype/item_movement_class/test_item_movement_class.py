@@ -2,10 +2,10 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestItemMovementClass(FrappeTestCase):
+class TestItemMovementClass(IntegrationTestCase):
 	def test_system_classes_are_fixed(self):
 		self.assertRaisesRegex(frappe.ValidationError, "can't be renamed",
 			frappe.rename_doc, "Item Movement Class", "New", "_Test Recent")

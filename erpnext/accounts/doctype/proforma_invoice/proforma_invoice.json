@@ -1385,7 +1385,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Customer Address",
    "read_only": 1
   },
@@ -1404,7 +1404,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "shipping_address",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Shipping Address",
    "print_hide": 1,
    "read_only": 1
@@ -1442,7 +1442,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "company_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Company Address",
    "print_hide": 1,
    "read_only": 1
@@ -1834,8 +1834,9 @@
  ],
  "icon": "fa fa-file-text",
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-09 15:57:33.168446",
+ "modified": "2026-12-22 11:04:25.080437",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Proforma Invoice",

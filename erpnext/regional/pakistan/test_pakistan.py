@@ -1,12 +1,12 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.regional.pakistan.setup import setup
 
 REPORTS = ["FBR Sales Tax Report", "FBR Advance Tax Report", "SRB Service Tax Report"]
 
 
-class TestPakistanSetup(FrappeTestCase):
+class TestPakistanSetup(IntegrationTestCase):
 	def test_report_roles(self):
 		frappe.db.delete("Custom Role", {"report": ("in", REPORTS)})
 

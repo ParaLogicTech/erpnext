@@ -5,7 +5,7 @@ import json
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.pricing_rule.test_pricing_rule import delete_existing_pricing_rules
 from erpnext.stock.report.item_prices.item_prices import (
@@ -22,7 +22,7 @@ OTHER = "_Test Item Prices Other"
 DATE = "2026-06-15"
 
 
-class TestItemPrices(FrappeTestCase):
+class TestItemPrices(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

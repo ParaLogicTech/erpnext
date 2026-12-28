@@ -153,7 +153,7 @@ erpnext.financial_statements = {
 			.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
 			.join("&");
 
-		return `/app/query-report/General Ledger?${query_string}`;
+		return `/desk/query-report/General Ledger?${query_string}`;
 	},
 
 	get_summarized_statement_link: function(report_name, account_group, report_date, extra_params) {
@@ -176,7 +176,7 @@ erpnext.financial_statements = {
 			.map(([key, val]) => `${key}=${encodeURIComponent(val)}`)
 			.join("&");
 
-		return `/app/query-report/${report_name}?${query_string}`;
+		return `/desk/query-report/${report_name}?${query_string}`;
 	},
 
 	get_params_for_link: function() {

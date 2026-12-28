@@ -117,7 +117,7 @@ frappe.ui.form.on("Batch", {
 									},
 									callback: (r) => {
 										frappe.show_alert(__("Stock Entry {0} created",
-											['<a href="/app/stock-entry/' + r.message.name + '">' + r.message.name + "</a>"]));
+											['<a href="/desk/stock-entry/' + r.message.name + '">' + r.message.name + "</a>"]));
 										frm.refresh();
 									},
 								});

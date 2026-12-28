@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_dependencies = ["Employee Onboarding"]
 
 
-class TestEmployeeSeparation(FrappeTestCase):
+class TestEmployeeSeparation(IntegrationTestCase):
 	def test_employee_separation(self):
 		employee = frappe.db.get_value("Employee", {"status": "Active"})
 		separation = frappe.new_doc("Employee Separation")

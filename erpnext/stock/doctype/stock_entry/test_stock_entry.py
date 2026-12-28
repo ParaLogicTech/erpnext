@@ -7,7 +7,7 @@ import json
 import frappe
 import frappe.defaults
 from frappe.permissions import add_user_permission, remove_user_permission
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
@@ -40,7 +40,7 @@ def get_sle(**args):
 		values, as_dict=1)
 
 
-class TestStockEntry(FrappeTestCase):
+class TestStockEntry(IntegrationTestCase):
 	def setUp(self):
 		# tests reuse serial nos and check stock balances, so undo each test's entries even when it fails
 		frappe.db.savepoint("stock_entry_test")
@@ -1186,7 +1186,7 @@ def set_test_transit_warehouse(test_case):
 	return transit_warehouse
 
 
-class TestStockEntryForkCode(FrappeTestCase):
+class TestStockEntryForkCode(IntegrationTestCase):
 	"""Covers fork code in Stock Entry: Stock Entry Types, warehouse rules, Work Order rows and backflushing"""
 
 	def setUp(self):

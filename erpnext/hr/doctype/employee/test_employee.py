@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import frappe
 import frappe.utils
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext
 from erpnext.hr.doctype.employee.employee import EmployeeLeftValidationError
@@ -15,7 +15,7 @@ from erpnext.hr.utils import get_employee_field_property
 test_records = frappe.get_test_records("Employee")
 
 
-class TestEmployee(FrappeTestCase):
+class TestEmployee(IntegrationTestCase):
 	def test_birthday_reminders(self):
 		employee = frappe.get_doc("Employee", frappe.db.sql_list("select name from tabEmployee where status = 'Active' limit 1")[0])
 		employee.date_of_birth = "1992" + frappe.utils.nowdate()[4:]
@@ -85,7 +85,7 @@ def make_employee(user, company=None):
 		return frappe.get_value("Employee", {"employee_name": user}, "name")
 
 
-class TestEmployeeRecord(FrappeTestCase):
+class TestEmployeeRecord(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

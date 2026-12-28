@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation import (
@@ -17,7 +17,7 @@ from erpnext.accounts.utils import get_balance_on_voucher
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestPaymentReconciliation(FrappeTestCase):
+class TestPaymentReconciliation(IntegrationTestCase):
 	def setUp(self):
 		self.customer = frappe.get_doc({
 			"doctype": "Customer",
@@ -410,7 +410,7 @@ def make_sales_order(party):
 	return so
 
 
-class TestPaymentReconciliationTool(FrappeTestCase):
+class TestPaymentReconciliationTool(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_payment_reconciliation_tool")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_payment_reconciliation_tool")

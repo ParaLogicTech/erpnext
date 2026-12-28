@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_months, format_date
 
 from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_area
@@ -28,7 +28,7 @@ from erpnext.stock.report.item_reorder_status.item_reorder_status import ItemReo
 from erpnext.stock.utils import get_bin
 
 
-class TestItemReorderStatus(FrappeTestCase):
+class TestItemReorderStatus(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

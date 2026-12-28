@@ -4,8 +4,8 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt, getdate
+from frappe.tests import IntegrationTestCase
+from frappe.utils import flt, formatdate, getdate
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.financial_ratios.financial_ratios import execute as execute_ratios
@@ -35,7 +35,7 @@ CAPITAL = "Test SFS Capital - _TC"
 RESERVE = "Test SFS Reserve - _TC"
 
 
-class TestSummarizedFinancialStatements(FrappeTestCase):
+class TestSummarizedFinancialStatements(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -208,7 +208,7 @@ class TestSummarizedFinancialStatements(FrappeTestCase):
 
 	def test_balance_sheet(self):
 		columns, data = execute_balance_sheet({"company": COMPANY, "report_date": REPORT_DATE})
-		self.assertEqual(columns[1]["label"], "Actual (03-20-2034)")
+		self.assertEqual(columns[1]["label"], f"Actual ({formatdate(REPORT_DATE)})")
 		self.assertEqual(get_values(data, "actual", "prev_year", "prev_closing"), [
 			("Test SFS Assets", 16600, 10500, 10300),
 			("Total Assets", 16600, 10500, 10300),

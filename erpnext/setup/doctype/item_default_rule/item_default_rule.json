@@ -484,8 +484,9 @@
   }
  ],
  "grid_page_length": 500,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-25 01:04:21.626723",
+ "modified": "2026-12-27 18:08:57.967746",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Item Default Rule",
@@ -535,7 +536,7 @@
  ],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

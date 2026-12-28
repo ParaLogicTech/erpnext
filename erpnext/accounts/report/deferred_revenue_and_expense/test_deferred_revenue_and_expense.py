@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.deferred_revenue_and_expense.deferred_revenue_and_expense import execute
 from erpnext.tests.utils import make_restricted_user
@@ -13,7 +13,7 @@ YEAR = "_Test Fiscal Year 2033"
 NEXT_YEAR = "_Test Fiscal Year 2034"
 
 
-class TestDeferredRevenueAndExpense(FrappeTestCase):
+class TestDeferredRevenueAndExpense(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_deferred_revenue")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_deferred_revenue")

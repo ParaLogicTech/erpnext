@@ -1,6 +1,6 @@
 import frappe
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.doctype.discount_rule.discount_rule import clear_discount_rule_cache
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
@@ -26,7 +26,7 @@ OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 PRICE_LIST = "_Test Price List"
 
 
-class TestSellingController(FrappeTestCase):
+class TestSellingController(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

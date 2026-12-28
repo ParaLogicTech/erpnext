@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "hash",
  "creation": "2013-02-22 01:27:44",
  "doctype": "DocType",
@@ -35,12 +36,16 @@
  ],
  "idx": 1,
  "istable": 1,
- "modified": "2020-03-03 15:45:18.722356",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:49.953311",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Appraisal Template Goal",
  "owner": "ashwini@webnotestech.com",
  "permissions": [],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

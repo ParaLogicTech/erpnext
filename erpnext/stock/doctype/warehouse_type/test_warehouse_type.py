@@ -2,12 +2,12 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 
 
-class TestWarehouseType(FrappeTestCase):
+class TestWarehouseType(IntegrationTestCase):
 	def test_stock_type_passes_to_warehouses(self):
 		warehouse_type = frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test Stock Type Warehouse Type"}).insert()
 		warehouse = create_warehouse("_Test Stock Type Warehouse", {"warehouse_type": warehouse_type.name})

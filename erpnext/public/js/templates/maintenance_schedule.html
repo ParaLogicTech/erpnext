@@ -30,7 +30,7 @@
 				{% var doctype = encodeURIComponent(frappe.router.slug(schedule.reference_doctype)) %}
 				{% var docname = encodeURIComponent(schedule.reference_name) %}
 
-				<a href="/app/{%= doctype %}/{%= docname %}">
+				<a href="/desk/{%= doctype %}/{%= docname %}">
 					{{ schedule.reference_name }}
 				</a>
 			</td>

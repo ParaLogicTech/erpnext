@@ -1,7 +1,7 @@
 import frappe
 from crm.crm.doctype.opportunity.test_opportunity import make_opportunity
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.utils import get_fiscal_year
@@ -12,7 +12,7 @@ from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_orde
 test_dependencies = ["Monthly Distribution"]
 
 
-class TestSalesPersonHooks(FrappeTestCase):
+class TestSalesPersonHooks(IntegrationTestCase):
 	def test_employee(self):
 		user = make_user_email()
 		employee = make_employee(user)

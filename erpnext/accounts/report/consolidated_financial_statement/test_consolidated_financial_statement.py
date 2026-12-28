@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.consolidated_financial_statement.consolidated_financial_statement import execute
 from erpnext.accounts.report.test_financial_statements import FISCAL_YEAR, POSTING_DATE
@@ -33,7 +33,7 @@ def make_entries():
 	make_entry("_Test Company 5", "Cost of Goods Sold", "Cash", 50)
 
 
-class TestConsolidatedFinancialStatement(FrappeTestCase):
+class TestConsolidatedFinancialStatement(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_consolidated_financial_statement")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_consolidated_financial_statement")

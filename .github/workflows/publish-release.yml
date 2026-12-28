@@ -5,7 +5,7 @@ name: Publish Release
 on:
   push:
     branches:
-      - version-15
+      - version-16
     paths:
       - erpnext/__init__.py
 
@@ -34,9 +34,9 @@ jobs:
             exit 0
           fi
 
-          previous=$(git tag --list 'v15.*' --sort=-version:refname | head -n 1)
+          previous=$(git tag --list 'v16.*' --sort=-version:refname | head -n 1)
           if [ -z "$previous" ]; then
-            echo "::error::No v15.* release tag yet. Tag the commit that had the previous __version__ first."
+            echo "::error::No v16.* release tag yet. Tag the commit that had the previous __version__ first."
             exit 1
           fi
 

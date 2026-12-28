@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2016-08-08 05:33:39.965305",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -66,13 +67,17 @@
   }
  ],
  "istable": 1,
- "modified": "2026-11-16 14:00:00.000000",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:58.825450",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Training Event Employee",
  "owner": "Administrator",
  "permissions": [],
  "quick_entry": 1,
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

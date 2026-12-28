@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from erpnext.accounts.doctype.bank_reconciliation.test_bank_reconciliation import make_bank_account
@@ -12,7 +12,7 @@ from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sal
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestBankTransaction(FrappeTestCase):
+class TestBankTransaction(IntegrationTestCase):
 	def test_statement_import_permission(self):
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(get_user_without_roles())

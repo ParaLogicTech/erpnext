@@ -58,8 +58,9 @@
    "reqd": 1
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-11 17:32:37.399015",
+ "modified": "2026-12-22 06:34:47.131326",
  "modified_by": "Administrator",
  "module": "Assets",
  "name": "Asset Maintenance Team",
@@ -80,7 +81,8 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

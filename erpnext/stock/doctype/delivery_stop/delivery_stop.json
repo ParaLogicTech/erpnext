@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2017-10-16 16:46:28.166950",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -6,7 +7,7 @@
  "field_order": [
   "customer",
   "address",
-  "lock",
+  "locked",
   "column_break_6",
   "customer_address",
   "visited",
@@ -48,19 +49,12 @@
    "reqd": 1
   },
   {
-   "default": "0",
-   "fieldname": "lock",
-   "fieldtype": "Check",
-   "in_list_view": 1,
-   "label": "Lock"
-  },
-  {
    "fieldname": "column_break_6",
    "fieldtype": "Column Break"
   },
   {
    "fieldname": "customer_address",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Customer Address",
    "read_only": 1
   },
@@ -123,7 +117,7 @@
   },
   {
    "fieldname": "customer_contact",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Customer Contact",
    "read_only": 1
   },
@@ -178,17 +172,28 @@
    "fieldname": "details",
    "fieldtype": "Text Editor",
    "label": "Details"
+  },
+  {
+   "default": "0",
+   "fieldname": "locked",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Locked"
   }
  ],
  "istable": 1,
- "modified": "2020-03-03 15:38:13.844190",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-24 10:01:38.907360",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Delivery Stop",
  "owner": "Administrator",
  "permissions": [],
  "quick_entry": 1,
+ "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

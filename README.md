@@ -6,10 +6,10 @@
 
 <div align="center">
 	<a target="_blank" href="#license" title="License: GPL v3"><img src="https://img.shields.io/badge/License-GPLv3-success.svg"></a>
-	<a target="_blank" href="https://www.python.org/downloads/" title="Python version"><img src="https://img.shields.io/badge/python-%3E=_3.11-success.svg"></a>
-	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml/badge.svg?branch=version-15"></a>
-	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml/badge.svg?branch=version-15"></a>
-	<a href="https://codecov.io/gh/ParaLogicTech/erpnext"><img src="https://codecov.io/gh/ParaLogicTech/erpnext/branch/version-15/graph/badge.svg"></a>
+	<a target="_blank" href="https://www.python.org/downloads/" title="Python version"><img src="https://img.shields.io/badge/python-%3E=_3.14-success.svg"></a>
+	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/server-tests.yml/badge.svg?branch=version-16"></a>
+	<a href="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml"><img src="https://github.com/ParaLogicTech/erpnext/actions/workflows/codeql.yml/badge.svg?branch=version-16"></a>
+	<a href="https://codecov.io/gh/ParaLogicTech/erpnext"><img src="https://codecov.io/gh/ParaLogicTech/erpnext/branch/version-16/graph/badge.svg"></a>
 </div>
 
 > [!NOTE]
@@ -20,7 +20,7 @@
 > Technologies.
 
 ERPNext covers accounting, inventory, manufacturing, sales, purchasing, projects, and HR and payroll. This fork runs
-on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v15) and is the base of ParaLogic's
+on [ParaLogic's Frappe fork](https://github.com/ParaLogicTech/frappe) (Frappe v16) and is the base of ParaLogic's
 industry and client apps.
 
 ## Why a fork?
@@ -83,20 +83,20 @@ Install [bench](https://github.com/frappe/bench), create a bench from ParaLogic'
 [its README](https://github.com/ParaLogicTech/frappe), then:
 
 ```bash
-bench get-app https://github.com/frappe/payments --branch version-15
-bench get-app https://github.com/ParaLogicTech/crm --branch version-15
-bench get-app https://github.com/ParaLogicTech/erpnext --branch version-15
+bench get-app https://github.com/frappe/payments --branch version-16
+bench get-app https://github.com/ParaLogicTech/crm --branch version-16
+bench get-app https://github.com/ParaLogicTech/erpnext --branch version-16
 bench --site <site> install-app erpnext
 ```
 
 ERPNext requires Payments and [ParaLogic CRM](https://github.com/ParaLogicTech/crm), which holds Lead, Opportunity,
-Territory and Sales Person. `version-15` is the only maintained branch; the name means it runs on Frappe v15.
+Territory and Sales Person. `version-16` runs on Frappe v16; for Frappe v15, use the `version-15` branch.
 
 ## Compatibility
 
-- This fork is not upstream ERPNext v15. Apps written for stock ERPNext, including HRMS, won't work on it, and
+- This fork is not upstream ERPNext v16. Apps written for stock ERPNext, including HRMS, won't work on it, and
   ERPNext's documentation and forum answers often don't match it. Check [FORK.md](FORK.md) and the code.
-- Python 3.11+.
+- Python 3.14+ and Node 24+.
 
 ## Support
 
@@ -111,7 +111,7 @@ For support, implementation or other inquiries, contact ParaLogic through [paral
 
 ## Contributing
 
-1. Branch from `version-15` and open a pull request against `version-15` on this repository.
+1. Branch from `version-16` and open a pull request against `version-16` on this repository.
 2. Run `pre-commit install` once in your checkout. ruff and ESLint fix what they can and keep the layout you write;
    there is no formatter.
 3. Add or update tests: the test suite is maintained and must pass in CI. Run the affected modules on a test site
@@ -130,10 +130,10 @@ ERPNext's [Code of Conduct](CODE_OF_CONDUCT.md) applies here too.
 
 ## Releases
 
-Versions are `15.MINOR.PATCH`, numbered by this repository (not upstream ERPNext's). On each day with new merges into
-`version-15`, the Prepare Release workflow opens a release pull request:
+Versions are `16.MINOR.PATCH`, numbered by this repository (not upstream ERPNext's). On each day with new merges into
+`version-16`, the Prepare Release workflow opens a release pull request:
 - a minor release when a merged pull request's title starts with `feat`, a patch release otherwise;
-- the merged pull requests' release notes, collected into `erpnext/change_log/v15/v15_MINOR_PATCH.md`. Edit them in
+- the merged pull requests' release notes, collected into `erpnext/change_log/v16/v16_MINOR_PATCH.md`. Edit them in
   the release pull request if needed, keeping each item on one line (GitHub's release page shows every line break).
   System Managers see them after their site is updated.
 

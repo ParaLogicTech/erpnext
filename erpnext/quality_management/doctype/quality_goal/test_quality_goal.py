@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.quality_management.doctype.quality_procedure.test_quality_procedure import create_procedure
 
 
-class TestQualityGoal(FrappeTestCase):
+class TestQualityGoal(IntegrationTestCase):
 
 	def test_quality_goal(self):
 		create_procedure()

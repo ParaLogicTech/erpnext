@@ -3,12 +3,12 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # test_records = frappe.get_test_records('Job Applicant')
 
 
-class TestJobApplicant(FrappeTestCase):
+class TestJobApplicant(IntegrationTestCase):
 	pass
 
 

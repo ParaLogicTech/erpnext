@@ -507,7 +507,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Customer Address",
    "read_only": 1
   },
@@ -563,7 +563,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "shipping_address",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Shipping Address",
    "print_hide": 1,
    "read_only": 1
@@ -579,7 +579,7 @@
   {
    "allow_on_submit": 1,
    "fieldname": "company_address_display",
-   "fieldtype": "Small Text",
+   "fieldtype": "Text Editor",
    "label": "Company Address",
    "print_hide": 1,
    "read_only": 1
@@ -2398,8 +2398,9 @@
  "icon": "fa fa-file-text",
  "idx": 181,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-12 17:24:16.991361",
+ "modified": "2026-12-22 11:04:25.785467",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Sales Invoice",

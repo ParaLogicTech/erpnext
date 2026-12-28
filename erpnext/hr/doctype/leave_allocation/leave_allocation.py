@@ -236,7 +236,7 @@ def get_unused_leaves(employee, leave_type, from_date, to_date):
 		}, or_filters={
 			"is_expired": 0,
 			"is_carry_forward": 1,
-		}, fields=["sum(leaves) as leaves"])
+		}, fields=[{"SUM": "leaves", "as": "leaves"}])
 	return flt(leaves[0]["leaves"])
 
 

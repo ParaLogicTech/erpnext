@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 from erpnext.buying.doctype.request_for_quotation.request_for_quotation import (
@@ -15,7 +15,7 @@ from erpnext.buying.doctype.request_for_quotation.request_for_quotation import (
 from erpnext.stock.doctype.material_request.test_material_request import make_material_request_with_suppliers
 
 
-class TestRequestforQuotation(FrappeTestCase):
+class TestRequestforQuotation(IntegrationTestCase):
 	def test_quote_status(self):
 		rfq = make_request_for_quotation()
 
@@ -67,7 +67,7 @@ class TestRequestforQuotation(FrappeTestCase):
 		sq.submit()
 
 
-class TestRequestforQuotationFlow(FrappeTestCase):
+class TestRequestforQuotationFlow(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("rfq_flow")
 		self.addCleanup(frappe.db.rollback, save_point="rfq_flow")

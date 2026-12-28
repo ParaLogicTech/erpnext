@@ -1,6 +1,8 @@
-# Daily, when version-15 has commits since the last release tag (v15.X.Y), this opens a PR that bumps __version__
+# Daily, when version-16 has commits since the last release tag (v16.X.Y), this opens a PR that bumps __version__
 # and adds the release notes for System Managers (.github/helper/release_notes.py). Merging it publishes the GitHub
 # release (publish-release.yml).
+# GitHub runs schedules only from the default branch's workflows: until that one covers version-16, run this with
+# `gh workflow run prepare-release.yml --ref version-16`.
 name: Prepare Release
 
 on:
@@ -26,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: version-15
+          ref: version-16
           fetch-depth: 0
 
       - name: Check for unreleased changes
@@ -35,9 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
-          previous=$(git tag --list 'v15.*' --sort=-version:refname | head -n 1)
+          previous=$(git tag --list 'v16.*' --sort=-version:refname | head -n 1)
           if [ -z "$previous" ]; then
-            echo "::error::No v15.* release tag yet. Tag the commit that has the current __version__ first."
+            echo "::error::No v16.* release tag yet. Tag the commit that has the current __version__ first."
             exit 1
           fi
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
@@ -48,7 +50,7 @@ jobs:
             exit 0
           fi
 
-          read -r number branch < <(gh pr list --base version-15 --state open --json number,headRefName \
+          read -r number branch < <(gh pr list --base version-16 --state open --json number,headRefName \
             --jq '.[] | select(.headRefName | startswith("release/v")) | "\(.number) \(.headRefName)"' | head -n 1) || true
           if [ -n "$number" ]; then
             git fetch origin "$branch"
@@ -60,12 +62,12 @@ jobs:
 
             # someone edited the release PR (e.g. its notes): leave it for them to update
             if git log --format=%ae "HEAD..origin/$branch" | grep -qvxF "$BOT_EMAIL"; then
-              echo "Release PR #$number is behind version-15 but has commits from people, leaving it"
+              echo "Release PR #$number is behind version-16 but has commits from people, leaving it"
               echo "release=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
 
-            gh pr close "$number" --delete-branch --comment "Replaced by a release PR built from the latest version-15."
+            gh pr close "$number" --delete-branch --comment "Replaced by a release PR built from the latest version-16."
           fi
 
           echo "release=true" >> "$GITHUB_OUTPUT"
@@ -73,7 +75,7 @@ jobs:
       - uses: actions/setup-python@v7
         if: steps.check.outputs.release == 'true'
         with:
-          python-version: '3.11'
+          python-version: '3.14'
 
       - name: Bump version and write release notes
         id: version
@@ -98,5 +100,5 @@ jobs:
           git add erpnext
           git commit -m "chore(release): v$VERSION"
           git push --force origin "$branch"
-          gh pr create --base version-15 --head "$branch" --title "chore(release): v$VERSION" \
+          gh pr create --base version-16 --head "$branch" --title "chore(release): v$VERSION" \
             --body-file "$RUNNER_TEMP/pr_body.md"

@@ -1,11 +1,11 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 
-class TestHRUtils(FrappeTestCase):
+class TestHRUtils(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

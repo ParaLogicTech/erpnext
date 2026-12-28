@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestQualityProcedure(FrappeTestCase):
+class TestQualityProcedure(IntegrationTestCase):
 	def test_quality_procedure(self):
 		test_create_procedure = create_procedure()
 		test_create_nested_procedure = create_nested_procedure()

@@ -7,6 +7,7 @@ from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
 from frappe.utils import cint, flt, formatdate, getdate
+from frappe.utils.caching import request_cache
 
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_checks_for_pl_and_bs_accounts
@@ -250,6 +251,22 @@ def check_freezing_date(posting_date, adv_adj=False):
 		frappe.throw(_("You are not authorized to add or update entries before {0}").format(
 			formatdate(acc_frozen_upto),
 		), AccountsFrozen)
+
+	if is_in_frozen_period(posting_date):
+		warn_about_frozen_period()
+
+
+# once, not for each GL Entry
+@request_cache
+def warn_about_frozen_period():
+	acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
+	frappe.msgprint(
+		_("Accounts are frozen up to {0}. This changes accounting entries in that period, which your role allows.").format(
+			frappe.bold(formatdate(acc_frozen_upto)),
+		),
+		title=_("Frozen Period"),
+		indicator="orange",
+	)
 
 
 def is_frozen_for_user(posting_date):

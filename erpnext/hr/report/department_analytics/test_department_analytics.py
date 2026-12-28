@@ -2,12 +2,12 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.report.department_analytics.department_analytics import execute
 
 
-class TestDepartmentAnalytics(FrappeTestCase):
+class TestDepartmentAnalytics(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_department_analytics")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_department_analytics")

@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "allow_import": 1,
  "allow_rename": 1,
  "autoname": "Prompt",
@@ -24,7 +25,9 @@
    "label": "Is Active"
   }
  ],
- "modified": "2020-03-03 15:37:32.755752",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:52.997899",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Employee Tax Exemption Category",
@@ -67,6 +70,8 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

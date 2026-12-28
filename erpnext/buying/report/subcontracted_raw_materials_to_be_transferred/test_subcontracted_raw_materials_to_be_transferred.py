@@ -3,7 +3,7 @@
 # Compiled at: 2019-05-06 10:24:35
 # Decompiled by https://python-decompiler.com
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.buying.doctype.purchase_order.purchase_order import make_rm_stock_entry
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
@@ -14,7 +14,7 @@ from erpnext.stock.doctype.stock_entry.test_stock_entry import make_stock_entry
 from erpnext.tests.utils import insert_record, make_restricted_user
 
 
-class TestSubcontractedItemToBeReceived(FrappeTestCase):
+class TestSubcontractedItemToBeReceived(IntegrationTestCase):
 
 	def test_pending_and_received_qty(self):
 		po = create_purchase_order(item_code="_Test FG Item", is_subcontracted=1)

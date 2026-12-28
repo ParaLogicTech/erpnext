@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
 from erpnext.stock.doctype.item.test_item import make_item
@@ -12,7 +12,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_pu
 # test_records = frappe.get_test_records('Stock Ledger Entry')
 
 
-class TestStockLedgerEntry(FrappeTestCase):
+class TestStockLedgerEntry(IntegrationTestCase):
 	def test_batch_is_refused_after_its_expiry_date(self):
 		item_code = make_item("_Test SLE Expiry Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
 

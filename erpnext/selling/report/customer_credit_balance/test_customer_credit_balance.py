@@ -2,14 +2,14 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.selling.report.customer_credit_balance.customer_credit_balance import execute
 
 CUSTOMER = "_Test Credit Balance Customer"
 
 
-class TestCustomerCreditBalance(FrappeTestCase):
+class TestCustomerCreditBalance(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 

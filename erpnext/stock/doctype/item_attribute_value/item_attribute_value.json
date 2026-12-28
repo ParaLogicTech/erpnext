@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2014-09-26 03:52:31.161255",
  "doctype": "DocType",
  "document_type": "Setup",
@@ -28,12 +29,16 @@
  ],
  "icon": "fa fa-edit",
  "istable": 1,
- "modified": "2020-03-03 15:45:03.087687",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:10.126307",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Attribute Value",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

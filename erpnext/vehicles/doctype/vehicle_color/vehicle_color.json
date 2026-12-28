@@ -30,8 +30,9 @@
    "unique": 1
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 16:49:16.868121",
+ "modified": "2026-12-22 06:35:16.507044",
  "modified_by": "Administrator",
  "module": "Vehicles",
  "name": "Vehicle Color",
@@ -133,7 +134,7 @@
  "rows_threshold_for_grid_search": 20,
  "search_fields": "color_code",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

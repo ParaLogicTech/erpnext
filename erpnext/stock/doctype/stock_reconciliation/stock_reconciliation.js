@@ -270,8 +270,6 @@ erpnext.stock.StockReconciliation = class StockReconciliation extends erpnext.st
 
 		var me = this;
 
-		this.frm.page.toggle_sidebar(false);
-
 		this.setup_posting_date_time_check();
 
 		if (me.frm.doc.company && erpnext.is_perpetual_inventory_enabled(me.frm.doc.company)) {

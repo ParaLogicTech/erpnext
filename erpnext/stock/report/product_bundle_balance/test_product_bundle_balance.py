@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.report.product_bundle_balance.product_bundle_balance import execute
 from erpnext.tests.utils import insert_record, make_restricted_user
@@ -23,7 +23,7 @@ def summarize(data):
 		for d in data]
 
 
-class TestProductBundleBalance(FrappeTestCase):
+class TestProductBundleBalance(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -5,14 +5,14 @@ from crm.crm.doctype.lead.test_lead import make_lead
 from crm.crm.doctype.opportunity.opportunity import make_appointment as make_appointment_from_opportunity
 from crm.crm.doctype.opportunity.test_opportunity import make_opportunity
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.overrides.appointment.appointment_hooks import get_project
 from erpnext.projects.doctype.task.test_task import make_service_template
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 
 
-class TestAppointmentHooks(FrappeTestCase):
+class TestAppointmentHooks(IntegrationTestCase):
 	def test_sales_order(self):
 		sales_order = make_sales_order()
 		appointment = make_customer_appointment(sales_order=sales_order.name)

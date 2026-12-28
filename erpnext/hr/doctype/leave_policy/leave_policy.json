@@ -74,12 +74,13 @@
   }
  ],
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-09-01 00:43:38.007944",
+ "modified": "2026-12-22 06:34:56.149214",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Leave Policy",
- "naming_rule": "Expression (old style)",
+ "naming_rule": "Expression",
  "owner": "Administrator",
  "permissions": [
   {
@@ -107,7 +108,8 @@
    "share": 1
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

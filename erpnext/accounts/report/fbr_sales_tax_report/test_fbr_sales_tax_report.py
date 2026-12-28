@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
@@ -21,7 +21,7 @@ NO_CODE_ITEM = "_Test Tax Report Item Without HS Code"
 HSCODE_ITEM_GROUP = "_Test Tax Report Items"
 
 
-class TestFBRSalesTaxReport(FrappeTestCase):
+class TestFBRSalesTaxReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

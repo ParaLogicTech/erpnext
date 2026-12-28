@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
@@ -25,7 +25,7 @@ OTHER_COST_CENTER = "_Test Cost Center 2 - _TC"
 RESERVES = "_Test Account Reserves and Surplus - _TC"
 
 
-class TestGeneralLedger(FrappeTestCase):
+class TestGeneralLedger(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

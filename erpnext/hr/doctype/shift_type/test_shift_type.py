@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_datetime, getdate
 
 import erpnext
@@ -81,7 +81,7 @@ def at(date, time):
 	return get_datetime(f"{date} {time}")
 
 
-class TestShiftType(FrappeTestCase):
+class TestShiftType(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

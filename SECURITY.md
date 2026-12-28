@@ -20,4 +20,4 @@ Frappe as well, following [Frappe's security policy](https://frappe.io/security)
 
 ## Supported versions
 
-Only the `version-15` branch receives security fixes.
+The `version-15` and `version-16` branches receive security fixes.

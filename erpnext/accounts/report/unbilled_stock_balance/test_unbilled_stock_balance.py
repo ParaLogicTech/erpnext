@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute
 
@@ -12,7 +12,7 @@ FROM_DATE = "2026-11-01"
 TO_DATE = "2026-11-20"
 
 
-class TestUnbilledStockBalance(FrappeTestCase):
+class TestUnbilledStockBalance(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 

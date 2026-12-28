@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
@@ -7,7 +7,7 @@ from erpnext.projects.doctype.project.test_project import create_project
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order as make_test_sales_order
 
 
-class TestCampaignHooks(FrappeTestCase):
+class TestCampaignHooks(IntegrationTestCase):
 	def test_voucher_code_not_required(self):
 		campaign = make_campaign()
 		invoice = make_invoice(campaign=campaign, campaign_voucher_code="CODE1")

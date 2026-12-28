@@ -120,8 +120,9 @@
  ],
  "grid_page_length": 500,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 17:41:22.329160",
+ "modified": "2026-12-22 06:34:53.889373",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Expense Claim Advance",
@@ -130,7 +131,7 @@
  "quick_entry": 1,
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

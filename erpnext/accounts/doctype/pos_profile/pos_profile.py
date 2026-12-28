@@ -206,8 +206,8 @@ def get_cashiers(pos_profile=None):
 	cashiers = frappe.get_all(
 		"POS Profile User",
 		filters=cashier_filters,
-		fields="distinct user as user",
 		pluck="user",
+		distinct=True,
 	)
 
 	return cashiers
@@ -260,7 +260,7 @@ def pos_opening_mandatory_message(pos_profile, cashier=None):
 		frappe.bold(pos_profile),
 		_(", Cashier {0}").format(frappe.bold(cashier)) if cashier else "",
 	)
-	message += "<br><br>" + "<a href='/app/pos-opening-entry/new-pos-opening-entry' target='_blank'>{0}</a>".format(
+	message += "<br><br>" + "<a href='/desk/pos-opening-entry/new-pos-opening-entry' target='_blank'>{0}</a>".format(
 		_("Please create POS Opening Entry"),
 	)
 	return message

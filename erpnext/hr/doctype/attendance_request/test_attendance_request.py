@@ -4,11 +4,11 @@
 from datetime import date
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import nowdate
 
 
-class TestAttendanceRequest(FrappeTestCase):
+class TestAttendanceRequest(IntegrationTestCase):
 	def setUp(self):
 		for doctype in ["Attendance Request", "Attendance"]:
 			frappe.db.sql("delete from `tab{doctype}`".format(doctype=doctype))

@@ -41,8 +41,9 @@
   }
  ],
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2024-01-30 03:12:23.911096",
+ "modified": "2026-12-22 06:35:10.206083",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Barcode",
@@ -50,7 +51,8 @@
  "owner": "Administrator",
  "permissions": [],
  "quick_entry": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

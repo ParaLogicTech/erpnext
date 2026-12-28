@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 # from erpnext.hr.doctype.employee_tax_exemption_declaration.test_employee_tax_exemption_declaration import create_exemption_category, create_payroll_period
 #
-# class TestEmployeeTaxExemptionProofSubmission(FrappeTestCase):
+# class TestEmployeeTaxExemptionProofSubmission(IntegrationTestCase):
 # 	def setup(self):
 # 		make_employee("employee@proofsubmission.com")
 # 		create_payroll_period()

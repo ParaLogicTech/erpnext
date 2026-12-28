@@ -118,7 +118,7 @@ frappe.query_reports["Item Reorder Status"] = {
 
 		let plan_link_fields = ["movement_class", "picks_12m", "qty_12m", "status", "suggested_qty"];
 		if (data && data.name && data.status && plan_link_fields.includes(column.fieldname)) {
-			options.link_href = `/app/item-reorder-plan/${encodeURIComponent(data.name)}`;
+			options.link_href = `/desk/item-reorder-plan/${encodeURIComponent(data.name)}`;
 			options.link_target = "_blank";
 		}
 
@@ -243,7 +243,7 @@ frappe.query_reports["Item Reorder Status"] = {
 				return `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
 			})
 			.join("&");
-		return `/app/${route}?${query_string}`;
+		return `/desk/${route}?${query_string}`;
 	},
 
 	initial_depth: 0,

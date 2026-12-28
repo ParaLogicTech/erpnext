@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils.data import add_days, add_months, add_to_date, date_diff, flt, nowdate
 
 from erpnext.accounts.doctype.subscription.subscription import get_prorata_factor
@@ -41,7 +41,7 @@ def create_plan():
 		plan.insert()
 
 
-class TestSubscription(FrappeTestCase):
+class TestSubscription(IntegrationTestCase):
 
 	def setUp(self):
 		create_plan()

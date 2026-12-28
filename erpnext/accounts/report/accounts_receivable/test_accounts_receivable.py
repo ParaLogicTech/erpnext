@@ -1,5 +1,6 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.desk.query_report import run
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, today
 
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
@@ -10,7 +11,7 @@ from erpnext.tests.utils import apply_branch_user_permissions, make_branch_dimen
 test_dependencies = ["Project"]
 
 
-class TestAccountsReceivable(FrappeTestCase):
+class TestAccountsReceivable(IntegrationTestCase):
 	def test_accounts_receivable(self):
 		filters = {
 			"company": "_Test Company 2",
@@ -94,7 +95,7 @@ BRANCH = "_Test AR Branch"
 OTHER_BRANCH = "_Test AR Branch 2"
 
 
-class TestAccountsReceivableReport(FrappeTestCase):
+class TestAccountsReceivableReport(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -272,6 +273,15 @@ class TestAccountsReceivableReport(FrappeTestCase):
 		rows = get_rows()
 		self.assertEqual(list(rows), [other.name])
 		self.assertEqual(rows[other.name].outstanding_amount, 150)
+
+	def test_accounts_user_can_open_branch_and_territory(self):
+		si = make_invoice(100, "2025-01-10", branch=BRANCH)
+		row = get_rows()[si.name]
+		self.assertTrue(row.branch and row.territory)
+
+		make_restricted_user(self, ["Accounts User"])
+		result = run("Accounts Receivable", {"company": si.company, "customer": si.customer, "report_date": "2025-03-01"})["result"]
+		self.assertIn(si.name, [d.get("voucher_no") for d in result if isinstance(d, dict)])
 
 	def test_branch_filter_follows_invoice(self):
 		si = make_invoice(1000, "2025-01-10", branch=BRANCH)

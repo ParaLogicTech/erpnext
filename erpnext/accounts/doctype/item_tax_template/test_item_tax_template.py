@@ -3,8 +3,8 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestItemTaxTemplate(FrappeTestCase):
+class TestItemTaxTemplate(IntegrationTestCase):
 	pass

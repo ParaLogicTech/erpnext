@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 from erpnext.hr.doctype.training_event.test_training_event import create_training_program, make_submitted_training_event
 
 
-class TestTrainingResult(FrappeTestCase):
+class TestTrainingResult(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

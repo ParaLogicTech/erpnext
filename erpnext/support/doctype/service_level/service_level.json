@@ -77,8 +77,9 @@
   }
  ],
  "grid_page_length": 500,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 16:49:24.935406",
+ "modified": "2026-12-22 06:35:15.376157",
  "modified_by": "Administrator",
  "module": "Support",
  "name": "Service Level",
@@ -112,7 +113,7 @@
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

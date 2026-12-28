@@ -2,12 +2,12 @@
 # License: GNU General Public License v3. See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 test_ignore = ["Leave Block List"]
 
 
-class TestDepartment(FrappeTestCase):
+class TestDepartment(IntegrationTestCase):
     def test_default_parent_and_delete(self):
         from frappe.utils.nestedset import get_root_of
 

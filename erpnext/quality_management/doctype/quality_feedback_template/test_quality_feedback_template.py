@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 
-class TestQualityFeedbackTemplate(FrappeTestCase):
+class TestQualityFeedbackTemplate(IntegrationTestCase):
 
 	def test_quality_feedback_template(self):
 		test_create_template = create_template()

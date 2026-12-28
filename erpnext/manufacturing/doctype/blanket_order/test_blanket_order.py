@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_months, today
 
 from erpnext import get_company_currency
@@ -11,7 +11,7 @@ from erpnext import get_company_currency
 from .blanket_order import make_purchase_order, make_sales_order
 
 
-class TestBlanketOrder(FrappeTestCase):
+class TestBlanketOrder(IntegrationTestCase):
 	def test_sales_order_creation(self):
 		bo = make_blanket_order(blanket_order_type="Selling")
 

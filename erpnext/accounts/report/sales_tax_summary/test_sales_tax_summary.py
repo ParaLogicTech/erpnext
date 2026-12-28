@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.sales_tax_summary.sales_tax_summary import execute
 
@@ -7,7 +7,7 @@ SERVICE_TAX = "tax__test_service_tax_10"
 VAT = "tax__test_vat_5"
 
 
-class TestSalesTaxSummary(FrappeTestCase):
+class TestSalesTaxSummary(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_sales_tax_summary")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_sales_tax_summary")

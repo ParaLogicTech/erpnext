@@ -74,7 +74,7 @@ def make_global_test_records():
 	if not frappe.flags.in_test:
 		return
 
-	from frappe.test_runner import make_test_records
+	from frappe.tests.utils import make_test_records
 
 	from erpnext.tests import global_test_dependencies
 

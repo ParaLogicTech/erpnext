@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.report.total_stock_summary.total_stock_summary import execute
@@ -11,7 +11,7 @@ from erpnext.tests.utils import insert_record, make_restricted_user
 ITEM = "_Test Total Stock Summary Item"
 
 
-class TestTotalStockSummary(FrappeTestCase):
+class TestTotalStockSummary(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_total_stock_summary")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_total_stock_summary")

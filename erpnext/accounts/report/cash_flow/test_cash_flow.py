@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.cash_flow.cash_flow import execute
@@ -31,7 +31,7 @@ ROW_LABELS = (
 )
 
 
-class TestCashFlow(FrappeTestCase):
+class TestCashFlow(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_cash_flow")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_cash_flow")

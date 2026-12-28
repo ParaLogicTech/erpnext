@@ -3,14 +3,14 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.quality_management.doctype.quality_goal.test_quality_goal import create_goal, create_unit
 from erpnext.quality_management.doctype.quality_procedure.test_quality_procedure import create_procedure
 from erpnext.quality_management.doctype.quality_review.test_quality_review import create_review
 
 
-class TestQualityAction(FrappeTestCase):
+class TestQualityAction(IntegrationTestCase):
 
 	def test_quality_action(self):
 		create_procedure()

@@ -3,10 +3,10 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 # test_records = frappe.get_test_records('Salary Component')
 
 
-class TestSalaryComponent(FrappeTestCase):
+class TestSalaryComponent(IntegrationTestCase):
 	pass

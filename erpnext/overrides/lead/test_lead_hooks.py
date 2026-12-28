@@ -1,7 +1,7 @@
 import frappe
 from crm.crm.doctype.lead.test_lead import get_lead_status, make_lead
 from crm.crm.doctype.sales_person.test_sales_person import make_sales_person
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.overrides.lead.lead_hooks import (
 	get_customer_from_lead,
@@ -12,7 +12,7 @@ from erpnext.overrides.lead.lead_hooks import (
 from erpnext.selling.doctype.quotation.test_quotation import make_quotation as make_test_quotation
 
 
-class TestLeadHooks(FrappeTestCase):
+class TestLeadHooks(IntegrationTestCase):
 	def test_make_customer(self):
 		lead = make_lead(company_name="_Test Lead Company")
 		customer = make_customer(lead.name)

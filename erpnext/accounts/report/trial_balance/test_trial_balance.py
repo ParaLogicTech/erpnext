@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.test_financial_statements import (
 	COMPANY,
@@ -12,7 +12,7 @@ from erpnext.accounts.report.trial_balance.trial_balance import execute
 from erpnext.tests.utils import make_restricted_user
 
 
-class TestTrialBalance(FrappeTestCase):
+class TestTrialBalance(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_trial_balance")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_trial_balance")

@@ -4,7 +4,7 @@
 
 import frappe
 from frappe.exceptions import ValidationError
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, today
 
 from erpnext.stock.doctype.batch.batch import get_available_batches, get_batch_qty
@@ -13,7 +13,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import set_per
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 
 
-class TestBatch(FrappeTestCase):
+class TestBatch(IntegrationTestCase):
 
 	def setUp(self):
 		set_perpetual_inventory(0)
@@ -28,7 +28,7 @@ class TestBatch(FrappeTestCase):
 	@classmethod
 	def make_batch_item(cls, item_name):
 		from erpnext.stock.doctype.item.test_item import make_item
-		if not frappe.db.exists(item_name):
+		if not frappe.db.exists("Item", item_name):
 			return make_item(item_name, dict(has_batch_no=1, create_new_batch=1, is_stock_item=1))
 
 	def test_purchase_receipt(self, batch_qty=100):

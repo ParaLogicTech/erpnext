@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.discount_rule.discount_rule import (
 	clear_discount_rule_cache,
@@ -22,7 +22,7 @@ OTHER_ITEM = "_Test Discount Rule Other Item"
 MODEL = "_Test Discount Rule Model"
 
 
-class TestDiscountRule(FrappeTestCase):
+class TestDiscountRule(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -6,4 +6,4 @@ def execute():
     """ assign lft and rgt appropriately """
     frappe.reload_doc("hr", "doctype", "employee")
 
-    rebuild_tree("Employee", "reports_to")
+    rebuild_tree("Employee")

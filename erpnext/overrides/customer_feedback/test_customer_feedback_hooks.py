@@ -3,7 +3,7 @@ from unittest.mock import patch
 import frappe
 from crm.crm.doctype.customer_feedback.test_customer_feedback import get_communications, make_customer_feedback
 from frappe.contacts.doctype.contact.contact import get_default_contact
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.maintenance.doctype.maintenance_schedule.test_maintenance_schedule import (
 	make_customer_with_contact,
@@ -14,7 +14,7 @@ from erpnext.projects.doctype.project.test_project import create_project
 BRANCH = "_Test Customer Feedback Branch"
 
 
-class TestCustomerFeedbackHooks(FrappeTestCase):
+class TestCustomerFeedbackHooks(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

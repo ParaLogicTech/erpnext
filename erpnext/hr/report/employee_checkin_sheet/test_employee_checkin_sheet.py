@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import format_time, getdate
 
 from erpnext.hr.report.employee_checkin_sheet.employee_checkin_sheet import execute
@@ -15,7 +15,7 @@ FROM_DATE = "2026-11-02"
 TO_DATE = "2026-11-10"
 
 
-class TestEmployeeCheckinSheet(FrappeTestCase):
+class TestEmployeeCheckinSheet(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

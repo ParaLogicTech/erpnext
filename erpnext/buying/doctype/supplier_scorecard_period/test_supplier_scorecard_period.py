@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
 from erpnext.buying.doctype.supplier_scorecard.test_supplier_scorecard import SUPPLIER, make_period, make_scorecard
@@ -12,7 +12,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_pu
 test_dependencies = ["Supplier Group", "Item", "Warehouse"]
 
 
-class TestSupplierScorecardPeriod(FrappeTestCase):
+class TestSupplierScorecardPeriod(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_supplier_scorecard_period")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_supplier_scorecard_period")

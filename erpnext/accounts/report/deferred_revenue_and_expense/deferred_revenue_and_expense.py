@@ -243,7 +243,7 @@ class Deferred_Revenue_and_Expense_Report:
 
 		# If no filters are provided, get user defaults
 		if not filters:
-			fiscal_year = frappe.get_doc("Fiscal Year", get_fiscal_year(date=getdate()))
+			fiscal_year = frappe.get_doc("Fiscal Year", get_fiscal_year(date=getdate())[0])
 			self.filters = frappe._dict(
 				{
 					"company": frappe.defaults.get_user_default("Company"),

@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2017-11-30 06:07:33.477781",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -50,7 +51,9 @@
   }
  ],
  "istable": 1,
- "modified": "2020-03-03 15:37:52.941209",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:56.701541",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Payroll Employee Detail",
@@ -58,7 +61,9 @@
  "permissions": [],
  "quick_entry": 1,
  "read_only": 1,
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
+ "states": [],
  "track_changes": 1
 }

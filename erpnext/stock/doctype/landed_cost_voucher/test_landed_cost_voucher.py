@@ -4,7 +4,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -20,7 +20,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_re
 from erpnext.tests.utils import get_user_without_roles, rollback_to_savepoint
 
 
-class TestLandedCostVoucher(FrappeTestCase):
+class TestLandedCostVoucher(IntegrationTestCase):
 	def assertFailsAndRollsBack(self, method, message):
 		# submit and cancel write the voucher's docstatus before the receipt is revalued
 		frappe.db.savepoint("revaluation")

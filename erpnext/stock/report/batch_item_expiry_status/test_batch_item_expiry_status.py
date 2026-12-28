@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.stock.report.batch_item_expiry_status.batch_item_expiry_status import execute
@@ -13,7 +13,7 @@ BATCH = "_Test Batch Expiry Batch"
 WAREHOUSE = "_Test Warehouse - _TC"
 
 
-class TestBatchItemExpiryStatus(FrappeTestCase):
+class TestBatchItemExpiryStatus(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.stock.doctype.item.test_item import make_item
 		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry

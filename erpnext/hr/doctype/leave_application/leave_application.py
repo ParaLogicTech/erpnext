@@ -605,7 +605,7 @@ def get_leave_details(employee: str, date: str | datetime.date):
 			"leave_type": allocation.leave_type,
 			"employee": employee,
 			"docstatus": 1,
-		}, "SUM(total_leaves_allocated)") or 0
+		}, [{"SUM": "total_leaves_allocated"}]) or 0
 
 		remaining_leaves = get_leave_balance_on(employee, d, date, to_date=allocation.to_date,
 			consider_all_leaves_in_the_allocation_period=True)
@@ -725,7 +725,7 @@ def get_pending_leaves_for_period(employee, leave_type, from_date, to_date):
 		or_filters={
 			"from_date": ["between", (from_date, to_date)],
 			"to_date": ["between", (from_date, to_date)],
-		}, fields=["SUM(total_leave_days) as leaves"])[0]
+		}, fields=[{"SUM": "total_leave_days", "as": "leaves"}])[0]
 	return leaves["leaves"] if leaves["leaves"] else 0.0
 
 

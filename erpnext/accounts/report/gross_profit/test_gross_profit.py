@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.report.gross_profit.gross_profit import (
 	execute,
@@ -20,7 +20,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 DATE = "2026-11-10"
 
 
-class TestGrossProfit(FrappeTestCase):
+class TestGrossProfit(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

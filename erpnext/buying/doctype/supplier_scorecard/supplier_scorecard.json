@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "field:supplier",
  "creation": "2017-05-29 01:40:54.786555",
  "doctype": "DocType",
@@ -170,7 +171,9 @@
    "read_only": 1
   }
  ],
- "modified": "2020-03-03 15:37:56.206240",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:48.917524",
  "modified_by": "Administrator",
  "module": "Buying",
  "name": "Supplier Scorecard",
@@ -189,6 +192,8 @@
    "write": 1
   }
  ],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

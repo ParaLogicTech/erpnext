@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.cheque_print_template.cheque_print_template import (
 	create_or_update_cheque_print_format,
@@ -11,7 +11,7 @@ from erpnext.accounts.doctype.cheque_print_template.cheque_print_template import
 from erpnext.tests.utils import get_user_without_roles
 
 
-class TestChequePrintTemplate(FrappeTestCase):
+class TestChequePrintTemplate(IntegrationTestCase):
 	def test_create_or_update_cheque_print_format(self):
 		template = frappe.get_doc({
 			"doctype": "Cheque Print Template",

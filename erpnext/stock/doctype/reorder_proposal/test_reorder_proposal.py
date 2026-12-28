@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
@@ -23,7 +23,7 @@ from erpnext.stock.report.item_reorder_status.test_item_reorder_status import ma
 from erpnext.stock.utils import get_bin
 
 
-class TestReorderProposal(FrappeTestCase):
+class TestReorderProposal(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

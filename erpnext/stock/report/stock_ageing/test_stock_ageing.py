@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import flt
 
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
@@ -18,7 +18,7 @@ OTHER_WAREHOUSE = "_Test Warehouse 1 - _TC"
 TO_DATE = "2026-05-31"
 
 
-class TestStockAgeing(FrappeTestCase):
+class TestStockAgeing(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

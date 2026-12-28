@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "creation": "2022-08-06 13:16:53.349474",
  "doctype": "DocType",
  "editable_grid": 1,
@@ -60,7 +61,9 @@
  ],
  "hide_toolbar": 1,
  "issingle": 1,
- "modified": "2022-08-06 21:16:01.762083",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:35:09.207858",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Bulk Price Update",
@@ -98,6 +101,8 @@
   }
  ],
  "quick_entry": 1,
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

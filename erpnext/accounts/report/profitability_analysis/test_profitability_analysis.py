@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.report.profitability_analysis.profitability_analysis import execute
@@ -19,7 +19,7 @@ ROOT_COST_CENTER = "_Test Company - _TC"
 PROJECT = "_Test Profitability Project"
 
 
-class TestProfitabilityAnalysis(FrappeTestCase):
+class TestProfitabilityAnalysis(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_profitability_analysis")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_profitability_analysis")

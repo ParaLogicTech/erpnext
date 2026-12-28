@@ -4,11 +4,11 @@
 from datetime import timedelta
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
 
 
-class TestHRSettings(FrappeTestCase):
+class TestHRSettings(IntegrationTestCase):
 	pass

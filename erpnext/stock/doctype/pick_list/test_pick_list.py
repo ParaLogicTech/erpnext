@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, today
 
 test_dependencies = ["Item", "Sales Invoice", "Stock Entry", "Batch"]
@@ -98,7 +98,7 @@ def make_bundle_order(bundles, fluid_qty, extra_items=None):
 	return so.submit()
 
 
-class TestPickList(FrappeTestCase):
+class TestPickList(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

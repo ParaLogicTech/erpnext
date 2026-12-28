@@ -156,7 +156,7 @@ def get_remaining_leaves(allocation):
 			"leave_type": allocation.leave_type,
 			"to_date": ("<=", allocation.to_date),
 			"docstatus": 1,
-		}, fieldname=["SUM(leaves)"])
+		}, fieldname=[{"SUM": "leaves"}])
 
 
 def expire_allocation(allocation: frappe._dict | Document, expiry_date: str | datetime.date | None = None):

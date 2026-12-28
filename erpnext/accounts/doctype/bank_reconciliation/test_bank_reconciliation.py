@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate, nowdate
 
 from erpnext.accounts.doctype.bank_reconciliation.bank_reconciliation import (
@@ -22,7 +22,7 @@ BANK_GL_ACCOUNT = "_Test Bank - _TC"
 INCOME_ACCOUNT = "Sales - _TC"
 
 
-class TestBankReconciliation(FrappeTestCase):
+class TestBankReconciliation(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_bank_reconciliation")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_bank_reconciliation")

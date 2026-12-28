@@ -59,8 +59,9 @@
    "options": "Account"
   }
  ],
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2023-09-14 16:01:56.743900",
+ "modified": "2026-12-22 06:34:56.504531",
  "modified_by": "Administrator",
  "module": "HR",
  "name": "Loan Type",
@@ -93,7 +94,8 @@
    "role": "Employee"
   }
  ],
- "sort_field": "modified",
+ "row_format": "Dynamic",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
  "track_changes": 1

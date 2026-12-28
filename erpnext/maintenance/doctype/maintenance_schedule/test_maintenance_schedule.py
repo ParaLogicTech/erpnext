@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_months, getdate, now_datetime
 
 from erpnext.maintenance.doctype.maintenance_schedule import maintenance_schedule
@@ -33,7 +33,7 @@ VARIANT_ITEM = "_Test Maintenance Schedule Variant"
 REFERENCE = {"reference_doctype": "Customer", "reference_name": "_Test Customer"}
 
 
-class TestMaintenanceSchedule(FrappeTestCase):
+class TestMaintenanceSchedule(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

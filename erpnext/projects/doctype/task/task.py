@@ -635,7 +635,7 @@ def get_children(
 		# via expand child
 		filters.append(["parent_task", "=", parent])
 	else:
-		filters.append(['ifnull(`parent_task`, "")', "=", ""])
+		filters.append(["parent_task", "=", ""])
 
 	if status:
 		if status == "Open":

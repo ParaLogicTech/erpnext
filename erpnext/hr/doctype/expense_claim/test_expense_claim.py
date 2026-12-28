@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate, random_string
 
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
@@ -17,7 +17,7 @@ test_records = frappe.get_test_records("Expense Claim")
 test_dependencies = ["Employee"]
 
 
-class TestExpenseClaim(FrappeTestCase):
+class TestExpenseClaim(IntegrationTestCase):
 	def test_total_expense_claim_for_project(self):
 		frappe.db.sql("""delete from `tabTask` where project = "_Test Project 1" """)
 		frappe.db.sql("""delete from `tabProject` where name = "_Test Project 1" """)
@@ -113,7 +113,7 @@ class TestExpenseClaim(FrappeTestCase):
 		self.assertEqual(len(gl_entry), 0)
 
 
-class TestExpenseClaimAdvancesAndInvoices(FrappeTestCase):
+class TestExpenseClaimAdvancesAndInvoices(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -31,8 +31,9 @@
  "grid_page_length": 500,
  "index_web_pages_for_search": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-10 22:16:43.315070",
+ "modified": "2026-12-24 15:09:14.427059",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Reorder Policy Coverage",
@@ -40,7 +41,7 @@
  "permissions": [],
  "row_format": "Dynamic",
  "rows_threshold_for_grid_search": 20,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "DESC",
  "states": []
 }

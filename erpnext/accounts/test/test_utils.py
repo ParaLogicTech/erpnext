@@ -1,10 +1,10 @@
 import frappe
 from crm.crm.utils import get_shipping_address
-from frappe.test_runner import make_test_objects
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
+from frappe.tests.utils import make_test_objects
 
 
-class TestUtils(FrappeTestCase):
+class TestUtils(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -103,7 +103,7 @@ ADDRESS_RECORDS = [
 ]
 
 
-class TestAccountTree(FrappeTestCase):
+class TestAccountTree(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_account_tree")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_account_tree")
@@ -180,7 +180,7 @@ class TestAccountTree(FrappeTestCase):
 		self.assertIn("Current Assets", [d["value"] for d in children])
 
 
-class TestFiscalYearLookup(FrappeTestCase):
+class TestFiscalYearLookup(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_fiscal_year_lookup")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_fiscal_year_lookup")
@@ -213,7 +213,7 @@ class TestFiscalYearLookup(FrappeTestCase):
 		self.assertEqual(doc.fiscal_year, "_Test Fiscal Year 2021")
 
 
-class TestCountOn(FrappeTestCase):
+class TestCountOn(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -258,7 +258,7 @@ class TestCountOn(FrappeTestCase):
 		self.assertEqual(get_count_on(self.account, "invoiced_amount", None), 2)
 
 
-class TestFormatting(FrappeTestCase):
+class TestFormatting(IntegrationTestCase):
 	def test_format_account(self):
 		from erpnext.accounts.utils import format_account
 

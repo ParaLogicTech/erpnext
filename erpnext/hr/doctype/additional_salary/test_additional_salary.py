@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 import erpnext
 from erpnext.hr.doctype.additional_salary.additional_salary import get_additional_salary_component
@@ -13,7 +13,7 @@ from erpnext.hr.doctype.salary_slip.test_salary_slip import (
 )
 
 
-class TestAdditionalSalary(FrappeTestCase):
+class TestAdditionalSalary(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

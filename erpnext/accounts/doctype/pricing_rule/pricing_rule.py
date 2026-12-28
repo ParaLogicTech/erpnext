@@ -738,7 +738,7 @@ def get_item_uoms(doctype: str, txt: str, searchfield: str, start: int, page_len
 	return frappe.get_all("UOM Conversion Detail", filters={
 			"parent": ("in", items),
 			"uom": ("like", "{0}%".format(txt)),
-		}, fields=["distinct uom"], as_list=1)
+		}, fields=["uom"], distinct=True, as_list=1)
 
 
 def on_doctype_update():

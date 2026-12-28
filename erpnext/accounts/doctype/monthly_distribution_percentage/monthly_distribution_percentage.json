@@ -1,4 +1,5 @@
 {
+ "actions": [],
  "autoname": "hash",
  "creation": "2013-02-22 01:27:38",
  "doctype": "DocType",
@@ -30,12 +31,16 @@
  ],
  "idx": 1,
  "istable": 1,
- "modified": "2020-03-03 15:45:02.036406",
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-22 06:34:39.433575",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Monthly Distribution Percentage",
  "owner": "Administrator",
  "permissions": [],
- "sort_field": "modified",
- "sort_order": "DESC"
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
 }

@@ -3,13 +3,13 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate
 
 from erpnext.hr.doctype.leave_block_list.leave_block_list import get_applicable_block_dates
 
 
-class TestLeaveBlockList(FrappeTestCase):
+class TestLeaveBlockList(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 

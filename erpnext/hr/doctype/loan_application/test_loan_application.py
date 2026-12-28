@@ -3,14 +3,14 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.loan.test_loan import create_loan_type
 from erpnext.hr.doctype.loan_application.loan_application import make_loan
 from erpnext.hr.doctype.salary_structure.test_salary_structure import make_employee
 
 
-class TestLoanApplication(FrappeTestCase):
+class TestLoanApplication(IntegrationTestCase):
 	def setUp(self):
 		self.create_loan_type()
 		self.applicant = make_employee("kate_loan@loan.com")

@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, nowdate
 
 import erpnext
@@ -11,7 +11,7 @@ from erpnext.accounts.doctype.exchange_rate_revaluation.exchange_rate_revaluatio
 from erpnext.accounts.utils import get_balance_on
 
 
-class TestExchangeRateRevaluation(FrappeTestCase):
+class TestExchangeRateRevaluation(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

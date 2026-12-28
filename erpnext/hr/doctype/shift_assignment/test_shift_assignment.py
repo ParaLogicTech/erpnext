@@ -4,7 +4,7 @@
 import json
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_datetime, getdate, nowdate
 
 import erpnext
@@ -20,7 +20,7 @@ from erpnext.hr.doctype.shift_type.test_shift_type import make_shift_assignment,
 test_dependencies = ["Shift Type"]
 
 
-class TestShiftAssignment(FrappeTestCase):
+class TestShiftAssignment(IntegrationTestCase):
 
 	def setUp(self):
 		frappe.db.sql("delete from `tabShift Assignment`")
@@ -90,7 +90,7 @@ class TestShiftAssignment(FrappeTestCase):
 			self.assertRaises(frappe.ValidationError, shift_assignment_3.save)
 
 
-class TestEmployeeShift(FrappeTestCase):
+class TestEmployeeShift(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -190,7 +190,7 @@ class TestEmployeeShift(FrappeTestCase):
 		self.assertEqual(start, get_datetime("2026-03-03 17:00"))
 
 
-class TestShiftAssignmentValidation(FrappeTestCase):
+class TestShiftAssignmentValidation(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

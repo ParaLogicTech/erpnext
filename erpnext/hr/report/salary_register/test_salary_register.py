@@ -1,5 +1,5 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.hr.doctype.employee.test_employee import make_employee
 from erpnext.hr.report.salary_register.salary_register import execute
@@ -20,7 +20,7 @@ def make_component(name, abbr, component_type):
 		}).insert()
 
 
-class TestSalaryRegister(FrappeTestCase):
+class TestSalaryRegister(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import frappe
 import frappe.permissions
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_to_date, flt, getdate, now_datetime, nowdate
 
 from erpnext.controllers.stock_controller import WarehouseRequired
@@ -37,7 +37,7 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import assert_raises_and_rollback, get_user_without_roles
 
 
-class TestSalesOrder(FrappeTestCase):
+class TestSalesOrder(IntegrationTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 
@@ -1114,7 +1114,7 @@ class TestSalesOrder(FrappeTestCase):
 		self.assertEqual(so.bundled_items[0].actual_qty, 100)
 
 
-class TestSalesOrderStatusAndMappers(FrappeTestCase):
+class TestSalesOrderStatusAndMappers(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()

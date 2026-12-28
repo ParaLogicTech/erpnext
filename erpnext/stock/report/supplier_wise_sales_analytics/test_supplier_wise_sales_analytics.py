@@ -2,7 +2,7 @@
 # See license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.report.supplier_wise_sales_analytics.supplier_wise_sales_analytics import execute
@@ -11,7 +11,7 @@ from erpnext.tests.utils import insert_record, make_restricted_user
 ITEM = "_Test Supplier Wise Analytics Item"
 
 
-class TestSupplierWiseSalesAnalytics(FrappeTestCase):
+class TestSupplierWiseSalesAnalytics(IntegrationTestCase):
 	def setUp(self):
 		frappe.db.savepoint("before_test_supplier_wise_sales_analytics")
 		self.addCleanup(frappe.db.rollback, save_point="before_test_supplier_wise_sales_analytics")

@@ -1,10 +1,10 @@
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from erpnext.assets.report.fixed_asset_register.fixed_asset_register import execute
 
 
-class TestFixedAssetRegister(FrappeTestCase):
+class TestFixedAssetRegister(IntegrationTestCase):
 	def setUp(self):
 		from erpnext.assets.doctype.asset.depreciation import make_depreciation_entry, scrap_asset
 		from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company

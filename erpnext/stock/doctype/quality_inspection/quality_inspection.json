@@ -242,8 +242,9 @@
  "icon": "fa fa-search",
  "idx": 1,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-09-12 22:36:58.990948",
+ "modified": "2026-12-22 06:35:13.126315",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Quality Inspection",
@@ -269,7 +270,7 @@
  "rows_threshold_for_grid_search": 20,
  "search_fields": "item_code, report_date, reference_name",
  "show_name_in_global_search": 1,
- "sort_field": "modified",
+ "sort_field": "creation",
  "sort_order": "ASC",
  "states": []
 }

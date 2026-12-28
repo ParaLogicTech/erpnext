@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, add_months, add_years, getdate, nowdate
 from frappe.utils.make_random import get_random
 
@@ -24,7 +24,7 @@ from erpnext.tests.utils import get_user_without_roles
 test_dependencies = ["Fiscal Year"]
 
 
-class TestSalaryStructure(FrappeTestCase):
+class TestSalaryStructure(IntegrationTestCase):
 	def setUp(self):
 		for dt in ["Salary Slip", "Salary Structure", "Salary Structure Assignment"]:
 			frappe.db.sql("delete from `tab%s`" % dt)

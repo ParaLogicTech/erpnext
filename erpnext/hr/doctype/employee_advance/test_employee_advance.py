@@ -3,7 +3,7 @@
 
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 import erpnext
@@ -16,7 +16,7 @@ from erpnext.hr.doctype.employee_advance.employee_advance import (
 )
 
 
-class TestEmployeeAdvance(FrappeTestCase):
+class TestEmployeeAdvance(IntegrationTestCase):
 	def test_paid_amount_and_status(self):
 		advance = make_employee_advance()
 
