@@ -12,11 +12,7 @@ from frappe.utils import cint, create_batch, cstr, flt, formatdate
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import (
-	AccountsFrozen,
-	ClosedAccountingPeriod,
-	remove_dimensions_not_allowed_for_bs_account,
-)
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -28,6 +24,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 	can_post_stock_accounting_adjustment,
 	get_concurrent_stock_accounting_adjustments,
 	get_gl_entries_for_stock_repost,
+	get_rounded_gl_entries,
 	get_stock_accounting_adjustment_names,
 	get_stock_accounting_adjustment_rows,
 	get_stock_accounting_difference_rows,
@@ -826,16 +823,19 @@ def update_gl_entries_for_stock_voucher(
 				continue
 
 		expected_gle = get_gl_entries_for_stock_repost(voucher_obj, total_gle, voucher_adjustments)
-		if not expected_gle and not existing_gle:
+		is_revalued_receipt = (voucher_type, voucher_no) in (revalued_receipts or [])
+		# as they would be posted
+		compared_gle = get_rounded_gl_entries(expected_gle) if is_revalued_receipt else expected_gle
+		if not compared_gle and not existing_gle:
 			continue
 		# its invoice clears it in each dimension, but that alone shouldn't block a closed period
-		is_revalued_receipt = (voucher_type, voucher_no) in (revalued_receipts or [])
-		if expected_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, expected_gle,
-				all_dimensions=is_revalued_receipt and not is_blocked):
+		if compared_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, compared_gle,
+				all_dimensions=is_revalued_receipt and not is_blocked, ignore_zero_balances=is_revalued_receipt):
 			continue
 
-		# a cent moved to balance an adjustment. Not for receipts: asset and landed cost accounts aren't compared
-		if is_blocked and voucher_adjustments and not is_revalued_receipt:
+		# a cent moved to balance an adjustment. A revalued invoice's asset and landed cost accounts aren't compared there
+		is_revalued_invoice = is_revalued_receipt and voucher_type == "Purchase Invoice"
+		if is_blocked and voucher_adjustments and not is_revalued_invoice:
 			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) == []:
 				continue
 
@@ -950,13 +950,10 @@ def get_voucher_list_html(vouchers):
 	return f"<ul>{voucher_list}</ul>"
 
 
-def compare_existing_and_expected_gle(existing_gle, expected_gle, all_dimensions=False):
+def compare_existing_and_expected_gle(existing_gle, expected_gle, all_dimensions=False, ignore_zero_balances=False):
 	key_fields = ["account", "cost_center", "party_type", "party"]
 	if all_dimensions:
 		key_fields += [d for d in get_all_dimension_fields() if d not in key_fields]
-		expected_gle = [frappe._dict(d) for d in expected_gle]
-		for entry in expected_gle:
-			remove_dimensions_not_allowed_for_bs_account(entry)
 
 	precision = frappe.get_precision("GL Entry", "debit")
 
@@ -977,6 +974,10 @@ def compare_existing_and_expected_gle(existing_gle, expected_gle, all_dimensions
 		existing_gle_map[k] = flt(v, precision)
 	for k, v in expected_gle_map.items():
 		expected_gle_map[k] = flt(v, precision)
+
+	if ignore_zero_balances:
+		existing_gle_map = {k: v for k, v in existing_gle_map.items() if v}
+		expected_gle_map = {k: v for k, v in expected_gle_map.items() if v}
 
 	return existing_gle_map == expected_gle_map
 

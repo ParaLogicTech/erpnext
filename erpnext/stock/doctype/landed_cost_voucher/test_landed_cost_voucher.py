@@ -12,6 +12,8 @@ from erpnext.accounts.doctype.accounting_period.test_accounting_period import cr
 from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
+from erpnext.controllers.stock_controller import repost_revalued_receipts
+from erpnext.projects.doctype.project.test_project import make_project
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.landed_cost_voucher import get_landed_cost_voucher, get_party_details
@@ -355,16 +357,7 @@ class TestLandedCostVoucher(FrappeTestCase):
 		receipts, delivery = self.make_receipts_and_delivery("_Test Landed Cost Item in Closed Period")
 		lcv = self.make_voucher_for_receipts(receipts, 200)
 
-		period = create_accounting_period(period_name="_Test Landed Cost Period", start_date=receipts[0].posting_date,
-			end_date=nowdate())
-		period.closed_documents = []
-		for doctype in ("Purchase Receipt", "Delivery Note"):
-			period.append("closed_documents", {"document_type": doctype, "closed": 1})
-		period.insert()
-		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
-		self.addCleanup(period.delete)
-		frappe.local.cache.pop("get_closed_accounting_period", None)
-
+		self.close_period(receipts[0].posting_date, "Purchase Receipt", "Delivery Note")
 		balances = [get_gl_balances(d.name) for d in receipts]
 		frappe.db.savepoint("closed_period")
 		with self.assertRaises(ClosedAccountingPeriod) as error:
@@ -375,6 +368,41 @@ class TestLandedCostVoucher(FrappeTestCase):
 		for doc in [*receipts, delivery]:
 			self.assertIn(doc.name, str(error.exception))
 		self.assertEqual([get_gl_balances(d.name) for d in receipts], balances)
+
+	def test_unchanged_receipt_with_round_off_in_closed_period(self):
+		set_perpetual_inventory(1, "_Test Company")
+		pr = make_purchase_receipt(qty=10, rate=100, posting_date=add_days(nowdate(), -2), do_not_save=True)
+		row = pr.items[0].as_dict()
+		row.update({"name": None, "idx": None})
+		pr.append("items", row)
+		pr.append("items", row)
+		for i, item in enumerate(pr.items):
+			item.project = make_project({
+				"project_name": f"_Test Landed Cost Round Off {i}",
+				"service_template_name": "Test Service Template",
+				"start_date": "2020-01-01",
+			}).name
+		pr.submit()
+
+		# 33.33 for each project
+		make_landed_cost_voucher(receipt_document_type=pr.doctype, receipt_document=pr.name, charges=100,
+			account_head="Expenses Included In Valuation - _TC")
+		balances = get_gl_balances(pr.name)
+		self.assertIn(frappe.get_cached_value("Company", pr.company, "round_off_account"), balances)
+
+		self.close_period(pr.posting_date, "Purchase Receipt")
+		repost_revalued_receipts([frappe.get_doc(pr.doctype, pr.name)])
+		self.assertEqual(get_gl_balances(pr.name), balances)
+
+	def close_period(self, start_date, *document_types):
+		period = create_accounting_period(period_name="_Test Landed Cost Period", start_date=start_date, end_date=nowdate())
+		period.closed_documents = []
+		for document_type in document_types:
+			period.append("closed_documents", {"document_type": document_type, "closed": 1})
+		period.insert()
+		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
+		self.addCleanup(period.delete)
+		frappe.local.cache.pop("get_closed_accounting_period", None)
 
 	def test_landed_cost_without_perpetual_inventory(self):
 		self.addCleanup(set_perpetual_inventory, 1, "_Test Company")
