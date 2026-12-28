@@ -72,7 +72,7 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
@@ -174,7 +174,7 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
@@ -265,7 +265,7 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:10.6.24
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: root
         ports:
