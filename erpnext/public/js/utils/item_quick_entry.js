@@ -408,7 +408,7 @@ frappe.ui.form.ItemQuickEntryForm = class ItemQuickEntryForm extends frappe.ui.f
 							msgprint_dialog.hide();
 							me.dialog.hide();
 							if (frappe._from_link) {
-								frappe._from_link.set_value($(this).attr("data-item-code"));
+								frappe._from_link.field_obj.set_value($(this).attr("data-item-code"));
 							} else {
 								frappe.set_route("Form", "Item", $(this).attr("data-item-code"));
 							}
