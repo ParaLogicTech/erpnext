@@ -160,7 +160,7 @@
  "image_field": "image",
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 06:35:08.857509",
+ "modified": "2026-12-28 17:14:22.356780",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch",
@@ -226,6 +226,11 @@
   {
    "read": 1,
    "role": "Packing User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "quick_entry": 1,

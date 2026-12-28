@@ -1,4 +1,5 @@
 import frappe
+from frappe.desk.query_report import run
 from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import add_days, flt, getdate, today
 
@@ -272,6 +273,15 @@ class TestAccountsReceivableReport(IntegrationTestCase):
 		rows = get_rows()
 		self.assertEqual(list(rows), [other.name])
 		self.assertEqual(rows[other.name].outstanding_amount, 150)
+
+	def test_accounts_user_can_open_branch_and_territory(self):
+		si = make_invoice(100, "2025-01-10", branch=BRANCH)
+		row = get_rows()[si.name]
+		self.assertTrue(row.branch and row.territory)
+
+		make_restricted_user(self, ["Accounts User"])
+		result = run("Accounts Receivable", {"company": si.company, "customer": si.customer, "report_date": "2025-03-01"})["result"]
+		self.assertIn(si.name, [d.get("voucher_no") for d in result if isinstance(d, dict)])
 
 	def test_branch_filter_follows_invoice(self):
 		si = make_invoice(1000, "2025-01-10", branch=BRANCH)

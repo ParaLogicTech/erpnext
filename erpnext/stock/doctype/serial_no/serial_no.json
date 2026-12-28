@@ -526,7 +526,7 @@
  "idx": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-22 11:04:39.081016",
+ "modified": "2026-12-28 17:14:22.356897",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Serial No",
@@ -571,6 +571,11 @@
   {
    "role": "Sales Master (Read Only)",
    "select": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "row_format": "Dynamic",

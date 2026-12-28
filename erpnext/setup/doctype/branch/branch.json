@@ -75,7 +75,7 @@
  "icon": "fa fa-code-fork",
  "idx": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-28 16:48:25.969648",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Branch",
@@ -192,6 +192,11 @@
    "report": 1,
    "role": "CR User",
    "share": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "quick_entry": 1,
