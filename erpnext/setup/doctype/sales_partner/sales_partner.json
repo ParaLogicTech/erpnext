@@ -117,7 +117,7 @@
  "icon": "fa fa-user",
  "idx": 1,
  "links": [],
- "modified": "2024-03-31 11:20:40.538478",
+ "modified": "2026-12-28 16:48:26.275680",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Sales Partner",
@@ -147,8 +147,14 @@
    "role": "Customer Master Manager",
    "share": 1,
    "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
+ "row_format": "Dynamic",
  "show_name_in_global_search": 1,
  "sort_field": "modified",
  "sort_order": "ASC",
