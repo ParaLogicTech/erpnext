@@ -691,14 +691,18 @@ class TestStockAccountingAdjustment(IntegrationTestCase):
 		self.freeze_accounts(self.day1)
 		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
 
+		frappe.clear_messages()
+		frappe.local.request_cache.clear()
 		vouchers = [("Sales Invoice", adjusted_invoice.name)]
 		self.assert_refused(AccountsFrozen, correct_vouchers, vouchers, posting_date=self.day1)
 		correct_vouchers(vouchers, posting_date=self.day3)
 		self.assert_billed_cost(adjusted_invoice, 90)
 		self.assert_adjustments(adjusted_invoice, [10])
+		self.assertNotIn("Frozen Period", [d.get("title") for d in frappe.get_message_log()])
 
 		correct_vouchers([("Sales Invoice", reposted_invoice.name)])
 		self.assert_billed_cost(reposted_invoice, 100)
+		self.assertIn("Frozen Period", [d.get("title") for d in frappe.get_message_log()])
 
 	def test_only_submitted_vouchers_are_corrected(self):
 		reconciliation = self.reconcile(150, do_not_submit=True)

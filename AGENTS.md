@@ -74,7 +74,12 @@ Dependencies point downward:
   describe the change: that belongs in the pull request.
 - **Names**: name functions for what they do (`set_default_dimensions`, not `update_dimension`). A variable means what
   its name says: don't fold extra conditions into it (`has_company` stays "has a company field"). Put hardcoded
-  exceptions in a short, named list (`exclude_doctypes`) so they can be extended.
+  exceptions in a short, named list (`exclude_doctypes`) so they can be extended. Use the words the fork already uses
+  ("Pricing Rule", "free item"). In shared code or on a shared DocType, a feature's functions and fields carry its
+  name: `post_stock_accounting_adjustments`, not `post_adjustments`.
+- **Existing helpers**: search for one before writing it, also under a similar name.
+- **Behaviour that differs per DocType**: a method on the base controller with the usual answer, overridden in the
+  DocTypes that differ, instead of checking `doc.doctype` in shared code.
 - **Module layout**: classes first, module-level functions below them. A function goes below the code that calls it
   (`validate_budget_against` above `get_budget_against_doctypes`).
 - **Status updates**: a document that affects another's status notifies it, and the other document decides and sets
@@ -89,6 +94,12 @@ Dependencies point downward:
 - **Division**: guard any divisor that can be 0 or empty (qty, exchange or conversion rates, totals), with a fallback
   that fits the case, usually 0: `amount / qty if qty else 0`, `qty ? amount / qty : 0`. An exchange rate is 0 until
   the user enters it when none is on record for the date.
+- **Reads after waiting for a lock**: a transaction's normal reads keep showing the database as it was at its first
+  read. Read with a lock what another user may have changed since. Don't count on MariaDB's "Record has changed" error:
+  it depends on a server setting.
+- **Lock little**: a locking read also locks rows it only scans, so give it an index that finds just the rows it needs.
+  When a feature's transactions have to run one at a time, lock a row of its own (e.g. its setting), not Company or
+  another shared record.
 - **JS**: loops are `for (let x of list)`, not `.forEach()`. New code uses `this` and arrow callbacks; `let me = this`
   is the old style, fine where it's already used.
 - **Form scripts** (`frappe.ui.form.on` objects and controller classes):
