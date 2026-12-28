@@ -263,9 +263,10 @@ class BuyingController(TransactionController):
 
 		for d in self.get("items"):
 			if d.is_fixed_asset and flt(d.qty, d.precision("qty")) % 1:
-				frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(
-					d.idx, frappe.bold(d.item_code),
-				))
+				if frappe.get_cached_value("Item", d.item_code, "auto_create_assets"):
+					frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(
+						d.idx, frappe.bold(d.item_code),
+					))
 
 	def validate_transaction_type(self):
 		super().validate_transaction_type()
