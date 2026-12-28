@@ -874,6 +874,7 @@ class TestPurchaseInvoice(FrappeTestCase):
 		from erpnext.stock.doctype.item.test_item import make_item
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
 
+		set_perpetual_inventory()
 		item_code = make_item("_Test Revalued Item", {"is_stock_item": 1, "valuation_method": "Moving Average"}).name
 		pr = make_purchase_receipt(item_code=item_code, qty=10, rate=100, posting_date=add_days(nowdate(), -2))
 		delivery = create_delivery_note(item_code=item_code, qty=4, posting_date=add_days(nowdate(), -1))
@@ -894,8 +895,87 @@ class TestPurchaseInvoice(FrappeTestCase):
 		pi.cancel()
 		self.assertEqual(get_balances(), [1000, -400])
 
-	def get_gl_balance(self, doc, account):
-		filters = {"voucher_type": doc.doctype, "voucher_no": doc.name, "account": account}
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_unchanged_receipt_in_closed_period(self):
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
+
+		set_perpetual_inventory()
+		pr = make_purchase_receipt(qty=10, rate=100, posting_date=add_days(nowdate(), -2))
+		stock_account = get_inventory_account(pr.company, pr.items[0].warehouse)
+
+		def bill(qty, rate):
+			pi = make_purchase_invoice(pr.name)
+			pi.items[0].update({"qty": qty, "rate": rate})
+			pi.insert()
+			self.assertEqual(pi.revalue_purchase_receipt, 1)
+			pi.submit()
+
+		bill(5, 150)
+		self.assertEqual(self.get_gl_balance(pr, stock_account), 1250)
+
+		self.close_period_of_receipt(pr)
+
+		# at the receipt's own rate
+		bill(5, 100)
+		self.assertEqual(self.get_gl_balance(pr, stock_account), 1250)
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})
+	def test_revalued_receipt_with_several_projects(self):
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice
+
+		set_perpetual_inventory()
+		projects = [make_project({
+			"project_name": f"_Test Revalued Receipt {i}",
+			"service_template_name": "Test Service Template",
+			"start_date": "2020-01-01",
+		}).name for i in (1, 2)]
+
+		pr = make_purchase_receipt(qty=10, rate=100, posting_date=add_days(nowdate(), -2), do_not_save=True)
+		row = pr.items[0].as_dict()
+		row.update({"name": None, "idx": None})
+		pr.append("items", row)
+		for item, project in zip(pr.items, projects, strict=True):
+			item.project = project
+		pr.submit()
+
+		def bill():
+			# same total, split differently
+			pi = make_purchase_invoice(pr.name)
+			pi.items[0].rate = 120
+			pi.items[1].rate = 80
+			pi.insert()
+			pi.submit()
+			return pi
+
+		stock_account = get_inventory_account(pr.company, pr.items[0].warehouse)
+
+		def get_balances():
+			return [self.get_gl_balance(pr, stock_account, project=d) for d in projects]
+
+		pi = bill()
+		self.assertEqual(get_balances(), [1200, 800])
+		pi.cancel()
+		self.assertEqual(get_balances(), [1000, 1000])
+
+		# not worth refusing the invoice for
+		self.close_period_of_receipt(pr)
+		bill()
+		self.assertEqual(get_balances(), [1000, 1000])
+
+	def close_period_of_receipt(self, pr):
+		from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
+
+		period = create_accounting_period(period_name="_Test Receipt Period", start_date=pr.posting_date,
+			end_date=pr.posting_date)
+		period.closed_documents[0].document_type = "Purchase Receipt"
+		period.insert()
+		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
+		self.addCleanup(period.delete)
+		frappe.local.cache.pop("get_closed_accounting_period", None)
+
+	def get_gl_balance(self, doc, account, **filters):
+		filters.update({"voucher_type": doc.doctype, "voucher_no": doc.name, "account": account})
 		return flt(frappe.db.get_value("GL Entry", filters, "sum(debit - credit)"), 2)
 
 	@change_settings("Accounts Settings", {"allow_project_in_entry_of_bs_account": 1})

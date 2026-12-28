@@ -310,6 +310,7 @@ class TestLandedCostVoucher(FrappeTestCase):
 
 	def make_receipts_and_delivery(self, item_code):
 		"""Receives 10 at 100 on each of two days, then delivers 5"""
+		set_perpetual_inventory(1, "_Test Company")
 		make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"})
 		receipts = [
 			make_purchase_receipt(item_code=item_code, qty=10, rate=100, posting_date=add_days(nowdate(), -days))
