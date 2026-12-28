@@ -525,7 +525,7 @@
  "icon": "fa fa-barcode",
  "idx": 1,
  "links": [],
- "modified": "2026-09-12 23:17:20.507364",
+ "modified": "2026-12-28 16:48:25.737027",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Serial No",
@@ -570,6 +570,11 @@
   {
    "role": "Sales Master (Read Only)",
    "select": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "row_format": "Dynamic",

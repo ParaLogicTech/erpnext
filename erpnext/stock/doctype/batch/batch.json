@@ -159,7 +159,7 @@
  "idx": 1,
  "image_field": "image",
  "links": [],
- "modified": "2026-09-12 23:17:38.966989",
+ "modified": "2026-12-28 16:48:26.124665",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch",
@@ -225,6 +225,11 @@
   {
    "read": 1,
    "role": "Packing User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
   }
  ],
  "quick_entry": 1,
