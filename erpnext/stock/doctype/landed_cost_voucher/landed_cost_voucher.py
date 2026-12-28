@@ -16,8 +16,9 @@ from erpnext.accounts.party import (
 	get_party_default_currency,
 	get_party_name,
 )
+from erpnext.accounts.stock_accounting_adjustment import ignore_links_of_own_stock_accounting_adjustments
 from erpnext.controllers.accounts_controller import AccountsController, validate_conversion_rate
-from erpnext.controllers.stock_controller import repost_revalued_receipts
+from erpnext.controllers.stock_controller import lock_receipts_to_revalue, repost_revalued_receipts
 from erpnext.permissions import check_form_permission
 
 
@@ -55,6 +56,13 @@ class LandedCostVoucher(AccountsController):
 
 	def before_submit(self):
 		self.validate_manual_distribution_totals(throw=True)
+		self.lock_receipts()
+
+	def before_cancel(self):
+		self.lock_receipts()
+
+	def lock_receipts(self):
+		lock_receipts_to_revalue([(d.receipt_document_type, d.receipt_document) for d in self.get("purchase_receipts")])
 
 	def on_submit(self):
 		self.validate_applicable_charges_for_item()
@@ -72,6 +80,7 @@ class LandedCostVoucher(AccountsController):
 		self.make_gl_entries(cancel=True)
 		self.set_outstanding_amount(update=True)
 		self.set_status(update=True)
+		ignore_links_of_own_stock_accounting_adjustments(self)
 
 	def on_gl_against_voucher(self, account, party_type, party, on_cancel):
 		if not party_type or not party:
@@ -462,7 +471,7 @@ class LandedCostVoucher(AccountsController):
 				item.db_update()
 
 		if docs:
-			repost_revalued_receipts(docs)
+			repost_revalued_receipts(docs, self)
 
 	def make_gl_entries(self, cancel=False):
 		if flt(self.grand_total) > 0:

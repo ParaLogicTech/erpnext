@@ -2,6 +2,7 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
@@ -331,6 +332,40 @@ class TestLandedCostVoucher(FrappeTestCase):
 			lcv.append(fieldname, row)
 		lcv.insert()
 		return lcv
+
+	def test_landed_cost_on_receipts_at_the_same_time(self):
+		item_code = "_Test Landed Cost Same Time Item"
+		make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"})
+		receipts = [
+			make_purchase_receipt(item_code=item_code, qty=10, rate=100, posting_date=add_days(nowdate(), -2),
+				posting_time="10:00:00")
+			for _i in range(2)
+		]
+		delivery = create_delivery_note(item_code=item_code, qty=5, posting_date=add_days(nowdate(), -1))
+
+		for receipt, stock_value in zip(receipts, (1575, 1650), strict=True):
+			make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=receipt.name, charges=100,
+				account_head="Expenses Included In Valuation - _TC")
+			sle = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": delivery.name},
+				["qty_after_transaction", "stock_value"], as_dict=1)
+			self.assertEqual((sle.qty_after_transaction, sle.stock_value), (15, stock_value))
+			self.assertEqual(frappe.db.get_value("Bin", {"item_code": item_code}, "actual_qty"), 15)
+
+	def test_receipt_changed_by_another_user(self):
+		receipt = make_purchase_receipt()
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=receipt.name, charges=100,
+			do_not_submit=True)
+
+		get_doc = frappe.get_doc
+
+		def get_doc_with_other_change(*args, **kwargs):
+			doc = get_doc(*args, **kwargs)
+			if kwargs.get("for_update") and doc.doctype == "Purchase Receipt":
+				doc.items[0].landed_cost_voucher_amount = 50
+			return doc
+
+		with patch.object(frappe, "get_doc", get_doc_with_other_change):
+			self.assertRaises(frappe.TimestampMismatchError, lcv.submit)
 
 	def test_landed_cost_on_several_receipts(self):
 		receipts, delivery = self.make_receipts_and_delivery("_Test Landed Cost Item")

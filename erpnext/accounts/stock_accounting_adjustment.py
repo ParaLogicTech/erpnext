@@ -4,8 +4,11 @@ Journal Entry posts the difference on an open date:
 	difference = the voucher's expected GL Entries - its own GL Entries - its adjustments so far
 """
 
+from collections import Counter
+
 import frappe
 from frappe import _
+from frappe.model.delete_doc import get_dynamic_linked_docs, get_linked_docs, raise_link_exists_exception
 from frappe.utils import create_batch, cstr, flt, get_link_to_form
 
 import erpnext
@@ -144,14 +147,16 @@ def get_stock_accounting_adjustment_rows(vouchers, for_update=False):
 
 def get_stock_accounting_difference_rows(doc, expected_gle, existing_gle, adjustments):
 	"""None if a Journal Entry can't post the difference"""
-	if doc.doctype in ("Sales Invoice", "Purchase Invoice"):
-		# deferred entries are posted later under its number
+	if doc.doctype == "Sales Invoice":
 		stock_accounts = get_stock_accounting_accounts(doc)
 		expected_gle = [d for d in expected_gle if d.account in stock_accounts]
 		existing_gle = [d for d in existing_gle if d.account in stock_accounts]
 		adjustments = [d for d in adjustments if d.account in stock_accounts]
 	else:
 		expected_gle = get_rounded_gl_entries(expected_gle)
+		if doc.doctype == "Purchase Invoice":
+			# deferred entries, posted later under its number
+			existing_gle = [d for d in existing_gle if not d.voucher_detail_no]
 
 	expected_balances = get_account_balances(expected_gle)
 	existing_balances = get_account_balances(existing_gle)
@@ -200,6 +205,7 @@ def get_stock_accounting_difference_rows(doc, expected_gle, existing_gle, adjust
 
 
 def get_stock_accounting_accounts(invoice):
+	"""Deferred entries are posted later under the invoice's number"""
 	accounts = set()
 	for d in invoice.items:
 		if d.get("unbilled_stock_account"):
@@ -207,10 +213,7 @@ def get_stock_accounting_accounts(invoice):
 
 	if invoice.update_stock:
 		accounts.update(d.account for d in get_warehouse_account_map(invoice.company).values() if d.account)
-		if invoice.doctype == "Sales Invoice":
-			accounts.update(d.expense_account for d in invoice.items if d.expense_account)
-		else:
-			accounts.add(invoice.get_company_default("stock_adjustment_account"))
+		accounts.update(d.expense_account for d in invoice.items if d.expense_account)
 
 	return accounts
 
@@ -235,13 +238,29 @@ def get_account_balances(gl_entries):
 
 def get_item_dimensions(doc, account):
 	"""Includes items without a cost, which have no GL Entries"""
+	landed_cost_centers = get_landed_cost_centers(doc)
 	item_dimensions = set()
 	for d in doc.get("items"):
 		gle = frappe._dict({fieldname: d.get(fieldname) or doc.get(fieldname) for fieldname in get_all_dimension_fields()})
-		gle.account = account
-		item_dimensions.add(get_dimensions(gle))
+		for cost_center in [gle.cost_center, *landed_cost_centers]:
+			gle.update({"account": account, "cost_center": cost_center})
+			item_dimensions.add(get_dimensions(gle))
 
 	return item_dimensions
+
+
+def get_landed_cost_centers(doc):
+	"""Includes cancelled vouchers, whose entries can still be there"""
+	if doc.doctype not in ("Purchase Receipt", "Purchase Invoice"):
+		return []
+
+	return frappe.db.sql_list(f"""
+		select distinct coalesce(nullif(tax.cost_center, ''), lcv.cost_center)
+		from `tabLanded Cost Item` item
+		inner join `tabLanded Cost Voucher` lcv on lcv.name = item.parent
+		inner join `tabLanded Cost Taxes and Charges` tax on tax.parent = lcv.name
+		where item.{frappe.scrub(doc.doctype)} = %s and lcv.docstatus in (1, 2)
+	""", [doc.name])
 
 
 def get_dimensions(gle):
@@ -293,11 +312,18 @@ def add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args):
 	else:
 		comment = _("Stock accounting adjustments posted:")
 
-	links = "".join("<li>{0}</li>".format(_("Journal Entry {0} for {1} {2}").format(
-		get_link_to_form("Journal Entry", journal_entry),
-		_(doc.doctype),
-		get_link_to_form(doc.doctype, doc.name),
-	)) for journal_entry, doc in adjusted_vouchers)
+	if adjustment_args.one_journal_entry:
+		# they can be hundreds, and are listed in the Journal Entry
+		no_of_vouchers = Counter(journal_entry for journal_entry, _doc in adjusted_vouchers)
+		rows = [_("Journal Entry {0} for {1} vouchers").format(get_link_to_form("Journal Entry", journal_entry), count)
+			for journal_entry, count in no_of_vouchers.items()]
+	else:
+		rows = [_("Journal Entry {0} for {1} {2}").format(
+			get_link_to_form("Journal Entry", journal_entry),
+			_(doc.doctype),
+			get_link_to_form(doc.doctype, doc.name),
+		) for journal_entry, doc in adjusted_vouchers]
+	links = "".join(f"<li>{row}</li>" for row in rows)
 
 	frappe.get_doc({
 		"doctype": "Comment",
@@ -348,7 +374,7 @@ def make_adjustment(vouchers, adjustment_args):
 		values = {doc.get(fieldname) for doc in docs}
 		value = values.pop() if len(values) == 1 else None
 		entered_value = (adjustment_args.header_dimensions or {}).get(fieldname)
-		if entered_value and (adjustment_args.one_journal_entry or not value):
+		if entered_value and (not value or (adjustment_args.is_manual and adjustment_args.one_journal_entry)):
 			value = entered_value
 		if not value and fieldname == "cost_center":
 			value = next((row.cost_center for row in rows if row.cost_center), None)
@@ -380,18 +406,33 @@ def make_adjustment(vouchers, adjustment_args):
 	return journal_entry.name
 
 
-def validate_no_stock_accounting_adjustments(doc):
-	can_adjust_automatically = doc.can_adjust_stock_accounting_automatically()
-	# frappe checks the others itself, but a Stock Reconciliation makes it ignore Journal Entries
-	if not can_adjust_automatically and doc.doctype != "Stock Reconciliation":
-		return
-	if not is_stock_accounting_adjustment_in_use():
+def ignore_links_of_own_stock_accounting_adjustments(doc):
+	"""The adjustments of a cancelled transaction stay, but other Journal Entries linked to it still prevent cancelling"""
+	own_adjustments = frappe.get_all("Journal Entry", filters={
+		"stock_adjustment_source_type": doc.doctype,
+		"stock_adjustment_source": doc.name,
+		"docstatus": 1,
+	}, pluck="name")
+	if not own_adjustments:
 		return
 
-	# the lock finds one just posted, unlike frappe's own check
-	if can_adjust_automatically:
+	for link in [*get_linked_docs(doc, "Cancel"), *get_dynamic_linked_docs(doc, "Cancel")]:
+		if link["reference_doctype"] == "Journal Entry" and link["reference_docname"] not in own_adjustments:
+			raise_link_exists_exception(doc, link["reference_doctype"], link["reference_docname"], link.get("at_position", ""))
+
+	doc.ignore_linked_doctypes = ["Journal Entry"]
+
+
+def validate_no_stock_accounting_adjustments(doc):
+	if not doc.is_stock_accounting_adjustable() or not is_stock_accounting_adjustment_in_use():
+		return
+
+	# the others already waited for their stock ledger entries
+	if doc.can_adjust_stock_accounting_automatically():
 		wait_for_other_stock_accounting_adjustments()
-	journal_entries = get_stock_accounting_adjustment_names(doc.doctype, doc.name, for_update=can_adjust_automatically)
+
+	# the lock finds one just posted, unlike frappe's own check
+	journal_entries = get_stock_accounting_adjustment_names(doc.doctype, doc.name, for_update=True)
 	if journal_entries:
 		frappe.throw(_("{0} {1} can't be cancelled because its stock accounting was adjusted. Cancel these Journal Entries first: {2}").format(
 			_(doc.doctype),

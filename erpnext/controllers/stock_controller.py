@@ -12,7 +12,12 @@ from frappe.utils import cint, create_batch, cstr, flt, formatdate
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
-from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
+from erpnext.accounts.doctype.gl_entry.gl_entry import (
+	AccountsFrozen,
+	ClosedAccountingPeriod,
+	check_freezing_date,
+	validate_closed_accounting_period,
+)
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -663,8 +668,30 @@ class StockController(AccountsController):
 		update_bin_packed_qty_for_customers(item_warehouses)
 
 
-def repost_revalued_receipts(receipts, excluded_vouchers=None):
-	"""Updates the stock ledger of receipts whose cost changed, then the GL Entries of the receipts and later vouchers"""
+def lock_receipts_to_revalue(receipts):
+	"""Before anything is saved: another transaction's change to their cost can't be seen in this one"""
+	for doctype, name in sorted(set(receipts)):
+		items = frappe.get_doc(doctype, name).get("items")
+		current_items = frappe.get_doc(doctype, name, for_update=True).get("items")
+		if [d.as_dict() for d in items] != [d.as_dict() for d in current_items]:
+			frappe.throw(_("{0} was changed by another user. Please try again.").format(frappe.get_desk_link(doctype, name)),
+				exc=frappe.TimestampMismatchError)
+
+
+def repost_revalued_receipts(receipts, transaction=None):
+	"""Updates the stock ledger of receipts whose cost the transaction changed, then the GL Entries of the receipts and
+	later vouchers"""
+	excluded_vouchers = None
+	adjustment_args = None
+	if transaction:
+		# before the stock ledger, or a list of vouchers hides that only this date is wrong
+		if flt(transaction.grand_total):
+			validate_closed_accounting_period(transaction.company, transaction.posting_date, transaction.doctype)
+			check_freezing_date(transaction.posting_date)
+
+		excluded_vouchers = [(transaction.doctype, transaction.name)]
+		adjustment_args = get_adjustment_args_for_revalued_receipts(receipts, transaction)
+
 	for doc in receipts:
 		doc.docstatus = 2
 		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
@@ -676,8 +703,27 @@ def repost_revalued_receipts(receipts, excluded_vouchers=None):
 			delete_voucher_gl_entries(doc.doctype, doc.name)
 			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
 
-	update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers,
+	update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers, adjustment_args=adjustment_args,
 		revalued_receipts=[(doc.doctype, doc.name) for doc in receipts])
+
+
+def get_adjustment_args_for_revalued_receipts(receipts, transaction):
+	header_dimensions = {}
+	for fieldname in ["branch", *get_all_dimension_fields()]:
+		values = {doc.get(fieldname) for doc in receipts}
+		receipts_value = values.pop() if len(values) == 1 else None
+		header_dimensions[fieldname] = transaction.get(fieldname) or receipts_value
+
+	return frappe._dict({
+		"posting_date": transaction.posting_date,
+		"source_type": transaction.doctype,
+		"source": transaction.name,
+		"is_cancelled": transaction.docstatus == 2,
+		# receipts are older than the transaction, so any later voucher can be in a closed period
+		"all_stock_vouchers": True,
+		"one_journal_entry": True,
+		"header_dimensions": header_dimensions,
+	})
 
 
 def update_gl_entries_for_reposted_stock_vouchers(
@@ -703,13 +749,19 @@ def update_gl_entries_for_reposted_stock_vouchers(
 		if isinstance(excluded_vouchers, tuple):
 			excluded_vouchers = [excluded_vouchers]
 
-		update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
-			revalued_receipts=revalued_receipts)
+		# together, to post one Journal Entry
+		all_stock_vouchers = bool(adjustment_args and adjustment_args.all_stock_vouchers)
+		if not all_stock_vouchers:
+			update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
+				revalued_receipts=revalued_receipts)
 
 		# a delivery being submitted has no invoices yet, and looking for them would block those of later deliveries
 		vouchers = [d for d in vouchers if d not in (excluded_vouchers or [])]
-		update_gl_entries_for_stock_voucher(get_unbilled_stock_vouchers(vouchers),
-			excluded_vouchers=excluded_vouchers, verbose=verbose, adjustment_args=adjustment_args)
+		unbilled_stock_vouchers = get_unbilled_stock_vouchers(vouchers)
+		if all_stock_vouchers:
+			unbilled_stock_vouchers = list(dict.fromkeys(vouchers + unbilled_stock_vouchers))
+		update_gl_entries_for_stock_voucher(unbilled_stock_vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
+			adjustment_args=adjustment_args, revalued_receipts=revalued_receipts)
 
 		frappe.flags.stock_ledger_vouchers_reposted = None
 
@@ -880,6 +932,7 @@ def update_gl_entries_for_stock_voucher(
 			verbose=verbose,
 			adjustment_args=adjustment_args,
 			adjustments=concurrent_adjustments,
+			revalued_receipts=revalued_receipts,
 		))
 
 	if vouchers_to_adjust:
@@ -889,7 +942,7 @@ def update_gl_entries_for_stock_voucher(
 
 
 def can_transaction_adjust_voucher(doc, adjustment_args):
-	if adjustment_args and adjustment_args.is_manual:
+	if adjustment_args and (adjustment_args.is_manual or adjustment_args.all_stock_vouchers):
 		return doc.is_stock_accounting_adjustable()
 
 	return doc.can_adjust_stock_accounting_automatically()
@@ -932,6 +985,16 @@ def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment
 		else:
 			msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
 		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
+
+	# a Journal Entry could post the difference on another date
+	if (
+		adjustment_args and adjustment_args.posting_date and not is_manual and not adjustment_args.is_cancelled
+		and is_stock_accounting_adjustment_allowed()
+		and not all(can_post_stock_accounting_adjustment(d.company, adjustment_args)
+			for d in [doc for doc, _closed_period in vouchers_in_closed_period] + frozen_vouchers)
+	):
+		messages.append(_("Their difference can be posted as a Journal Entry if the Posting Date is changed from {0} to an open date.").format(
+			frappe.bold(formatdate(adjustment_args.posting_date))))
 
 	if is_manual and not adjustment_args.posting_date and is_stock_accounting_adjustment_allowed():
 		messages.append(_("Use {0} to post their difference as a Journal Entry on an open date.").format(

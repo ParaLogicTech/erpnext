@@ -25,13 +25,20 @@ from erpnext.accounts.general_ledger import (
 	merge_similar_entries,
 )
 from erpnext.accounts.party import get_due_date
-from erpnext.accounts.stock_accounting_adjustment import get_gl_entries_for_stock_repost
+from erpnext.accounts.stock_accounting_adjustment import (
+	get_gl_entries_for_stock_repost,
+	ignore_links_of_own_stock_accounting_adjustments,
+)
 from erpnext.accounts.utils import get_account_currency, get_fiscal_year
 from erpnext.assets.doctype.asset.asset import get_asset_account, is_cwip_accounting_enabled
 from erpnext.assets.doctype.asset_category.asset_category import get_asset_category_account
 from erpnext.buying.utils import check_on_hold_or_closed_status
 from erpnext.controllers.buying_controller import BuyingController
-from erpnext.controllers.stock_controller import repost_revalued_receipts, update_gl_entries_for_reposted_stock_vouchers
+from erpnext.controllers.stock_controller import (
+	lock_receipts_to_revalue,
+	repost_revalued_receipts,
+	update_gl_entries_for_reposted_stock_vouchers,
+)
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.serial_no.serial_no import (
 	reserve_serial_nos_for_sales_orders,
@@ -106,6 +113,13 @@ class PurchaseInvoice(BuyingController):
 		if not self.on_hold:
 			self.release_date = None
 
+	def before_submit(self):
+		super().before_submit()
+		lock_receipts_to_revalue(self.get_receipts_to_revalue())
+
+	def before_cancel(self):
+		lock_receipts_to_revalue(self.get_receipts_to_revalue())
+
 	def on_submit(self):
 		if self.update_stock and not self.is_return:
 			self.auto_create_batches("warehouse")
@@ -166,6 +180,7 @@ class PurchaseInvoice(BuyingController):
 		self.update_project_purchase_status(procurement_status=False)
 
 		unlink_inter_company_doc(self.doctype, self.name, self.inter_company_reference)
+		ignore_links_of_own_stock_accounting_adjustments(self)
 
 	def on_gl_against_voucher(self, account, party_type, party, on_cancel):
 		if not party_type or not party:
@@ -443,15 +458,18 @@ class PurchaseInvoice(BuyingController):
 				self.revalue_purchase_receipt = 1
 				return
 
-	def update_receipts_valuation(self):
+	def get_receipts_to_revalue(self):
 		receipt_documents = set([("Purchase Receipt", item.purchase_receipt) for item in self.items if item.purchase_receipt])
 
 		if self.is_return and self.return_against and not self.update_stock:
 			if frappe.db.get_value("Purchase Invoice", self.return_against, "update_stock"):
 				receipt_documents.add(("Purchase Invoice", self.return_against))
 
+		return receipt_documents
+
+	def update_receipts_valuation(self):
 		docs = []
-		for dt, dn in receipt_documents:
+		for dt, dn in self.get_receipts_to_revalue():
 			doc = frappe.get_doc(dt, dn)
 			docs.append(doc)
 
@@ -471,7 +489,7 @@ class PurchaseInvoice(BuyingController):
 			return
 
 		if docs:
-			repost_revalued_receipts(docs, (self.doctype, self.name))
+			repost_revalued_receipts(docs, self)
 
 	def set_debit_note_amount(self):
 		for d in self.items:

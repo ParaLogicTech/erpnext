@@ -62,6 +62,7 @@ class AccountingPeriod(Document):
 			"Packing Slip",
 			"Payment Entry",
 			"Purchase Receipt",
+			"Landed Cost Voucher",
 			"Period Closing Voucher",
 			"Service Warranty",
 		]
