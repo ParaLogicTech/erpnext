@@ -643,6 +643,10 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assertEqual([d.name for d in self.get_adjustments(receipt)], [adjustment.name])
 		self.assertEqual(self.get_balance(adjustment, self.stock_account), -10)
 		self.assertEqual({d.adjusted_stock_voucher for d in adjustment.accounts}, {closed_invoice.name, receipt.name})
+		gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": adjustment.name},
+			fields=["reference_no", "reference_date"])
+		self.assertEqual({(d.reference_no, str(d.reference_date)) for d in gl_entries},
+			{(closed_invoice.name, self.day1), (receipt.name, self.day1)})
 
 		self.assertFalse(self.get_adjustments(open_invoice))
 		self.assert_billed_cost(open_invoice, 100)
