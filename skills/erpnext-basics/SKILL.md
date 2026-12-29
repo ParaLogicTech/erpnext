@@ -67,7 +67,7 @@ Drafts are safe to correct, submitted documents aren't.
 ### Make a document from the one before it
 
 Use these instead of filling in a new document yourself. They carry over the items, prices, terms and the links that
-keep delivered and billed quantities right. **Taxes need a check on invoices**, see below.
+keep delivered and billed quantities right. **Sales Invoice taxes need a decision**, see below.
 
 | From | To | Method |
 | --- | --- | --- |
@@ -86,10 +86,23 @@ it to `create_document`.
 
 If goods were already delivered, invoice the Delivery Note rather than the Sales Order.
 
-**A new Sales Invoice always starts with `has_stin` 0, even when the order or delivery was taxed.** Its taxes can then
-be missing, with no error. When the source document has `has_stin` 1, copy its `has_stin`, `taxes_and_charges` and
-`taxes` rows onto the invoice before creating it. Then compare `grand_total` with the source: for a full invoice they
-should match. If the person may not want a tax invoice, ask.
+#### Decide the tax on every new Sales Invoice
+
+`has_stin` ("Is Tax Invoice") isn't carried over from the order or delivery. The invoice starts with the site's default,
+which is 1 on some sites and 0 on others, and gets that default's taxes. So a taxed delivery can become an invoice
+without tax, or an untaxed one can gain tax, with no error.
+
+1. Decide whether it's a tax invoice, from the first of these that tells you:
+   - what the person said
+   - `has_stin` on the customer's latest submitted invoice that isn't a return
+   - `has_stin` on the order or delivery
+
+   If the last two disagree, tell the person. If nothing tells you, ask.
+2. Set all three fields yourself before creating the invoice:
+   - Tax invoice: `has_stin` 1, with `taxes_and_charges` and the `taxes` rows from the order or delivery. If that has
+     none, take them from the customer's latest tax invoice.
+   - Not a tax invoice: `has_stin` 0, `taxes_and_charges` `""` and `taxes` `[]`.
+3. Read it back and compare `grand_total` with the order or delivery. Explain any difference.
 
 ### Prices
 
@@ -110,8 +123,9 @@ To change the price on a saved row, change these same fields. Changing `rate` al
   `erpnext.controllers.transaction_controller.get_taxes_and_charges`, with
   `{"master_doctype": "Sales Taxes and Charges Template", "master_name": "<template>"}`, and save them in `taxes`.
   For purchases it's `Purchase Taxes and Charges Template`.
-- `has_stin` on sales documents says whether it's a tax sale. It's labelled "Apply Taxes" on orders and "Is Tax
-  Invoice" on invoices, and can decide which template is chosen. If the person hasn't said, ask.
+- `has_stin` says whether a sales document is taxed. It's labelled "Apply Taxes" on orders and "Is Tax Invoice" on
+  invoices. When you leave it out, the site's default is used, and it can decide which template is chosen. So always
+  send it, decided the same way as for invoices above.
 - One template can hold several taxes, for example sales tax plus a further tax for unregistered customers. So "18% tax"
   may not mean 18% in total. Tell the person each tax and its rate.
 - Don't choose a tax rate yourself. Take it from the customer's latest documents. If that differs from what the person
