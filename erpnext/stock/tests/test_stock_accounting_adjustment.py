@@ -11,6 +11,7 @@ from frappe.utils import add_days, flt, nowdate, strip_html
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import make_debit_note
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries, make_gl_entries
@@ -1317,6 +1318,28 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		landed_cost_voucher.cancel()
 		self.assertEqual(self.get_total_balance(purchase_invoice, self.stock_account), 1000)
 		self.assertEqual(self.get_total_balance(purchase_invoice, FREIGHT), 0)
+
+	def test_debit_note_of_invoice_that_updates_stock(self):
+		self.allow_adjustments()
+		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1, do_not_save=True)
+		self.submit_on_day1(purchase_invoice)
+		self.close_stock_vouchers(self.day1)
+
+		debit_note = make_debit_note(purchase_invoice.name)
+		debit_note.update({"update_stock": 0, "set_posting_time": 1, "posting_date": self.day2})
+		debit_note.items[0].rate = 20
+		debit_note.insert()
+		debit_note.submit()
+
+		(adjustment,) = self.get_adjustments_of_transaction(debit_note)
+		self.assertEqual(str(adjustment.posting_date), self.day2)
+		self.assertEqual({d.adjusted_stock_voucher for d in adjustment.accounts}, {purchase_invoice.name})
+		self.assertEqual(self.get_balance(adjustment, "Stock Received But Not Billed - _TC"), 200)
+		self.assert_accounts_follow_stock(purchase_invoice)
+
+		debit_note.cancel()
+		self.assertEqual(len(self.get_adjustments_of_transaction(debit_note)), 2)
+		self.assert_accounts_follow_stock(purchase_invoice)
 
 	def test_deferred_expense_is_not_adjusted(self):
 		self.allow_adjustments()

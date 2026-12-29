@@ -398,6 +398,10 @@ class PurchaseInvoice(BuyingController):
 		if self.is_return and self.update_stock:
 			return
 
+		if self.is_debit_note_against_stock_invoice():
+			self.revalue_purchase_receipt = 1
+			return
+
 		# if there is already another Purchase Invoice that revalues Purchase Receipt, this one will have to revalue as well
 		# because 2nd PINV will change the average valuation of the receipt
 		purchase_receipts = list(set([d.purchase_receipt for d in self.items if d.get("purchase_receipt")]))
@@ -461,11 +465,16 @@ class PurchaseInvoice(BuyingController):
 	def get_receipts_to_revalue(self):
 		receipt_documents = set([("Purchase Receipt", item.purchase_receipt) for item in self.items if item.purchase_receipt])
 
-		if self.is_return and self.return_against and not self.update_stock:
-			if frappe.db.get_value("Purchase Invoice", self.return_against, "update_stock"):
-				receipt_documents.add(("Purchase Invoice", self.return_against))
+		if self.is_debit_note_against_stock_invoice():
+			receipt_documents.add(("Purchase Invoice", self.return_against))
 
 		return receipt_documents
+
+	def is_debit_note_against_stock_invoice(self):
+		if not self.is_return or not self.return_against or self.update_stock:
+			return False
+
+		return bool(frappe.db.get_value("Purchase Invoice", self.return_against, "update_stock", cache=1))
 
 	def update_receipts_valuation(self):
 		docs = []
