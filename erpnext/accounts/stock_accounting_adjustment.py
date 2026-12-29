@@ -293,8 +293,7 @@ def post_stock_accounting_adjustments(vouchers, adjustment_args):
 
 	if journal_entries:
 		add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args)
-		frappe.msgprint(_("Stock accounting differences of vouchers posted by {0} Journal Entries: {1}").format(
-			len(journal_entries),
+		frappe.msgprint(_("Stock accounting differences of vouchers posted: {0}").format(
 			", ".join(frappe.get_desk_link("Journal Entry", d) for d in journal_entries),
 		), title=_("Stock Accounting Adjustment"))
 

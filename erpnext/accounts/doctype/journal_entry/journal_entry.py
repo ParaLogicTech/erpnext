@@ -121,6 +121,7 @@ class JournalEntry(AccountsController):
 		self.update_deposit_dates()
 		self.update_clearance_date()
 		self.add_comments_on_adjusted_stock_vouchers()
+		self.warn_about_unadjusted_stock_vouchers()
 
 	def set_title(self):
 		# Keep titles set by the user or by code
@@ -308,6 +309,20 @@ class JournalEntry(AccountsController):
 				"content": comment,
 			}).insert(ignore_permissions=True)
 
+	def warn_about_unadjusted_stock_vouchers(self):
+		adjusted_vouchers = self.get_adjusted_stock_vouchers()
+		if len(adjusted_vouchers) <= 1:
+			return
+
+		frappe.msgprint(
+			_("The stock accounting of {0} vouchers is no longer adjusted by this Journal Entry. Repost or adjust them again from the {1} report.").format(
+				frappe.bold(len(adjusted_vouchers)),
+				get_link_to_report("Stock and Account Value Comparison", filters={"company": self.company}),
+			),
+			title=_("Stock Accounting Adjustment"),
+			indicator="orange",
+		)
+
 	def add_comments_on_adjusted_stock_vouchers(self):
 		link = frappe.get_desk_link(self.doctype, self.name)
 		if self.docstatus == 1:
@@ -315,9 +330,7 @@ class JournalEntry(AccountsController):
 		else:
 			comment = _("Cancelled stock accounting adjustment by {0}").format(link)
 
-		adjusted_vouchers = {(d.adjusted_stock_voucher_type, d.adjusted_stock_voucher)
-			for d in self.accounts if d.adjusted_stock_voucher}
-		for voucher_type, voucher_no in adjusted_vouchers:
+		for voucher_type, voucher_no in self.get_adjusted_stock_vouchers():
 			frappe.get_doc({
 				"doctype": "Comment",
 				"comment_type": "Label",
@@ -326,6 +339,9 @@ class JournalEntry(AccountsController):
 				"reference_name": voucher_no,
 				"content": comment,
 			}).insert(ignore_permissions=True)
+
+	def get_adjusted_stock_vouchers(self):
+		return {(d.adjusted_stock_voucher_type, d.adjusted_stock_voucher) for d in self.accounts if d.adjusted_stock_voucher}
 
 	@staticmethod
 	def get_deposit_against_child_doctype(deposit_against_type):

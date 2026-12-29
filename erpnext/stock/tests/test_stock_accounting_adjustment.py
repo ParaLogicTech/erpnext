@@ -6,7 +6,7 @@ from frappe.custom.doctype.property_setter.property_setter import make_property_
 from frappe.desk.notifications import get_open_count
 from frappe.desk.query_report import run
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import add_days, flt, nowdate
+from frappe.utils import add_days, flt, nowdate, strip_html
 
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
@@ -457,6 +457,24 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		for sales_invoice in (invoice1, invoice2):
 			sales_invoice.reload()
 			self.assertIn(journal_entry.name, self.assert_refused(frappe.LinkExistsError, sales_invoice.cancel))
+
+	def test_user_is_warned_when_a_shared_journal_entry_is_cancelled(self):
+		self.allow_adjustments()
+		for no_of_invoices in (1, 2):
+			with self.subTest(no_of_invoices=no_of_invoices):
+				frappe.db.savepoint("shared_journal_entry")
+				sales_invoices = self.deliver(*[self.day1] * no_of_invoices)
+				self.close_period(self.day1)
+				self.reconcile(150)
+				(adjustment,) = self.get_adjustments(sales_invoices[0])
+
+				frappe.clear_messages()
+				adjustment.cancel()
+				messages = [strip_html(d["message"]) for d in frappe.get_message_log()]
+				self.assertEqual(any("stock accounting of 2 vouchers" in d for d in messages), no_of_invoices > 1)
+
+				rollback_to_savepoint("shared_journal_entry")
+				self.clear_closed_period_cache()
 
 	def test_refused_when_the_reconciliation_date_is_closed_for_journal_entries(self):
 		self.allow_adjustments()
