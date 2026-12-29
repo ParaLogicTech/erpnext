@@ -20,6 +20,12 @@ test_records = frappe.get_test_records("Tax Rule")
 
 
 class TestTaxRule(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		# Left in place, the test records add taxes to other tests' documents
+		frappe.db.delete("Tax Rule", {"company": "_Test Company"})
+		super().setUpClass()
+
 	def setUp(self):
 		frappe.db.sql("delete from `tabTax Rule`")
 
