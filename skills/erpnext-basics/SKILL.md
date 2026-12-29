@@ -22,7 +22,9 @@ renamed, added or removed.
 - Lists return 20 rows unless you ask for more. Check `has_next_page`, or use `count_documents`, before saying how
   many there are.
 - A customer's or supplier's ID can be a code. Search by `customer_name` or `supplier_name`, and show people the name.
-- Amounts starting with `base_` are in the company's currency. The same field without it is in the document's currency.
+- Amounts starting with `base_` are in the company's currency. The same field without it is in the document's currency,
+  except `outstanding_amount`, which is in `party_account_currency`. Don't compare it with `grand_total` when the two
+  currencies differ.
 - `get_doctype_schema` is long for orders and invoices. Fetch it once and reuse it.
 
 ### How far along an order is
@@ -87,6 +89,18 @@ it to `create_document`.
 Invoice the Delivery Note if there is one. Invoice the Sales Order for what isn't delivered yet, such as billing in
 advance.
 
+### Returns
+
+Make a return from the document it's against, with `source_name` as above. The quantities come back negative: reduce
+them if only part is returned.
+
+- **Invoiced:** use `erpnext.accounts.doctype.sales_invoice.sales_invoice.make_sales_return`, and set `update_stock` to
+  1 if the goods came back. With 0, only the customer's balance changes, not the stock.
+- **Delivered but not invoiced:** use `erpnext.stock.doctype.delivery_note.delivery_note.make_sales_return`. A quantity
+  of 0 in its draft means that the row is already invoiced or returned. Don't type a quantity in: return the invoice.
+- **To a supplier:** use `erpnext.accounts.doctype.purchase_invoice.purchase_invoice.make_debit_note` or
+  `erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_return` in the same way.
+
 ### Prices
 
 A `rate` sent on its own is replaced by the price list's rate, without a warning. To set a price:
@@ -113,7 +127,7 @@ template yourself from older documents.
 - If they named a rate, use the template that has it. Ask if several do. Send its `taxes` rows too: they're only added
   for a template the site chose.
 - `has_stin` isn't carried over to a Sales Invoice, so an invoice can be untaxed when its order or delivery was taxed,
-  or the other way round. Tell the person when that happens, with both totals.
+  or the other way round. When that happens, show the person both totals and ask which they want before you save it.
 
 **Purchases**
 
