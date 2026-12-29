@@ -201,6 +201,13 @@ class TransactionController(StockController):
 		super().set_missing_values(for_validate=for_validate)
 		self.set_project_reference_no()
 
+	def set_missing_party_details(self, party_details):
+		has_tax_template = self.get("taxes_and_charges") is not None
+		self.update_if_missing(party_details, force_fields=self.force_party_fields)
+		# A template that was sent without taxes is saved as sent
+		if not has_tax_template:
+			self.set_missing_taxes()
+
 	def postprocess_after_mapping(self, reset_taxes=False):
 		self.run_method("set_party_account", force=True)
 		self.run_method("set_missing_values")
@@ -1249,6 +1256,17 @@ class TransactionController(StockController):
 			shipping_address=shipping_address,
 			doctype=self.doctype,
 		)
+
+		self.append_taxes_from_master()
+
+	def set_missing_taxes(self):
+		if not self.meta.get_field("taxes") or self.get("taxes"):
+			return
+		if not self.is_new() or self.get("is_return") or self.get("amended_from") or self.get("is_opening") == "Yes":
+			return
+		# The repeated document may be untaxed on purpose
+		if self.get("auto_repeat"):
+			return
 
 		self.append_taxes_from_master()
 

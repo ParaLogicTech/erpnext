@@ -130,8 +130,9 @@ ERPNext's [Code of Conduct](CODE_OF_CONDUCT.md) applies here too.
 
 ## Releases
 
-Versions are `16.MINOR.PATCH`, numbered by this repository (not upstream ERPNext's). On each day with new merges into
-`version-16`, the Prepare Release workflow opens a release pull request:
+Versions are `16.MINOR.PATCH`, numbered by this repository (not upstream ERPNext's).
+
+To release, run the Prepare Release workflow from the Actions tab. It opens a release pull request:
 - a minor release when a merged pull request's title starts with `feat`, a patch release otherwise;
 - the merged pull requests' release notes, collected into `erpnext/change_log/v16/v16_MINOR_PATCH.md`. Edit them in
   the release pull request if needed, keeping each item on one line (GitHub's release page shows every line break).

@@ -1,14 +1,9 @@
-# Daily, when version-16 has commits since the last release tag (v16.X.Y), this opens a PR that bumps __version__
-# and adds the release notes for System Managers (.github/helper/release_notes.py). Merging it publishes the GitHub
-# release (publish-release.yml).
-# GitHub runs schedules only from the default branch's workflows: until that one covers version-16, run this with
-# `gh workflow run prepare-release.yml --ref version-16`.
+# Run by hand, from the version-16 branch. When version-16 has commits since the last release tag (v16.X.Y), this opens
+# a PR that bumps __version__ and adds the release notes for System Managers (.github/helper/release_notes.py). Merging
+# it publishes the GitHub release (publish-release.yml).
 name: Prepare Release
 
 on:
-  schedule:
-    # 03:00 UTC daily
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:

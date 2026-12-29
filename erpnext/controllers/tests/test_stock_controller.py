@@ -120,6 +120,18 @@ class TestStockController(IntegrationTestCase):
 			frappe._dict(account="A", debit=60), frappe._dict(account="B", credit=60),
 		]))
 
+		# split differently by project
+		existing[0].project = "P1"
+		existing[1].project = "P2"
+		expected = [frappe._dict(account="A", cost_center="C", project="P1", debit=60), frappe._dict(account="B", credit=60)]
+		self.assertTrue(compare_existing_and_expected_gle(existing, expected))
+		self.assertFalse(compare_existing_and_expected_gle(existing, expected, all_dimensions=True))
+
+		# an account that nets to zero
+		expected.append(frappe._dict(account="D", debit=0, credit=0))
+		self.assertFalse(compare_existing_and_expected_gle(existing, expected))
+		self.assertTrue(compare_existing_and_expected_gle(existing, expected, ignore_zero_balances=True))
+
 	def test_expense_account_and_warehouse_checks(self):
 		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=100)
 

@@ -6,6 +6,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils.data import add_days, add_months, add_to_date, date_diff, flt, nowdate
 
+import erpnext
 from erpnext.accounts.doctype.subscription.subscription import get_prorata_factor
 
 
@@ -488,6 +489,36 @@ class TestSubscription(IntegrationTestCase):
 
 		self.assertEqual(invoice.discount_amount, 11)
 		self.assertEqual(invoice.apply_discount_on, "Grand Total")
+
+		subscription.delete()
+
+	def test_subscription_invoice_tax_template(self):
+		company = erpnext.get_default_company()
+		tax_account = frappe.db.get_value("Account", {"company": company, "account_type": "Tax", "is_group": 0})
+		tax_template = frappe.get_doc({
+			"doctype": "Sales Taxes and Charges Template",
+			"title": "_Test Subscription Tax Template",
+			"company": company,
+			"taxes": [{
+				"charge_type": "On Net Total",
+				"account_head": tax_account,
+				"description": "VAT",
+				"rate": 10,
+			}],
+		}).insert().name
+
+		subscription = frappe.new_doc("Subscription")
+		subscription.customer = "_Test Customer"
+		subscription.tax_template = tax_template
+		subscription.append("plans", {"plan": "_Test Plan Name", "qty": 1})
+		subscription.save()
+		subscription.cancel_subscription()
+
+		invoice = subscription.get_current_invoice()
+
+		self.assertEqual(invoice.taxes_and_charges, tax_template)
+		self.assertEqual([(d.account_head, d.rate) for d in invoice.taxes], [(tax_account, 10)])
+		self.assertEqual(flt(invoice.grand_total, 2), flt(invoice.net_total * 1.1, 2))
 
 		subscription.delete()
 
