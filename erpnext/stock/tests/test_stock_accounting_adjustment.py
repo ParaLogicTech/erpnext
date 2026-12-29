@@ -192,10 +192,16 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 	def assert_adjustments(self, sales_invoice, amounts):
 		adjustments = self.get_adjustments(sales_invoice)
-		self.assertEqual(sorted(self.get_balance(d, self.expense_account) for d in adjustments), sorted(amounts))
+		self.assertEqual(sorted(self.get_adjusted_amount(d, sales_invoice, self.expense_account) for d in adjustments),
+			sorted(amounts))
 		for d in adjustments:
-			self.assertEqual(self.get_balance(d, self.unbilled_account), -self.get_balance(d, self.expense_account))
+			self.assertEqual(self.get_adjusted_amount(d, sales_invoice, self.unbilled_account),
+				-self.get_adjusted_amount(d, sales_invoice, self.expense_account))
 		return adjustments
+
+	def get_adjusted_amount(self, adjustment, voucher, account):
+		return flt(sum(d.debit - d.credit for d in adjustment.accounts
+			if d.adjusted_stock_voucher == voucher.name and d.account == account), 2)
 
 	def test_closed_invoice_is_adjusted_by_a_journal_entry(self):
 		self.allow_adjustments()
@@ -243,13 +249,28 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 100)
 		self.assert_adjustments(sales_invoice, [50])
 
-	def test_each_closed_invoice_gets_its_own_journal_entry(self):
+	def test_closed_invoices_share_one_journal_entry(self):
 		self.allow_adjustments()
-		invoice1, invoice2 = self.deliver(self.day1, self.day1)
+		sales_invoices = self.deliver(self.day1, self.day1)
+		for sales_invoice, cost_center in zip(sales_invoices, ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC"), strict=True):
+			sales_invoice.db_set("cost_center", cost_center)
 		self.close_period(self.day1)
-		self.reconcile(150)
-		self.assert_adjustments(invoice1, [50])
-		self.assert_adjustments(invoice2, [50])
+
+		reconciliation = self.reconcile(150, do_not_submit=True)
+		reconciliation.cost_center = "_Test Write Off Cost Center - _TC"
+		reconciliation.submit()
+
+		(adjustment,) = self.assert_adjustments(sales_invoices[0], [50])
+		self.assertEqual([d.name for d in self.assert_adjustments(sales_invoices[1], [50])], [adjustment.name])
+		self.assertEqual(self.get_balance(adjustment, self.expense_account), 100)
+
+		# the invoices have different ones
+		self.assertEqual(adjustment.cost_center, reconciliation.cost_center)
+
+		reconciliation.cancel()
+		first, second = self.get_adjustments(sales_invoices[0])
+		self.assertEqual(first.name, adjustment.name)
+		self.assertEqual(self.get_balance(second, self.expense_account), -100)
 
 	def test_later_change_only_posts_what_is_missing(self):
 		self.allow_adjustments()
@@ -361,20 +382,25 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		adjustment.cancel()
 		self.assertEqual(len(self.get_comments(sales_invoice)), 2)
 
-	def test_reconciliation_gets_one_comment_with_all_its_adjustments(self):
+	def test_reconciliation_gets_a_comment_with_its_adjustment(self):
 		self.allow_adjustments()
-		sales_invoices = self.deliver(self.day1, self.day1)
-		self.close_period(self.day1)
+		for posting_dates in ([self.day1], [self.day1, self.day1]):
+			with self.subTest(no_of_invoices=len(posting_dates)):
+				frappe.db.savepoint("comment_on_reconciliation")
+				sales_invoices = self.deliver(*posting_dates)
+				self.close_period(self.day1)
 
-		reconciliation = self.reconcile(150)
-		(comment,) = self.get_comments(reconciliation)
-		for sales_invoice in sales_invoices:
-			(adjustment,) = self.assert_adjustments(sales_invoice, [50])
-			self.assertIn(adjustment.name, comment)
-			self.assertIn(sales_invoice.name, comment)
+				reconciliation = self.reconcile(150)
+				(comment,) = self.get_comments(reconciliation)
+				(adjustment,) = self.get_adjustments(sales_invoices[0])
+				self.assertIn(adjustment.name, comment)
+				self.assertIn(sales_invoices[0].name if len(sales_invoices) == 1 else "for 2 vouchers", comment)
 
-		reconciliation.cancel()
-		self.assertEqual(len(self.get_comments(reconciliation)), 2)
+				reconciliation.cancel()
+				self.assertEqual(len(self.get_comments(reconciliation)), 2)
+
+				rollback_to_savepoint("comment_on_reconciliation")
+				self.clear_closed_period_cache()
 
 	def test_adjusted_invoice_can_not_be_cancelled(self):
 		self.allow_adjustments()
@@ -425,7 +451,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		for sales_invoice, amount in ((invoice1, 40), (invoice2, 30)):
 			(shared, adjustment) = self.get_adjustments(sales_invoice)
 			self.assertEqual(shared.name, journal_entry.name)
-			self.assertEqual(self.get_balance(adjustment, self.expense_account), amount)
+			self.assertEqual(self.get_adjusted_amount(adjustment, sales_invoice, self.expense_account), amount)
 
 		self.reopen_period(period)
 		for sales_invoice in (invoice1, invoice2):
@@ -677,7 +703,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		cost_center = "_Test Cost Center 2 - _TC"
 		post_journal_entry_for_report(vouchers, header_dimensions={"branch": branches[1], "cost_center": cost_center}, **args)
 		for sales_invoice in sales_invoices:
-			(adjustment,) = self.assert_adjustments(sales_invoice, [20])
+			(adjustment,) = self.assert_adjustments(sales_invoice, [10])
 			self.assertEqual((adjustment.branch, adjustment.cost_center), (branches[1], cost_center))
 			self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "cost_center": cost_center}))
 

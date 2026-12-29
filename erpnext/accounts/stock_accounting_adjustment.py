@@ -4,8 +4,6 @@ Journal Entry posts the difference on an open date:
 	difference = the voucher's expected GL Entries - its own GL Entries - its adjustments so far
 """
 
-from collections import Counter
-
 import frappe
 from frappe import _
 from frappe.model.delete_doc import get_dynamic_linked_docs, get_linked_docs, raise_link_exists_exception
@@ -312,17 +310,19 @@ def add_comment_on_adjustment_source(adjusted_vouchers, adjustment_args):
 	else:
 		comment = _("Stock accounting adjustments posted:")
 
-	if adjustment_args.one_journal_entry:
-		# they can be hundreds, and are listed in the Journal Entry
-		no_of_vouchers = Counter(journal_entry for journal_entry, _doc in adjusted_vouchers)
-		rows = [_("Journal Entry {0} for {1} vouchers").format(get_link_to_form("Journal Entry", journal_entry), count)
-			for journal_entry, count in no_of_vouchers.items()]
-	else:
-		rows = [_("Journal Entry {0} for {1} {2}").format(
-			get_link_to_form("Journal Entry", journal_entry),
-			_(doc.doctype),
-			get_link_to_form(doc.doctype, doc.name),
-		) for journal_entry, doc in adjusted_vouchers]
+	docs_by_journal_entry = {}
+	for journal_entry, doc in adjusted_vouchers:
+		docs_by_journal_entry.setdefault(journal_entry, []).append(doc)
+
+	rows = []
+	for journal_entry, docs in docs_by_journal_entry.items():
+		link = get_link_to_form("Journal Entry", journal_entry)
+		if len(docs) == 1:
+			rows.append(_("Journal Entry {0} for {1} {2}").format(
+				link, _(docs[0].doctype), get_link_to_form(docs[0].doctype, docs[0].name)))
+		else:
+			# they can be hundreds, and are listed in the Journal Entry
+			rows.append(_("Journal Entry {0} for {1} vouchers").format(link, len(docs)))
 	links = "".join(f"<li>{row}</li>" for row in rows)
 
 	frappe.get_doc({
