@@ -39,7 +39,7 @@ The status fields are `To Deliver`, `To Bill` or `To Receive` while something is
 Delivery Notes with `{"docstatus": 1, "is_return": 0, "billing_status": "To Bill", "status": ["!=", "Closed"]}`.
 
 An invoice's `outstanding_amount` doesn't include advances that aren't allocated to it yet. For what a customer owes
-in total, use the Accounts Receivable Summary report.
+in total, see "What a customer owes" in the `erpnext-reports` skill.
 
 ### Stock
 
@@ -61,13 +61,13 @@ Drafts are safe to correct, submitted documents aren't.
 1. Look for an existing record first, so you don't create a second customer, item or order.
 2. Create a draft, and read it back.
 3. Show the person the party, items, quantities, rates, taxes and total.
-4. Submit, cancel or delete only when the person has clearly asked for it on that document. Submitting posts to the
-   accounts and stock.
+4. Submitting and cancelling are the person's responsibility. Do either only when they ask for it on that document, and
+   say what it will do first. Submitting posts to the accounts and stock. The same goes for deleting.
 
 ### Make a document from the one before it
 
 Use these instead of filling in a new document yourself. They carry over the items, prices, terms and the links that
-keep delivered and billed quantities right. **Sales Invoice taxes need a decision**, see below.
+keep delivered and billed quantities right. Taxes can differ from the source, see [Taxes](#taxes).
 
 | From | To | Method |
 | --- | --- | --- |
@@ -84,25 +84,8 @@ Call them with `call_method` and `{"source_name": "<document>"}`. The payment me
 `{"dt": "Sales Invoice", "dn": "<invoice>"}` instead. They return an unsaved document: change what's needed, then pass
 it to `create_document`.
 
-If goods were already delivered, invoice the Delivery Note rather than the Sales Order.
-
-#### Decide the tax on every new Sales Invoice
-
-`has_stin` ("Is Tax Invoice") isn't carried over from the order or delivery. The invoice starts with the site's default,
-which is 1 on some sites and 0 on others, and gets that default's taxes. So a taxed delivery can become an invoice
-without tax, or an untaxed one can gain tax, with no error.
-
-1. Decide whether it's a tax invoice, from the first of these that tells you:
-   - what the person said
-   - `has_stin` on the customer's latest submitted invoice that isn't a return
-   - `has_stin` on the order or delivery
-
-   If the last two disagree, tell the person. If nothing tells you, ask.
-2. Set all three fields yourself before creating the invoice:
-   - Tax invoice: `has_stin` 1, with `taxes_and_charges` and the `taxes` rows from the order or delivery. If that has
-     none, take them from the customer's latest tax invoice.
-   - Not a tax invoice: `has_stin` 0, `taxes_and_charges` `""` and `taxes` `[]`.
-3. Read it back and compare `grand_total` with the order or delivery. Explain any difference.
+Invoice the Delivery Note if there is one. Invoice the Sales Order for what isn't delivered yet, such as billing in
+advance.
 
 ### Prices
 
@@ -116,20 +99,40 @@ To change the price on a saved row, change these same fields. Changing `rate` al
 
 ### Taxes
 
-- A tax template named in `taxes_and_charges` doesn't mean tax was added. Read the document back and check that its
-  `taxes` table has rows and that `grand_total` includes them.
-- If a document was made from another, take the tax rows from that one: a template's rates may have changed since.
-- Otherwise, if `taxes` is empty although the template should charge tax, get the rows from
+What the person asks for decides the tax. Otherwise the site's defaults and tax rules do. Don't work out a rate or a
+template yourself from older documents.
+
+**Sales**
+
+- `has_stin` says whether the document is taxed. It's labelled "Apply Taxes" on orders and "Is Tax Invoice" on invoices.
+  Its default differs per site and per DocType.
+- If the person said nothing about tax, leave out `has_stin`, `taxes_and_charges` and `taxes`, so the site chooses. On a
+  document made from another, keep the three as they were returned.
+- If they want it taxed or not taxed, send `has_stin` 1 or 0 and leave out the other two, also removing them from a
+  document made from another. The site then picks the template.
+- If they named a rate, use the template that has it. Ask if several do.
+- `has_stin` isn't carried over to a Sales Invoice, so an invoice can be untaxed when its order or delivery was taxed,
+  or the other way round. Tell the person when that happens, with both totals.
+
+**Purchases**
+
+- A Purchase Order follows the person's request or the defaults, like sales.
+- A Purchase Receipt or Purchase Invoice follows the Purchase Order: send the order's `taxes_and_charges` and `taxes`,
+  or `""` and `[]` if it had no tax. Don't keep the taxes that were returned: an untaxed order gets the default tax.
+  Don't take them from the receipt either. Its items name the order in `purchase_order`.
+- For a Purchase Invoice, the supplier's bill or what the person says about it comes first. Compare your total with the
+  bill's.
+
+**Always**
+
+- Read the document back. A template in `taxes_and_charges` doesn't mean tax was added: check the `taxes` rows and
+  `grand_total`.
+- If `taxes` is empty although the template charges tax, get the rows from
   `erpnext.controllers.transaction_controller.get_taxes_and_charges`, with
   `{"master_doctype": "Sales Taxes and Charges Template", "master_name": "<template>"}`, and save them in `taxes`.
   For purchases it's `Purchase Taxes and Charges Template`.
-- `has_stin` says whether a sales document is taxed. It's labelled "Apply Taxes" on orders and "Is Tax Invoice" on
-  invoices. When you leave it out, the site's default is used, and it can decide which template is chosen. So always
-  send it, decided the same way as for invoices above.
 - One template can hold several taxes, for example sales tax plus a further tax for unregistered customers. So "18% tax"
   may not mean 18% in total. Tell the person each tax and its rate.
-- Don't choose a tax rate yourself. Take it from the customer's latest documents. If that differs from what the person
-  said or from the template, ask. If you can't ask first, draft what the person said and point out the difference.
 
 ### After saving
 

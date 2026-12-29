@@ -43,9 +43,18 @@ so find the top ones with a grouped list, then run the report for those.
 - Returns are negative invoices, so they reduce the totals.
 - A month or customer with nothing isn't listed. Say zero for it, don't skip it.
 
-What all customers owe, as of now, is `SUM` of `debit` less `SUM` of `credit` on `GL Entry` with
-`{"party_type": "Customer"}`. Group by `party` for each customer. It's net of advances like the receivable reports, and
-far shorter. The same with `Supplier`, `credit` less `debit`, gives what we owe.
+## What a customer owes
+
+Give the unpaid invoices, the advances and the balance, not just one of them:
+
+- **Unpaid invoices:** `SUM` of `outstanding_amount` on `Sales Invoice` with `docstatus` 1.
+- **Balance:** `SUM` of `debit` less `SUM` of `credit` on `GL Entry` with `{"party_type": "Customer"}`.
+- **Advances and other credits:** the difference between the two.
+
+For each customer, group the first by `customer` and the second by `party`. For one, filter on it. This is as of now.
+For an earlier date or for ageing, use Accounts Receivable Summary, which shows advances and the balance too.
+
+For suppliers, use `Purchase Invoice`, `Supplier` and `credit` less `debit`.
 
 ## Running a report
 

@@ -22,10 +22,10 @@ needed for a sensible answer. Link filters take the record's ID, not its display
 | Customer Ledger Summary | Opening, invoiced, paid, returned and closing per customer over a period | **`from_date`**, **`to_date`**, `party` (the customer), `customer_group`, `territory` |
 | Supplier Ledger Summary | The same per supplier | **`from_date`**, **`to_date`**, `party` (the supplier), `supplier_group` |
 
-- Outstanding here is less unallocated advances, so it can be lower than the invoices added up. This is the figure to
-  quote for a balance.
+- Outstanding here is after unallocated advances, so it can be lower than the unpaid invoices added up. Quote both, with
+  the advances.
 - The summaries still have a row of about 400 characters per party. For only the total or the largest balances, use the
-  `GL Entry` totals in [SKILL.md](SKILL.md#grouped-totals).
+  totals in [SKILL.md](SKILL.md#what-a-customer-owes).
 - The ageing columns are `range1`, `range2`, …: their labels are in `columns`.
 - `Due Date` ageing shows what is overdue. `Posting Date` ageing shows how old the invoices are.
 
@@ -61,8 +61,9 @@ These reports have no date filter and can be very long. Filter by party or item,
 `count_documents`, for example Sales Orders with `docstatus` 1, `delivery_status` `To Deliver` and `status` not
 `Closed`.
 
-Very old open rows usually mean orders that were never closed, or deliveries left in draft, not work to be done. Point
-that out.
+Some sites don't close their finished orders, so an open row isn't always work to be done. Judge by the order and
+delivery dates, whether part of it was delivered or billed, and whether a draft delivery exists. Say which ones look out
+of date and why, and give the current ones separately. Don't state it as fact, and don't close any yourself.
 
 ## Accounts
 
