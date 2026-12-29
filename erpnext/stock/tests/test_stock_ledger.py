@@ -1876,6 +1876,41 @@ class TestStockLedger(FrappeTestCase):
 		self.assert_ledger(receipt, 10, 100, 1000)
 		self.assert_issue_value(out, 400)
 
+	def test_debit_note_revalues_invoice_that_updates_stock_and_reposts_later_entries(self):
+		invoice = create_purchase_invoice(update_stock=1, company=PERPETUAL_COMPANY, warehouse=PERPETUAL_WAREHOUSE,
+			supplier_warehouse="Work In Progress - TCP1", cost_center="Main - TCP1",
+			expense_account="_Test Account Cost for Goods Sold - TCP1", item_code=self.item_code, qty=10, rate=100,
+			do_not_save=True)
+		self.submit_at(invoice, self.day1, "10:00:00")
+		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
+		self.assert_issue_value(out, 400)
+
+		# the stock isn't returned, only 20 of each 100
+		debit_note = make_debit_note(invoice.name)
+		debit_note.update_stock = 0
+		debit_note.items[0].rate = 20
+		debit_note.insert()
+		self.assertEqual(debit_note.revalue_purchase_receipt, 1)
+		debit_note.submit()
+
+		self.assert_ledger(invoice, 10, 80, 800)
+		self.assert_issue_value(out, 320)
+		self.assertEqual(self.get_gl_balances(invoice), {
+			STOCK_ACCOUNT: 800,
+			"Stock Received But Not Billed - TCP1": 200,
+			invoice.credit_to: -1000,
+		})
+		self.assertEqual(self.get_gl_balances(debit_note), {
+			"Stock Received But Not Billed - TCP1": -200,
+			invoice.credit_to: 200,
+		})
+
+		debit_note.cancel()
+
+		self.assert_ledger(invoice, 10, 100, 1000)
+		self.assert_issue_value(out, 400)
+		self.assertEqual(self.get_gl_balances(invoice), {STOCK_ACCOUNT: 1000, invoice.credit_to: -1000})
+
 	def test_subcontracted_receipt_follows_supplied_raw_material(self):
 		frappe.db.set_single_value("Buying Settings", "backflush_raw_materials_of_subcontract_based_on", "BOM")
 		fg_item = make_item("_Test Stock Ledger Subcontracted Item", {
