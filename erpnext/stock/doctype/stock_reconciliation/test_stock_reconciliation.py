@@ -7,7 +7,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt, nowdate, nowtime
+from frappe.utils import add_days, flt, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
 from erpnext.stock.doctype.item.test_item import create_item
@@ -102,6 +102,28 @@ class TestStockReconciliation(FrappeTestCase):
 
 				self.assertFalse(frappe.db.get_value("GL Entry",
 					{"voucher_type": "Stock Reconciliation", "voucher_no": stock_reco.name}))
+
+	def test_backdated_entry_with_decimal_qty(self):
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		warehouse = "_Test Warehouse - _TC"
+		for valuation_method in ("FIFO", "Moving Average"):
+			with self.subTest(valuation_method=valuation_method):
+				item_code = create_item(f"_Test Decimal Reco Item {valuation_method}").name
+				frappe.db.set_value("Item", item_code, {"valuation_method": valuation_method, "stock_uom": "Kg"})
+
+				make_stock_entry(item_code=item_code, target=warehouse, qty=0.1, basic_rate=100,
+					posting_date=add_days(nowdate(), -3))
+				stock_reco = create_stock_reconciliation(item_code=item_code, warehouse=warehouse, qty=0.8, rate=150,
+					posting_date=add_days(nowdate(), -1))
+
+				# 0.1 + 0.7 is 0.7999999999999999 as float
+				make_stock_entry(item_code=item_code, target=warehouse, qty=0.7, basic_rate=100,
+					posting_date=add_days(nowdate(), -2))
+
+				sle = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": stock_reco.name},
+					["actual_qty", "incoming_rate", "stock_value", "stock_value_difference"], as_dict=1)
+				self.assertEqual(sle, {"actual_qty": 0, "incoming_rate": 0, "stock_value": 120, "stock_value_difference": 40})
 
 	def test_get_items(self):
 		create_warehouse("_Test Warehouse Group 1", {"is_group": 1})

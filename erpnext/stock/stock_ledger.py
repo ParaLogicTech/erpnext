@@ -661,11 +661,12 @@ class BinRepost:
 
 	def set_stock_reconciliation_actual_qty(self, sle):
 		if self.batch_wise_valuation:
-			sle.actual_qty = sle.batch_qty_after_transaction - self.batch_data.batch_qty_after_transaction
-			self.actual_qty = sle.actual_qty
+			actual_qty = sle.batch_qty_after_transaction - self.batch_data.batch_qty_after_transaction
 		else:
-			sle.actual_qty = sle.qty_after_transaction - self.qty_after_transaction
-			self.actual_qty = sle.actual_qty
+			actual_qty = sle.qty_after_transaction - self.qty_after_transaction
+
+		# the incoming rate is divided by it, and float noise would make that huge
+		sle.actual_qty = flt(actual_qty, 9)
 
 	def set_stock_reconciliation_incoming_rate(self, sle):
 		if flt(sle.actual_qty) > 0:
