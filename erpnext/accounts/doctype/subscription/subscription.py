@@ -259,7 +259,7 @@ class Subscription(Document):
 		# Taxes
 		if self.tax_template:
 			invoice.taxes_and_charges = self.tax_template
-			invoice.reset_taxes_and_charges()
+			invoice.append_taxes_from_master()
 
 		# Due date
 		invoice.append(
