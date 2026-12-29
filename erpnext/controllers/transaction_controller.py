@@ -182,6 +182,7 @@ class TransactionController(StockController):
 
 		if self.meta.get_field("currency"):
 			self.validate_conversion_rate()
+			self.set_missing_taxes()
 			self.before_calculate_taxes_and_totals()
 			self.calculate_taxes_and_totals()
 			self.validate_grand_total()
@@ -1249,6 +1250,15 @@ class TransactionController(StockController):
 			shipping_address=shipping_address,
 			doctype=self.doctype,
 		)
+
+		self.append_taxes_from_master()
+
+	def set_missing_taxes(self):
+		"""Add the template's taxes to a new document saved without them, e.g. through the API"""
+		if not self.meta.get_field("taxes") or self.get("taxes"):
+			return
+		if not self.is_new() or self.get("is_return") or self.get("amended_from") or self.get("is_opening") == "Yes":
+			return
 
 		self.append_taxes_from_master()
 
