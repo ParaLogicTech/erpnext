@@ -106,11 +106,12 @@ template yourself from older documents.
 
 - `has_stin` says whether the document is taxed. It's labelled "Apply Taxes" on orders and "Is Tax Invoice" on invoices.
   Its default differs per site and per DocType.
-- If the person said nothing about tax, leave out `has_stin`, `taxes_and_charges` and `taxes`, so the site chooses. On a
-  document made from another, keep the three as they were returned.
+- If the person said nothing about tax, leave out `has_stin`, `taxes_and_charges` and `taxes`, so the site chooses
+  the template and adds its taxes. On a document made from another, keep the three as they were returned.
 - If they want it taxed or not taxed, send `has_stin` 1 or 0 and leave out the other two, also removing them from a
-  document made from another. The site then picks the template.
-- If they named a rate, use the template that has it. Ask if several do.
+  document made from another. The site then does the same.
+- If they named a rate, use the template that has it. Ask if several do. Send its `taxes` rows too: they're only added
+  for a template the site chose.
 - `has_stin` isn't carried over to a Sales Invoice, so an invoice can be untaxed when its order or delivery was taxed,
   or the other way round. Tell the person when that happens, with both totals.
 
