@@ -8,6 +8,7 @@ from frappe.model.meta import get_field_precision
 from frappe.utils import cint, cstr, flt, get_datetime
 
 import erpnext
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.utils import get_company_default
 from erpnext.controllers.stock_controller import StockController
 from erpnext.permissions import check_form_permission
@@ -70,6 +71,8 @@ class StockReconciliation(StockController):
 			"source_type": self.doctype,
 			"source": self.name,
 			"is_cancelled": self.docstatus == 2,
+			"one_journal_entry": True,
+			"header_dimensions": {fieldname: self.get(fieldname) for fieldname in ["branch", *get_all_dimension_fields()]},
 		})
 
 	@frappe.whitelist()

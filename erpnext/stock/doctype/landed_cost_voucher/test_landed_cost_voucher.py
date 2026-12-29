@@ -2,6 +2,7 @@
 # License: GNU General Public License v3. See license.txt
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
@@ -24,6 +25,7 @@ from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import (
 	set_perpetual_inventory,
 )
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import test_records as pr_test_records
+from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.tests.utils import get_user_without_roles, rollback_to_savepoint
 
 
@@ -332,6 +334,75 @@ class TestLandedCostVoucher(FrappeTestCase):
 		lcv.insert()
 		return lcv
 
+	def test_landed_cost_on_receipts_at_the_same_time(self):
+		item_code = "_Test Landed Cost Same Time Item"
+		make_item(item_code, {"is_stock_item": 1, "valuation_method": "Moving Average"})
+		receipts = [
+			make_purchase_receipt(item_code=item_code, qty=10, rate=100, posting_date=add_days(nowdate(), -2),
+				posting_time="10:00:00")
+			for _i in range(2)
+		]
+		delivery = create_delivery_note(item_code=item_code, qty=5, posting_date=add_days(nowdate(), -1))
+		# its row can't be found, so it moves after the other receipt
+		frappe.db.set_value("Stock Ledger Entry", {"voucher_no": receipts[0].name}, "voucher_detail_no", None)
+
+		for receipt, stock_value in zip(receipts, (1575, 1650), strict=True):
+			make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=receipt.name, charges=100,
+				account_head="Expenses Included In Valuation - _TC")
+			sle = frappe.db.get_value("Stock Ledger Entry", {"voucher_no": delivery.name},
+				["qty_after_transaction", "stock_value"], as_dict=1)
+			self.assertEqual((sle.qty_after_transaction, sle.stock_value), (15, stock_value))
+			self.assertEqual(frappe.db.get_value("Bin", {"item_code": item_code}, "actual_qty"), 15)
+
+	def test_landed_cost_on_receipt_delivered_at_the_same_time(self):
+		posting = {"posting_date": add_days(nowdate(), -2), "posting_time": "10:00:00"}
+		for item_code, properties in {
+			"_Test Landed Cost Delivered Item": {"valuation_method": "Moving Average"},
+			"_Test Landed Cost Delivered FIFO Item": {"valuation_method": "FIFO"},
+			"_Test Landed Cost Delivered Serial Item": {"has_serial_no": 1, "serial_no_series": "_TLCD.#####"},
+		}.items():
+			with self.subTest(item_code=item_code):
+				make_item(item_code, {"is_stock_item": 1, **properties})
+				receipt = make_purchase_receipt(item_code=item_code, qty=10, rate=100, **posting)
+				serial_nos = get_serial_nos(receipt.items[0].serial_no)[:4]
+				delivery = create_delivery_note(item_code=item_code, qty=4, serial_no="\n".join(serial_nos), **posting)
+
+				lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=receipt.name,
+					charges=100, account_head="Expenses Included In Valuation - _TC")
+				self.assertEqual(get_gl_balances(delivery.name)["Cost of Goods Sold - _TC"], 440)
+				self.assertNotIn("Stock Adjustment - _TC", get_gl_balances(receipt.name))
+				self.assertEqual(frappe.db.get_value("Bin", {"item_code": item_code}, ["actual_qty", "stock_value"]), (6, 660))
+
+				lcv.cancel()
+				self.assertEqual(get_gl_balances(delivery.name)["Cost of Goods Sold - _TC"], 400)
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_receipt_changed_by_another_user(self):
+		receipt = make_purchase_receipt()
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=receipt.name, charges=100,
+			account_head="Expenses Included In Valuation - _TC", do_not_submit=True)
+		pinv = make_invoice_from_receipt(receipt.name)
+		pinv.items[0].rate += 10
+		pinv.insert()
+
+		get_values = frappe.db.get_values
+
+		def get_values_with_other_change(doctype, *args, **kwargs):
+			rows = get_values(doctype, *args, **kwargs)
+			if doctype == "Purchase Receipt Item" and kwargs.get("for_update"):
+				rows[0].landed_cost_voucher_amount += 50
+			return rows
+
+		for doc in (lcv, pinv):
+			for method in (doc.submit, doc.cancel):
+				with self.subTest(doctype=doc.doctype, method=method.__name__):
+					frappe.db.savepoint("other_change")
+					with patch.object(frappe.db, "get_values", get_values_with_other_change):
+						self.assertRaises(frappe.TimestampMismatchError, method)
+					rollback_to_savepoint("other_change")
+					doc.reload()
+					method()
+
 	def test_landed_cost_on_several_receipts(self):
 		receipts, delivery = self.make_receipts_and_delivery("_Test Landed Cost Item")
 		vouchers = [*receipts, delivery]
@@ -385,14 +456,15 @@ class TestLandedCostVoucher(FrappeTestCase):
 		pr.submit()
 
 		# 33.33 for each project
-		make_landed_cost_voucher(receipt_document_type=pr.doctype, receipt_document=pr.name, charges=100,
+		lcv = make_landed_cost_voucher(receipt_document_type=pr.doctype, receipt_document=pr.name, charges=100,
 			account_head="Expenses Included In Valuation - _TC")
 		balances = get_gl_balances(pr.name)
 		self.assertIn(frappe.get_cached_value("Company", pr.company, "round_off_account"), balances)
 
 		self.close_period(pr.posting_date, "Purchase Receipt")
-		repost_revalued_receipts([frappe.get_doc(pr.doctype, pr.name)])
-		self.assertEqual(get_gl_balances(pr.name), balances)
+		for transaction in (None, lcv):
+			repost_revalued_receipts([frappe.get_doc(pr.doctype, pr.name)], transaction)
+			self.assertEqual(get_gl_balances(pr.name), balances)
 
 	def close_period(self, start_date, *document_types):
 		period = create_accounting_period(period_name="_Test Landed Cost Period", start_date=start_date, end_date=nowdate())

@@ -42,7 +42,8 @@ def make_sl_entries(sl_entries, *, allow_negative_stock=False, via_landed_cost_v
 			if sle.get("actual_qty") or sle.get("voucher_type") == "Stock Reconciliation":
 				sle_doc = make_entry(sle, sle_allow_negative_stock or allow_negative_stock, via_landed_cost_voucher)
 				sle_id = sle_doc.get("name")
-				creation = None if cancel else sle_doc.get("creation")
+				# entries at the same time still have the balance from before the receipt's entries were deleted
+				creation = None if cancel or via_landed_cost_voucher else sle_doc.get("creation")
 
 			bin_key = (sle.get("item_code"), sle.get("warehouse"))
 			if sle_id and bin_key not in bins_visited:

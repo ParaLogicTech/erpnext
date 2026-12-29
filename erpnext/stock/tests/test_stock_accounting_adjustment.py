@@ -5,17 +5,17 @@ import frappe
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.desk.notifications import get_open_count
 from frappe.desk.query_report import run
-from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, flt, nowdate
+from frappe.tests.utils import FrappeTestCase, change_settings
+from frappe.utils import add_days, flt, nowdate, strip_html
 
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import make_purchase_invoice
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
-from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries
+from erpnext.accounts.general_ledger import StockAccountInvalidTransaction, delete_voucher_gl_entries, make_gl_entries
 from erpnext.accounts.report.unbilled_stock_balance.unbilled_stock_balance import execute as unbilled_stock_balance
-from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_STOCK_VOUCHER_TYPES
+from erpnext.accounts.stock_accounting_adjustment import ADJUSTABLE_STOCK_VOUCHER_TYPES, get_rounded_gl_entries
 from erpnext.assets.doctype.asset.test_asset import create_asset_data, set_depreciation_settings_in_company
 from erpnext.controllers.stock_controller import repost_revalued_receipts, update_gl_entries_for_stock_voucher
 from erpnext.stock import get_warehouse_account_map
@@ -24,6 +24,9 @@ from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delive
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.landed_cost_voucher.test_landed_cost_voucher import make_landed_cost_voucher
 from erpnext.stock.doctype.packing_slip.test_packing_slip import create_packing_slip
+from erpnext.stock.doctype.purchase_receipt.purchase_receipt import (
+	make_purchase_invoice as make_purchase_invoice_from_receipt,
+)
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
@@ -39,6 +42,7 @@ from erpnext.tests.utils import make_restricted_user, rollback_to_savepoint
 
 COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
+FREIGHT = "Expenses Included In Valuation - _TC"
 
 
 class TestStockAccountingAdjustment(FrappeTestCase):
@@ -188,10 +192,16 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 
 	def assert_adjustments(self, sales_invoice, amounts):
 		adjustments = self.get_adjustments(sales_invoice)
-		self.assertEqual(sorted(self.get_balance(d, self.expense_account) for d in adjustments), sorted(amounts))
+		self.assertEqual(sorted(self.get_adjusted_amount(d, sales_invoice, self.expense_account) for d in adjustments),
+			sorted(amounts))
 		for d in adjustments:
-			self.assertEqual(self.get_balance(d, self.unbilled_account), -self.get_balance(d, self.expense_account))
+			self.assertEqual(self.get_adjusted_amount(d, sales_invoice, self.unbilled_account),
+				-self.get_adjusted_amount(d, sales_invoice, self.expense_account))
 		return adjustments
+
+	def get_adjusted_amount(self, adjustment, voucher, account):
+		return flt(sum(d.debit - d.credit for d in adjustment.accounts
+			if d.adjusted_stock_voucher == voucher.name and d.account == account), 2)
 
 	def test_closed_invoice_is_adjusted_by_a_journal_entry(self):
 		self.allow_adjustments()
@@ -239,13 +249,28 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.assert_billed_cost(sales_invoice, 100)
 		self.assert_adjustments(sales_invoice, [50])
 
-	def test_each_closed_invoice_gets_its_own_journal_entry(self):
+	def test_closed_invoices_share_one_journal_entry(self):
 		self.allow_adjustments()
-		invoice1, invoice2 = self.deliver(self.day1, self.day1)
+		sales_invoices = self.deliver(self.day1, self.day1)
+		for sales_invoice, cost_center in zip(sales_invoices, ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC"), strict=True):
+			sales_invoice.db_set("cost_center", cost_center)
 		self.close_period(self.day1)
-		self.reconcile(150)
-		self.assert_adjustments(invoice1, [50])
-		self.assert_adjustments(invoice2, [50])
+
+		reconciliation = self.reconcile(150, do_not_submit=True)
+		reconciliation.cost_center = "_Test Write Off Cost Center - _TC"
+		reconciliation.submit()
+
+		(adjustment,) = self.assert_adjustments(sales_invoices[0], [50])
+		self.assertEqual([d.name for d in self.assert_adjustments(sales_invoices[1], [50])], [adjustment.name])
+		self.assertEqual(self.get_balance(adjustment, self.expense_account), 100)
+
+		# the invoices have different ones
+		self.assertEqual(adjustment.cost_center, reconciliation.cost_center)
+
+		reconciliation.cancel()
+		first, second = self.get_adjustments(sales_invoices[0])
+		self.assertEqual(first.name, adjustment.name)
+		self.assertEqual(self.get_balance(second, self.expense_account), -100)
 
 	def test_later_change_only_posts_what_is_missing(self):
 		self.allow_adjustments()
@@ -357,20 +382,25 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		adjustment.cancel()
 		self.assertEqual(len(self.get_comments(sales_invoice)), 2)
 
-	def test_reconciliation_gets_one_comment_with_all_its_adjustments(self):
+	def test_reconciliation_gets_a_comment_with_its_adjustment(self):
 		self.allow_adjustments()
-		sales_invoices = self.deliver(self.day1, self.day1)
-		self.close_period(self.day1)
+		for posting_dates in ([self.day1], [self.day1, self.day1]):
+			with self.subTest(no_of_invoices=len(posting_dates)):
+				frappe.db.savepoint("comment_on_reconciliation")
+				sales_invoices = self.deliver(*posting_dates)
+				self.close_period(self.day1)
 
-		reconciliation = self.reconcile(150)
-		(comment,) = self.get_comments(reconciliation)
-		for sales_invoice in sales_invoices:
-			(adjustment,) = self.assert_adjustments(sales_invoice, [50])
-			self.assertIn(adjustment.name, comment)
-			self.assertIn(sales_invoice.name, comment)
+				reconciliation = self.reconcile(150)
+				(comment,) = self.get_comments(reconciliation)
+				(adjustment,) = self.get_adjustments(sales_invoices[0])
+				self.assertIn(adjustment.name, comment)
+				self.assertIn(sales_invoices[0].name if len(sales_invoices) == 1 else "for 2 vouchers", comment)
 
-		reconciliation.cancel()
-		self.assertEqual(len(self.get_comments(reconciliation)), 2)
+				reconciliation.cancel()
+				self.assertEqual(len(self.get_comments(reconciliation)), 2)
+
+				rollback_to_savepoint("comment_on_reconciliation")
+				self.clear_closed_period_cache()
 
 	def test_adjusted_invoice_can_not_be_cancelled(self):
 		self.allow_adjustments()
@@ -421,12 +451,30 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		for sales_invoice, amount in ((invoice1, 40), (invoice2, 30)):
 			(shared, adjustment) = self.get_adjustments(sales_invoice)
 			self.assertEqual(shared.name, journal_entry.name)
-			self.assertEqual(self.get_balance(adjustment, self.expense_account), amount)
+			self.assertEqual(self.get_adjusted_amount(adjustment, sales_invoice, self.expense_account), amount)
 
 		self.reopen_period(period)
 		for sales_invoice in (invoice1, invoice2):
 			sales_invoice.reload()
 			self.assertIn(journal_entry.name, self.assert_refused(frappe.LinkExistsError, sales_invoice.cancel))
+
+	def test_user_is_warned_when_a_shared_journal_entry_is_cancelled(self):
+		self.allow_adjustments()
+		for no_of_invoices in (1, 2):
+			with self.subTest(no_of_invoices=no_of_invoices):
+				frappe.db.savepoint("shared_journal_entry")
+				sales_invoices = self.deliver(*[self.day1] * no_of_invoices)
+				self.close_period(self.day1)
+				self.reconcile(150)
+				(adjustment,) = self.get_adjustments(sales_invoices[0])
+
+				frappe.clear_messages()
+				adjustment.cancel()
+				messages = [strip_html(d["message"]) for d in frappe.get_message_log()]
+				self.assertEqual(any("stock accounting of 2 vouchers" in d for d in messages), no_of_invoices > 1)
+
+				rollback_to_savepoint("shared_journal_entry")
+				self.clear_closed_period_cache()
 
 	def test_refused_when_the_reconciliation_date_is_closed_for_journal_entries(self):
 		self.allow_adjustments()
@@ -673,7 +721,7 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		cost_center = "_Test Cost Center 2 - _TC"
 		post_journal_entry_for_report(vouchers, header_dimensions={"branch": branches[1], "cost_center": cost_center}, **args)
 		for sales_invoice in sales_invoices:
-			(adjustment,) = self.assert_adjustments(sales_invoice, [20])
+			(adjustment,) = self.assert_adjustments(sales_invoice, [10])
 			self.assertEqual((adjustment.branch, adjustment.cost_center), (branches[1], cost_center))
 			self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": adjustment.name, "cost_center": cost_center}))
 
@@ -1032,10 +1080,11 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		self.close_period(self.day1)
 		receipt = self.receive(1, 100, self.day3, "11:00:00")
 
-		# these would make others wait to save a Journal Entry
+		# doesn't wait for transactions that post adjustments
 		with self.record_locks() as locks:
 			receipt.cancel()
-		self.assertNotIn("Journal Entry Account", locks)
+		self.assertNotIn("Singles", locks)
+		self.assertLess(locks.index("Stock Ledger Entry"), locks.index("Journal Entry Account"))
 
 		with self.record_locks() as locks:
 			self.reconcile(150)
@@ -1057,7 +1106,346 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		with patch.object(frappe.db, "sql", record):
 			yield locks
 
-	def test_landed_cost_on_asset_of_adjusted_invoice_is_refused(self):
+	def receive_and_deliver_on_day1(self):
+		"""Receives 10 at 100, delivers 6 and invoices 4 of them"""
+		self.item_code = make_item("_Test Landed Cost Adjustment Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.receipt = make_purchase_receipt(item_code=self.item_code, qty=10, rate=100, posting_date=self.day1,
+			posting_time="10:00:00")
+		self.delivery_note = create_delivery_note(item_code=self.item_code, qty=6, rate=150, posting_date=self.day1,
+			posting_time="11:00:00")
+		self.sales_invoice = make_sales_invoice(self.delivery_note.name)
+		self.sales_invoice.items[0].qty = 4
+		self.submit_on_day1(self.sales_invoice)
+		self.expense_account = self.sales_invoice.items[0].expense_account
+		return [self.receipt, self.delivery_note, self.sales_invoice]
+
+	def make_transaction(self, doctype, receipt=None, posting_date=None):
+		"""Adds 100 to the cost of the receipt"""
+		receipt = receipt or self.receipt
+		if doctype == "Landed Cost Voucher":
+			doc = make_landed_cost_voucher(receipt_document_type=receipt.doctype, receipt_document=receipt.name, charges=100,
+				account_head=FREIGHT, do_not_save=True)
+		else:
+			doc = make_purchase_invoice_from_receipt(receipt.name)
+			doc.set_posting_time = 1
+			doc.items[0].rate = 110
+		doc.posting_date = posting_date or self.day2
+		return doc.insert()
+
+	def close_stock_vouchers(self, date):
+		return self.close_period(date, *ADJUSTABLE_STOCK_VOUCHER_TYPES)
+
+	def get_adjustments_of_transaction(self, transaction):
+		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+			"stock_adjustment_source_type": transaction.doctype,
+			"stock_adjustment_source": transaction.name,
+			"docstatus": 1,
+		}, order_by="creation, name", pluck="name")]
+
+	def get_own_gl_entries(self, vouchers):
+		return frappe.get_all("GL Entry", filters={"voucher_no": ["in", [d.name for d in vouchers]]},
+			fields=["name", "account", "debit", "credit"], order_by="name")
+
+	def get_corrected_balances(self, voucher):
+		"""With its own part of the Journal Entries it shares with others"""
+		balances = {}
+		gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": voucher.name}, fields=["account", "debit", "credit"])
+		rows = frappe.get_all("Journal Entry Account", filters={"adjusted_stock_voucher": voucher.name, "docstatus": 1},
+			fields=["account", "debit", "credit"])
+		for d in gl_entries + rows:
+			balances[d.account] = flt(balances.get(d.account, 0) + d.debit - d.credit, 2)
+		return {account: balance for account, balance in balances.items() if balance}
+
+	def assert_accounts_follow_stock(self, *vouchers):
+		for voucher in vouchers:
+			expected = {}
+			for d in get_rounded_gl_entries(frappe.get_doc(voucher.doctype, voucher.name).get_gl_entries()):
+				expected[d.account] = flt(expected.get(d.account, 0) + d.debit - d.credit, 2)
+			self.assertEqual(self.get_corrected_balances(voucher), {k: v for k, v in expected.items() if v}, voucher.name)
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_revalued_receipt_and_later_vouchers_are_adjusted(self):
+		for doctype in ("Landed Cost Voucher", "Purchase Invoice"):
+			for block in (self.close_stock_vouchers, self.freeze_accounts):
+				with self.subTest(doctype=doctype, block=block.__name__):
+					frappe.db.savepoint("revalued_receipt")
+					self.allow_adjustments()
+					vouchers = self.receive_and_deliver_on_day1()
+					own_gl_entries = self.get_own_gl_entries(vouchers)
+					block(self.day1)
+
+					transaction = self.make_transaction(doctype)
+					transaction.submit()
+					(adjustment,) = self.get_adjustments_of_transaction(transaction)
+					self.assertEqual(str(adjustment.posting_date), self.day2)
+					self.assertEqual(self.get_own_gl_entries(vouchers), own_gl_entries)
+					self.assertEqual(self.get_balance(adjustment, self.stock_account), 40)
+					self.assertEqual(self.get_balance(adjustment, self.unbilled_account), 20)
+					self.assertEqual(self.get_balance(adjustment, self.expense_account), 40)
+					self.assertEqual({d.adjusted_stock_voucher for d in adjustment.accounts}, {d.name for d in vouchers})
+					self.assert_accounts_follow_stock(*vouchers)
+
+					(comment,) = self.get_comments(transaction)
+					self.assertIn("for 3 vouchers", comment)
+
+					transaction.cancel()
+					first, second = self.get_adjustments_of_transaction(transaction)
+					self.assertEqual(first.name, adjustment.name)
+					self.assertEqual(str(second.posting_date), self.day2)
+					for account in (self.stock_account, self.unbilled_account, self.expense_account):
+						self.assertEqual(self.get_balance(first, account), -self.get_balance(second, account))
+					self.assertEqual(self.get_own_gl_entries(vouchers), own_gl_entries)
+					self.assert_accounts_follow_stock(*vouchers)
+
+					rollback_to_savepoint("revalued_receipt")
+					self.clear_closed_period_cache()
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_revalued_receipt_is_refused_without_the_role(self):
+		self.allow_adjustments("")
+		vouchers = self.receive_and_deliver_on_day1()
+		self.close_stock_vouchers(self.day1)
+		for doctype in ("Landed Cost Voucher", "Purchase Invoice"):
+			with self.subTest(doctype=doctype):
+				message = self.assert_refused(ClosedAccountingPeriod, self.make_transaction(doctype).submit)
+				for voucher in vouchers:
+					self.assertIn(voucher.name, message)
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	def test_date_of_the_transaction_has_to_be_open(self):
+		self.allow_adjustments()
+		self.receive_and_deliver_on_day1()
+		self.close_period(self.day2, "Landed Cost Voucher", "Purchase Invoice")
+		self.close_stock_vouchers(self.day1)
+		for doctype in ("Landed Cost Voucher", "Purchase Invoice"):
+			with self.subTest(doctype=doctype):
+				# only its own date is the problem
+				message = self.assert_refused(ClosedAccountingPeriod, self.make_transaction(doctype).submit)
+				self.assertNotIn(self.receipt.name, message)
+
+				transaction = self.make_transaction(doctype, posting_date=self.day3)
+				transaction.submit()
+				self.freeze_accounts(self.day3)
+				message = self.assert_refused(AccountsFrozen, transaction.cancel)
+				self.assertNotIn(self.receipt.name, message)
+				self.freeze_accounts(None)
+				transaction.reload()
+				transaction.cancel()
+
+	def test_date_closed_for_journal_entries(self):
+		self.allow_adjustments()
+		self.receive_and_deliver_on_day1()
+		self.close_stock_vouchers(self.day1)
+		self.close_period(self.day2, "Journal Entry")
+		message = self.assert_refused(ClosedAccountingPeriod, self.make_transaction("Landed Cost Voucher").submit)
+		self.assertIn(self.receipt.name, message)
+		self.assertIn("if the Posting Date is changed", message)
+
+	def test_only_vouchers_in_the_closed_period_are_adjusted(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=2, rate=150, posting_date=self.day3)
+		self.close_stock_vouchers(self.day1)
+
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertEqual({d.adjusted_stock_voucher for d in adjustment.accounts}, {d.name for d in vouchers})
+		self.assertEqual(self.get_balance(delivery_note, self.stock_account), -220)
+		self.assert_accounts_follow_stock(*vouchers, delivery_note)
+
+	def test_period_opened_again_before_cancelling(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		own_gl_entries = self.get_own_gl_entries(vouchers)
+		period = self.close_stock_vouchers(self.day1)
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+
+		self.reopen_period(period)
+		landed_cost_voucher.cancel()
+		self.assertEqual(len(self.get_adjustments_of_transaction(landed_cost_voucher)), 2)
+		self.assertEqual(self.get_own_gl_entries(vouchers), own_gl_entries)
+		self.assert_accounts_follow_stock(*vouchers)
+
+		# amended with the same cost
+		amended = frappe.copy_doc(landed_cost_voucher)
+		amended.amended_from = landed_cost_voucher.name
+		amended.submit()
+		self.assertFalse(self.get_adjustments_of_transaction(amended))
+		self.assert_accounts_follow_stock(*vouchers)
+
+	def test_landed_costs_with_different_cost_centers(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		cost_centers = ("_Test Cost Center - _TC", "_Test Cost Center 2 - _TC")
+		landed_cost_vouchers = []
+		for cost_center in cost_centers:
+			landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+			landed_cost_voucher.taxes[0].cost_center = cost_center
+			landed_cost_voucher.submit()
+			landed_cost_vouchers.append(landed_cost_voucher)
+			# the first one is in the receipt's own entries
+			if len(landed_cost_vouchers) == 1:
+				self.close_stock_vouchers(self.day1)
+
+		landed_cost_vouchers[0].cancel()
+		self.assert_accounts_follow_stock(*vouchers)
+		costs = {}
+		for name in [self.receipt.name, *[d.name for d in self.get_adjustments(self.receipt)]]:
+			for d in frappe.get_all("GL Entry", {"voucher_no": name, "account": FREIGHT}, ["cost_center", "debit", "credit"]):
+				costs[d.cost_center] = costs.get(d.cost_center, 0) + d.debit - d.credit
+		self.assertEqual(costs, dict(zip(cost_centers, (0, -100), strict=True)))
+
+	def test_landed_cost_of_invoice_that_updates_stock(self):
+		self.allow_adjustments()
+		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1, do_not_save=True)
+		self.submit_on_day1(purchase_invoice)
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.close_stock_vouchers(self.day1)
+
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher", purchase_invoice)
+		landed_cost_voucher.submit()
+		self.assertEqual(self.get_total_balance(purchase_invoice, self.stock_account), 1100)
+		self.assertEqual(self.get_total_balance(purchase_invoice, FREIGHT), -100)
+		self.assert_refused(frappe.LinkExistsError, purchase_invoice.cancel)
+
+		landed_cost_voucher.cancel()
+		self.assertEqual(self.get_total_balance(purchase_invoice, self.stock_account), 1000)
+		self.assertEqual(self.get_total_balance(purchase_invoice, FREIGHT), 0)
+
+	def test_deferred_expense_is_not_adjusted(self):
+		self.allow_adjustments()
+		service_item = make_item("_Test Landed Cost Adjustment Service Item", {
+			"is_stock_item": 0,
+			"enable_deferred_expense": 1,
+			"no_of_months_exp": 12,
+		}).name
+		deferred_account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": "_Test Cost Adjustment Deferred Expense",
+			"parent_account": "Current Assets - _TC",
+			"company": COMPANY,
+		}).insert().name
+
+		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1, do_not_save=True)
+		row = purchase_invoice.items[0].as_dict()
+		row.update({
+			"name": None,
+			"idx": None,
+			"item_code": service_item,
+			"qty": 1,
+			"rate": 1200,
+			"enable_deferred_expense": 1,
+			"service_start_date": self.day1,
+			"service_end_date": add_days(self.day1, 364),
+			"deferred_expense_account": deferred_account,
+		})
+		purchase_invoice.append("items", row)
+		self.submit_on_day1(purchase_invoice)
+		# as posted each month, but that commits
+		make_gl_entries([purchase_invoice.get_gl_dict({
+			"account": account,
+			"debit": debit,
+			"debit_in_account_currency": debit,
+			"credit": 50 - debit,
+			"credit_in_account_currency": 50 - debit,
+			"voucher_detail_no": purchase_invoice.items[1].name,
+			"posting_date": self.day2,
+		}, item=purchase_invoice.items[1]) for account, debit in (
+			(purchase_invoice.items[1].expense_account, 50), (deferred_account, 0),
+		)])
+		self.assertEqual(self.get_balance(purchase_invoice, deferred_account), 1150)
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.close_stock_vouchers(self.day1)
+
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher", purchase_invoice)
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertEqual({d.account for d in adjustment.accounts}, {self.stock_account, FREIGHT})
+		self.assertEqual(self.get_balance(purchase_invoice, deferred_account), 1150)
+
+	def test_landed_cost_through_production(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		finished_item = make_item("_Test Landed Cost Adjustment Finished Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		repack = make_stock_entry(item_code=self.item_code, source=WAREHOUSE, qty=2, purpose="Repack",
+			posting_date=self.day1, posting_time="13:00:00", do_not_save=True)
+		row = repack.items[0].as_dict()
+		row.update({"name": None, "idx": None, "item_code": finished_item, "s_warehouse": None, "t_warehouse": WAREHOUSE, "qty": 1})
+		repack.append("items", row)
+		repack.insert()
+		repack.submit()
+		delivery_note = create_delivery_note(item_code=finished_item, qty=1, rate=150, posting_date=self.day1,
+			posting_time="14:00:00")
+		self.close_stock_vouchers(self.day1)
+
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		self.assertEqual(len(self.get_adjustments_of_transaction(landed_cost_voucher)), 1)
+		self.assertEqual(self.get_corrected_balances(delivery_note)[self.unbilled_account], 220)
+		self.assert_accounts_follow_stock(*vouchers, repack, delivery_note)
+		landed_cost_voucher.cancel()
+		self.assert_accounts_follow_stock(*vouchers, repack, delivery_note)
+
+	@change_settings("Buying Settings", {"maintain_same_rate": 0})
+	@change_settings("Accounts Settings", {"unlink_payment_on_cancellation_of_invoice": 0})
+	def test_payment_prevents_cancelling_the_transaction(self):
+		self.allow_adjustments()
+		self.receive_and_deliver_on_day1()
+		self.close_stock_vouchers(self.day1)
+		purchase_invoice = self.make_transaction("Purchase Invoice")
+		purchase_invoice.submit()
+		self.assertEqual(len(self.get_adjustments_of_transaction(purchase_invoice)), 1)
+
+		payment = make_journal_entry(purchase_invoice.credit_to, "_Test Cash - _TC", 100, save=False)
+		payment.accounts[0].update({
+			"party_type": "Supplier",
+			"party": purchase_invoice.supplier,
+			"reference_type": purchase_invoice.doctype,
+			"reference_name": purchase_invoice.name,
+		})
+		payment.submit()
+		purchase_invoice.reload()
+		message = self.assert_refused(frappe.LinkExistsError, purchase_invoice.cancel)
+		self.assertIn(payment.name, message)
+
+		payment.cancel()
+		purchase_invoice.reload()
+		purchase_invoice.cancel()
+		self.assertEqual(len(self.get_adjustments_of_transaction(purchase_invoice)), 2)
+
+	def test_adjustment_takes_header_fields_from_the_receipts(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		branch = frappe.get_doc({"doctype": "Branch", "branch": "_Test Cost Adjustment Branch"}).insert().name
+		self.receipt.db_set("branch", branch)
+		self.close_stock_vouchers(self.day1)
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertGreater(len(vouchers), 1)
+		self.assertEqual((adjustment.branch, adjustment.cost_center), (branch, landed_cost_voucher.cost_center))
+
+	def test_header_the_vouchers_share_wins_over_the_transaction(self):
+		self.allow_adjustments()
+		for voucher in self.receive_and_deliver_on_day1():
+			voucher.db_set("cost_center", "_Test Cost Center 2 - _TC")
+		self.close_stock_vouchers(self.day1)
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		(adjustment,) = self.get_adjustments_of_transaction(landed_cost_voucher)
+		self.assertNotEqual(landed_cost_voucher.cost_center, "_Test Cost Center 2 - _TC")
+		self.assertEqual(adjustment.cost_center, "_Test Cost Center 2 - _TC")
+
+	def test_landed_cost_on_asset_of_adjusted_invoice(self):
 		set_depreciation_settings_in_company()
 		create_asset_data()
 		purchase_invoice = make_purchase_invoice(item_code=self.item_code, qty=10, rate=100, update_stock=1,
@@ -1080,14 +1468,23 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		correct_vouchers([(purchase_invoice.doctype, purchase_invoice.name)], posting_date=self.day2)
 		self.assertEqual(len(self.get_adjustments(purchase_invoice)), 1)
 
-		# its stock accounts don't change
+		# only its asset account changes
 		landed_cost_voucher = make_landed_cost_voucher(receipt_document_type=purchase_invoice.doctype,
 			receipt_document=purchase_invoice.name, charges=400, account_head="Expenses Included In Valuation - _TC",
 			do_not_save=True)
 		landed_cost_voucher.items = [d for d in landed_cost_voucher.items if d.is_fixed_asset]
 		landed_cost_voucher.insert()
+
+		self.allow_adjustments("")
 		message = self.assert_refused(ClosedAccountingPeriod, landed_cost_voucher.submit)
 		self.assertIn(purchase_invoice.name, message)
+
+		self.allow_adjustments()
+		landed_cost_voucher.reload()
+		landed_cost_voucher.submit()
+		_first_adjustment, adjustment = self.get_adjustments(purchase_invoice)
+		self.assertEqual(self.get_balance(adjustment, "Expenses Included In Valuation - _TC"), -400)
+		self.assertEqual(sum(d.debit for d in adjustment.accounts), 400)
 
 	def test_unchanged_receipt_with_an_adjustment_is_not_refused(self):
 		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
