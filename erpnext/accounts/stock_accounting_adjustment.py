@@ -393,6 +393,9 @@ def make_adjustment(vouchers, adjustment_args):
 				"credit_in_account_currency": -amount if amount < 0 else 0,
 				"adjusted_stock_voucher_type": voucher.doc.doctype,
 				"adjusted_stock_voucher": voucher.doc.name,
+				# shown as the reference of the GL Entry
+				"cheque_no": voucher.doc.name,
+				"cheque_date": voucher.doc.posting_date,
 			})
 
 	journal_entry.flags.stock_accounting_adjustment = True

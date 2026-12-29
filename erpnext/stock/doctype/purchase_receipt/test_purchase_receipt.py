@@ -422,6 +422,17 @@ class TestPurchaseReceipt(FrappeTestCase):
 		pr = make_purchase_receipt(item_code="Macbook Pro", qty=2.5, rate=1000, location="Test Location", do_not_save=True)
 		self.assertRaisesRegex(frappe.ValidationError, "must be a whole number", pr.insert)
 
+	def test_fractional_asset_qty_allowed_without_auto_create(self):
+		from erpnext.assets.doctype.asset.test_asset import create_asset_data
+
+		create_asset_data()
+		allow_fractional_qty_in_uom(self, "Nos")
+		frappe.db.set_value("Item", "Macbook Pro", "auto_create_assets", 0)
+		self.addCleanup(frappe.db.set_value, "Item", "Macbook Pro", "auto_create_assets", 1)
+
+		pr = make_purchase_receipt(item_code="Macbook Pro", qty=2.5, rate=1000, location="Test Location", do_not_save=True)
+		pr.insert()
+
 	def test_purchase_return_with_submitted_asset(self):
 		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
 
