@@ -186,7 +186,6 @@ class TestTransactionController(FrappeTestCase):
 	def test_missing_taxes_added_from_template_on_insert(self):
 		template = make_vat_template()
 
-		# Template chosen while saving
 		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
 		so.has_stin = 1
 		so.insert()
@@ -194,19 +193,16 @@ class TestTransactionController(FrappeTestCase):
 		self.assertEqual([(d.account_head, d.rate) for d in so.taxes], [(VAT_ACCOUNT, 10)])
 		self.assertEqual((so.net_total, so.grand_total), (200, 220))
 
-		# Rows removed later stay removed
 		so.taxes = []
 		so.save()
 		self.assertEqual((so.taxes, so.grand_total), ([], 200))
 
-		# Template chosen by code that fills in missing values before saving
 		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
 		so.has_stin = 1
 		so.set_missing_values()
 		so.insert()
 		self.assertEqual((so.taxes_and_charges, len(so.taxes), so.grand_total), (template, 1, 220))
 
-		# Rows that were sent are kept
 		so = make_test_sales_order([(ITEM, 100, 2)], save=False, taxes=[{
 			"charge_type": "On Net Total",
 			"account_head": VAT_ACCOUNT,
@@ -225,7 +221,6 @@ class TestTransactionController(FrappeTestCase):
 		template = make_vat_template()
 		purchase_template = make_vat_template("Purchase Taxes and Charges Template")
 
-		# A template sent without its rows, or cleared, is saved as sent
 		for sent_template in (template, ""):
 			so = make_test_sales_order([(ITEM, 100, 2)], save=False)
 			so.update({"has_stin": 1, "taxes_and_charges": sent_template})
@@ -271,7 +266,6 @@ class TestTransactionController(FrappeTestCase):
 		amended.insert()
 		self.assertEqual((amended.taxes_and_charges, amended.taxes, amended.grand_total), (template, [], 200))
 
-		# So does a copy made by Auto Repeat
 		po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_save=True)
 		po.auto_repeat = "_Test Auto Repeat"
 		po.set_missing_values()
@@ -305,17 +299,14 @@ class TestTransactionController(FrappeTestCase):
 			self.assertEqual((doc.tax_category, doc.taxes_and_charges), (category, templates[category]))
 			self.assertEqual([d.rate for d in doc.taxes], [rate])
 
-		# The party's tax category
 		po = create_purchase_order(item_code=ITEM, do_not_submit=True)
 		assert_taxes(po, "_Test Tax Category 1", 1)
 
-		# A blank tax category doesn't match the rules of other categories
 		po = create_purchase_order(item_code=ITEM, do_not_save=True)
 		po.tax_category = ""
 		po.insert()
 		self.assertEqual([d.rate for d in po.taxes], [1])
 
-		# The document's own tax category, both when saved directly and when mapped first
 		for is_mapped in (False, True):
 			po = create_purchase_order(item_code=ITEM, do_not_save=True)
 			po.tax_category = "_Test Tax Category 2"
@@ -329,7 +320,6 @@ class TestTransactionController(FrappeTestCase):
 		so.insert()
 		self.assertEqual([d.rate for d in so.taxes], [2])
 
-		# The address's tax category
 		address = frappe.get_doc({
 			"doctype": "Address",
 			"address_title": "_Test Transaction Controller",

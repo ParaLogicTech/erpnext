@@ -315,7 +315,6 @@ class TestParty(FrappeTestCase):
 		self.assertIsNone(set_taxes(COMPANY, CUSTOMER, "Customer", has_stin=0))
 		self.assertIsNone(set_taxes(COMPANY, "_Test Supplier", "Supplier"))
 
-		# A missing has_stin counts as 1
 		make_tax_rule(company=COMPANY, has_stin="No", sales_tax_template="_Test Tax 2 - _TC", save=1)
 		self.assertEqual(set_taxes(COMPANY, CUSTOMER, "Customer", has_stin=0), "_Test Tax 2 - _TC")
 		for has_stin in (None, 1):

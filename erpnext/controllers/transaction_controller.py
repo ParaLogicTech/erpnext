@@ -1260,12 +1260,11 @@ class TransactionController(StockController):
 		self.append_taxes_from_master()
 
 	def set_missing_taxes(self):
-		"""Add the taxes of the template the server chose for a new document, e.g. one created through the API"""
 		if not self.meta.get_field("taxes") or self.get("taxes"):
 			return
 		if not self.is_new() or self.get("is_return") or self.get("amended_from") or self.get("is_opening") == "Yes":
 			return
-		# Auto Repeat copies a document, which may be untaxed on purpose
+		# The repeated document may be untaxed on purpose
 		if self.get("auto_repeat"):
 			return
 
