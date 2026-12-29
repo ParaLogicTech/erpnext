@@ -271,9 +271,15 @@ class TestTransactionController(FrappeTestCase):
 		amended.insert()
 		self.assertEqual((amended.taxes_and_charges, amended.taxes, amended.grand_total), (template, [], 200))
 
+		# So does a copy made by Auto Repeat
+		po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_save=True)
+		po.auto_repeat = "_Test Auto Repeat"
+		po.set_missing_values()
+		self.assertEqual((po.taxes_and_charges, po.taxes), (purchase_template, []))
+
 	def test_tax_template_for_tax_category(self):
 		templates = {}
-		for rate in (1, 2):
+		for rate in (2, 1):
 			category = f"_Test Tax Category {rate}"
 			if not frappe.db.exists("Tax Category", category):
 				frappe.get_doc({"doctype": "Tax Category", "title": category}).insert()
@@ -302,6 +308,12 @@ class TestTransactionController(FrappeTestCase):
 		# The party's tax category
 		po = create_purchase_order(item_code=ITEM, do_not_submit=True)
 		assert_taxes(po, "_Test Tax Category 1", 1)
+
+		# A blank tax category doesn't match the rules of other categories
+		po = create_purchase_order(item_code=ITEM, do_not_save=True)
+		po.tax_category = ""
+		po.insert()
+		self.assertEqual([d.rate for d in po.taxes], [1])
 
 		# The document's own tax category, both when saved directly and when mapped first
 		for is_mapped in (False, True):
@@ -332,6 +344,29 @@ class TestTransactionController(FrappeTestCase):
 		po.supplier_address = address.name
 		po.insert()
 		assert_taxes(po, "_Test Tax Category 2", 2)
+
+	def test_purchase_tax_template_for_company_location(self):
+		frappe.get_doc({
+			"doctype": "Address",
+			"address_title": "_Test Transaction Controller Company",
+			"address_type": "Billing",
+			"address_line1": "Station Road",
+			"city": "_Test City",
+			"country": "Greece",
+			"is_your_company_address": 1,
+			"links": [{"link_doctype": "Company", "link_name": "_Test Company"}],
+		}).insert()
+
+		for rate, country in ((1, "India"), (2, "Greece")):
+			template = make_vat_template("Purchase Taxes and Charges Template", title=f"_Test {country} VAT", rate=rate)
+			make_tax_rule(tax_type="Purchase", shipping_country=country, purchase_tax_template=template, save=1)
+
+		for is_mapped in (False, True):
+			po = create_purchase_order(item_code=ITEM, do_not_save=True)
+			if is_mapped:
+				po.postprocess_after_mapping()
+			po.insert()
+			self.assertEqual((po.taxes_and_charges, [d.rate for d in po.taxes]), (template, [2]))
 
 	def test_add_multiple_items(self):
 		so = make_test_sales_order([(ITEM, 100, 1)], save=False)

@@ -151,7 +151,7 @@ def get_party_details(
 		currency=currency,
 	)
 
-	if tax_category is None:
+	if not tax_category:
 		tax_category = get_address_tax_category(
 			billing_party_doc.get("tax_category"),
 			party_address,
@@ -174,7 +174,7 @@ def get_party_details(
 		transaction_type=transaction_type,
 		cost_center=cost_center,
 		billing_address=party_address,
-		shipping_address=shipping_address,
+		shipping_address=shipping_address if party_type != "Supplier" else party_details.get("company_address"),
 		doctype=doctype,
 	)
 
