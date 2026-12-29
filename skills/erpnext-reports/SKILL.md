@@ -71,8 +71,9 @@ Call `frappe.desk.query_report.run`:
 ```
 
 - The main reports are listed [below](#main-reports), with what they answer and their filters.
-- To find others, list `Report` with `{"disabled": 0, "module": "Accounts"}` (or `Selling`, `Buying`, `Stock`, `CRM`,
-  `HR`). Don't guess a report's name.
+- If none of them fits, look for another before adding figures up yourself. List `Report` with `limit` 200 and
+  `{"disabled": 0, "name": ["like", "%tax%"]}`, or with `"module": "Accounts"` in place of the name. With only
+  `disabled` you get every report, custom ones included. Don't guess a report's name.
 - For the filters of a report that isn't listed below, call `frappe.desk.query_report.get_script` with `report_name`
   and read the `filters` in its `script`.
 - **A misspelled filter is ignored, not refused.** You'd get everything and might take it for the filtered answer.
