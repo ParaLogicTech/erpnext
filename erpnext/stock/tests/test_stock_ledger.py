@@ -14,6 +14,7 @@ from erpnext.accounts.doctype.purchase_invoice.test_purchase_invoice import (
 )
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return as make_sales_invoice_return
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+from erpnext.accounts.doctype.sales_invoice_item.sales_invoice_item import SalesInvoiceItem
 from erpnext.controllers import stock_controller
 from erpnext.manufacturing.doctype.production_plan.test_production_plan import make_bom
 from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
@@ -1430,6 +1431,41 @@ class TestStockLedger(FrappeTestCase):
 
 		backdated.cancel()
 		assert_billed_cost(100)
+
+	def test_only_changed_unbilled_stock_values_are_saved(self):
+		account = self.set_unbilled_stock_account()
+		other_item_code = make_item("_Test Stock Ledger Other Unbilled Item", {"is_stock_item": 1}).name
+		for item_code in (self.item_code, other_item_code):
+			self.receive(10, 100, self.day1, "10:00:00", item_code=item_code)
+
+		delivery_note = create_delivery_note(item_code=self.item_code, qty=4, rate=150, posting_date=self.day2,
+			posting_time="10:00:00", do_not_save=True)
+		delivery_note.append("items", {**delivery_note.items[0].as_dict(), "idx": None, "item_code": other_item_code})
+		delivery_note.insert()
+		delivery_note.submit()
+		sales_invoice = make_sales_invoice(delivery_note.name)
+		sales_invoice.insert()
+		sales_invoice.submit()
+
+		def assert_unbilled_stock_values(*values):
+			sales_invoice.reload()
+			self.assertEqual([d.unbilled_stock_value for d in sales_invoice.items], list(values))
+			self.assertEqual(self.get_gl_balances(sales_invoice)[account], -sum(values))
+
+		assert_unbilled_stock_values(400, 400)
+
+		saved_rows = []
+		db_set = SalesInvoiceItem.db_set
+
+		def record(row, *args, **kwargs):
+			saved_rows.append(row.name)
+			return db_set(row, *args, **kwargs)
+
+		with patch.object(SalesInvoiceItem, "db_set", record):
+			self.receive(10, 200, self.day1, "11:00:00")
+
+		self.assertEqual(saved_rows, [sales_invoice.items[0].name])
+		assert_unbilled_stock_values(600, 400)
 
 	def close_accounting_period(self, date, document_type="Sales Invoice", company="_Test Company"):
 		period = create_accounting_period(period_name="_Test Closed Period", start_date=date, end_date=date,
