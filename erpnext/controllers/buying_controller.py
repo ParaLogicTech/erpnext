@@ -192,10 +192,11 @@ class BuyingController(TransactionController):
 				payment_terms_template=self.get("payment_terms_template"),
 				account=self.get("credit_to"),
 				cost_center=self.get("cost_center"),
+				tax_category=self.get("tax_category"),
 				set_warehouse=self.get("set_warehouse"),
 			)
 
-			self.update_if_missing(party_details, force_fields=self.force_party_fields)
+			self.set_missing_party_details(party_details)
 
 		self.set_party_account()
 		self.set_price_list_currency("Buying")
@@ -263,9 +264,10 @@ class BuyingController(TransactionController):
 
 		for d in self.get("items"):
 			if d.is_fixed_asset and flt(d.qty, d.precision("qty")) % 1:
-				frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(
-					d.idx, frappe.bold(d.item_code),
-				))
+				if frappe.get_cached_value("Item", d.item_code, "auto_create_assets"):
+					frappe.throw(_("Row #{0}: Qty of Asset Item {1} must be a whole number, as each unit becomes an Asset").format(
+						d.idx, frappe.bold(d.item_code),
+					))
 
 	def validate_transaction_type(self):
 		super().validate_transaction_type()

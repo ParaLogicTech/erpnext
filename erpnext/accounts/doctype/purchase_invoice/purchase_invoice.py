@@ -20,7 +20,6 @@ from erpnext.accounts.doctype.sales_invoice.sales_invoice import (
 )
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
-	delete_voucher_gl_entries,
 	get_round_off_account_and_cost_center,
 	make_gl_entries,
 	merge_similar_entries,
@@ -32,7 +31,7 @@ from erpnext.assets.doctype.asset.asset import get_asset_account, is_cwip_accoun
 from erpnext.assets.doctype.asset_category.asset_category import get_asset_category_account
 from erpnext.buying.utils import check_on_hold_or_closed_status
 from erpnext.controllers.buying_controller import BuyingController
-from erpnext.controllers.stock_controller import update_gl_entries_for_reposted_stock_vouchers
+from erpnext.controllers.stock_controller import repost_revalued_receipts, update_gl_entries_for_reposted_stock_vouchers
 from erpnext.stock import get_warehouse_account_map
 from erpnext.stock.doctype.serial_no.serial_no import (
 	reserve_serial_nos_for_sales_orders,
@@ -471,23 +470,8 @@ class PurchaseInvoice(BuyingController):
 		if not self.revalue_purchase_receipt:
 			return
 
-		# repost stock valuation
-		excluded_vouchers = [(self.doctype, self.name)]
-		for doc in docs:
-			# update stock & gl entries for cancelled state of PR
-			doc.docstatus = 2
-			doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
-			delete_voucher_gl_entries(doc.doctype, doc.name)
-
-			# update stock & gl entries for submit state of PR
-			doc.docstatus = 1
-			doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
-			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
-
-			excluded_vouchers.append((doc.doctype, doc.name))
-
 		if docs:
-			update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers)
+			repost_revalued_receipts(docs, (self.doctype, self.name))
 
 	def set_debit_note_amount(self):
 		for d in self.items:

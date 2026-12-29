@@ -4,12 +4,16 @@ import frappe
 from frappe.tests import IntegrationTestCase, change_settings
 from frappe.utils import flt
 
+from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
+from erpnext.accounts.doctype.tax_rule.test_tax_rule import make_tax_rule
 from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 from erpnext.buying.doctype.purchase_order.test_purchase_order import create_purchase_order
 from erpnext.controllers.transaction_controller import add_multiple_items, get_taxes_and_charges
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note as make_delivery_note_from_sales_order
 from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.batch.test_batch import make_new_batch
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note
 from erpnext.stock.doctype.packing_slip.test_packing_slip import (
@@ -179,6 +183,181 @@ class TestTransactionController(IntegrationTestCase):
 		so = make_sales_order()
 		self.assertRaises(frappe.ValidationError, get_taxes_and_charges, "Sales Order", so.name)
 
+	def test_missing_taxes_added_from_template_on_insert(self):
+		template = make_vat_template()
+
+		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+		so.has_stin = 1
+		so.insert()
+		self.assertEqual(so.taxes_and_charges, template)
+		self.assertEqual([(d.account_head, d.rate) for d in so.taxes], [(VAT_ACCOUNT, 10)])
+		self.assertEqual((so.net_total, so.grand_total), (200, 220))
+
+		so.taxes = []
+		so.save()
+		self.assertEqual((so.taxes, so.grand_total), ([], 200))
+
+		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+		so.has_stin = 1
+		so.set_missing_values()
+		so.insert()
+		self.assertEqual((so.taxes_and_charges, len(so.taxes), so.grand_total), (template, 1, 220))
+
+		so = make_test_sales_order([(ITEM, 100, 2)], save=False, taxes=[{
+			"charge_type": "On Net Total",
+			"account_head": VAT_ACCOUNT,
+			"description": "VAT",
+			"rate": 5,
+			"cost_center": "_Test Cost Center - _TC",
+		}])
+		so.insert()
+		self.assertEqual(([d.rate for d in so.taxes], so.grand_total), ([5], 210))
+
+		purchase_template = make_vat_template("Purchase Taxes and Charges Template")
+		po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_submit=True)
+		self.assertEqual((po.taxes_and_charges, len(po.taxes), po.grand_total), (purchase_template, 1, 220))
+
+	def test_missing_taxes_not_added(self):
+		template = make_vat_template()
+		purchase_template = make_vat_template("Purchase Taxes and Charges Template")
+
+		for sent_template in (template, ""):
+			so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+			so.update({"has_stin": 1, "taxes_and_charges": sent_template})
+			so.insert()
+			self.assertEqual((so.taxes_and_charges, so.taxes, so.grand_total), (sent_template, [], 200))
+
+		for sent_template in (purchase_template, ""):
+			po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_save=True)
+			po.taxes_and_charges = sent_template
+			po.insert()
+			self.assertEqual((po.taxes_and_charges, po.taxes, po.grand_total), (sent_template, [], 200))
+
+		# Rows that code removes from a mapped document stay removed
+		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+		so.has_stin = 1
+		so.postprocess_after_mapping()
+		self.assertEqual((so.taxes_and_charges, len(so.taxes)), (template, 1))
+		so.taxes = []
+		so.insert()
+		self.assertEqual((so.taxes_and_charges, so.taxes, so.grand_total), (template, [], 200))
+
+		opening_invoice = create_sales_invoice(do_not_save=True)
+		opening_invoice.update({"is_opening": "Yes", "has_stin": 1})
+		opening_invoice.items[0].income_account = "Temporary Opening - _TC"
+		opening_invoice.insert()
+		self.assertEqual(opening_invoice.taxes, [])
+
+		# A return or amendment follows the original document, even one without taxes
+		dn = create_delivery_note(item_code=ITEM, qty=2, rate=100, do_not_submit=True)
+		dn.update({"has_stin": 1, "taxes_and_charges": template, "taxes": []})
+		dn.save()
+		dn.submit()
+		self.assertEqual((dn.taxes, dn.grand_total), ([], 200))
+
+		dn_return = make_sales_return(dn.name)
+		dn_return.taxes = []
+		dn_return.insert()
+		self.assertEqual((dn_return.taxes, dn_return.grand_total), ([], -200))
+
+		dn.cancel()
+		amended = frappe.copy_doc(dn)
+		amended.update({"docstatus": 0, "amended_from": dn.name})
+		amended.insert()
+		self.assertEqual((amended.taxes_and_charges, amended.taxes, amended.grand_total), (template, [], 200))
+
+		po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_save=True)
+		po.auto_repeat = "_Test Auto Repeat"
+		po.set_missing_values()
+		self.assertEqual((po.taxes_and_charges, po.taxes), (purchase_template, []))
+
+	def test_tax_template_for_tax_category(self):
+		templates = {}
+		for rate in (2, 1):
+			category = f"_Test Tax Category {rate}"
+			if not frappe.db.exists("Tax Category", category):
+				frappe.get_doc({"doctype": "Tax Category", "title": category}).insert()
+
+			templates[category] = make_vat_template("Purchase Taxes and Charges Template", title=category, rate=rate)
+			make_tax_rule(
+				tax_type="Purchase",
+				tax_category=category,
+				purchase_tax_template=templates[category],
+				save=1,
+			)
+			sales_template = make_vat_template(title=category, rate=rate)
+			make_tax_rule(tax_type="Sales", tax_category=category, sales_tax_template=sales_template, save=1)
+
+		frappe.db.set_value("Supplier", "_Test Supplier", "tax_category", "_Test Tax Category 1")
+		frappe.db.set_value("Customer", CUSTOMER, "tax_category", "_Test Tax Category 1")
+		frappe.clear_document_cache("Supplier", "_Test Supplier")
+		frappe.clear_document_cache("Customer", CUSTOMER)
+		self.addCleanup(frappe.clear_document_cache, "Supplier", "_Test Supplier")
+		self.addCleanup(frappe.clear_document_cache, "Customer", CUSTOMER)
+
+		def assert_taxes(doc, category, rate):
+			self.assertEqual((doc.tax_category, doc.taxes_and_charges), (category, templates[category]))
+			self.assertEqual([d.rate for d in doc.taxes], [rate])
+
+		po = create_purchase_order(item_code=ITEM, do_not_submit=True)
+		assert_taxes(po, "_Test Tax Category 1", 1)
+
+		po = create_purchase_order(item_code=ITEM, do_not_save=True)
+		po.tax_category = ""
+		po.insert()
+		self.assertEqual([d.rate for d in po.taxes], [1])
+
+		for is_mapped in (False, True):
+			po = create_purchase_order(item_code=ITEM, do_not_save=True)
+			po.tax_category = "_Test Tax Category 2"
+			if is_mapped:
+				po.postprocess_after_mapping()
+			po.insert()
+			assert_taxes(po, "_Test Tax Category 2", 2)
+
+		so = make_test_sales_order([(ITEM, 100)], save=False)
+		so.tax_category = "_Test Tax Category 2"
+		so.insert()
+		self.assertEqual([d.rate for d in so.taxes], [2])
+
+		address = frappe.get_doc({
+			"doctype": "Address",
+			"address_title": "_Test Transaction Controller",
+			"address_type": "Billing",
+			"address_line1": "Station Road",
+			"city": "_Test City",
+			"country": "India",
+			"tax_category": "_Test Tax Category 2",
+			"links": [{"link_doctype": "Supplier", "link_name": "_Test Supplier"}],
+		}).insert()
+		po = create_purchase_order(item_code=ITEM, do_not_save=True)
+		po.supplier_address = address.name
+		po.insert()
+		assert_taxes(po, "_Test Tax Category 2", 2)
+
+	def test_purchase_tax_template_for_company_location(self):
+		frappe.get_doc({
+			"doctype": "Address",
+			"address_title": "_Test Transaction Controller Company",
+			"address_type": "Billing",
+			"address_line1": "Station Road",
+			"city": "_Test City",
+			"country": "Greece",
+			"is_your_company_address": 1,
+			"links": [{"link_doctype": "Company", "link_name": "_Test Company"}],
+		}).insert()
+
+		for rate, country in ((1, "India"), (2, "Greece")):
+			template = make_vat_template("Purchase Taxes and Charges Template", title=f"_Test {country} VAT", rate=rate)
+			make_tax_rule(tax_type="Purchase", shipping_country=country, purchase_tax_template=template, save=1)
+
+		for is_mapped in (False, True):
+			po = create_purchase_order(item_code=ITEM, do_not_save=True)
+			if is_mapped:
+				po.postprocess_after_mapping()
+			po.insert()
+			self.assertEqual((po.taxes_and_charges, [d.rate for d in po.taxes]), (template, [2]))
+
 	def test_add_multiple_items(self):
 		so = make_test_sales_order([(ITEM, 100, 1)], save=False)
 
@@ -246,6 +425,26 @@ def get_item_price(item_code, price_list, customer=None):
 		"price_list": price_list,
 		"customer": customer,
 	}, "price_list_rate")
+
+
+def make_vat_template(
+	doctype="Sales Taxes and Charges Template",
+	title="_Test Transaction Controller VAT",
+	rate=10,
+):
+	return frappe.get_doc({
+		"doctype": doctype,
+		"title": title,
+		"company": "_Test Company",
+		"is_default": 1,
+		"taxes": [{
+			"charge_type": "On Net Total",
+			"account_head": VAT_ACCOUNT,
+			"description": "VAT",
+			"rate": rate,
+			"cost_center": "_Test Cost Center - _TC",
+		}],
+	}).insert().name
 
 
 def make_vat_exempt_template():

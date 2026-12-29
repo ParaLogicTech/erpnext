@@ -5,6 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
+from erpnext.accounts.doctype.tax_rule.test_tax_rule import make_tax_rule
 from erpnext.accounts.party import (
 	DuplicatePartyAccountError,
 	PartyDisabled,
@@ -313,6 +314,11 @@ class TestParty(IntegrationTestCase):
 		# Without a sales tax number, no default taxes
 		self.assertIsNone(set_taxes(COMPANY, CUSTOMER, "Customer", has_stin=0))
 		self.assertIsNone(set_taxes(COMPANY, "_Test Supplier", "Supplier"))
+
+		make_tax_rule(company=COMPANY, has_stin="No", sales_tax_template="_Test Tax 2 - _TC", save=1)
+		self.assertEqual(set_taxes(COMPANY, CUSTOMER, "Customer", has_stin=0), "_Test Tax 2 - _TC")
+		for has_stin in (None, 1):
+			self.assertEqual(set_taxes(COMPANY, CUSTOMER, "Customer", has_stin=has_stin), "_Test Tax 1 - _TC")
 
 	def test_dashboard_info(self):
 		from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice

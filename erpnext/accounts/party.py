@@ -86,6 +86,7 @@ def get_party_details(
 	account=None,
 	cost_center=None,
 	has_stin=None,
+	tax_category=None,
 	set_warehouse=None,
 	pos_profile=None,
 	**kwargs,
@@ -150,11 +151,13 @@ def get_party_details(
 		currency=currency,
 	)
 
-	party_details["tax_category"] = get_address_tax_category(
-		billing_party_doc.get("tax_category"),
-		party_address,
-		shipping_address if party_type != "Supplier" else party_address,
-	)
+	if not tax_category:
+		tax_category = get_address_tax_category(
+			billing_party_doc.get("tax_category"),
+			party_address,
+			shipping_address if party_type != "Supplier" else party_address,
+		)
+	party_details["tax_category"] = tax_category
 
 	party_details["taxes_and_charges"] = set_taxes(
 		company=company,
@@ -163,7 +166,7 @@ def get_party_details(
 		posting_date=posting_date,
 		customer_group=billing_party_doc.get("customer_group"),
 		supplier_group=billing_party_doc.get("supplier_group"),
-		tax_category=billing_party_doc.get("tax_category"),
+		tax_category=tax_category,
 		tax_id=party_details.get("tax_id"),
 		tax_cnic=party_details.get("tax_cnic"),
 		tax_strn=party_details.get("tax_strn"),
@@ -171,7 +174,7 @@ def get_party_details(
 		transaction_type=transaction_type,
 		cost_center=cost_center,
 		billing_address=party_address,
-		shipping_address=shipping_address,
+		shipping_address=shipping_address if party_type != "Supplier" else party_details.get("company_address"),
 		doctype=doctype,
 	)
 
@@ -992,8 +995,8 @@ def set_taxes(
 		return None
 
 	posting_date = getdate(posting_date)
-	if has_stin is not None:
-		has_stin = cint(has_stin)
+	# DocTypes without the field are taxed
+	has_stin = 1 if has_stin is None else cint(has_stin)
 
 	template_doctype = None
 	if doctype and doctype != "Payment Entry":
@@ -1048,8 +1051,7 @@ def set_taxes(
 		args["tax_cnic"] = "Set" if tax_cnic else "Not Set"
 		args["tax_strn"] = "Set" if tax_strn else "Not Set"
 
-		if has_stin is not None:
-			args["has_stin"] = "Yes" if cint(has_stin) else "No"
+		args["has_stin"] = "Yes" if has_stin else "No"
 
 		if billing_address or shipping_address:
 			args.update(get_party_details(party, party_type, {
@@ -1061,7 +1063,7 @@ def set_taxes(
 
 		tax_template = get_tax_template(posting_date, args)
 
-	if not tax_template and template_doctype and (has_stin is None or has_stin):
+	if not tax_template and template_doctype and has_stin:
 		tax_template = frappe.db.get_value(template_doctype, {"is_default": 1, "company": company})
 
 	return tax_template

@@ -361,11 +361,16 @@ class Task(NestedSet):
 						.format(frappe.bold(self.name), frappe.get_desk_link("Task", d.task)))
 
 	def set_completion_values(self):
-		if self.value_changed("status") and self.status == "Completed":
+		if not self.value_changed("status"):
+			return
+
+		if self.status == "Completed":
 			if not self.finish_date:
 				self.finish_date = today()
 			if self.act_end_date and getdate(self.act_end_date) > getdate(self.finish_date):
 				self.finish_date = getdate(self.act_end_date)
+		elif self._previous_values.status == "Completed":
+			self.finish_date = None
 
 	def set_depends_on(self):
 		depends_on_tasks = []

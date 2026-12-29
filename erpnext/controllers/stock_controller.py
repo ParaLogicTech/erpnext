@@ -10,6 +10,7 @@ from frappe.model.meta import get_field_precision
 from frappe.utils import cint, create_batch, cstr, flt, formatdate
 
 import erpnext
+from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_all_dimension_fields
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen, ClosedAccountingPeriod
 from erpnext.accounts.general_ledger import (
@@ -23,6 +24,7 @@ from erpnext.accounts.stock_accounting_adjustment import (
 	can_post_stock_accounting_adjustment,
 	get_concurrent_stock_accounting_adjustments,
 	get_gl_entries_for_stock_repost,
+	get_rounded_gl_entries,
 	get_stock_accounting_adjustment_names,
 	get_stock_accounting_adjustment_rows,
 	get_stock_accounting_difference_rows,
@@ -661,24 +663,48 @@ class StockController(AccountsController):
 		update_bin_packed_qty_for_customers(item_warehouses)
 
 
+def repost_revalued_receipts(receipts, excluded_vouchers=None):
+	"""Updates the stock ledger of receipts whose cost changed, then the GL Entries of the receipts and later vouchers"""
+	for doc in receipts:
+		doc.docstatus = 2
+		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
+		doc.docstatus = 1
+		doc.update_stock_ledger(allow_negative_stock=True, via_landed_cost_voucher=True)
+
+		# skipped below, but assets and expenses are still posted
+		if not cint(erpnext.is_perpetual_inventory_enabled(doc.company)):
+			delete_voucher_gl_entries(doc.doctype, doc.name)
+			doc.make_gl_entries(repost_future_gle=False, from_repost=True)
+
+	update_gl_entries_for_reposted_stock_vouchers(excluded_vouchers,
+		revalued_receipts=[(doc.doctype, doc.name) for doc in receipts])
+
+
 def update_gl_entries_for_reposted_stock_vouchers(
 	excluded_vouchers=None,
 	only_if_value_changed=True,
 	verbose=False,
 	adjustment_args=None,
+	revalued_receipts=None,
 ):
-	if frappe.flags.stock_ledger_vouchers_reposted:
-		stock_ledger_vouchers_reposted_sorted = sorted(frappe.flags.stock_ledger_vouchers_reposted,
+	# also without a changed stock value, e.g. for assets
+	revalued_receipts = revalued_receipts or []
+
+	if frappe.flags.stock_ledger_vouchers_reposted or revalued_receipts:
+		stock_ledger_vouchers_reposted_sorted = sorted(frappe.flags.stock_ledger_vouchers_reposted or [],
 			key=lambda d: (d.posting_date, d.posting_time))
 		vouchers = [(d.voucher_type, d.voucher_no) for d in stock_ledger_vouchers_reposted_sorted]
 
 		if only_if_value_changed:
 			vouchers = [d for d in vouchers if d in frappe.flags.stock_ledger_vouchers_value_changed]
 
+		vouchers = revalued_receipts + [d for d in vouchers if d not in revalued_receipts]
+
 		if isinstance(excluded_vouchers, tuple):
 			excluded_vouchers = [excluded_vouchers]
 
-		update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose)
+		update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
+			revalued_receipts=revalued_receipts)
 
 		# a delivery being submitted has no invoices yet, and looking for them would block those of later deliveries
 		vouchers = [d for d in vouchers if d not in (excluded_vouchers or [])]
@@ -750,6 +776,7 @@ def update_gl_entries_for_stock_voucher(
 	verbose=False,
 	adjustment_args=None,
 	adjustments=None,
+	revalued_receipts=None,
 ):
 	"""Returns the vouchers it corrected"""
 	gle = get_voucherwise_gl_entries(stock_vouchers)
@@ -796,13 +823,18 @@ def update_gl_entries_for_stock_voucher(
 				continue
 
 		expected_gle = get_gl_entries_for_stock_repost(voucher_obj, total_gle, voucher_adjustments)
-		if not expected_gle and not existing_gle:
+		is_revalued_receipt = (voucher_type, voucher_no) in (revalued_receipts or [])
+		# as they would be posted
+		compared_gle = get_rounded_gl_entries(expected_gle) if is_revalued_receipt else expected_gle
+		if not compared_gle and not existing_gle:
 			continue
-		if expected_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, expected_gle):
+		# its invoice clears it in each dimension, but that alone shouldn't block a closed period
+		if compared_gle and existing_gle and compare_existing_and_expected_gle(existing_gle, compared_gle,
+				all_dimensions=is_revalued_receipt and not is_blocked, ignore_zero_balances=is_revalued_receipt):
 			continue
 
-		# a cent moved to balance an adjustment
-		if is_blocked and voucher_adjustments:
+		# a cent moved to balance an adjustment. Too lenient for receipts, which are compared rounded above
+		if is_blocked and voucher_adjustments and not is_revalued_receipt:
 			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) == []:
 				continue
 
@@ -917,8 +949,11 @@ def get_voucher_list_html(vouchers):
 	return f"<ul>{voucher_list}</ul>"
 
 
-def compare_existing_and_expected_gle(existing_gle, expected_gle):
-	key_fields = ("account", "cost_center", "party_type", "party")
+def compare_existing_and_expected_gle(existing_gle, expected_gle, all_dimensions=False, ignore_zero_balances=False):
+	key_fields = ["account", "cost_center", "party_type", "party"]
+	if all_dimensions:
+		key_fields += [d for d in get_all_dimension_fields() if d not in key_fields]
+
 	precision = frappe.get_precision("GL Entry", "debit")
 
 	existing_gle_map = {}
@@ -938,6 +973,10 @@ def compare_existing_and_expected_gle(existing_gle, expected_gle):
 		existing_gle_map[k] = flt(v, precision)
 	for k, v in expected_gle_map.items():
 		expected_gle_map[k] = flt(v, precision)
+
+	if ignore_zero_balances:
+		existing_gle_map = {k: v for k, v in existing_gle_map.items() if v}
+		expected_gle_map = {k: v for k, v in expected_gle_map.items() if v}
 
 	return existing_gle_map == expected_gle_map
 

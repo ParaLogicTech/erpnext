@@ -367,21 +367,22 @@ jobs:
             cat "$f"
           done
 
-  # A skipped matrix job doesn't report a check per build, so docs-only PRs get theirs from this one
-  test-docs-only:
-    name: Test (${{ matrix.build }}/5)
-    needs: changes
-    if: ${{ needs.changes.outputs.docs_only == 'true' }}
+  # One check for all the builds, for the branch's rules to require. always(), as a skipped job would count as passed
+  tests-passed:
+    name: Tests
+    needs: [changes, test]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
-    strategy:
-      matrix:
-        build: [1, 2, 3, 4, 5]
-
     steps:
-      - name: Skip Tests
-        run: echo "Only docs changed"
+      - name: Check Results
+        env:
+          RESULT: ${{ needs.test.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        run: |
+          echo "Tests: $RESULT, only docs changed: ${DOCS_ONLY:-false}"
+          [ "$RESULT" = success ] || { [ "$RESULT" = skipped ] && [ "$DOCS_ONLY" = true ]; }
 
   # Only version-16's runs (pushes, the weekly run) update the timings: a PR's tests may run slower or faster than
   # what gets merged. Runs on failed tests too, as their times are still right; files without a time keep the old one.
