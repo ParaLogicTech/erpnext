@@ -212,6 +212,7 @@ class SellingController(TransactionController):
 				account=self.get("debit_to"),
 				cost_center=self.get("cost_center"),
 				has_stin=self.get("has_stin"),
+				tax_category=self.get("tax_category"),
 				set_warehouse=self.get("set_warehouse"),
 				pos_profile=self.get("pos_profile"),
 			)

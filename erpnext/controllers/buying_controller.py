@@ -192,6 +192,7 @@ class BuyingController(TransactionController):
 				payment_terms_template=self.get("payment_terms_template"),
 				account=self.get("credit_to"),
 				cost_center=self.get("cost_center"),
+				tax_category=self.get("tax_category"),
 				set_warehouse=self.get("set_warehouse"),
 			)
 

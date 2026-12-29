@@ -86,6 +86,7 @@ def get_party_details(
 	account=None,
 	cost_center=None,
 	has_stin=None,
+	tax_category=None,
 	set_warehouse=None,
 	pos_profile=None,
 	**kwargs,
@@ -150,11 +151,13 @@ def get_party_details(
 		currency=currency,
 	)
 
-	party_details["tax_category"] = get_address_tax_category(
-		billing_party_doc.get("tax_category"),
-		party_address,
-		shipping_address if party_type != "Supplier" else party_address,
-	)
+	if tax_category is None:
+		tax_category = get_address_tax_category(
+			billing_party_doc.get("tax_category"),
+			party_address,
+			shipping_address if party_type != "Supplier" else party_address,
+		)
+	party_details["tax_category"] = tax_category
 
 	party_details["taxes_and_charges"] = set_taxes(
 		company=company,
@@ -163,7 +166,7 @@ def get_party_details(
 		posting_date=posting_date,
 		customer_group=billing_party_doc.get("customer_group"),
 		supplier_group=billing_party_doc.get("supplier_group"),
-		tax_category=billing_party_doc.get("tax_category"),
+		tax_category=tax_category,
 		tax_id=party_details.get("tax_id"),
 		tax_cnic=party_details.get("tax_cnic"),
 		tax_strn=party_details.get("tax_strn"),
