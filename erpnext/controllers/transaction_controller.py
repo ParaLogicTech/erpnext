@@ -202,6 +202,12 @@ class TransactionController(StockController):
 		super().set_missing_values(for_validate=for_validate)
 		self.set_project_reference_no()
 
+	def set_missing_party_details(self, party_details):
+		has_tax_template = self.get("taxes_and_charges") is not None
+		self.update_if_missing(party_details, force_fields=self.force_party_fields)
+		if not has_tax_template:
+			self.flags.default_tax_template = self.get("taxes_and_charges")
+
 	def postprocess_after_mapping(self, reset_taxes=False):
 		self.run_method("set_party_account", force=True)
 		self.run_method("set_missing_values")
@@ -1254,8 +1260,11 @@ class TransactionController(StockController):
 		self.append_taxes_from_master()
 
 	def set_missing_taxes(self):
-		"""Add the template's taxes to a new document saved without them, e.g. through the API"""
+		"""Add the taxes of the template the server chose for a new document, e.g. one created through the API"""
 		if not self.meta.get_field("taxes") or self.get("taxes"):
+			return
+		# A template that was sent without taxes is saved as sent
+		if self.get("taxes_and_charges") != self.flags.default_tax_template:
 			return
 		if not self.is_new() or self.get("is_return") or self.get("amended_from") or self.get("is_opening") == "Yes":
 			return
@@ -1266,6 +1275,8 @@ class TransactionController(StockController):
 		if self.get("taxes_and_charges"):
 			tax_master_doctype = self.meta.get_field("taxes_and_charges").options
 			self.extend("taxes", get_taxes_and_charges(tax_master_doctype, self.get("taxes_and_charges")))
+			# Taxes removed after this stay removed
+			self.flags.default_tax_template = None
 
 	def validate_enabled_taxes_and_charges(self):
 		if not self.meta.has_field("taxes_and_charges"):

@@ -195,7 +195,7 @@ class BuyingController(TransactionController):
 				set_warehouse=self.get("set_warehouse"),
 			)
 
-			self.update_if_missing(party_details, force_fields=self.force_party_fields)
+			self.set_missing_party_details(party_details)
 
 		self.set_party_account()
 		self.set_price_list_currency("Buying")

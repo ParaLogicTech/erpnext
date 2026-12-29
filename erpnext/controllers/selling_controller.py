@@ -219,7 +219,7 @@ class SellingController(TransactionController):
 			if not self.meta.get_field("sales_team"):
 				party_details.pop("sales_team", None)
 
-			self.update_if_missing(party_details, force_fields=self.force_party_fields)
+			self.set_missing_party_details(party_details)
 
 	def set_sales_person_details(self):
 		sales_team = self.get("sales_team") or []

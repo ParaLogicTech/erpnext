@@ -198,11 +198,12 @@ class TestTransactionController(FrappeTestCase):
 		so.save()
 		self.assertEqual((so.taxes, so.grand_total), ([], 200))
 
-		# Template sent without its rows
+		# Template chosen by code that fills in missing values before saving
 		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
-		so.taxes_and_charges = template
+		so.has_stin = 1
+		so.set_missing_values()
 		so.insert()
-		self.assertEqual((len(so.taxes), so.grand_total), (1, 220))
+		self.assertEqual((so.taxes_and_charges, len(so.taxes), so.grand_total), (template, 1, 220))
 
 		# Rows that were sent are kept
 		so = make_test_sales_order([(ITEM, 100, 2)], save=False, taxes=[{
@@ -215,8 +216,35 @@ class TestTransactionController(FrappeTestCase):
 		so.insert()
 		self.assertEqual(([d.rate for d in so.taxes], so.grand_total), ([5], 210))
 
+		purchase_template = make_vat_template("Purchase Taxes and Charges Template")
+		po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_submit=True)
+		self.assertEqual((po.taxes_and_charges, len(po.taxes), po.grand_total), (purchase_template, 1, 220))
+
 	def test_missing_taxes_not_added(self):
 		template = make_vat_template()
+		purchase_template = make_vat_template("Purchase Taxes and Charges Template")
+
+		# A template sent without its rows, or cleared, is saved as sent
+		for sent_template in (template, ""):
+			so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+			so.update({"has_stin": 1, "taxes_and_charges": sent_template})
+			so.insert()
+			self.assertEqual((so.taxes_and_charges, so.taxes, so.grand_total), (sent_template, [], 200))
+
+		for sent_template in (purchase_template, ""):
+			po = create_purchase_order(item_code=ITEM, qty=2, rate=100, do_not_save=True)
+			po.taxes_and_charges = sent_template
+			po.insert()
+			self.assertEqual((po.taxes_and_charges, po.taxes, po.grand_total), (sent_template, [], 200))
+
+		# Rows that code removes from a mapped document stay removed
+		so = make_test_sales_order([(ITEM, 100, 2)], save=False)
+		so.has_stin = 1
+		so.postprocess_after_mapping()
+		self.assertEqual((so.taxes_and_charges, len(so.taxes)), (template, 1))
+		so.taxes = []
+		so.insert()
+		self.assertEqual((so.taxes_and_charges, so.taxes, so.grand_total), (template, [], 200))
 
 		opening_invoice = create_sales_invoice(do_not_save=True)
 		opening_invoice.update({"is_opening": "Yes", "has_stin": 1})
@@ -311,9 +339,9 @@ def get_item_price(item_code, price_list, customer=None):
 	}, "price_list_rate")
 
 
-def make_vat_template():
+def make_vat_template(doctype="Sales Taxes and Charges Template"):
 	return frappe.get_doc({
-		"doctype": "Sales Taxes and Charges Template",
+		"doctype": doctype,
 		"title": "_Test Transaction Controller VAT",
 		"company": "_Test Company",
 		"is_default": 1,
