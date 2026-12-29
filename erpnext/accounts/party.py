@@ -995,8 +995,8 @@ def set_taxes(
 		return None
 
 	posting_date = getdate(posting_date)
-	if has_stin is not None:
-		has_stin = cint(has_stin)
+	# DocTypes without the field are taxed
+	has_stin = 1 if has_stin is None else cint(has_stin)
 
 	template_doctype = None
 	if doctype and doctype != "Payment Entry":
@@ -1051,8 +1051,7 @@ def set_taxes(
 		args["tax_cnic"] = "Set" if tax_cnic else "Not Set"
 		args["tax_strn"] = "Set" if tax_strn else "Not Set"
 
-		if has_stin is not None:
-			args["has_stin"] = "Yes" if cint(has_stin) else "No"
+		args["has_stin"] = "Yes" if has_stin else "No"
 
 		if billing_address or shipping_address:
 			args.update(get_party_details(party, party_type, {
@@ -1064,7 +1063,7 @@ def set_taxes(
 
 		tax_template = get_tax_template(posting_date, args)
 
-	if not tax_template and template_doctype and (has_stin is None or has_stin):
+	if not tax_template and template_doctype and has_stin:
 		tax_template = frappe.db.get_value(template_doctype, {"is_default": 1, "company": company})
 
 	return tax_template
