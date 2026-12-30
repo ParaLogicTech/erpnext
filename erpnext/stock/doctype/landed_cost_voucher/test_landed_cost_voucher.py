@@ -500,6 +500,23 @@ class TestLandedCostVoucher(FrappeTestCase):
 		})
 		self.assertEqual(frappe.db.get_value("Stock Ledger Entry", {"voucher_no": pi.name}, "stock_value_difference"), 550)
 
+	def test_landed_cost_of_a_frozen_receipt_without_perpetual_inventory(self):
+		self.addCleanup(set_perpetual_inventory, 1, "_Test Company")
+		self.addCleanup(frappe.db.set_value, "Company", "_Test Company", "accounts_frozen_till_date", None)
+		set_perpetual_inventory(0, "_Test Company")
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
+
+		frozen_date = add_days(nowdate(), -5)
+		pr = make_purchase_receipt(posting_date=frozen_date)
+		lcv = make_landed_cost_voucher(receipt_document_type="Purchase Receipt", receipt_document=pr.name, charges=50,
+			account_head="Expenses Included In Valuation - _TC", do_not_submit=True)
+
+		frappe.db.set_value("Company", "_Test Company", "accounts_frozen_till_date", frozen_date)
+		self.assertFailsAndRollsBack(lcv.submit, "are frozen up to")
+
+		frappe.db.set_value("Company", "_Test Company", "accounts_frozen_till_date", add_days(frozen_date, -1))
+		frappe.get_doc("Landed Cost Voucher", lcv.name).submit()
+
 	def make_receipt(self, **args):
 		return make_purchase_receipt(company="_Test Company with perpetual inventory", warehouse="Stores - TCP1",
 			supplier_warehouse="Work in Progress - TCP1", **args)

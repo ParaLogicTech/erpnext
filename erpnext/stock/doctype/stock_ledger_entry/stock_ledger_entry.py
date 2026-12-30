@@ -8,6 +8,7 @@ from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
 from frappe.utils import combine_datetime, format_datetime, getdate, today
 
+from erpnext import is_perpetual_inventory_enabled
 from erpnext.accounts.doctype.gl_entry.gl_entry import check_freezing_date
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
@@ -41,8 +42,8 @@ class StockLedgerEntry(Document):
 
 	def before_submit(self):
 		self.validate_dependency()
-		# a receipt's entries are made again when only its cost changes, which the accounting entries' check covers
-		if not self.get("via_landed_cost_voucher"):
+		# with perpetual inventory, a new cost is checked in the receipt's GL Entries, or posted as an adjustment
+		if not self.get("via_landed_cost_voucher") or not is_perpetual_inventory_enabled(self.company):
 			check_freezing_date(self.company, self.posting_date)
 
 		self.check_warehouse_transaction_permission()
