@@ -289,7 +289,7 @@ def check_freezing_date(company, posting_date, adv_adj=False):
 @request_cache
 def warn_about_frozen_period(company):
 	frappe.msgprint(
-		_("Accounts of {0} are frozen up to {1}. This changes accounting entries in that period, which your role allows.").format(
+		_("Accounts of {0} are frozen up to {1}. This changes accounting or stock entries in that period, which your role allows.").format(
 			frappe.bold(company),
 			frappe.bold(formatdate(get_accounts_frozen_till_date(company))),
 		),

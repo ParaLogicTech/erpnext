@@ -81,8 +81,12 @@ class AccountsController(TransactionBase):
 
 	def on_update(self):
 		# not in validate, which many controllers override without calling this one
-		if self._action == "save" and self.meta.has_field("posting_date") and hasattr(self, "make_gl_entries"):
+		if self._action == "save" and self.meta.has_field("posting_date") and self.makes_ledger_entries():
 			warn_about_closed_posting_date(self.company, self.posting_date, self.doctype)
+
+	def makes_ledger_entries(self):
+		"""Whether submitting it makes GL Entries or Stock Ledger Entries"""
+		return hasattr(self, "make_gl_entries")
 
 	def set_missing_values(self, for_validate=False):
 		if frappe.flags.in_test:

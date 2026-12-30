@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+from unittest.mock import patch
 
 import frappe
 from frappe.model.naming import parse_naming_series
@@ -73,6 +74,9 @@ class TestGLEntry(FrappeTestCase):
 		self.assertEqual(len(warnings), 1)
 		self.assertIn("frozen up to", warnings[0])
 		self.assertIn("can't be submitted", warnings[0])
+
+		with patch.object(draft, "makes_ledger_entries", return_value=False):
+			self.assertEqual(self.get_draft_warnings(draft.save), [])
 
 		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
 		self.assertIn("role allows", self.get_draft_warnings(draft.save)[0])
