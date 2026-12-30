@@ -64,9 +64,14 @@ class StockAccountingTestCase(FrappeTestCase):
 			"parent_account": "Current Assets - _TC",
 			"company": COMPANY,
 		}).insert().name
-		frappe.db.set_value("Company", COMPANY, "stock_delivered_but_not_billed", self.unbilled_account)
+		frappe.db.set_value("Company", COMPANY, {
+			"stock_delivered_but_not_billed": self.unbilled_account,
+			"enable_perpetual_inventory": 1,
+		})
 		frappe.clear_document_cache("Company", COMPANY)
 		self.addCleanup(frappe.clear_document_cache, "Company", COMPANY)
+		frappe.local.enable_perpetual_inventory = {}
+		self.addCleanup(setattr, frappe.local, "enable_perpetual_inventory", {})
 
 		self.receive(10, 100, self.day1)
 
