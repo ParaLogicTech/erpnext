@@ -199,25 +199,6 @@ frappe.ui.form.on("Stock Entry", {
 		});
 	},
 
-	make_retention_stock_entry: function(frm) {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.move_sample_to_retention_warehouse",
-			args: {
-				"company": frm.doc.company,
-				"items": frm.doc.items,
-			},
-			callback: function(r) {
-				if (r.message) {
-					var doc = frappe.model.sync(r.message)[0];
-					frappe.set_route("Form", doc.doctype, doc.name);
-				}
-				else {
-					frappe.msgprint(__("Retention Stock Entry already created or Sample Quantity not provided"));
-				}
-			},
-		});
-	},
-
 	toggle_display_account_head: function(frm) {
 		var enabled = erpnext.is_perpetual_inventory_enabled(frm.doc.company);
 		frm.fields_dict["items"].grid.set_column_disp(["cost_center", "expense_account"], enabled);
@@ -511,32 +492,7 @@ frappe.ui.form.on("Stock Entry Detail", {
 	expense_account: function(frm, cdt, cdn) {
 		erpnext.utils.copy_value_in_all_rows(frm.doc, cdt, cdn, "items", "expense_account");
 	},
-
-	sample_quantity: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
-	batch_no: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
 });
-
-var validate_sample_quantity = function(frm, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	if (d.sample_quantity && frm.doc.purpose == "Material Receipt") {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.validate_sample_quantity",
-			args: {
-				batch_no: d.batch_no,
-				item_code: d.item_code,
-				sample_quantity: d.sample_quantity,
-				qty: d.stock_qty,
-			},
-			callback: (r) => {
-				frappe.model.set_value(cdt, cdn, "sample_quantity", r.message);
-			},
-		});
-	}
-};
 
 frappe.ui.form.on("Stock Entry Taxes and Charges", {
 	amount: function(frm) {
@@ -816,12 +772,6 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		if (me.frm.doc.docstatus == 0) {
 			me.add_get_applicable_items_button();
 			me.add_get_service_template_items_button();
-		}
-
-		if (me.frm.doc.docstatus == 1 && me.frm.doc.purpose == "Material Receipt" && me.frm.get_sum("items", "sample_quantity")) {
-			me.frm.add_custom_button(__("Create Sample Retention Stock Entry"), function() {
-				me.frm.trigger("make_retention_stock_entry");
-			});
 		}
 
 		erpnext.utils.setup_remove_zero_qty_rows(this.frm);
@@ -1148,9 +1098,6 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			doc.to_warehouse = null;
 			refresh_field("to_warehouse");
 		}
-
-		this.frm.fields_dict["items"].grid.set_column_disp("retain_sample", doc.purpose == "Material Receipt");
-		this.frm.fields_dict["items"].grid.set_column_disp("sample_quantity", doc.purpose == "Material Receipt");
 
 		this.frm.cscript.toggle_enable_bom();
 

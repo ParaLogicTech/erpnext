@@ -30,8 +30,6 @@
   "quantity_and_rate",
   "qty",
   "uom",
-  "retain_sample",
-  "sample_quantity",
   "col_break3",
   "conversion_factor",
   "stock_qty",
@@ -273,20 +271,6 @@
    "print_hide": 1,
    "read_only": 1,
    "reqd": 1
-  },
-  {
-   "default": "0",
-   "fetch_from": "item_code.retain_sample",
-   "fieldname": "retain_sample",
-   "fieldtype": "Check",
-   "label": "Retain Sample",
-   "read_only": 1
-  },
-  {
-   "depends_on": "retain_sample",
-   "fieldname": "sample_quantity",
-   "fieldtype": "Int",
-   "label": "Sample Quantity"
   },
   {
    "fieldname": "serial_no_batch",
@@ -668,7 +652,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-16 13:43:52.169430",
+ "modified": "2026-12-30 09:37:45.107814",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Detail",

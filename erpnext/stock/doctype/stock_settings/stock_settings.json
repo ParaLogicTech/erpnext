@@ -16,7 +16,6 @@
   "column_break_9",
   "default_warehouse",
   "default_rejected_warehouse",
-  "sample_retention_warehouse",
   "section_break_7",
   "over_delivery_receipt_allowance",
   "under_delivery_allowance",
@@ -71,13 +70,6 @@
    "fieldtype": "Link",
    "label": "Default Warehouse",
    "options": "Warehouse"
-  },
-  {
-   "fieldname": "sample_retention_warehouse",
-   "fieldtype": "Link",
-   "label": "Sample Retention Warehouse",
-   "options": "Warehouse",
-   "read_only": 1
   },
   {
    "fieldname": "column_break_4",
@@ -258,7 +250,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-30 02:57:04.569214",
+ "modified": "2026-12-30 09:37:44.773430",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Settings",
