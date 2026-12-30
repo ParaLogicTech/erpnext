@@ -6,8 +6,10 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt, now, today
 
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen
 from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.utils import get_fiscal_year
+from erpnext.tests.utils import assert_raises_and_rollback
 
 
 class TestPeriodClosingVoucher(FrappeTestCase):
@@ -65,6 +67,21 @@ class TestPeriodClosingVoucher(FrappeTestCase):
 			self.assertEqual(gle_for_random_expense_account[0].amount, -1 * random_expense_account[0].balance)
 			self.assertEqual(gle_for_random_expense_account[0].amount_in_account_currency,
 				-1 * random_expense_account[0].balance_in_account_currency)
+
+	def test_closing_entry_cannot_be_cancelled_in_a_frozen_period(self):
+		make_journal_entry("_Test Bank - _TC", "Sales - _TC", 400, "_Test Cost Center - _TC", posting_date=now(),
+			submit=True)
+		pcv = self.make_period_closing_voucher()
+		self.addCleanup(frappe.db.set_value, "Company", "_Test Company", "accounts_frozen_till_date", None)
+		frappe.db.set_value("Company", "_Test Company", "accounts_frozen_till_date", today())
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
+
+		assert_raises_and_rollback(self, AccountsFrozen, pcv.cancel)
+		self.assertTrue(frappe.db.exists("GL Entry", {"voucher_no": pcv.name}))
+
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
+		frappe.get_doc("Period Closing Voucher", pcv.name).cancel()
+		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": pcv.name}))
 
 	def make_period_closing_voucher(self):
 		pcv = frappe.get_doc({

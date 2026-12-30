@@ -9,6 +9,7 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
 	get_accounting_dimensions,
 	get_dimension_filters,
 )
+from erpnext.accounts.doctype.gl_entry.gl_entry import check_freezing_date, validate_closed_accounting_period
 from erpnext.accounts.utils import get_account_currency
 from erpnext.controllers.accounts_controller import AccountsController
 
@@ -37,6 +38,9 @@ class PeriodClosingVoucher(AccountsController):
 			self._submit()
 
 	def on_cancel(self):
+		validate_closed_accounting_period(self.company, self.posting_date, self.doctype)
+		check_freezing_date(self.company, self.posting_date)
+
 		frappe.db.sql("""
 			delete from `tabGL Entry`
 			where voucher_type = 'Period Closing Voucher' and voucher_no=%s
