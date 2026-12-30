@@ -7,7 +7,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, flt, nowdate, nowtime
+from frappe.utils import add_days, flt, getdate, nowdate, nowtime
 
 from erpnext.accounts.utils import get_stock_and_account_balance
 from erpnext.stock.doctype.item.test_item import create_item
@@ -238,6 +238,55 @@ class TestStockReconciliation(FrappeTestCase):
 		for d in to_delete_records:
 			stock_doc = frappe.get_doc("Stock Reconciliation", d)
 			stock_doc.cancel()
+
+	def test_expired_batch_is_counted(self):
+		from erpnext.stock.doctype.batch.batch import get_batch_qty
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = create_item("_Test Stock Reco Expired Batch Item", is_stock_item=1).name
+		frappe.db.set_value("Item", item_code, "has_batch_no", 1)
+		frappe.clear_document_cache("Item", item_code)
+
+		warehouse = "_Test Warehouse - _TC"
+		expiry_date = getdate(add_days(nowdate(), -1))
+		batch_no = make_batch_with_stock(item_code, "_TBS Reco Expired", expiry_date=expiry_date)
+
+		items = get_items({
+			"company": "_Test Company", "warehouse": warehouse, "item_code": item_code, "get_batches": 1,
+			"posting_date": nowdate(), "posting_time": nowtime(),
+		})
+		self.assertEqual([(d.batch_no, d.expiry_date, d.current_qty) for d in items], [(batch_no, expiry_date, 5)])
+
+		reconciliation = create_stock_reconciliation(item_code=item_code, warehouse=warehouse, batch_no=batch_no, qty=3)
+		self.assertEqual(getdate(reconciliation.items[0].expiry_date), expiry_date)
+		self.assertEqual(get_batch_qty(batch_no, warehouse), 3)
+
+		reconciliation.cancel()
+		self.assertEqual(get_batch_qty(batch_no, warehouse), 5)
+
+	def test_batch_list_shows_stock_on_the_posting_date(self):
+		from erpnext.controllers.queries import get_batch_no
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+		from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
+
+		item_code = create_item("_Test Stock Reco Expired Batch Item", is_stock_item=1).name
+		frappe.db.set_value("Item", item_code, "has_batch_no", 1)
+		frappe.clear_document_cache("Item", item_code)
+
+		warehouse = "_Test Warehouse - _TC"
+		batch_no = make_batch_with_stock(item_code, "_TBS Reco Backdated", days_ago=5)
+		make_stock_entry(item_code=item_code, source=warehouse, qty=2, batch_no=batch_no)
+
+		def get_qty(**filters):
+			filters.update({"item_code": item_code, "warehouse": warehouse, "show_all": 1})
+			return [(d[0], flt(d[1].split()[0])) for d in get_batch_no("Batch", "", "name", 0, 20, filters)]
+
+		self.assertEqual(get_qty(), [(batch_no, 3)])
+		self.assertEqual(get_qty(qty_as_on_date=add_days(nowdate(), -2), qty_as_on_time="10:00:00"), [(batch_no, 5)])
+		# without a time, the whole day counts
+		self.assertEqual(get_qty(qty_as_on_date=add_days(nowdate(), -5)), [(batch_no, 5)])
+		# still listed before its first receipt
+		self.assertEqual(get_qty(qty_as_on_date=add_days(nowdate(), -9), qty_as_on_time="10:00:00"), [(batch_no, 0)])
 
 	def test_stock_reco_for_serial_and_batch_item(self):
 		set_perpetual_inventory()

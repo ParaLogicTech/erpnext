@@ -91,6 +91,30 @@ frappe.query_reports["Batch Item Expiry Status"] = {
 		},
 	],
 
+	onload(report) {
+		if (frappe.model.can_create("Stock Entry")) {
+			report.page.add_inner_button(__("Write Off Expired Stock"), () => {
+				frappe.query_reports["Batch Item Expiry Status"].write_off_expired_stock(report);
+			});
+		}
+	},
+
+	write_off_expired_stock(report) {
+		return frappe.call({
+			method: "erpnext.stock.doctype.stock_entry.stock_entry.make_expired_stock_write_off",
+			args: {
+				filters: report.get_filter_values(),
+			},
+			freeze: 1,
+			callback: (r) => {
+				if (r.message) {
+					let doc = frappe.model.sync(r.message)[0];
+					frappe.set_route("Form", doc.doctype, doc.name);
+				}
+			},
+		});
+	},
+
 	formatter(value, row, column, data, default_formatter) {
 		let options = {css: {}};
 		let status_colors = {

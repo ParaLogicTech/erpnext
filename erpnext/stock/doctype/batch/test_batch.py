@@ -5,7 +5,7 @@
 import frappe
 from frappe.exceptions import ValidationError
 from frappe.tests.utils import FrappeTestCase, change_settings
-from frappe.utils import add_days, today
+from frappe.utils import add_days, flt, today
 
 from erpnext.stock.doctype.batch.batch import get_available_batches, get_batch_qty
 from erpnext.stock.doctype.item.test_item import make_item
@@ -205,6 +205,56 @@ class TestBatch(FrappeTestCase):
 		delivery_note.items[0].batch_no = "_TBS Expiring Delivery"
 		delivery_note.insert()
 
+	def test_expired_batch_is_delivered_with_an_allowed_type(self):
+		from erpnext.controllers.queries import get_batch_no
+
+		item_code = "_Test Batch Expired Delivery Item"
+		self.make_batch_item(item_code)
+		batch_no = make_batch_with_stock(item_code, "_TBS Expired Allowed", expiry_date=add_days(today(), -1))
+		make_transaction_type("_Test Sales")
+		make_transaction_type("_Test Expired Sales", allow_expired_stock=1)
+
+		def get_batches(transaction_type):
+			return [d[0] for d in get_batch_no("Batch", "", "name", 0, 20, {
+				"item_code": item_code, "posting_date": today(), "transaction_type": transaction_type,
+			})]
+
+		self.assertEqual(get_batches("_Test Sales"), [])
+		self.assertEqual(get_batches("_Test Expired Sales"), [batch_no])
+
+		delivery_note = make_batch_delivery_note(item_code, 1)
+		delivery_note.items[0].batch_no = batch_no
+		delivery_note.transaction_type = "_Test Sales"
+		self.assertRaisesRegex(ValidationError, "Row #1: .* has expired", delivery_note.insert)
+
+		delivery_note.transaction_type = "_Test Expired Sales"
+		delivery_note.insert()
+		delivery_note.submit()
+		self.assertEqual(get_batch_qty(batch_no, "_Test Warehouse - _TC"), 4)
+
+		frappe.db.set_value("Batch", batch_no, "disabled", 1)
+		frappe.db.value_cache.clear()
+		self.assertRaisesRegex(ValidationError, "Row #1: .* is disabled", frappe.copy_doc(delivery_note).insert)
+
+	def test_batch_list_on_a_past_date(self):
+		from erpnext.controllers.queries import get_batch_no
+
+		item_code = "_Test Batch Past Date Item"
+		self.make_batch_item(item_code)
+		warehouse = "_Test Warehouse - _TC"
+		batch_no = make_batch_with_stock(item_code, "_TBS Past Date", days_ago=5)
+		used_up = make_batch_with_stock(item_code, "_TBS Past Date Used Up", days_ago=5)
+		received_later = make_batch_with_stock(item_code, "_TBS Past Date Received Later")
+		make_stock_entry(item_code=item_code, source=warehouse, qty=2, batch_no=batch_no)
+		make_stock_entry(item_code=item_code, source=warehouse, qty=5, batch_no=used_up)
+
+		def get_batches(**filters):
+			filters.update({"item_code": item_code, "warehouse": warehouse})
+			return {d[0]: flt(d[1].split()[0]) for d in get_batch_no("Batch", "", "name", 0, 20, filters)}
+
+		self.assertEqual(get_batches(), {batch_no: 3, received_later: 5})
+		self.assertEqual(get_batches(qty_as_on_date=add_days(today(), -2), qty_as_on_time="10:00:00"), {batch_no: 5})
+
 	def test_stock_entry_outgoing(self):
 		"""Test automatic batch selection for outgoing stock entry"""
 
@@ -383,3 +433,9 @@ def make_batch_delivery_note(item_code, qty, uom=None, conversion_factor=1, ware
 			"warehouse": warehouse,
 		}],
 	})
+
+
+def make_transaction_type(name, **values):
+	return frappe.get_doc({
+		"doctype": "Transaction Type", "transaction_type_name": name, "selling": 1, "buying": 1, **values,
+	}).insert()
