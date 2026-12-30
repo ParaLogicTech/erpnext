@@ -1628,6 +1628,12 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 						d.idx, frappe.bold(d.item_code),
 					))
 
+			if parent_doc.doctype == "Quotation":
+				if flt(d.get("ordered_qty")):
+					frappe.throw(_("Row #{0}: Cannot remove Item {1} which has already been ordered").format(
+						d.idx, frappe.bold(d.item_code),
+					))
+
 			if parent_doc.doctype == "Purchase Order":
 				if flt(d.get("received_qty")) or flt(d.get("returned_qty")):
 					frappe.throw(_("Row #{0}: Cannot remove Item {1} which has already been received").format(
@@ -1653,7 +1659,7 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 		settings_doctype, setting_field = setting_doctype_config[parent_doctype]
 		return cint(frappe.get_cached_value(settings_doctype, None, setting_field))
 
-	allowed_doctypes = ["Sales Order", "Purchase Order"]
+	allowed_doctypes = ["Quotation", "Sales Order", "Purchase Order"]
 	if parent_doctype not in allowed_doctypes:
 		frappe.throw(_("Not allowed to update {0} items after submission").format(parent_doctype))
 
@@ -1713,7 +1719,7 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 					frappe.bold(doc_row.item_code),
 				))
 
-			for field in ["packed_qty", "delivered_qty", "received_qty", "proforma_qty", "billed_qty"]:
+			for field in ["ordered_qty", "packed_qty", "delivered_qty", "received_qty", "proforma_qty", "billed_qty"]:
 				if doc_row.meta.has_field(field):
 					if doc_row.qty < flt(doc_row.get(field), doc_row.precision("qty")):
 						frappe.throw(_("Row #{0}: Cannot set Qty less than {1} for Item {2}").format(
@@ -1726,7 +1732,7 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 			doc_row.rate = flt(user_row.get("rate"))
 			new_amount = flt(doc_row.rate * flt(doc_row.qty))
 
-			if flt(doc_row.billed_amt, doc_row.precision("amount")) > flt(new_amount, doc_row.precision("amount")):
+			if flt(doc_row.get("billed_amt"), doc_row.precision("amount")) > flt(new_amount, doc_row.precision("amount")):
 				frappe.throw(_("Row #{0}: Cannot set Rate if Amount is greater than Billed Amount for Item {1}").format(
 					doc_row.idx, doc_row.item_code,
 				))
@@ -1769,7 +1775,12 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	parent_doc.set_payment_schedule()
 
 	# Validate before Save
-	if parent_doctype == "Sales Order":
+	if parent_doctype == "Quotation":
+		parent_doc.validate_max_discount()
+		parent_doc.validate_discount_rule()
+		parent_doc.validate_selling_price()
+
+	elif parent_doctype == "Sales Order":
 		parent_doc.set_skip_delivery_note_for_transaction()
 		parent_doc.set_gross_profit()
 		parent_doc.validate_delivery_date()
