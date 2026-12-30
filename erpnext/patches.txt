@@ -479,4 +479,5 @@ erpnext.patches.v15_0.delete_procurement_tracker_report
 erpnext.patches.v15_0.move_job_card_settings_to_operation
 erpnext.patches.v15_0.reset_ledger_list_sorting
 erpnext.patches.v15_0.move_accounts_frozen_date_to_company
+erpnext.patches.v15_0.set_valid_brand_in_invoice_items
 erpnext.patches.v15_0.set_stock_accounting_repost_limit
