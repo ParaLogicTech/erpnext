@@ -4,9 +4,10 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.model.document import Document
-from frappe.utils import cint
+from frappe.utils import cint, cstr
 
 from erpnext.setup.utils import get_exchange_rate_providers
 
@@ -22,8 +23,21 @@ class AccountsSettings(Document):
 		frappe.db.set_default("add_taxes_from_item_tax_template",
 			self.get("add_taxes_from_item_tax_template", 0))
 
+		self.validate_freezing_roles_change()
 		self.validate_stale_days()
 		self.enable_payment_schedule_in_print()
+
+	def validate_freezing_roles_change(self):
+		# Accounts Managers can edit these settings, and could allow themselves
+		if "System Manager" in frappe.get_roles():
+			return
+
+		previous = self.get_doc_before_save() or frappe._dict()
+		for fieldname in ("role_allowed_to_freeze_accounts", "frozen_accounts_modifier"):
+			if cstr(self.get(fieldname)) != cstr(previous.get(fieldname)):
+				frappe.throw(_("Only System Managers can change {0}").format(
+					frappe.bold(_(self.meta.get_label(fieldname))),
+				), exc=frappe.PermissionError)
 
 	def validate_stale_days(self):
 		if not self.allow_stale and cint(self.stale_days) <= 0:

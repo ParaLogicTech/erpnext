@@ -116,7 +116,8 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		frappe.local.cache.pop("get_closed_accounting_period", None)
 
 	def freeze_accounts(self, date):
-		frappe.db.set_single_value("Accounts Settings", {"acc_frozen_upto": date, "frozen_accounts_modifier": None})
+		frappe.db.set_value("Company", COMPANY, "accounts_frozen_till_date", date)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
 
 	def get_balance(self, voucher, account):
 		entries = frappe.get_all("GL Entry", filters={

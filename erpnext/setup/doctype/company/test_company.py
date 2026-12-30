@@ -6,9 +6,11 @@ import json
 import frappe
 from frappe import _
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import flt, formatdate, random_string, today
+from frappe.utils import add_days, flt, formatdate, getdate, random_string, today
 
 from erpnext.accounts.doctype.account.chart_of_accounts.chart_of_accounts import get_charts_for_country
+from erpnext.setup.doctype.company.company import freeze_accounts
+from erpnext.tests.utils import make_restricted_user
 
 test_ignore = ["Account", "Cost Center", "Leave Policy", "Payment Terms Template", "Salary Component", "Warehouse"]
 test_dependencies = ["Fiscal Year"]
@@ -284,3 +286,85 @@ def create_test_task_in_company(company):
 		task.company = company
 		task.save()
 	return task.name
+
+
+class TestFreezeAccounts(FrappeTestCase):
+	def setUp(self):
+		self.reset()
+		self.addCleanup(self.reset)
+		self.date, self.earlier_date = add_days(today(), -10), add_days(today(), -40)
+
+	def reset(self):
+		frappe.db.set_single_value("Accounts Settings", "role_allowed_to_freeze_accounts", None)
+		for company in ("_Test Company", "_Test Company 1"):
+			frappe.db.set_value("Company", company, "accounts_frozen_till_date", None)
+
+	def test_freeze_and_open_accounts(self):
+		freeze_accounts("_Test Company", self.date, "Month closed")
+		self.assertEqual(self.get_frozen_date(), getdate(self.date))
+		self.assertEqual(self.get_frozen_date("_Test Company 1"), None)
+		self.assertIn("Month closed", self.get_last_comment())
+
+		freeze_accounts("_Test Company", self.earlier_date, "Late <b>bill</b>")
+		self.assertEqual(self.get_frozen_date(), getdate(self.earlier_date))
+		comment = self.get_last_comment()
+		for text in (formatdate(self.date), formatdate(self.earlier_date), "Late &lt;b&gt;bill&lt;/b&gt;"):
+			self.assertIn(text, comment)
+
+		self.assertRaises(frappe.MandatoryError, freeze_accounts, "_Test Company", None, " ")
+		self.assertRaises(frappe.ValidationError, freeze_accounts, "_Test Company", self.earlier_date, "Again")
+
+		freeze_accounts("_Test Company", None, "Audit corrections")
+		self.assertEqual(self.get_frozen_date(), None)
+
+	def test_only_the_allowed_role_can_freeze_accounts(self):
+		# without a role, only Administrator
+		make_restricted_user(self, ["System Manager", "Accounts Manager"])
+		self.assertRaises(frappe.PermissionError, freeze_accounts, "_Test Company", self.date, "Month closed")
+
+		frappe.db.set_single_value("Accounts Settings", "role_allowed_to_freeze_accounts", "Accounts Manager")
+		make_restricted_user(self, ["Accounts User"], "Company", "_Test Company")
+		self.assertRaises(frappe.PermissionError, freeze_accounts, "_Test Company", self.date, "Month closed")
+
+		frappe.db.set_single_value("Accounts Settings", "role_allowed_to_freeze_accounts", "Accounts User")
+		freeze_accounts("_Test Company", self.date, "Month closed")
+		self.assertEqual(self.get_frozen_date(), getdate(self.date))
+		# not allowed by the User Permission
+		self.assertRaises(frappe.PermissionError, freeze_accounts, "_Test Company 1", self.date, "Month closed")
+
+		make_restricted_user(self, ["System Manager"])
+		self.assertRaises(frappe.PermissionError, freeze_accounts, "_Test Company", None, "Without the role")
+
+		frappe.set_user("Administrator")
+		freeze_accounts("_Test Company", None, "Administrator")
+
+	def test_date_is_protected_when_company_is_saved(self):
+		freeze_accounts("_Test Company", self.date, "Month closed")
+		frappe.get_doc("Company", "_Test Company").save()
+		for date in (None, today()):
+			company = frappe.get_doc("Company", "_Test Company")
+			company.accounts_frozen_till_date = date
+			self.assertRaisesRegex(frappe.ValidationError, "Freeze Accounts button", company.save)
+
+	def test_only_system_managers_can_change_the_freezing_roles(self):
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
+
+		for fieldname in ("role_allowed_to_freeze_accounts", "frozen_accounts_modifier"):
+			make_restricted_user(self, ["Accounts Manager"])
+			settings = frappe.get_doc("Accounts Settings")
+			settings.save()
+			settings.set(fieldname, "Accounts Manager")
+			self.assertRaises(frappe.PermissionError, settings.save)
+
+			make_restricted_user(self, ["Accounts Manager", "System Manager"])
+			settings = frappe.get_doc("Accounts Settings")
+			settings.set(fieldname, "Accounts Manager")
+			settings.save()
+
+	def get_frozen_date(self, company="_Test Company"):
+		return frappe.db.get_value("Company", company, "accounts_frozen_till_date")
+
+	def get_last_comment(self):
+		return frappe.get_all("Comment", filters={
+			"reference_doctype": "Company", "reference_name": "_Test Company", "comment_type": "Label",
+		}, pluck="content", order_by="creation desc", limit=1)[0]

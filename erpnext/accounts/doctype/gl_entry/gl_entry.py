@@ -55,7 +55,7 @@ class GLEntry(Document):
 				self.validate_dimensions_for_pl_and_bs()
 
 		validate_closed_accounting_period(self.company, self.posting_date, self.voucher_type, self.flags.adv_adj)
-		check_freezing_date(self.posting_date, self.flags.adv_adj)
+		check_freezing_date(self.company, self.posting_date, self.flags.adv_adj)
 		validate_frozen_account(self.account, self.flags.adv_adj)
 
 	def on_update_with_args(self):
@@ -238,48 +238,82 @@ def validate_balance_type(account, adv_adj=False):
 			frappe.throw(_("Balance for Account {0} must always be {1}").format(account, _(balance_must_be)))
 
 
-def check_freezing_date(posting_date, adv_adj=False):
+def warn_about_closed_posting_date(company, posting_date, voucher_type):
+	"""When a draft is saved. Submitting it is refused, or allowed by the user's role."""
+	if not company or not posting_date:
+		return
+
+	messages = []
+	closed_accounting_period = get_closed_accounting_period(company, posting_date, voucher_type)
+	if closed_accounting_period:
+		messages.append(_("Posting Date {0} is within the closed Accounting Period {1}.").format(
+			frappe.bold(formatdate(posting_date)), frappe.bold(closed_accounting_period)))
+
+	if is_in_frozen_period(company, posting_date):
+		messages.append(_("Posting Date {0} is in the frozen period: accounts of {1} are frozen up to {2}.").format(
+			frappe.bold(formatdate(posting_date)),
+			frappe.bold(company),
+			frappe.bold(formatdate(get_accounts_frozen_till_date(company))),
+		))
+
+	if not messages:
+		return
+
+	if closed_accounting_period or is_frozen_for_user(company, posting_date):
+		messages.append(_("The draft is saved, but can't be submitted on this date."))
+	else:
+		messages.append(_("Your role allows you to submit it."))
+
+	frappe.msgprint("<br>".join(messages), title=_("Closed or Frozen Period"), indicator="orange")
+
+
+def check_freezing_date(company, posting_date, adv_adj=False):
 	"""
-		Nobody can do GL Entries where posting date is before freezing date
+		Nobody can do GL Entries or Stock Ledger Entries where posting date is before freezing date
 		except authorized person
 	"""
 	if adv_adj:
 		return
 
-	if is_frozen_for_user(posting_date):
-		acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
-		frappe.throw(_("You are not authorized to add or update entries before {0}").format(
-			formatdate(acc_frozen_upto),
+	if is_frozen_for_user(company, posting_date):
+		frappe.throw(_("Accounts of {0} are frozen up to {1}. You are not authorized to add or update entries in that period.").format(
+			frappe.bold(company),
+			frappe.bold(formatdate(get_accounts_frozen_till_date(company))),
 		), AccountsFrozen)
 
-	if is_in_frozen_period(posting_date):
-		warn_about_frozen_period()
+	if is_in_frozen_period(company, posting_date):
+		warn_about_frozen_period(company)
 
 
 # once, not for each GL Entry
 @request_cache
-def warn_about_frozen_period():
-	acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
+def warn_about_frozen_period(company):
 	frappe.msgprint(
-		_("Accounts are frozen up to {0}. This changes accounting entries in that period, which your role allows.").format(
-			frappe.bold(formatdate(acc_frozen_upto)),
+		_("Accounts of {0} are frozen up to {1}. This changes accounting or stock entries in that period, which your role allows.").format(
+			frappe.bold(company),
+			frappe.bold(formatdate(get_accounts_frozen_till_date(company))),
 		),
 		title=_("Frozen Period"),
 		indicator="orange",
 	)
 
 
-def is_frozen_for_user(posting_date):
-	if not is_in_frozen_period(posting_date):
+def is_frozen_for_user(company, posting_date):
+	if not is_in_frozen_period(company, posting_date):
 		return False
 
 	frozen_accounts_modifier = frappe.db.get_single_value("Accounts Settings", "frozen_accounts_modifier", cache=1)
 	return frozen_accounts_modifier not in frappe.get_roles()
 
 
-def is_in_frozen_period(posting_date):
-	acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
-	return bool(acc_frozen_upto) and getdate(posting_date) <= getdate(acc_frozen_upto)
+def is_in_frozen_period(company, posting_date):
+	frozen_till_date = get_accounts_frozen_till_date(company)
+	return bool(frozen_till_date) and getdate(posting_date) <= getdate(frozen_till_date)
+
+
+def get_accounts_frozen_till_date(company):
+	# not the document cache, which can be out of date for a moment after a change
+	return frappe.db.get_value("Company", company, "accounts_frozen_till_date", cache=True)
 
 
 def validate_frozen_account(account, adv_adj=False):
