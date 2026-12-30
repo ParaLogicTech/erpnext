@@ -390,14 +390,15 @@ def notify_failed_reposts(source_type, source, repost_user):
 		users.update(get_users_with_role(role))
 
 	frappe.db.sql("update `tabStock Accounting Repost` set notified = 1 where name in %s", [names])
-	enqueue_create_notification(list(users), {
+	# Administrator's name isn't an email
+	emails = frappe.get_all("User", filters={"name": ["in", list(users)]}, pluck="email")
+	enqueue_create_notification(emails, {
 		"type": "Alert",
 		"document_type": source_type,
 		"document_name": source,
 		"subject": _("Accounting entries of {0} vouchers could not be updated after {1} {2}").format(
 			frappe.bold(len(names)), _(source_type), frappe.bold(source)),
 		"link": get_repost_list_route(source=source),
-		# the user who submitted it isn't notified of their own actions
 		"from_user": "Administrator",
 	})
 	# at the end of the job, so that it isn't sent twice

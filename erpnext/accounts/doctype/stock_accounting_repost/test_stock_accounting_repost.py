@@ -224,6 +224,7 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assertEqual(repost.get_stock_accounting_repost_status(reconciliation.doctype, reconciliation.name),
 			{"waiting": 0, "failed": 1, "overdue": 0})
 		notified_users = frappe.get_all("Notification Log", filters={"document_name": reconciliation.name}, pluck="for_user")
+		self.assertIn("Administrator", notified_users)
 		self.assertIn("test_restricted@example.com", notified_users)
 
 		repost.retry_for_form([failed[sales_invoice.name].name])
