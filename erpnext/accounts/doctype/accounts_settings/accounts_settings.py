@@ -23,20 +23,21 @@ class AccountsSettings(Document):
 		frappe.db.set_default("add_taxes_from_item_tax_template",
 			self.get("add_taxes_from_item_tax_template", 0))
 
-		self.validate_freezing_role_change()
+		self.validate_freezing_roles_change()
 		self.validate_stale_days()
 		self.enable_payment_schedule_in_print()
 
-	def validate_freezing_role_change(self):
+	def validate_freezing_roles_change(self):
 		# Accounts Managers can edit these settings, and could allow themselves
+		if "System Manager" in frappe.get_roles():
+			return
+
 		previous = self.get_doc_before_save() or frappe._dict()
-		if (
-			cstr(self.role_allowed_to_freeze_accounts) != cstr(previous.role_allowed_to_freeze_accounts)
-			and "System Manager" not in frappe.get_roles()
-		):
-			frappe.throw(_("Only System Managers can change {0}").format(
-				frappe.bold(_(self.meta.get_label("role_allowed_to_freeze_accounts"))),
-			), exc=frappe.PermissionError)
+		for fieldname in ("role_allowed_to_freeze_accounts", "frozen_accounts_modifier"):
+			if cstr(self.get(fieldname)) != cstr(previous.get(fieldname)):
+				frappe.throw(_("Only System Managers can change {0}").format(
+					frappe.bold(_(self.meta.get_label(fieldname))),
+				), exc=frappe.PermissionError)
 
 	def validate_stale_days(self):
 		if not self.allow_stale and cint(self.stale_days) <= 0:

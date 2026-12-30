@@ -346,17 +346,20 @@ class TestFreezeAccounts(FrappeTestCase):
 			company.accounts_frozen_till_date = date
 			self.assertRaisesRegex(frappe.ValidationError, "Freeze Accounts button", company.save)
 
-	def test_only_system_managers_can_change_the_freezing_role(self):
-		make_restricted_user(self, ["Accounts Manager"])
-		settings = frappe.get_doc("Accounts Settings")
-		settings.save()
-		settings.role_allowed_to_freeze_accounts = "Accounts Manager"
-		self.assertRaises(frappe.PermissionError, settings.save)
+	def test_only_system_managers_can_change_the_freezing_roles(self):
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
 
-		make_restricted_user(self, ["Accounts Manager", "System Manager"])
-		settings = frappe.get_doc("Accounts Settings")
-		settings.role_allowed_to_freeze_accounts = "Accounts Manager"
-		settings.save()
+		for fieldname in ("role_allowed_to_freeze_accounts", "frozen_accounts_modifier"):
+			make_restricted_user(self, ["Accounts Manager"])
+			settings = frappe.get_doc("Accounts Settings")
+			settings.save()
+			settings.set(fieldname, "Accounts Manager")
+			self.assertRaises(frappe.PermissionError, settings.save)
+
+			make_restricted_user(self, ["Accounts Manager", "System Manager"])
+			settings = frappe.get_doc("Accounts Settings")
+			settings.set(fieldname, "Accounts Manager")
+			settings.save()
 
 	def get_frozen_date(self, company="_Test Company"):
 		return frappe.db.get_value("Company", company, "accounts_frozen_till_date")
