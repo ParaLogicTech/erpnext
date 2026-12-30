@@ -78,8 +78,16 @@ class StockAndAccountValueComparison:
 				d.update({f"journal_entry_{i}": name for i, name in enumerate(journal_entries, 1)})
 				self.data.append(d)
 
+		self.set_repost_status()
 		self.data.sort(key=lambda d: (d.posting_date, d.posting_time or datetime.timedelta()))
 		return self.data
+
+	def set_repost_status(self):
+		reposts = frappe.get_all("Stock Accounting Repost", filters={"company": self.filters.company},
+			fields=["voucher_type", "voucher_no", "status"], order_by="status desc")
+		status = {(d.voucher_type, d.voucher_no): d.status for d in reposts}
+		for d in self.data:
+			d.repost_status = status.get((d.voucher_type, d.voucher_no))
 
 	def get_adjustments(self):
 		conditions = [
@@ -383,6 +391,13 @@ class StockAndAccountValueComparison:
 				"width": 120,
 			},
 		]
+
+		if any(d.repost_status for d in self.data):
+			columns.append({
+				"label": _("Background Update"),
+				"fieldname": "repost_status",
+				"width": 120,
+			})
 
 		# one each, to open and export them separately
 		fieldnames = {fieldname for d in self.data for fieldname in d if fieldname.startswith("journal_entry_")}

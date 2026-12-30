@@ -475,6 +475,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 		this.setup_quality_inspection();
 		this.set_values_from_item_onload();
 		this.show_stock_accounting_adjustments();
+		this.show_stock_accounting_reposts();
 
 		if (frappe.meta.get_docfield(this.frm.doc.doctype, "pricing_rules")) {
 			this.frm.set_indicator_formatter("pricing_rule", function(doc) {

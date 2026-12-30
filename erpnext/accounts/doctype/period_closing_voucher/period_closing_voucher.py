@@ -10,6 +10,9 @@ from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import (
 	get_dimension_filters,
 )
 from erpnext.accounts.doctype.gl_entry.gl_entry import check_freezing_date, validate_closed_accounting_period
+from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+	validate_no_stock_accounting_reposts,
+)
 from erpnext.accounts.utils import get_account_currency
 from erpnext.controllers.accounts_controller import AccountsController
 
@@ -18,6 +21,9 @@ class PeriodClosingVoucher(AccountsController):
 	def validate(self):
 		self.validate_account_head()
 		self.validate_posting_date()
+
+	def before_submit(self):
+		validate_no_stock_accounting_reposts(self.company, self.posting_date)
 
 	def on_submit(self):
 		self.make_gl_entries()

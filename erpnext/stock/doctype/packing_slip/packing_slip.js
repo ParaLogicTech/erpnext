@@ -23,6 +23,7 @@ erpnext.stock.PackingSlipController = class PackingSlipController extends erpnex
 		erpnext.hide_company(this.frm);
 		this.setup_buttons();
 		this.show_stock_accounting_adjustments();
+		this.show_stock_accounting_reposts();
 	}
 
 	setup_queries() {

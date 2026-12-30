@@ -480,7 +480,7 @@ class Item(Document):
 		for warehouse in repost_stock_for_warehouses:
 			repost_stock(new_name, warehouse)
 
-		update_gl_entries_for_reposted_stock_vouchers()
+		update_gl_entries_for_reposted_stock_vouchers(source=("Item", new_name))
 
 		# frappe.db.set_single_value("Stock Settings, "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0

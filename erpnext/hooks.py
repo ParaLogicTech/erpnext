@@ -216,11 +216,14 @@ naming_series_variables = {
 	"BR": "erpnext.accounts.utils.parse_naming_series_variable",
 }
 
+ignore_links_on_delete = ["Stock Accounting Repost"]
+
 scheduler_events = {
 	"cron": {
 		"0/15 * * * *": [
 			"erpnext.maintenance.doctype.maintenance_schedule.maintenance_schedule.send_maintenance_schedule_reminder_notifications",
 			"erpnext.selling.doctype.quotation.quotation.send_quotation_reminder_notifications",
+			"erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.resume_stock_accounting_reposts",
 		],
 	},
 	"hourly": [

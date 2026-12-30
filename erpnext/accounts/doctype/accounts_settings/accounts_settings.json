@@ -10,6 +10,7 @@
   "frozen_accounts_modifier",
   "role_allowed_to_freeze_accounts",
   "stock_accounting_adjustment_role",
+  "stock_accounting_repost_limit",
   "column_break_3",
   "auto_accounting_for_stock",
   "allow_cost_center_in_entry_of_bs_account",
@@ -325,6 +326,14 @@
    "fieldtype": "Link",
    "label": "Role Allowed to Freeze Accounts",
    "options": "Role"
+  },
+  {
+   "default": "100",
+   "description": "If a stock transaction changes the cost of more vouchers than this, their accounting entries are updated in the background. 0 for no limit",
+   "fieldname": "stock_accounting_repost_limit",
+   "fieldtype": "Int",
+   "label": "Vouchers to Update Within a Stock Transaction",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 500,
@@ -332,7 +341,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-30 02:39:42.770848",
+ "modified": "2026-12-30 05:07:17.548495",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",

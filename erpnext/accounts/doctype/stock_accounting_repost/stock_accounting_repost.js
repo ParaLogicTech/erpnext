@@ -1,0 +1,37 @@
+// Copyright (c) 2026, ParaLogic and contributors
+// For license information, please see license.txt
+
+frappe.ui.form.on("Stock Accounting Repost", {
+	refresh: function(frm) {
+		if (frm.doc.status != "Failed") {
+			return;
+		}
+
+		frm.add_custom_button(__("Retry"), () => frm.events.retry(frm));
+		frm.add_custom_button(__("Dismiss"), () => frm.events.dismiss(frm));
+	},
+
+	retry: function(frm) {
+		frappe.call({
+			method: "erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.retry_for_form",
+			args: {names: [frm.doc.name]},
+			freeze: true,
+			callback: () => frm.reload_doc(),
+		});
+	},
+
+	dismiss: function(frm) {
+		frappe.prompt({
+			fieldtype: "Small Text",
+			fieldname: "reason",
+			label: __("Reason"),
+			description: __("The voucher's accounting entries will keep the old cost"),
+			reqd: 1,
+		}, (values) => frappe.call({
+			method: "erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.dismiss_for_form",
+			args: {name: frm.doc.name, reason: values.reason},
+			freeze: true,
+			callback: () => frappe.set_route("List", "Stock Accounting Repost"),
+		}), __("Dismiss Failed Update"), __("Dismiss"));
+	},
+});

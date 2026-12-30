@@ -31,6 +31,7 @@ erpnext.stock.LandedCostVoucher = class LandedCostVoucher extends erpnext.stock.
 		this.load_manual_distribution_data();
 		this.update_manual_distribution();
 		this.set_help_html();
+		this.show_stock_accounting_reposts();
 	}
 
 	setup_queries() {

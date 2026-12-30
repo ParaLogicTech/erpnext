@@ -46,7 +46,7 @@ WAREHOUSE = "_Test Warehouse - _TC"
 FREIGHT = "Expenses Included In Valuation - _TC"
 
 
-class TestStockAccountingAdjustment(FrappeTestCase):
+class StockAccountingTestCase(FrappeTestCase):
 	"""Received on day 1, cost changed on day 2, delivered on day 3, invoiced on day 1 or 3"""
 
 	def setUp(self):
@@ -138,6 +138,100 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		rollback_to_savepoint("refused")
 		return str(error.exception)
 
+	def allow_adjustments(self, role="Accounts Manager"):
+		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
+
+	def get_adjustments(self, voucher):
+		names = frappe.get_all("Journal Entry Account", filters={
+			"adjusted_stock_voucher_type": voucher.doctype,
+			"adjusted_stock_voucher": voucher.name,
+			"docstatus": 1,
+		}, pluck="parent")
+		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+			"name": ["in", names],
+		}, order_by="creation, name", pluck="name")]
+
+	def assert_adjustments(self, sales_invoice, amounts):
+		adjustments = self.get_adjustments(sales_invoice)
+		self.assertEqual(sorted(self.get_adjusted_amount(d, sales_invoice, self.expense_account) for d in adjustments),
+			sorted(amounts))
+		for d in adjustments:
+			self.assertEqual(self.get_adjusted_amount(d, sales_invoice, self.unbilled_account),
+				-self.get_adjusted_amount(d, sales_invoice, self.expense_account))
+		return adjustments
+
+	def get_adjusted_amount(self, adjustment, voucher, account):
+		return flt(sum(d.debit - d.credit for d in adjustment.accounts
+			if d.adjusted_stock_voucher == voucher.name and d.account == account), 2)
+
+	def receive_and_deliver_on_day1(self):
+		"""Receives 10 at 100, delivers 6 and invoices 4 of them"""
+		self.item_code = make_item("_Test Landed Cost Adjustment Item", {
+			"is_stock_item": 1,
+			"valuation_method": "Moving Average",
+		}).name
+		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
+		self.receipt = make_purchase_receipt(item_code=self.item_code, qty=10, rate=100, posting_date=self.day1,
+			posting_time="10:00:00")
+		self.delivery_note = create_delivery_note(item_code=self.item_code, qty=6, rate=150, posting_date=self.day1,
+			posting_time="11:00:00")
+		self.sales_invoice = make_sales_invoice(self.delivery_note.name)
+		self.sales_invoice.items[0].qty = 4
+		self.submit_on_day1(self.sales_invoice)
+		self.expense_account = self.sales_invoice.items[0].expense_account
+		return [self.receipt, self.delivery_note, self.sales_invoice]
+
+	def submit_on_day1(self, voucher):
+		voucher.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
+		voucher.insert()
+		voucher.submit()
+
+	def change_gl_entry(self, voucher, account, **values):
+		values.update({f"{fieldname}_in_account_currency": value for fieldname, value in list(values.items())})
+		frappe.db.set_value("GL Entry", {"voucher_no": voucher.name, "account": account}, values)
+
+	def make_transaction(self, doctype, receipt=None, posting_date=None):
+		"""Adds 100 to the cost of the receipt"""
+		receipt = receipt or self.receipt
+		if doctype == "Landed Cost Voucher":
+			doc = make_landed_cost_voucher(receipt_document_type=receipt.doctype, receipt_document=receipt.name, charges=100,
+				account_head=FREIGHT, do_not_save=True)
+		else:
+			doc = make_purchase_invoice_from_receipt(receipt.name)
+			doc.set_posting_time = 1
+			doc.items[0].rate = 110
+		doc.posting_date = posting_date or self.day2
+		return doc.insert()
+
+	def close_stock_vouchers(self, date):
+		return self.close_period(date, *ADJUSTABLE_STOCK_VOUCHER_TYPES)
+
+	def get_adjustments_of_transaction(self, transaction):
+		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
+			"stock_adjustment_source_type": transaction.doctype,
+			"stock_adjustment_source": transaction.name,
+			"docstatus": 1,
+		}, order_by="creation, name", pluck="name")]
+
+	def get_corrected_balances(self, voucher):
+		"""With its own part of the Journal Entries it shares with others"""
+		balances = {}
+		gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": voucher.name}, fields=["account", "debit", "credit"])
+		rows = frappe.get_all("Journal Entry Account", filters={"adjusted_stock_voucher": voucher.name, "docstatus": 1},
+			fields=["account", "debit", "credit"])
+		for d in gl_entries + rows:
+			balances[d.account] = flt(balances.get(d.account, 0) + d.debit - d.credit, 2)
+		return {account: balance for account, balance in balances.items() if balance}
+
+	def assert_accounts_follow_stock(self, *vouchers):
+		for voucher in vouchers:
+			expected = {}
+			for d in get_rounded_gl_entries(frappe.get_doc(voucher.doctype, voucher.name).get_gl_entries()):
+				expected[d.account] = flt(expected.get(d.account, 0) + d.debit - d.credit, 2)
+			self.assertEqual(self.get_corrected_balances(voucher), {k: v for k, v in expected.items() if v}, voucher.name)
+
+
+class TestStockAccountingAdjustment(StockAccountingTestCase):
 	def test_reconciliation_changes_cost_of_open_invoices(self):
 		(sales_invoice,) = self.deliver(self.day1)
 		self.assert_billed_cost(sales_invoice, 100)
@@ -165,15 +259,8 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		for sales_invoice in (closed_invoice, open_invoice):
 			self.assert_billed_cost(sales_invoice, 100)
 
-	def change_gl_entry(self, voucher, account, **values):
-		values.update({f"{fieldname}_in_account_currency": value for fieldname, value in list(values.items())})
-		frappe.db.set_value("GL Entry", {"voucher_no": voucher.name, "account": account}, values)
-
 	def get_adjustment_args(self):
 		return frappe._dict({"posting_date": self.day2})
-
-	def allow_adjustments(self, role="Accounts Manager"):
-		frappe.db.set_single_value("Accounts Settings", "stock_accounting_adjustment_role", role)
 
 	def get_comments(self, doc):
 		return frappe.get_all("Comment", filters={
@@ -181,29 +268,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			"reference_name": doc.name,
 			"content": ["like", "%tock accounting adjust%"],
 		}, pluck="content")
-
-	def get_adjustments(self, voucher):
-		names = frappe.get_all("Journal Entry Account", filters={
-			"adjusted_stock_voucher_type": voucher.doctype,
-			"adjusted_stock_voucher": voucher.name,
-			"docstatus": 1,
-		}, pluck="parent")
-		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
-			"name": ["in", names],
-		}, order_by="creation, name", pluck="name")]
-
-	def assert_adjustments(self, sales_invoice, amounts):
-		adjustments = self.get_adjustments(sales_invoice)
-		self.assertEqual(sorted(self.get_adjusted_amount(d, sales_invoice, self.expense_account) for d in adjustments),
-			sorted(amounts))
-		for d in adjustments:
-			self.assertEqual(self.get_adjusted_amount(d, sales_invoice, self.unbilled_account),
-				-self.get_adjusted_amount(d, sales_invoice, self.expense_account))
-		return adjustments
-
-	def get_adjusted_amount(self, adjustment, voucher, account):
-		return flt(sum(d.debit - d.credit for d in adjustment.accounts
-			if d.adjusted_stock_voucher == voucher.name and d.account == account), 2)
 
 	def test_closed_invoice_is_adjusted_by_a_journal_entry(self):
 		self.allow_adjustments()
@@ -566,11 +630,6 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 			package_type=package_type, do_not_save=True)
 		self.submit_on_day1(packing_slip)
 		return packing_slip
-
-	def submit_on_day1(self, voucher):
-		voucher.update({"set_posting_time": 1, "posting_date": self.day1, "posting_time": "12:00:00"})
-		voucher.insert()
-		voucher.submit()
 
 	def get_total_balance(self, voucher, account):
 		return flt(self.get_balance(voucher, account)
@@ -1108,66 +1167,9 @@ class TestStockAccountingAdjustment(FrappeTestCase):
 		with patch.object(frappe.db, "sql", record):
 			yield locks
 
-	def receive_and_deliver_on_day1(self):
-		"""Receives 10 at 100, delivers 6 and invoices 4 of them"""
-		self.item_code = make_item("_Test Landed Cost Adjustment Item", {
-			"is_stock_item": 1,
-			"valuation_method": "Moving Average",
-		}).name
-		self.stock_account = get_warehouse_account_map(COMPANY)[WAREHOUSE].account
-		self.receipt = make_purchase_receipt(item_code=self.item_code, qty=10, rate=100, posting_date=self.day1,
-			posting_time="10:00:00")
-		self.delivery_note = create_delivery_note(item_code=self.item_code, qty=6, rate=150, posting_date=self.day1,
-			posting_time="11:00:00")
-		self.sales_invoice = make_sales_invoice(self.delivery_note.name)
-		self.sales_invoice.items[0].qty = 4
-		self.submit_on_day1(self.sales_invoice)
-		self.expense_account = self.sales_invoice.items[0].expense_account
-		return [self.receipt, self.delivery_note, self.sales_invoice]
-
-	def make_transaction(self, doctype, receipt=None, posting_date=None):
-		"""Adds 100 to the cost of the receipt"""
-		receipt = receipt or self.receipt
-		if doctype == "Landed Cost Voucher":
-			doc = make_landed_cost_voucher(receipt_document_type=receipt.doctype, receipt_document=receipt.name, charges=100,
-				account_head=FREIGHT, do_not_save=True)
-		else:
-			doc = make_purchase_invoice_from_receipt(receipt.name)
-			doc.set_posting_time = 1
-			doc.items[0].rate = 110
-		doc.posting_date = posting_date or self.day2
-		return doc.insert()
-
-	def close_stock_vouchers(self, date):
-		return self.close_period(date, *ADJUSTABLE_STOCK_VOUCHER_TYPES)
-
-	def get_adjustments_of_transaction(self, transaction):
-		return [frappe.get_doc("Journal Entry", name) for name in frappe.get_all("Journal Entry", filters={
-			"stock_adjustment_source_type": transaction.doctype,
-			"stock_adjustment_source": transaction.name,
-			"docstatus": 1,
-		}, order_by="creation, name", pluck="name")]
-
 	def get_own_gl_entries(self, vouchers):
 		return frappe.get_all("GL Entry", filters={"voucher_no": ["in", [d.name for d in vouchers]]},
 			fields=["name", "account", "debit", "credit"], order_by="name")
-
-	def get_corrected_balances(self, voucher):
-		"""With its own part of the Journal Entries it shares with others"""
-		balances = {}
-		gl_entries = frappe.get_all("GL Entry", filters={"voucher_no": voucher.name}, fields=["account", "debit", "credit"])
-		rows = frappe.get_all("Journal Entry Account", filters={"adjusted_stock_voucher": voucher.name, "docstatus": 1},
-			fields=["account", "debit", "credit"])
-		for d in gl_entries + rows:
-			balances[d.account] = flt(balances.get(d.account, 0) + d.debit - d.credit, 2)
-		return {account: balance for account, balance in balances.items() if balance}
-
-	def assert_accounts_follow_stock(self, *vouchers):
-		for voucher in vouchers:
-			expected = {}
-			for d in get_rounded_gl_entries(frappe.get_doc(voucher.doctype, voucher.name).get_gl_entries()):
-				expected[d.account] = flt(expected.get(d.account, 0) + d.debit - d.credit, 2)
-			self.assertEqual(self.get_corrected_balances(voucher), {k: v for k, v in expected.items() if v}, voucher.name)
 
 	@change_settings("Buying Settings", {"maintain_same_rate": 0})
 	def test_revalued_receipt_and_later_vouchers_are_adjusted(self):

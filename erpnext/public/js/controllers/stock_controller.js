@@ -19,6 +19,28 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		});
 	}
 
+	show_stock_accounting_reposts() {
+		let status = this.frm.doc.__onload?.stock_accounting_reposts;
+		if (!status) {
+			return;
+		}
+
+		let messages = [];
+		if (status.waiting) {
+			messages.push(__("Accounting entries of {0} vouchers are being updated in the background.", [status.waiting]));
+		}
+		if (status.overdue) {
+			messages.push(__("Some have been waiting for over an hour."));
+		}
+		if (status.failed) {
+			messages.push(__("Accounting entries of {0} vouchers could not be updated.", [status.failed]));
+		}
+
+		let route = `/app/stock-accounting-repost?source=${encodeURIComponent(this.frm.doc.name)}`;
+		messages.push(`<a href="${route}">${__("View")}</a>`);
+		this.frm.dashboard.add_comment(messages.join(" "), status.failed || status.overdue ? "red" : "orange", true);
+	}
+
 	show_stock_accounting_adjustments() {
 		let journal_entries = this.frm.doc.__onload?.stock_accounting_adjustments;
 		if (this.frm.doc.docstatus == 1 && journal_entries?.length) {
