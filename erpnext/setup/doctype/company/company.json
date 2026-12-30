@@ -71,6 +71,8 @@
   "standard_break_hours",
   "non_std_break_hours",
   "accounts_settings_tab",
+  "accounts_freezing_section",
+  "accounts_frozen_till_date",
   "tax_settings_section",
   "tax_id",
   "tax_strn",
@@ -1104,6 +1106,19 @@
    "fieldtype": "Table",
    "label": "Payable Accounts",
    "options": "Company Party Account"
+  },
+  {
+   "fieldname": "accounts_freezing_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts Freezing"
+  },
+  {
+   "description": "Accounting and stock entries up to this date can't be added or changed. Set with the Freeze Accounts button",
+   "fieldname": "accounts_frozen_till_date",
+   "fieldtype": "Date",
+   "label": "Accounts Frozen Till Date",
+   "no_copy": 1,
+   "read_only": 1
   }
  ],
  "icon": "fa fa-building",
@@ -1111,7 +1126,7 @@
  "image_field": "company_logo",
  "is_tree": 1,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-30 02:57:04.970996",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Company",

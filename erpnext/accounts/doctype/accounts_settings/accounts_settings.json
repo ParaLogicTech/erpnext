@@ -7,8 +7,8 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "acc_frozen_upto",
   "frozen_accounts_modifier",
+  "role_allowed_to_freeze_accounts",
   "stock_accounting_adjustment_role",
   "column_break_3",
   "auto_accounting_for_stock",
@@ -63,13 +63,6 @@
    "in_list_view": 1,
    "label": "Make Accounting Entry For Every Stock Movement",
    "read_only": 1
-  },
-  {
-   "description": "Accounting entry frozen up to this date, nobody can do / modify entry except role specified below.",
-   "fieldname": "acc_frozen_upto",
-   "fieldtype": "Date",
-   "in_list_view": 1,
-   "label": "Accounts Frozen Upto"
   },
   {
    "description": "Users with this role are allowed to set frozen accounts and create / modify accounting entries against frozen accounts",
@@ -324,6 +317,14 @@
    "fieldtype": "Link",
    "label": "Role Allowed to Post Stock Accounting Adjustments",
    "options": "Role"
+  },
+  {
+   "default": "Accounts Manager",
+   "description": "Only Administrator and users with this role can change a Company's Accounts Frozen Till Date. If empty, only Administrator can",
+   "fieldname": "role_allowed_to_freeze_accounts",
+   "fieldtype": "Link",
+   "label": "Role Allowed to Freeze Accounts",
+   "options": "Role"
   }
  ],
  "grid_page_length": 500,
@@ -331,7 +332,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-26 06:31:47.769526",
+ "modified": "2026-12-30 02:39:42.770848",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",

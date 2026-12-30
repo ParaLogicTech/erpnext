@@ -12,6 +12,7 @@ from frappe.utils import add_days, flt, nowdate, nowtime
 
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
+from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen
 from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
@@ -21,7 +22,6 @@ from erpnext.stock.doctype.stock_entry.stock_entry import (
 	move_sample_to_retention_warehouse,
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
-from erpnext.stock.doctype.stock_ledger_entry.stock_ledger_entry import StockFreezeError
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import OpeningEntryAccountError
 from erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation import create_stock_reconciliation
 from erpnext.stock.stock_ledger import get_previous_sle
@@ -773,25 +773,30 @@ class TestStockEntry(FrappeTestCase):
 		remove_user_permission("Warehouse", "_Test Warehouse 2 - _TC1", "test2@example.com")
 		remove_user_permission("Company", "_Test Company 1", "test2@example.com")
 
-	def test_freeze_stocks(self):
-		frappe.db.set_single_value("Stock Settings", "stock_auth_role", "")
+	def test_stock_is_frozen_with_accounts(self):
+		# without accounting entries
+		set_perpetual_inventory(0, "_Test Company")
+		frozen_date = add_days(nowdate(), -5)
+		self.addCleanup(frappe.db.set_value, "Company", "_Test Company", "accounts_frozen_till_date", None)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", None)
 
-		# test freeze_stocks_upto
-		frappe.db.set_single_value("Stock Settings", "stock_frozen_upto", add_days(nowdate(), 5))
-		se = frappe.copy_doc(test_records[0]).insert()
-		self.assertRaises(StockFreezeError, se.submit)
+		def make_transfer(posting_date, do_not_submit=False):
+			return make_stock_entry(item_code="_Test Item", source="_Test Warehouse - _TC",
+				target="_Test Warehouse 1 - _TC", qty=1, posting_date=posting_date, do_not_submit=do_not_submit)
 
-		frappe.db.set_single_value("Stock Settings", "stock_frozen_upto", "")
+		make_stock_entry(item_code="_Test Item", target="_Test Warehouse - _TC", qty=5, basic_rate=100,
+			posting_date=add_days(frozen_date, -1))
+		transfer = make_transfer(frozen_date)
+		self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": transfer.name}))
+		draft = make_transfer(frozen_date, do_not_submit=True)
 
-		# test freeze_stocks_upto_days
-		frappe.db.set_single_value("Stock Settings", "stock_frozen_upto_days", 7)
-		se = frappe.copy_doc(test_records[0])
-		se.set_posting_time = 1
-		se.posting_date = add_days(nowdate(), -15)
-		se.set_stock_entry_type()
-		se.insert()
-		self.assertRaises(StockFreezeError, se.submit)
-		frappe.db.set_single_value("Stock Settings", "stock_frozen_upto_days", 0)
+		frappe.db.set_value("Company", "_Test Company", "accounts_frozen_till_date", frozen_date)
+		assert_raises_and_rollback(self, AccountsFrozen, draft.submit)
+		assert_raises_and_rollback(self, AccountsFrozen, transfer.cancel)
+		make_transfer(add_days(frozen_date, 1))
+
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", "Accounts Manager")
+		frappe.get_doc("Stock Entry", transfer.name).cancel()
 
 	@change_settings("Manufacturing Settings", {"backflush_raw_materials_based_on": "BOM"})
 	def test_work_order(self):

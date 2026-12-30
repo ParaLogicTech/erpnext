@@ -534,10 +534,7 @@ class TestStockLedger(FrappeTestCase):
 		out = self.issue(4, self.day2, "10:00:00", warehouse=PERPETUAL_WAREHOUSE)
 
 		# no role may change frozen entries
-		frappe.db.set_single_value("Accounts Settings", {
-			"acc_frozen_upto": self.day2,
-			"frozen_accounts_modifier": None,
-		})
+		self.freeze_accounts(self.day2, company=PERPETUAL_COMPANY)
 		assert_raises_and_rollback(self, AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code,
 			merge=True)
 		self.assert_issue_value(out, 400)
@@ -605,10 +602,7 @@ class TestStockLedger(FrappeTestCase):
 		self.receive(10, 200, self.day1, "11:00:00", item_code=item_to_merge, warehouse=PERPETUAL_WAREHOUSE)
 		self.issue(4, self.day1, "12:00:00", warehouse=PERPETUAL_WAREHOUSE)
 
-		frappe.db.set_single_value("Accounts Settings", {
-			"acc_frozen_upto": self.day1,
-			"frozen_accounts_modifier": None,
-		})
+		self.freeze_accounts(self.day1, company=PERPETUAL_COMPANY)
 		frappe.db.savepoint("failed_document")
 		self.assertRaises(AccountsFrozen, rename_doc, "Item", item_to_merge, self.item_code, merge=True)
 		self.assertTrue(frappe.flags.stock_ledger_vouchers_reposted)
@@ -1476,11 +1470,9 @@ class TestStockLedger(FrappeTestCase):
 		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
 		return period.name
 
-	def freeze_accounts(self, date, allowed_role=None):
-		frappe.db.set_single_value("Accounts Settings", {
-			"acc_frozen_upto": date,
-			"frozen_accounts_modifier": allowed_role,
-		})
+	def freeze_accounts(self, date, allowed_role=None, company="_Test Company"):
+		frappe.db.set_value("Company", company, "accounts_frozen_till_date", date)
+		frappe.db.set_single_value("Accounts Settings", "frozen_accounts_modifier", allowed_role)
 
 	def make_delivery_with_invoices(self, invoice_dates):
 		"""Delivered on day 2 at 10:00, with an invoice for 1 on each date"""

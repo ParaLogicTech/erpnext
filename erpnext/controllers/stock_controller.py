@@ -16,6 +16,7 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 	AccountsFrozen,
 	ClosedAccountingPeriod,
 	check_freezing_date,
+	get_accounts_frozen_till_date,
 	validate_closed_accounting_period,
 )
 from erpnext.accounts.general_ledger import (
@@ -699,7 +700,7 @@ def repost_revalued_receipts(receipts, transaction=None):
 		# before the stock ledger, or a list of vouchers hides that only this date is wrong
 		if flt(transaction.grand_total):
 			validate_closed_accounting_period(transaction.company, transaction.posting_date, transaction.doctype)
-			check_freezing_date(transaction.posting_date)
+			check_freezing_date(transaction.company, transaction.posting_date)
 
 		excluded_vouchers = [(transaction.doctype, transaction.name)]
 		adjustment_args = get_adjustment_args_for_revalued_receipts(receipts, transaction)
@@ -881,7 +882,8 @@ def update_gl_entries_for_stock_voucher(
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
 		total_gle = voucher_obj.get_gl_entries() or []
 		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
-		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.posting_date, adjustment_args)
+		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.company, voucher_obj.posting_date,
+			adjustment_args)
 
 		# even without a difference: adjustments just posted are read later
 		if should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args):
@@ -998,12 +1000,14 @@ def throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment
 			+ get_voucher_list_html([doc for doc, _closed_period in vouchers_in_closed_period]))
 
 	if frozen_vouchers:
-		acc_frozen_upto = frappe.db.get_single_value("Accounts Settings", "acc_frozen_upto", cache=1)
 		if is_manual:
-			msg = _("Accounts are frozen up to {0}, which includes these vouchers:")
+			msg = _("Accounts of {0} are frozen up to {1}, which includes these vouchers:")
 		else:
-			msg = _("This transaction changes the stock cost of these vouchers, but accounts are frozen up to {0}:")
-		messages.append(msg.format(frappe.bold(formatdate(acc_frozen_upto))) + get_voucher_list_html(frozen_vouchers))
+			msg = _("This transaction changes the stock cost of these vouchers, but accounts of {0} are frozen up to {1}:")
+		for company in dict.fromkeys(doc.company for doc in frozen_vouchers):
+			frozen_till_date = get_accounts_frozen_till_date(company)
+			messages.append(msg.format(frappe.bold(company), frappe.bold(formatdate(frozen_till_date)))
+				+ get_voucher_list_html([doc for doc in frozen_vouchers if doc.company == company]))
 
 	# a Journal Entry could post the difference on another date
 	if (

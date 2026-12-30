@@ -20,6 +20,7 @@ from frappe.utils import (
 
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
+from erpnext.accounts.doctype.gl_entry.gl_entry import warn_about_closed_posting_date
 from erpnext.accounts.doctype.payment_reconciliation.payment_reconciliation import (
 	calculate_difference_amount,
 	get_unreconciled_dr_cr_notes,
@@ -77,6 +78,11 @@ class AccountsController(TransactionBase):
 		self.clean_remarks()
 
 		validate_regional(self)
+
+	def on_update(self):
+		# not in validate, which many controllers override without calling this one
+		if self._action == "save" and self.meta.has_field("posting_date") and hasattr(self, "make_gl_entries"):
+			warn_about_closed_posting_date(self.company, self.posting_date, self.doctype)
 
 	def set_missing_values(self, for_validate=False):
 		if frappe.flags.in_test:

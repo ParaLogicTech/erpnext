@@ -42,6 +42,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - **Expense Entry**: record many expense bills in one document, with tax, project and cost centre per bill, and
   post and pay them in one go.
 - **Proforma Invoice**: made from Sales Orders, Delivery Notes or Projects, and turned into a Sales Invoice later.
+- **Freezing accounts** per company, with a Freeze Accounts button on Company that asks for a reason and has its own
+  role in Accounts Settings. It covers stock vouchers too. Upstream v15 has one date for all companies in Accounts
+  Settings, and a separate one in Stock Settings.
 - **Stock Accounting Adjustments**: Journal Entries that post what a stock transaction's own accounting entries should
   have, when those are in a closed or frozen period. Users with a role set in Accounts Settings post them automatically
   for Sales Invoices whose cost a Stock Reconciliation changes, and for every stock voucher whose cost a Landed Cost

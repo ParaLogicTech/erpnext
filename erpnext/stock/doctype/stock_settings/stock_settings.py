@@ -12,7 +12,6 @@ from frappe.utils import cint
 class StockSettings(Document):
 	def validate(self):
 		self.update_global_defaults()
-		self.validate_freeze_date()
 		self.make_property_setters()
 		self.validate_warehouses()
 		self.cant_change_valuation_method()
@@ -33,13 +32,6 @@ class StockSettings(Document):
 		]
 		for key in global_default_fields:
 			frappe.db.set_default(key, self.get(key, ""))
-
-	def validate_freeze_date(self):
-		stock_frozen_limit = 356
-		submitted_stock_frozen = self.stock_frozen_upto_days or 0
-		if submitted_stock_frozen > stock_frozen_limit:
-			self.stock_frozen_upto_days = stock_frozen_limit
-			frappe.msgprint(_("`Freeze Stocks Older Than` should be smaller than %d days.") % stock_frozen_limit)
 
 	def make_property_setters(self):
 		# show/hide barcode field

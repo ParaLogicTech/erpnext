@@ -2,22 +2,16 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
-from datetime import date
-
 import frappe
 from frappe import _
 from frappe.database.utils import drop_index_if_exists
 from frappe.model.document import Document
-from frappe.utils import add_days, combine_datetime, format_datetime, formatdate, getdate, today
+from frappe.utils import combine_datetime, format_datetime, getdate, today
 
+from erpnext.accounts.doctype.gl_entry.gl_entry import check_freezing_date
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
 from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
-
-
-class StockFreezeError(frappe.ValidationError):
-	pass
-
 
 exclude_from_linked_with = True
 
@@ -47,7 +41,10 @@ class StockLedgerEntry(Document):
 
 	def before_submit(self):
 		self.validate_dependency()
-		self.check_stock_frozen_date()
+		# a receipt's entries are made again when only its cost changes, which the accounting entries' check covers
+		if not self.get("via_landed_cost_voucher"):
+			check_freezing_date(self.company, self.posting_date)
+
 		self.check_warehouse_transaction_permission()
 
 		if not self.get("via_landed_cost_voucher"):
@@ -161,20 +158,6 @@ class StockLedgerEntry(Document):
 						frappe.get_desk_link(dep_sle.voucher_type, dep_sle.voucher_no),
 						format_datetime(dependency_datetime),
 					))
-
-	def check_stock_frozen_date(self):
-		stock_frozen_upto = frappe.db.get_single_value("Stock Settings", "stock_frozen_upto")
-		if stock_frozen_upto:
-			stock_auth_role = frappe.db.get_single_value("Stock Settings", "stock_auth_role")
-			if getdate(self.posting_date) <= getdate(stock_frozen_upto) and stock_auth_role not in frappe.get_roles():
-				frappe.throw(_("Stock transactions before {0} are frozen").format(formatdate(stock_frozen_upto)), StockFreezeError)
-
-		stock_frozen_upto_days = int(frappe.db.get_single_value("Stock Settings", "stock_frozen_upto_days") or 0)
-		if stock_frozen_upto_days:
-			stock_auth_role = frappe.db.get_single_value("Stock Settings", "stock_auth_role")
-			older_than_x_days_ago = (add_days(getdate(self.posting_date), stock_frozen_upto_days) <= date.today())
-			if older_than_x_days_ago and stock_auth_role not in frappe.get_roles():
-				frappe.throw(_("Not allowed to update stock transactions older than {0}").format(stock_frozen_upto_days), StockFreezeError)
 
 	def check_warehouse_transaction_permission(self):
 		if not self.get("via_landed_cost_voucher"):

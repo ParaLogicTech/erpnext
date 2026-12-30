@@ -296,7 +296,7 @@ def delete_gl_entries(gl_entries=None, voucher_type=None, voucher_no=None, adv_a
 			voucher_type or gl_entries[0]["voucher_type"],
 			adv_adj,
 		)
-		check_freezing_date(gl_entries[0]["posting_date"], adv_adj)
+		check_freezing_date(gl_entries[0]["company"], gl_entries[0]["posting_date"], adv_adj)
 
 	delete_voucher_gl_entries(
 		voucher_type or gl_entries[0]["voucher_type"],

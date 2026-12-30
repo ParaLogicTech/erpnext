@@ -46,14 +46,14 @@ def get_stock_accounting_adjustment_role():
 def can_post_stock_accounting_adjustment(company, adjustment_args):
 	if get_closed_accounting_period(company, adjustment_args.posting_date, "Journal Entry"):
 		return False
-	return not is_frozen_for_stock_accounting(adjustment_args.posting_date, adjustment_args)
+	return not is_frozen_for_stock_accounting(company, adjustment_args.posting_date, adjustment_args)
 
 
-def is_frozen_for_stock_accounting(posting_date, adjustment_args):
+def is_frozen_for_stock_accounting(company, posting_date, adjustment_args):
 	# a user who posts a Journal Entry doesn't expect changes in a frozen period, even with the role for it
 	if adjustment_args and adjustment_args.is_manual and adjustment_args.posting_date:
-		return is_in_frozen_period(posting_date)
-	return is_frozen_for_user(posting_date)
+		return is_in_frozen_period(company, posting_date)
+	return is_frozen_for_user(company, posting_date)
 
 
 def get_gl_entries_for_stock_repost(doc, gl_entries=None, adjustments=None):

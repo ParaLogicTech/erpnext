@@ -9,7 +9,7 @@ import frappe.defaults
 from frappe import _
 from frappe.cache_manager import clear_defaults_cache
 from frappe.contacts.address_and_contact import load_address_and_contact
-from frappe.utils import cint, get_timestamp
+from frappe.utils import cint, cstr, formatdate, get_timestamp, getdate
 from frappe.utils.nestedset import NestedSet
 
 
@@ -19,6 +19,7 @@ class Company(NestedSet):
 	def onload(self):
 		load_address_and_contact(self, "company")
 		self.get("__onload")["transactions_exist"] = self.get_transactions_exist()
+		self.set_onload("can_freeze_accounts", can_freeze_accounts())
 
 	def validate(self):
 		self.update_default_account = True if self.is_new() else False
@@ -29,6 +30,7 @@ class Company(NestedSet):
 		self.validate_coa_input()
 		self.validate_perpetual_inventory()
 		self.validate_inventory_account_change()
+		self.validate_accounts_frozen_date_change()
 		self.check_country_change()
 		self.set_chart_of_accounts()
 
@@ -266,6 +268,13 @@ class Company(NestedSet):
 		if gle_exists:
 			frappe.throw(_("Default Inventory Account cannot be changed as stock transactions have been posted to {0}").format(
 				frappe.bold(previous_account),
+			))
+
+	def validate_accounts_frozen_date_change(self):
+		previous = self.get_doc_before_save() or frappe._dict()
+		if cstr(self.get("accounts_frozen_till_date")) != cstr(previous.get("accounts_frozen_till_date")):
+			frappe.throw(_("{0} can only be changed with the Freeze Accounts button").format(
+				frappe.bold(_(self.meta.get_label("accounts_frozen_till_date"))),
 			))
 
 	def check_country_change(self):
@@ -509,6 +518,41 @@ class Company(NestedSet):
 
 		frappe.db.sql("delete from `tabSales Taxes and Charges Template` where company=%s", self.name)
 		frappe.db.sql("delete from `tabPurchase Taxes and Charges Template` where company=%s", self.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def freeze_accounts(company: str, frozen_till_date: str | None = None, reason: str | None = None):
+	"""Without a date, all periods are opened"""
+	frappe.has_permission("Company", "read", company, throw=True)
+
+	doc = frappe.get_doc("Company", company)
+	if not can_freeze_accounts():
+		frappe.throw(_("You are not allowed to freeze accounts. The role for it is set in Accounts Settings."),
+			exc=frappe.PermissionError)
+
+	reason = cstr(reason).strip()
+	if not reason:
+		frappe.throw(_("Please enter a reason"), exc=frappe.MandatoryError)
+
+	previous_date = doc.accounts_frozen_till_date
+	new_date = getdate(frozen_till_date) if frozen_till_date else None
+	if new_date == previous_date:
+		frappe.throw(_("The frozen date is already {0}").format(frappe.bold(formatdate(new_date) or _("empty"))))
+
+	doc.db_set("accounts_frozen_till_date", new_date, notify=True)
+	doc.add_comment("Label", _("Changed Accounts Frozen Till Date from {0} to {1}. Reason: {2}").format(
+		frappe.bold(formatdate(previous_date) or _("empty")),
+		frappe.bold(formatdate(new_date) or _("empty")),
+		frappe.utils.escape_html(reason),
+	))
+
+
+def can_freeze_accounts():
+	if frappe.session.user == "Administrator":
+		return True
+
+	allowed_role = frappe.db.get_single_value("Accounts Settings", "role_allowed_to_freeze_accounts")
+	return bool(allowed_role) and allowed_role in frappe.get_roles()
 
 
 @frappe.whitelist(methods=["POST"])

@@ -72,9 +72,9 @@ frappe.ui.form.on("Company", {
 			frm.toggle_enable("default_currency", (frm.doc.__onload
 				&& !frm.doc.__onload.transactions_exist));
 
-			frm.add_custom_button(__("Create Tax Template"), function() {
-				frm.trigger("make_default_tax_template");
-			});
+			if (frm.doc.__onload?.can_freeze_accounts) {
+				frm.add_custom_button(__("Freeze Accounts"), () => frm.trigger("freeze_accounts"));
+			}
 
 			frm.add_custom_button(__("Cost Centers"), function() {
 				frappe.set_route("Tree", "Cost Center", {"company": frm.doc.name});
@@ -110,6 +110,61 @@ frappe.ui.form.on("Company", {
 				frappe.msgprint(__("Default tax templates for sales and purchase are created."));
 			},
 		});
+	},
+
+	freeze_accounts: function(frm) {
+		let previous_date = frm.doc.accounts_frozen_till_date;
+		let dialog = new frappe.ui.Dialog({
+			title: __("Freeze Accounts"),
+			fields: [
+				{
+					fieldtype: "Date",
+					fieldname: "frozen_till_date",
+					label: __("Accounts Frozen Till Date"),
+					description: __("Clear it to open all periods"),
+					default: previous_date,
+				},
+				{
+					fieldtype: "Small Text",
+					fieldname: "reason",
+					label: __("Reason"),
+					reqd: 1,
+				},
+			],
+			primary_action_label: __("Update"),
+			primary_action: (values) => {
+				let freeze = () => frappe.call({
+					method: "erpnext.setup.doctype.company.company.freeze_accounts",
+					args: {
+						company: frm.doc.name,
+						frozen_till_date: values.frozen_till_date,
+						reason: values.reason,
+					},
+					freeze: true,
+					callback: () => {
+						dialog.hide();
+						frm.reload_doc();
+					},
+				});
+
+				let opens_periods = previous_date && (!values.frozen_till_date || values.frozen_till_date < previous_date);
+				if (!opens_periods) {
+					freeze();
+					return;
+				}
+
+				let from_date = values.frozen_till_date
+					? frappe.datetime.str_to_user(frappe.datetime.add_days(values.frozen_till_date, 1))
+					: __("the beginning");
+				frappe.confirm(
+					__("This opens accounts from {0} to {1} for everyone who can post accounting entries. Continue?", [
+						from_date.bold(), frappe.datetime.str_to_user(previous_date).bold(),
+					]),
+					freeze,
+				);
+			},
+		});
+		dialog.show();
 	},
 
 	onload_post_render: function(frm) {

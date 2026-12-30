@@ -39,12 +39,6 @@
   "column_break_32",
   "use_material_request_git",
   "no_partial_indent",
-  "freeze_stock_entries",
-  "stock_frozen_upto",
-  "column_break_29",
-  "stock_frozen_upto_days",
-  "column_break_31",
-  "stock_auth_role",
   "batch_id_sb",
   "use_naming_series",
   "naming_series_prefix"
@@ -153,27 +147,6 @@
    "label": "Material Request"
   },
   {
-   "fieldname": "freeze_stock_entries",
-   "fieldtype": "Section Break",
-   "label": "Freeze Stock Entries"
-  },
-  {
-   "fieldname": "stock_frozen_upto",
-   "fieldtype": "Date",
-   "label": "Stock Frozen Upto"
-  },
-  {
-   "fieldname": "stock_frozen_upto_days",
-   "fieldtype": "Int",
-   "label": "Freeze Stocks Older Than [Days]"
-  },
-  {
-   "fieldname": "stock_auth_role",
-   "fieldtype": "Link",
-   "label": "Role Allowed to edit frozen stock",
-   "options": "Role"
-  },
-  {
    "fieldname": "batch_id_sb",
    "fieldtype": "Section Break",
    "label": "Batch Identification"
@@ -210,14 +183,6 @@
   },
   {
    "fieldname": "column_break_9",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_29",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_31",
    "fieldtype": "Column Break"
   },
   {
@@ -293,7 +258,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-07 18:37:02.431670",
+ "modified": "2026-12-30 02:57:04.569214",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Settings",
