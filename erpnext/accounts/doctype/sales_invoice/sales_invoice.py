@@ -1569,14 +1569,18 @@ class SalesInvoice(SellingController):
 		delivered_rates = get_delivered_stock_rates(list(set([d.delivery_note_item for d in self.get("items")
 			if d.delivery_note_item and d.get("unbilled_stock_account")])))
 
+		previous_values = {}
 		for item in self.get("items"):
+			previous_values[item.name] = flt(item.unbilled_stock_value, 9)
 			item.unbilled_stock_value = 0
 			if item.get("unbilled_stock_account") and delivered_rates.get(item.delivery_note_item):
 				item.unbilled_stock_value = flt(delivered_rates[item.delivery_note_item] * flt(item.stock_qty), 9)
 
 		if update:
+			# db_set is slow for invoices with many rows
 			for item in self.get("items"):
-				item.db_set("unbilled_stock_value", item.unbilled_stock_value, update_modified=update_modified)
+				if item.unbilled_stock_value != previous_values[item.name]:
+					item.db_set("unbilled_stock_value", item.unbilled_stock_value, update_modified=update_modified)
 
 	def make_prepaid_deferred_revenue_gl_entry(self, gl_entries):
 		if self.prepaid_deferred_revenue:
