@@ -1813,6 +1813,7 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 		parent_doc.set_billing_status(update=True)
 		parent_doc.check_credit_limit()
 		parent_doc.update_reserved_qty()
+		parent_doc.update_blanket_order()
 
 	elif parent_doctype == "Purchase Order":
 		parent_doc.set_receipt_status(update=True)
@@ -1824,10 +1825,10 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 		parent_doc.update_last_purchase_rate()
 		if parent_doc.get("is_subcontracted"):
 			parent_doc.update_reserved_qty_for_subcontract()
+		parent_doc.update_blanket_order()
 
 	validate_workflow_conditions(parent_doc)
 
-	parent_doc.update_blanket_order()
 	parent_doc.set_status(update=True)
 	if parent_doctype == "Sales Order":
 		parent_doc.update_previous_doc_status()
@@ -1846,6 +1847,7 @@ def update_removed_item_rows(previous_doc, doc):
 	if doc.doctype == "Sales Order":
 		previous_doc.update_reserved_qty(removed_rows)
 		previous_doc.update_previous_doc_status()
+		previous_doc.update_blanket_order()
 
 	elif doc.doctype == "Purchase Order":
 		previous_doc.update_previous_doc_status()
@@ -1857,7 +1859,7 @@ def update_removed_item_rows(previous_doc, doc):
 			if name:
 				frappe.get_doc("Material Request", name).update_requested_qty()
 
-	previous_doc.update_blanket_order()
+		previous_doc.update_blanket_order()
 
 
 @frappe.whitelist()
