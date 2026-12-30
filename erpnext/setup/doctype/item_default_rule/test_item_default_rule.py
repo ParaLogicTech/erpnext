@@ -20,6 +20,11 @@ CONDITION_ITEM = "_Test Item Default Rule Condition"
 DOC_CONDITION_ITEM = "_Test Item Default Rule Document Condition"
 CONDITION_WAREHOUSE = "_Test Warehouse 1 - _TC"
 ITEM_CODE_CONDITION_ITEM = "_Test Item Default Rule Item Code Condition"
+GLOBAL_DEFAULTS = {
+	"default_warehouse": "_Test Warehouse - _TC",
+	"default_rejected_warehouse": "_Test Warehouse 1 - _TC",
+	"item_group": "_Test Item Group",
+}
 
 
 class TestItemDefaultRule(FrappeTestCase):
@@ -42,6 +47,32 @@ class TestItemDefaultRule(FrappeTestCase):
 			frappe._dict(required_filters=["item_code"], item_code="_Test Item", default_warehouse="_Test Warehouse - _TC"),
 		]
 		self.assertEqual(get_default_values_dict(rules, filter_sort=["item_code"]).default_warehouse, "_Test Warehouse - _TC")
+
+	def test_global_defaults_not_filled_in(self):
+		set_global_defaults(self, GLOBAL_DEFAULTS)
+
+		rule = frappe.get_doc({
+			"doctype": "Item Default Rule",
+			"item_default_rule_name": "_Test Rule Without Warehouse",
+			"company": "_Test Company",
+			"brand": "_Test Brand",
+			"default_supplier": "_Test Supplier",
+		}).insert()
+		rule.reload()
+		for fieldname in GLOBAL_DEFAULTS:
+			self.assertFalse(rule.get(fieldname), fieldname)
+
+		# chosen ones are kept, also when they are the global defaults
+		rule = frappe.get_doc({
+			"doctype": "Item Default Rule",
+			"item_default_rule_name": "_Test Rule With Warehouse",
+			"company": "_Test Company",
+			"brand": "_Test Brand",
+			**GLOBAL_DEFAULTS,
+		}).insert()
+		rule.reload()
+		for fieldname, value in GLOBAL_DEFAULTS.items():
+			self.assertEqual(rule.get(fieldname), value)
 
 	def test_condition_reused_within_cache_block(self):
 		transaction = frappe._dict(company="_Test Company")
@@ -184,6 +215,16 @@ class TestItemDefaultRule(FrappeTestCase):
 			self.assertEqual(get_condition_warehouse(DOC_CONDITION_ITEM, doc), CONDITION_WAREHOUSE)
 
 		self.assertEqual(evaluations(), 2)
+
+
+def set_global_defaults(test, values):
+	old_values = frappe.defaults.get_defaults()
+	for key, value in values.items():
+		frappe.db.set_default(key, value)
+		test.addCleanup(frappe.db.set_default, key, old_values.get(key))
+
+	frappe.local.new_doc_templates.clear()
+	test.addCleanup(frappe.local.new_doc_templates.clear)
 
 
 def make_condition_rule(item_code, condition):
