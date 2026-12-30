@@ -237,10 +237,14 @@ def set_default_suppliers(company: str, rows: str | list) -> dict:
 				rule.save()
 				result["rules_updated"] += 1
 		else:
-			rule = frappe.new_doc("Item Default Rule")
-			rule.update({"company": company, "default_supplier": supplier, **group_filters})
-			rule.item_default_rule_name = get_rule_name(company, group_filters)
-			rule.insert()
+			# not new_doc: it fills in the global default warehouse and item group
+			frappe.get_doc({
+				"doctype": "Item Default Rule",
+				"item_default_rule_name": get_rule_name(company, group_filters),
+				"company": company,
+				"default_supplier": supplier,
+				**group_filters,
+			}).insert()
 			result["rules_created"] += 1
 
 	return result

@@ -43,6 +43,10 @@ def get_filter_fields():
 
 
 class ItemDefaultRule(Document):
+	def __setup__(self):
+		# otherwise filled from the global defaults of the same name (item_default_rule_list.js does this in the Desk)
+		self.dont_update_if_missing = ["default_warehouse", "default_rejected_warehouse", "item_group"]
+
 	def validate(self):
 		self.validate_condition()
 		self.validate_duplicate()
