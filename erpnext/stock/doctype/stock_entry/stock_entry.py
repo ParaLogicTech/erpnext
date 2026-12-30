@@ -53,10 +53,6 @@ class OperationsNotCompleteError(frappe.ValidationError):
 	pass
 
 
-class MaxSampleAlreadyRetainedError(frappe.ValidationError):
-	pass
-
-
 form_grid_templates = {
 	"items": "templates/form_grid/stock_entry_grid.html",
 }
