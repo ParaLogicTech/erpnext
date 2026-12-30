@@ -100,6 +100,7 @@
   "column_break_82",
   "has_expiry_date",
   "shelf_life_in_days",
+  "near_expiry_days",
   "cb_85",
   "retain_sample",
   "sample_quantity",
@@ -447,7 +448,7 @@
    "depends_on": "has_batch_no",
    "fieldname": "has_expiry_date",
    "fieldtype": "Check",
-   "label": "Has Expiry Date"
+   "label": "Expiry Date Required"
   },
   {
    "default": "0",
@@ -1124,6 +1125,14 @@
    "fieldtype": "Link",
    "label": "Item Tax Template",
    "options": "Item Tax Template"
+  },
+  {
+   "depends_on": "has_batch_no",
+   "description": "If not set, the value from Item Default Rule is used",
+   "fieldname": "near_expiry_days",
+   "fieldtype": "Int",
+   "label": "Near Expiry Days",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 500,
@@ -1131,7 +1140,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-25 07:55:32.089886",
+ "modified": "2026-12-30 06:14:23.561553",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",
