@@ -21,17 +21,34 @@ frappe.ui.form.on("Stock Accounting Repost", {
 	},
 
 	dismiss: function(frm) {
-		frappe.prompt({
-			fieldtype: "Small Text",
-			fieldname: "reason",
-			label: __("Reason"),
-			description: __("The voucher's accounting entries will keep the old cost"),
-			reqd: 1,
-		}, (values) => frappe.call({
+		let fields = [
+			{
+				fieldtype: "Small Text",
+				fieldname: "reason",
+				label: __("Reason"),
+				description: __("The voucher's accounting entries will keep the old cost"),
+				reqd: 1,
+			},
+		];
+
+		let on_submit = function(values) {
+			frm.events.submit_dismissal(frm, values.reason);
+		};
+
+		frappe.prompt(fields, on_submit, __("Dismiss Failed Update"), __("Dismiss"));
+	},
+
+	submit_dismissal: function(frm, reason) {
+		frappe.call({
 			method: "erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.dismiss_for_form",
-			args: {name: frm.doc.name, reason: values.reason},
+			args: {
+				name: frm.doc.name,
+				reason: reason,
+			},
 			freeze: true,
-			callback: () => frappe.set_route("List", "Stock Accounting Repost"),
-		}), __("Dismiss Failed Update"), __("Dismiss"));
+			callback: function() {
+				frappe.set_route("List", "Stock Accounting Repost");
+			},
+		});
 	},
 });
