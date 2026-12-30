@@ -303,7 +303,7 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 
 		def get_or_raise(doc, *args, **kwargs):
 			if doc.name == sales_invoices[0].name:
-				frappe.throw("Expense Account not set")
+				raise frappe.ValidationError("Expense Account not set")
 			return get_gl_entries(doc, *args, **kwargs)
 
 		with patch.object(SalesInvoice, "get_gl_entries", get_or_raise):

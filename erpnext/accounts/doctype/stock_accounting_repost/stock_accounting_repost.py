@@ -192,8 +192,8 @@ def resume_stock_accounting_reposts():
 
 def repost_waiting_vouchers(source_type, source, repost_user):
 	"""Background job. Commits after each voucher"""
-	# whose roles were checked when it was submitted
-	frappe.set_user(repost_user)
+	# whose roles were checked when it was submitted. The scheduled run starts it as Administrator
+	frappe.set_user(repost_user)  # nosemgrep
 
 	reposts = get_waiting_reposts(source_type, source, repost_user)
 	if reposts:
@@ -298,7 +298,8 @@ def add_attempt(names):
 		where name in %s
 	""", [now(), names])
 	attempts = frappe.db.sql("select max(attempts) from `tabStock Accounting Repost` where name in %s", [names])[0][0]
-	frappe.db.commit()
+	# stays if the job is stopped
+	frappe.db.commit()  # nosemgrep
 	return cint(attempts)
 
 
@@ -306,7 +307,8 @@ def reset_attempts(names):
 	# another job can be updating the same voucher
 	with suppress(*BUSY_ERRORS):
 		frappe.db.sql("update `tabStock Accounting Repost` set attempts = 0 where name in %s", [names])
-	frappe.db.commit()
+	# frees its locks before the next voucher
+	frappe.db.commit()  # nosemgrep
 
 
 def repost_or_fail(batch, names, adjustment_args, revalued_receipts):
@@ -398,7 +400,8 @@ def notify_failed_reposts(source_type, source, repost_user):
 		# the user who submitted it isn't notified of their own actions
 		"from_user": "Administrator",
 	})
-	frappe.db.commit()
+	# at the end of the job, so that it isn't sent twice
+	frappe.db.commit()  # nosemgrep
 
 
 def get_repost_list_route(**filters):
