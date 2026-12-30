@@ -869,8 +869,8 @@ def update_gl_entries_for_stock_voucher(
 	refused_vouchers=None,
 ):
 	"""Returns the vouchers it corrected. With a dict as `refused_vouchers`, those it can't correct are added to it with
-	their error, or None in a closed period, instead of refusing all. With `stop_when_refused`, vouchers after the first refused one are only listed:
-	all have to be in a closed or frozen period"""
+	their error, or None in a closed period, instead of refusing all. With `stop_when_refused`, vouchers after the first
+	refused one are only listed: all have to be in a closed or frozen period"""
 	gle = get_voucherwise_gl_entries(stock_vouchers)
 	if adjustments is None:
 		adjustments = get_stock_accounting_adjustment_rows(stock_vouchers)

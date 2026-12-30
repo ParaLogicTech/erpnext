@@ -324,10 +324,12 @@ def repost_or_fail(batch, names, adjustment_args, revalued_receipts):
 
 
 def repost_vouchers(batch, adjustment_args, revalued_receipts):
-	from erpnext.controllers.stock_controller import update_gl_entries_for_stock_voucher
+	from erpnext.controllers.stock_controller import get_voucherwise_gl_entries, update_gl_entries_for_stock_voucher
 
 	# before any other read, to see what others saved until now, and in the same order in every job
 	submitted_vouchers = [d for d in sorted(batch) if frappe.db.get_value(*d, "docstatus", for_update=True) == 1]
+	# locked by transactions that are still posting their adjustments
+	get_voucherwise_gl_entries(submitted_vouchers)
 
 	# from any source. A record added after this is for a later change, and stays
 	names = get_repost_names(batch)
@@ -384,23 +386,27 @@ def notify_failed_reposts(source_type, source, repost_user):
 	if not names:
 		return
 
-	users = {repost_user}
-	role = get_stock_accounting_adjustment_role()
-	if role:
-		users.update(get_users_with_role(role))
+	role = get_stock_accounting_adjustment_role() or "Accounts Manager"
+	users = {repost_user, *get_users_with_role(role)}
+	users_with_list = {d for d in users if frappe.has_permission("Stock Accounting Repost", "read", user=d)}
 
 	frappe.db.sql("update `tabStock Accounting Repost` set notified = 1 where name in %s", [names])
-	# Administrator's name isn't an email
-	emails = frappe.get_all("User", filters={"name": ["in", list(users)]}, pluck="email")
-	enqueue_create_notification(emails, {
-		"type": "Alert",
-		"document_type": source_type,
-		"document_name": source,
-		"subject": _("Accounting entries of {0} vouchers could not be updated after {1} {2}").format(
-			frappe.bold(len(names)), _(source_type), frappe.bold(source)),
-		"link": get_repost_list_route(source=source),
-		"from_user": "Administrator",
-	})
+	# the others are sent to the transaction
+	for recipients, link in ((users_with_list, get_repost_list_route(source=source)), (users - users_with_list, None)):
+		if not recipients:
+			continue
+
+		# Administrator's name isn't an email
+		emails = frappe.get_all("User", filters={"name": ["in", list(recipients)]}, pluck="email")
+		enqueue_create_notification(emails, {
+			"type": "Alert",
+			"document_type": source_type,
+			"document_name": source,
+			"subject": _("Accounting entries of {0} vouchers could not be updated after {1} {2}").format(
+				frappe.bold(len(names)), _(source_type), frappe.bold(source)),
+			"link": link,
+			"from_user": "Administrator",
+		})
 	# at the end of the job, so that it isn't sent twice
 	frappe.db.commit()  # nosemgrep
 
@@ -462,10 +468,12 @@ def retry_for_form(names: str | list):
 
 	reposts = frappe.get_list("Stock Accounting Repost", filters={
 		"name": ["in", frappe.parse_json(names)],
-		"status": "Failed",
-	}, fields=["name", "source_type", "source", "owner"])
+	}, fields=["name", "status", "creation", "source_type", "source", "owner"])
+	# their job can be lost while the scheduler is off
+	overdue_before = add_to_date(now_datetime(), hours=-OVERDUE_AFTER_HOURS)
+	reposts = [d for d in reposts if d.status == "Failed" or d.creation < overdue_before]
 	if not reposts:
-		frappe.throw(_("Please select failed vouchers"))
+		frappe.throw(_("Please select vouchers that failed or are overdue"))
 
 	frappe.db.sql("""
 		update `tabStock Accounting Repost`

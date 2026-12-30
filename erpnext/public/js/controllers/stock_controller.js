@@ -36,8 +36,10 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 			messages.push(__("Accounting entries of {0} vouchers could not be updated.", [status.failed]));
 		}
 
-		let route = `/app/stock-accounting-repost?source=${encodeURIComponent(this.frm.doc.name)}`;
-		messages.push(`<a href="${route}">${__("View")}</a>`);
+		if (frappe.model.can_read("Stock Accounting Repost")) {
+			let route = `/app/stock-accounting-repost?source=${encodeURIComponent(this.frm.doc.name)}`;
+			messages.push(`<a href="${route}">${__("View")}</a>`);
+		}
 		this.frm.dashboard.add_comment(messages.join(" "), status.failed || status.overdue ? "red" : "orange", true);
 	}
 

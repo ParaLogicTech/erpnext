@@ -3,12 +3,15 @@
 
 frappe.ui.form.on("Stock Accounting Repost", {
 	refresh: function(frm) {
-		if (frm.doc.status != "Failed") {
-			return;
-		}
+		let is_failed = frm.doc.status == "Failed";
+		let is_overdue = moment(frappe.datetime.now_datetime()).diff(moment(frm.doc.creation), "hours") >= 1;
 
-		frm.add_custom_button(__("Retry"), () => frm.events.retry(frm));
-		frm.add_custom_button(__("Dismiss"), () => frm.events.dismiss(frm));
+		if (is_failed || is_overdue) {
+			frm.add_custom_button(__("Retry"), () => frm.events.retry(frm));
+		}
+		if (is_failed) {
+			frm.add_custom_button(__("Dismiss"), () => frm.events.dismiss(frm));
+		}
 	},
 
 	retry: function(frm) {

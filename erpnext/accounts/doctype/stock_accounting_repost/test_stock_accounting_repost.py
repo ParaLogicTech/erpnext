@@ -232,6 +232,42 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assertFalse(self.get_reposts())
 		self.assert_billed_cost(sales_invoice, 150)
 
+	def test_submitter_without_access_is_sent_to_the_transaction(self):
+		make_restricted_user(self, ["Stock User"])
+		frappe.set_user("Administrator")
+		sales_invoice, reconciliation = self.fail_open_invoice()
+		frappe.db.set_value("Stock Accounting Repost", {"voucher_no": sales_invoice.name}, {
+			"owner": "test_restricted@example.com",
+			"notified": 0,
+		})
+		frappe.db.delete("Notification Log", {"document_name": reconciliation.name})
+
+		with (
+			self.transactions_as_savepoints(),
+			patch.object(repost, "get_users_with_role", return_value=["Administrator"]) as get_users,
+		):
+			repost.notify_failed_reposts(reconciliation.doctype, reconciliation.name, "test_restricted@example.com")
+		get_users.assert_called_once_with("Accounts Manager")
+		links = dict(frappe.get_all("Notification Log", filters={"document_name": reconciliation.name},
+			fields=["for_user", "link"], as_list=True))
+		self.assertEqual(set(links), {"Administrator", "test_restricted@example.com"})
+		self.assertIn("stock-accounting-repost", links["Administrator"])
+		self.assertFalse(links["test_restricted@example.com"])
+
+	def test_overdue_voucher_can_be_retried(self):
+		(sales_invoice,) = self.deliver(self.day3)
+		self.reconcile(150)
+		self.jobs.clear()
+		names = [d.name for d in self.get_reposts().values()]
+		self.assert_refused(frappe.ValidationError, repost.retry_for_form, names)
+
+		frappe.db.set_value("Stock Accounting Repost", {"name": ["in", names]}, "creation",
+			add_to_date(now_datetime(), hours=-2))
+		repost.retry_for_form(names)
+		self.run_jobs()
+		self.assertFalse(self.get_reposts())
+		self.assert_billed_cost(sales_invoice, 150)
+
 	def test_busy_voucher_is_tried_again(self):
 		(sales_invoice,) = self.deliver(self.day3)
 		self.reconcile(150)
