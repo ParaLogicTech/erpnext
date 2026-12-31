@@ -253,6 +253,8 @@ class TestBatch(FrappeTestCase):
 			return {d[0]: flt(d[1].split()[0]) for d in get_batch_no("Batch", "", "name", 0, 20, filters)}
 
 		self.assertEqual(get_batches(), {batch_no: 3, received_later: 5})
+		# batches without stock are last
+		self.assertEqual(list(get_batches(show_all=1)), [batch_no, received_later, used_up])
 		self.assertEqual(get_batches(qty_as_on_date=add_days(today(), -2), qty_as_on_time="10:00:00"), {batch_no: 5})
 
 	def test_stock_entry_outgoing(self):

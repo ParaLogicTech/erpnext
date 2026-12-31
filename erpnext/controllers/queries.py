@@ -797,17 +797,17 @@ def get_batch_no(doctype: str, txt: str, searchfield: str, start: int, page_len:
 	if filters.get("show_all") or filters.get("is_return"):
 		having_clause = ""
 	elif filters.get("show_negative"):
-		having_clause = "having sum(sle.actual_qty) != 0"
+		having_clause = "having batch_qty != 0"
 	else:
 		# in stock then and still in stock now
-		having_clause = f"having sum({qty_field}) > 0 and sum(sle.actual_qty) > 0"
+		having_clause = "having batch_qty > 0 and sum(sle.actual_qty) > 0"
 
 	if filters.get("is_return") or filters.get("is_receipt"):
 		having_clause = ""
 
 	batch_nos = frappe.db.sql("""
 		select batch.name,
-			ifnull(sum({qty_field}), 0) as actual_qty,
+			ifnull(sum({qty_field}), 0) as batch_qty,
 			item.stock_uom,
 			min(timestamp(sle.posting_date, sle.posting_time)) as received_dt,
 			batch.manufacturing_date,
@@ -822,7 +822,7 @@ def get_batch_no(doctype: str, txt: str, searchfield: str, start: int, page_len:
 			{cond}
 		group by batch_no
 		{having_clause}
-		order by actual_qty <= 0, batch.expiry_date, received_dt, batch.name desc
+		order by ifnull(sum({qty_field}), 0) <= 0, batch.expiry_date, received_dt, batch.name desc
 		limit %(start)s, %(page_len)s
 	""".format(
 		qty_field=qty_field,
