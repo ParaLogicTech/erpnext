@@ -37,13 +37,21 @@ frappe.ui.form.on("Stock Entry", {
 				frappe.throw(__("Please enter Item Code to get Batch Number"));
 			} else {
 				if (item.s_warehouse || frm.doc.purpose == "Material Issue") {
+					let filters = {
+						item_code: item.item_code,
+						warehouse: item.s_warehouse || item.t_warehouse,
+					};
+					// leaves out expired batches
+					if (!frm.doc.allow_expired_stock) {
+						filters.posting_date = frm.doc.posting_date || frappe.datetime.nowdate();
+					}
+					if (frm.doc.set_posting_time) {
+						filters.qty_as_on_date = frm.doc.posting_date;
+						filters.qty_as_on_time = frm.doc.posting_time;
+					}
 					return {
 						query: "erpnext.controllers.queries.get_batch_no",
-						filters: {
-							item_code: item.item_code,
-							warehouse: item.s_warehouse || item.t_warehouse,
-							posting_date: frm.doc.posting_date || frappe.datetime.nowdate(),
-						},
+						filters: filters,
 					};
 				} else {
 					return {
@@ -139,6 +147,11 @@ frappe.ui.form.on("Stock Entry", {
 		frm.fields_dict.items.grid.refresh();
 		frm.cscript.toggle_related_fields(frm.doc);
 		frm.cscript.show_hide_select_batch_button();
+		frm.cscript.setup_expired_batches_button();
+	},
+
+	allow_expired_stock: function(frm) {
+		frm.cscript.setup_expired_batches_button();
 	},
 
 	customer_provided: function(frm) {
@@ -195,25 +208,6 @@ frappe.ui.form.on("Stock Entry", {
 			callback: function(r) {
 				frm.refresh_fields();
 				frm.dirty();
-			},
-		});
-	},
-
-	make_retention_stock_entry: function(frm) {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.move_sample_to_retention_warehouse",
-			args: {
-				"company": frm.doc.company,
-				"items": frm.doc.items,
-			},
-			callback: function(r) {
-				if (r.message) {
-					var doc = frappe.model.sync(r.message)[0];
-					frappe.set_route("Form", doc.doctype, doc.name);
-				}
-				else {
-					frappe.msgprint(__("Retention Stock Entry already created or Sample Quantity not provided"));
-				}
 			},
 		});
 	},
@@ -511,32 +505,7 @@ frappe.ui.form.on("Stock Entry Detail", {
 	expense_account: function(frm, cdt, cdn) {
 		erpnext.utils.copy_value_in_all_rows(frm.doc, cdt, cdn, "items", "expense_account");
 	},
-
-	sample_quantity: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
-	batch_no: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
 });
-
-var validate_sample_quantity = function(frm, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	if (d.sample_quantity && frm.doc.purpose == "Material Receipt") {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.validate_sample_quantity",
-			args: {
-				batch_no: d.batch_no,
-				item_code: d.item_code,
-				sample_quantity: d.sample_quantity,
-				qty: d.stock_qty,
-			},
-			callback: (r) => {
-				frappe.model.set_value(cdt, cdn, "sample_quantity", r.message);
-			},
-		});
-	}
-};
 
 frappe.ui.form.on("Stock Entry Taxes and Charges", {
 	amount: function(frm) {
@@ -789,42 +758,101 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			}
 		}
 
-		if (me.frm.doc.docstatus === 0 && me.frm.doc.purpose == "Material Issue") {
-			me.frm.add_custom_button(__("Expired Batches"), function() {
-				frappe.call({
-					method: "erpnext.stock.doctype.stock_entry.stock_entry.get_expired_batch_items",
-					callback: function(r) {
-						if (!r.exc && r.message) {
-							me.frm.set_value("items", []);
-							r.message.forEach(function(element) {
-								let d = me.frm.add_child("items");
-								d.item_code = element.item;
-								d.s_warehouse = element.warehouse;
-								d.qty = element.qty;
-								d.uom = element.stock_uom;
-								d.conversion_factor = 1;
-								d.batch_no = element.batch_no;
-								d.stock_qty = element.qty;
-								me.frm.refresh_fields();
-							});
-						}
-					},
-				});
-			}, __("Get Items From"));
-		}
+		me.setup_expired_batches_button();
 
 		if (me.frm.doc.docstatus == 0) {
 			me.add_get_applicable_items_button();
 			me.add_get_service_template_items_button();
 		}
 
-		if (me.frm.doc.docstatus == 1 && me.frm.doc.purpose == "Material Receipt" && me.frm.get_sum("items", "sample_quantity")) {
-			me.frm.add_custom_button(__("Create Sample Retention Stock Entry"), function() {
-				me.frm.trigger("make_retention_stock_entry");
-			});
+		erpnext.utils.setup_remove_zero_qty_rows(this.frm);
+	}
+
+	setup_expired_batches_button() {
+		let me = this;
+
+		me.frm.remove_custom_button(__("Expired Batches"), __("Get Items From"));
+		if (me.frm.doc.docstatus !== 0 || me.frm.doc.purpose !== "Material Issue" || !me.frm.doc.allow_expired_stock) {
+			return;
 		}
 
-		erpnext.utils.setup_remove_zero_qty_rows(this.frm);
+		me.frm.add_custom_button(__("Expired Batches"), () => me.show_expired_batches_dialog(), __("Get Items From"));
+	}
+
+	show_expired_batches_dialog() {
+		let me = this;
+
+		let msd = new frappe.ui.form.MultiSelectDialog({
+			doctype: "Batch",
+			target: me.frm,
+			setters: [
+				{
+					fieldname: "item_code",
+					label: __("Item"),
+					fieldtype: "Link",
+					options: "Item",
+					get_query: () => erpnext.queries.item({has_batch_no: 1}),
+				},
+				{
+					fieldname: "warehouse",
+					label: __("Warehouse"),
+					fieldtype: "Link",
+					options: "Warehouse",
+					get_query: () => ({filters: {company: me.frm.doc.company}}),
+				},
+				{
+					fieldname: "item_group",
+					label: __("Item Group"),
+					fieldtype: "Link",
+					options: "Item Group",
+				},
+				{
+					fieldname: "brand",
+					label: __("Brand"),
+					fieldtype: "Link",
+					options: "Brand",
+				},
+			],
+			columns: ["item", "item_name", "warehouse", "expiry_date", "qty"],
+			name_label: __("Batch"),
+			initial_page_length: 500,
+			get_query: () => {
+				return {
+					query: "erpnext.stock.doctype.stock_entry.stock_entry.get_expired_batches",
+					filters: {
+						company: me.frm.doc.company,
+					},
+				};
+			},
+			action: (selections, args) => {
+				if (!selections.length) {
+					frappe.msgprint(__("Please select {0}", [__("Batch")]));
+					return;
+				}
+
+				return me.frm.call({
+					method: "add_expired_batches",
+					doc: me.frm.doc,
+					args: {
+						batches: selections,
+						filters: {
+							item_code: args.item_code,
+							warehouse: args.warehouse,
+							item_group: args.item_group,
+							brand: args.brand,
+						},
+					},
+					freeze: 1,
+					callback: (r) => {
+						if (!r.exc) {
+							me.frm.dirty();
+							me.frm.refresh_fields();
+							msd.dialog.hide();
+						}
+					},
+				});
+			},
+		});
 	}
 
 	create_select_batch_button(doc, cdt, cdn) {
@@ -1148,9 +1176,6 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 			doc.to_warehouse = null;
 			refresh_field("to_warehouse");
 		}
-
-		this.frm.fields_dict["items"].grid.set_column_disp("retain_sample", doc.purpose == "Material Receipt");
-		this.frm.fields_dict["items"].grid.set_column_disp("sample_quantity", doc.purpose == "Material Receipt");
 
 		this.frm.cscript.toggle_enable_bom();
 

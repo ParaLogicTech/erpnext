@@ -892,7 +892,6 @@ class TestItemValidationsAndUOM(FrappeTestCase):
 		for values in [
 			{"is_fixed_asset": 1, "is_stock_item": 1},
 			{"is_fixed_asset": 1, "is_stock_item": 0},
-			{"retain_sample": 1, "has_batch_no": 1},
 			{"is_vehicle": 1, "is_stock_item": 0},
 			{"has_serial_no": 1, "is_stock_item": 0},
 			{"batch_number_series": "BATCH-#####"},
@@ -900,10 +899,6 @@ class TestItemValidationsAndUOM(FrappeTestCase):
 			{"sales_uom": "Box"},
 		]:
 			self.assertRaises(frappe.ValidationError, new_item(**values).insert)
-
-		frappe.db.set_single_value("Stock Settings", "sample_retention_warehouse", "_Test Warehouse - _TC")
-		self.assertRaises(frappe.ValidationError, new_item(retain_sample=1).insert)
-		new_item(retain_sample=1, has_batch_no=1).insert()
 
 		if not frappe.db.exists("Asset Category", "Computers"):
 			from erpnext.assets.doctype.asset.test_asset import create_asset_category

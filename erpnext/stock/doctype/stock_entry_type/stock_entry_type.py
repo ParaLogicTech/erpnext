@@ -28,6 +28,7 @@ def get_stock_entry_type_details(
 		"parent": frappe._dict({
 			"source_warehouse_type": doc.source_warehouse_type,
 			"target_warehouse_type": doc.target_warehouse_type,
+			"allow_expired_stock": doc.allow_expired_stock,
 		}),
 		"items": {},
 	})

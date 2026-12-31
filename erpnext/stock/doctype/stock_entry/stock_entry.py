@@ -17,7 +17,7 @@ from erpnext.accounts.party import render_address
 from erpnext.controllers.transaction_controller import TransactionController
 from erpnext.manufacturing.doctype.bom.bom import get_operating_cost_per_unit, validate_bom_no
 from erpnext.manufacturing.doctype.work_order.work_order import get_qty_with_allowance
-from erpnext.permissions import check_form_permission
+from erpnext.permissions import check_form_permission, get_report_match_conditions
 from erpnext.stock.doctype.batch.batch import auto_select_and_split_batches, get_batch_qty, validate_batches
 from erpnext.stock.doctype.item_alternative.item_alternative import (
 	get_available_alternative_items,
@@ -50,10 +50,6 @@ class DuplicateEntryForWorkOrderError(frappe.ValidationError):
 
 
 class OperationsNotCompleteError(frappe.ValidationError):
-	pass
-
-
-class MaxSampleAlreadyRetainedError(frappe.ValidationError):
 	pass
 
 
@@ -372,6 +368,7 @@ class StockEntry(TransactionController):
 
 		self.source_warehouse_type = ste_type_doc.source_warehouse_type
 		self.target_warehouse_type = ste_type_doc.target_warehouse_type
+		self.allow_expired_stock = ste_type_doc.allow_expired_stock
 
 	def validate_job_card_consumption_entry(self):
 		if self.purpose != "Material Consumption for Manufacture" or not self.job_card:
@@ -1126,7 +1123,6 @@ class StockEntry(TransactionController):
 			"has_serial_no": item.has_serial_no,
 			"is_vehicle": item.is_vehicle,
 			"has_batch_no": item.has_batch_no,
-			"sample_quantity": item.sample_quantity,
 			"allow_zero_valuation_rate": item.is_customer_provided_item,
 			"has_alternative_item": has_alternative_item(item.name),
 		})
@@ -1212,6 +1208,25 @@ class StockEntry(TransactionController):
 				self.set_production_additional_costs()
 				self.add_finished_goods_items_from_bom()
 				self.add_scrap_items()
+
+		self.run_method("postprocess_after_mapping")
+
+	@frappe.whitelist()
+	def add_expired_batches(self, batches: list | None = None, filters: dict | None = None):
+		filters = frappe._dict(filters or {}, company=self.company)
+		existing = {(d.batch_no, d.s_warehouse) for d in self.get("items")}
+
+		self.set("items", [d for d in self.get("items") if d.item_code])
+		for d in get_expired_batch_items(filters, batches=batches):
+			if (d.batch_no, d.warehouse) not in existing:
+				self.append("items", {
+					"item_code": d.item_code,
+					"s_warehouse": d.warehouse,
+					"batch_no": d.batch_no,
+					"qty": d.qty,
+					"uom": d.stock_uom,
+					"conversion_factor": 1,
+				})
 
 		self.run_method("postprocess_after_mapping")
 
@@ -1883,8 +1898,11 @@ class StockEntry(TransactionController):
 		super().validate_packing_slips()
 
 	def validate_batch(self):
-		# other purposes can move or write off disabled and expired stock
-		if self.purpose in ["Material Transfer for Manufacture", "Manufacture", "Repack", "Send to Subcontractor"]:
+		# transfers can move disabled and expired stock, and a type that allows it can write it off
+		if self.purpose in (
+			"Material Transfer for Manufacture", "Material Consumption for Manufacture", "Manufacture", "Repack",
+			"Send to Subcontractor",
+		) or (self.purpose == "Material Issue" and not self.allow_expired_stock):
 			validate_batches(self, ["items"], transaction_date=self.posting_date)
 
 	def update_purchase_order_supplied_items(self):
@@ -1909,43 +1927,6 @@ class StockEntry(TransactionController):
 						"reference_type": reference_type,
 						"reference_name": reference_name,
 					})
-
-
-@frappe.whitelist()
-def move_sample_to_retention_warehouse(company: str, items: str | list):
-	if isinstance(items, str):
-		items = json.loads(items)
-	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")
-	stock_entry = frappe.new_doc("Stock Entry")
-	stock_entry.company = company
-	stock_entry.purpose = "Material Transfer"
-	stock_entry.set_stock_entry_type()
-	for item in items:
-		if item.get("sample_quantity") and item.get("batch_no"):
-			sample_quantity = validate_sample_quantity(item.get("item_code"), item.get("sample_quantity"),
-				item.get("stock_qty") or item.get("qty"), item.get("batch_no"))
-			if sample_quantity:
-				sample_serial_nos = ""
-				if item.get("serial_no"):
-					serial_nos = (item.get("serial_no")).split()
-					if serial_nos and len(serial_nos) > item.get("sample_quantity"):
-						serial_no_list = serial_nos[:-(len(serial_nos) - item.get("sample_quantity"))]
-						sample_serial_nos = "\n".join(serial_no_list)
-
-				stock_entry.append("items", {
-					"item_code": item.get("item_code"),
-					"s_warehouse": item.get("t_warehouse"),
-					"t_warehouse": retention_warehouse,
-					"qty": item.get("sample_quantity"),
-					"basic_rate": item.get("valuation_rate"),
-					"uom": item.get("uom"),
-					"stock_uom": item.get("stock_uom"),
-					"conversion_factor": 1.0,
-					"serial_no": sample_serial_nos,
-					"batch_no": item.get("batch_no"),
-				})
-	if stock_entry.get("items"):
-		return stock_entry.as_dict()
 
 
 @frappe.whitelist()
@@ -2063,13 +2044,116 @@ def get_uom_details(item_code: str, uom: str, qty: float | None):
 
 
 @frappe.whitelist()
-def get_expired_batch_items():
-	return frappe.db.sql("""select b.item, sum(sle.actual_qty) as qty, sle.batch_no, sle.warehouse, sle.stock_uom\
-	from `tabBatch` b, `tabStock Ledger Entry` sle
-	where b.expiry_date <= %s
-	and b.expiry_date is not NULL
-	and b.batch_id = sle.batch_no
-	group by sle.warehouse, sle.item_code, sle.batch_no""", (nowdate()), as_dict=1)
+@frappe.validate_and_sanitize_search_inputs
+def get_expired_batches(
+	doctype: str,
+	txt: str,
+	searchfield: str,
+	start: int,
+	page_len: int,
+	filters: dict | None,
+	as_dict: bool = True,
+):
+	"""One row per batch for the Expired Batches dialog"""
+	batches = {}
+	for d in get_expired_batch_items(filters):
+		if txt and not any(txt.lower() in cstr(value).lower() for value in (d.batch_no, d.item_code, d.item_name)):
+			continue
+
+		batch = batches.setdefault(d.batch_no, frappe._dict({
+			"name": d.batch_no,
+			"item": d.item_code,
+			"item_name": d.item_name,
+			"expiry_date": d.expiry_date,
+			"stock_uom": d.stock_uom,
+			"warehouses": [],
+			"qty": 0,
+		}))
+		batch.warehouses.append(d.warehouse)
+		batch.qty += d.qty
+
+	batches = list(batches.values())[start:start + page_len]
+	for d in batches:
+		d.warehouse = ", ".join(d.pop("warehouses"))
+		d.qty = f"{frappe.format(d.qty, {'fieldtype': 'Float'})} {d.pop('stock_uom')}"
+
+	return batches
+
+
+@frappe.whitelist()
+def make_expired_stock_write_off(filters: str | dict):
+	frappe.has_permission("Stock Entry", "create", throw=True)
+
+	filters = frappe._dict(frappe.parse_json(filters))
+	if not filters.company:
+		frappe.throw(_("Please select a Company"))
+
+	stock_entry_type = frappe.db.get_value("Stock Entry Type", {
+		"purpose": "Material Issue", "allow_expired_stock": 1, "disabled": 0,
+	}, order_by="creation")
+	if not stock_entry_type:
+		frappe.throw(_("Please enable a Stock Entry Type for Material Issue with {0}").format(
+			frappe.bold(_("Allow Expired Stock"))))
+
+	stock_entry = frappe.new_doc("Stock Entry")
+	stock_entry.company = filters.company
+	stock_entry.stock_entry_type = stock_entry_type
+	stock_entry.validate_stock_entry_type()
+	stock_entry.add_expired_batches(filters=filters)
+
+	if not stock_entry.get("items"):
+		frappe.throw(_("No expired stock found for these filters"))
+
+	return stock_entry
+
+
+def get_expired_batch_items(filters=None, batches=None):
+	"""Expired stock outside packages, per batch and warehouse"""
+	check_form_permission("Stock Entry")
+
+	filters = frappe._dict(filters or {})
+	values = {"today": nowdate(), "company": filters.company, "batches": batches}
+	conditions = []
+
+	if filters.company:
+		conditions.append("sle.company = %(company)s")
+	if batches:
+		conditions.append("sle.batch_no in %(batches)s")
+
+	for fieldname, column in (("item_code", "sle.item_code"), ("brand", "item.brand")):
+		if filters.get(fieldname):
+			values[fieldname] = filters.get(fieldname)
+			conditions.append(f"{column} = %({fieldname})s")
+
+	for fieldname, column, doctype in (
+		("warehouse", "sle.warehouse", "Warehouse"),
+		("item_group", "item.item_group", "Item Group"),
+	):
+		value = filters.get(fieldname)
+		if value:
+			# the dialog sends tree filters as ["subtree of", name]
+			value = value[-1] if isinstance(value, list | tuple) else value
+			values[fieldname] = frappe.get_all(doctype, filters={"name": ["subtree of", value]}, pluck="name") or [value]
+			conditions.append(f"{column} in %({fieldname})s")
+
+	if match_conditions := get_report_match_conditions("Stock Ledger Entry", alias="sle"):
+		conditions.append(match_conditions)
+
+	conditions = "and " + " and ".join(conditions) if conditions else ""
+
+	# a batch can be used through its expiry date
+	return frappe.db.sql(f"""
+		select sle.item_code, item.item_name, sle.batch_no, b.expiry_date, sle.warehouse, item.stock_uom,
+			sum(sle.actual_qty) as qty
+		from `tabBatch` b
+		inner join `tabStock Ledger Entry` sle on sle.batch_no = b.name
+		inner join `tabItem` item on item.name = sle.item_code
+		where b.expiry_date < %(today)s and ifnull(sle.packing_slip, '') = ''
+			{conditions}
+		group by sle.item_code, sle.batch_no, sle.warehouse
+		having qty > 0
+		order by b.expiry_date, sle.item_code, sle.batch_no, sle.warehouse
+	""", values, as_dict=1)
 
 
 @frappe.whitelist()
@@ -2103,32 +2187,6 @@ def get_warehouse_details(warehouse_args: str | dict):
 def get_item_incoming_rate(rate_args: str | dict):
 	check_form_permission("Stock Entry")
 	return get_incoming_rate(rate_args)
-
-
-@frappe.whitelist()
-def validate_sample_quantity(
-	item_code: str,
-	sample_quantity: float | None,
-	qty: float | None,
-	batch_no: str | None = None,
-):
-	if cint(qty) < cint(sample_quantity):
-		frappe.throw(_("Sample quantity {0} cannot be more than received quantity {1}").format(sample_quantity, qty))
-	retention_warehouse = frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse")
-	retainted_qty = 0
-	if batch_no:
-		retainted_qty = get_batch_qty(batch_no, retention_warehouse, item_code)
-	max_retain_qty = frappe.get_value("Item", item_code, "sample_quantity")
-	if retainted_qty >= max_retain_qty:
-		frappe.msgprint(_("Maximum Samples - {0} have already been retained for Batch {1} and Item {2} in Batch {3}.").
-			format(retainted_qty, batch_no, item_code, batch_no), alert=True)
-		sample_quantity = 0
-	qty_diff = max_retain_qty - retainted_qty
-	if cint(sample_quantity) > cint(qty_diff):
-		frappe.msgprint(_("Maximum Samples - {0} can be retained for Batch {1} and Item {2}.").
-			format(max_retain_qty, batch_no, item_code), alert=True)
-		sample_quantity = qty_diff
-	return sample_quantity
 
 
 @frappe.whitelist()

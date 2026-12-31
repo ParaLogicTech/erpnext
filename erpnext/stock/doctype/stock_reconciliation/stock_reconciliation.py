@@ -529,6 +529,7 @@ def get_item_details(item_args: str | dict):
 			out.qty = "0"
 
 	out.batch_no = args.batch_no if item.has_batch_no else None
+	out.expiry_date = frappe.db.get_value("Batch", out.batch_no, "expiry_date") if out.batch_no else None
 	if args.batch_date:
 		out.batch_date = args.batch_date if item.has_batch_no else None
 	elif args.batch_no and item.has_batch_no:

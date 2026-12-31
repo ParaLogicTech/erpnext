@@ -101,9 +101,6 @@
   "has_expiry_date",
   "shelf_life_in_days",
   "near_expiry_days",
-  "cb_85",
-  "retain_sample",
-  "sample_quantity",
   "serial_no_configuration_section",
   "warranty_period",
   "column_break_88",
@@ -449,20 +446,6 @@
    "fieldname": "has_expiry_date",
    "fieldtype": "Check",
    "label": "Expiry Date Required"
-  },
-  {
-   "default": "0",
-   "depends_on": "has_batch_no",
-   "fieldname": "retain_sample",
-   "fieldtype": "Check",
-   "label": "Retain Sample"
-  },
-  {
-   "depends_on": "eval: (doc.retain_sample && doc.has_batch_no)",
-   "description": "Maximum sample quantity that can be retained",
-   "fieldname": "sample_quantity",
-   "fieldtype": "Int",
-   "label": "Max Sample Quantity"
   },
   {
    "default": "0",
@@ -994,10 +977,6 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "cb_85",
-   "fieldtype": "Column Break"
-  },
-  {
    "depends_on": "is_stock_item",
    "fieldname": "tare_weight_per_unit",
    "fieldtype": "Float",
@@ -1140,7 +1119,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-30 06:14:23.561553",
+ "modified": "2026-12-30 09:43:05.451417",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",

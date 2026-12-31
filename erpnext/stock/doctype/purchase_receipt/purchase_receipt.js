@@ -190,9 +190,6 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 				if (frappe.model.can_create("Stock Entry")) {
 					me.frm.add_custom_button(__("Make Material Transfer"), () => this.make_stock_entry(),
 						__("Create"));
-
-					me.frm.add_custom_button(__("Retention Stock Entry"), () => this.make_retention_stock_entry(),
-						__("Create"));
 				}
 
 				if (!this.frm.doc.auto_repeat && frappe.model.can_create("Auto Repeat")) {
@@ -248,25 +245,6 @@ erpnext.stock.PurchaseReceiptController = class PurchaseReceiptController extend
 		this.update_status("Submitted");
 	}
 
-	make_retention_stock_entry() {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.move_sample_to_retention_warehouse",
-			args: {
-				"company": this.frm.doc.company,
-				"items": this.frm.doc.items,
-			},
-			callback: function(r) {
-				if (r.message) {
-					var doc = frappe.model.sync(r.message)[0];
-					frappe.set_route("Form", doc.doctype, doc.name);
-				}
-				else {
-					frappe.msgprint(__("Purchase Receipt doesn't have any Item for which Retain Sample is enabled."));
-				}
-			},
-		});
-	}
-
 	make_stock_entry() {
 		frappe.model.open_mapped_doc({
 			method: "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_stock_entry",
@@ -300,40 +278,3 @@ frappe.ui.form.on("Purchase Receipt", "is_subcontracted", function(frm) {
 		erpnext.buying.get_default_bom(frm);
 	}
 });
-
-frappe.ui.form.on("Purchase Receipt Item", {
-	item_code: function(frm, cdt, cdn) {
-		var d = locals[cdt][cdn];
-		frappe.db.get_value("Item", {name: d.item_code}, "sample_quantity", (r) => {
-			frappe.model.set_value(cdt, cdn, "sample_quantity", r.sample_quantity);
-			validate_sample_quantity(frm, cdt, cdn);
-		});
-	},
-	qty: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
-	sample_quantity: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
-	batch_no: function(frm, cdt, cdn) {
-		validate_sample_quantity(frm, cdt, cdn);
-	},
-});
-
-var validate_sample_quantity = function(frm, cdt, cdn) {
-	var d = locals[cdt][cdn];
-	if (d.sample_quantity && d.qty) {
-		frappe.call({
-			method: "erpnext.stock.doctype.stock_entry.stock_entry.validate_sample_quantity",
-			args: {
-				batch_no: d.batch_no,
-				item_code: d.item_code,
-				sample_quantity: d.sample_quantity,
-				qty: d.qty,
-			},
-			callback: (r) => {
-				frappe.model.set_value(cdt, cdn, "sample_quantity", r.message);
-			},
-		});
-	}
-};

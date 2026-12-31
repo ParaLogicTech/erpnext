@@ -10,6 +10,7 @@ from erpnext.accounts.doctype.pricing_rule.utils import (
 	get_applied_pricing_rules,
 	is_product_discount_rule_free_item,
 )
+from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 from erpnext.accounts.general_ledger import get_round_off_account_and_cost_center
 from erpnext.accounts.party import get_party_account
 from erpnext.accounts.utils import get_account_currency
@@ -999,7 +1000,8 @@ class SellingController(TransactionController):
 		if self.get("is_return"):
 			return
 
-		validate_batches(self, ["items", "bundled_items"], transaction_date=self.get("posting_date"))
+		validate_batches(self, ["items", "bundled_items"], transaction_date=self.get("posting_date"),
+			allow_expired=is_expired_stock_allowed(self.get("transaction_type")))
 
 	def validate_transaction_type(self):
 		super().validate_transaction_type()

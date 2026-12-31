@@ -45,8 +45,6 @@
   "net_weight_per_unit",
   "net_weight",
   "weight_uom",
-  "sample_quantity",
-  "retain_sample",
   "retail_price_section",
   "retail_rate",
   "base_retail_rate",
@@ -318,21 +316,6 @@
    "precision": "9",
    "print_hide": 1,
    "read_only": 1
-  },
-  {
-   "default": "0",
-   "fetch_from": "item_code.retain_sample",
-   "fieldname": "retain_sample",
-   "fieldtype": "Check",
-   "label": "Retain Sample",
-   "read_only": 1
-  },
-  {
-   "depends_on": "retain_sample",
-   "fetch_from": "item_code.sample_quantity",
-   "fieldname": "sample_quantity",
-   "fieldtype": "Int",
-   "label": "Sample Quantity"
   },
   {
    "fieldname": "rate_and_amount",
@@ -1506,7 +1489,7 @@
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-19 06:23:09.126082",
+ "modified": "2026-12-30 09:37:45.570469",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Purchase Receipt Item",

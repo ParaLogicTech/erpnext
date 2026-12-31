@@ -43,7 +43,7 @@ class StockSettings(Document):
 			"value": self.item_naming_by})
 
 	def validate_warehouses(self):
-		warehouse_fields = ["default_warehouse", "sample_retention_warehouse"]
+		warehouse_fields = ["default_warehouse"]
 		for field in warehouse_fields:
 			if frappe.db.get_value("Warehouse", self.get(field), "is_group"):
 				frappe.throw(_("Group Warehouses cannot be used in transactions. Please change the value of {0}")
