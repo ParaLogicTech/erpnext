@@ -22,6 +22,12 @@ OTHER_BRANCH = "_Test Warehouse Branch 2"
 
 
 class TestWarehouse(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		# committed, so the class's rollback doesn't remove them for later tests
+		make_test_records("BOM", commit=True)
+		super().setUpClass()
+
 	def setUp(self):
 		if not frappe.get_value("Item", "_Test Item"):
 			make_test_records("Item")

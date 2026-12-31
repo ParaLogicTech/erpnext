@@ -111,7 +111,7 @@ class TestSubscription(FrappeTestCase):
 
 		self.assertEqual(subscription.status, "Active")
 		self.assertEqual(subscription.current_invoice_start, start_date)
-		self.assertEqual(subscription.current_invoice_end, add_days(nowdate(), -1))
+		self.assertEqual(subscription.current_invoice_end, add_to_date(start_date, months=1, days=-1))
 		subscription.process()
 
 		self.assertEqual(len(subscription.invoices), 1)
