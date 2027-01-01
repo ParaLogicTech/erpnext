@@ -33,6 +33,15 @@ class TestDeliveryTrip(FrappeTestCase):
 		self.delivery_trip.load_from_db()
 		self.assertEqual(self.delivery_trip.email_notification_sent, 1)
 
+	def test_do_not_contact_customers_not_notified(self):
+		for stop in self.delivery_trip.delivery_stops:
+			frappe.db.set_value("Customer", stop.customer, "do_not_contact", 1)
+			self.addCleanup(frappe.db.set_value, "Customer", stop.customer, "do_not_contact", 0)
+
+		notify_customers(delivery_trip=self.delivery_trip.name)
+		self.delivery_trip.load_from_db()
+		self.assertFalse(self.delivery_trip.email_notification_sent)
+
 	def test_unoptimized_route_list_without_locks(self):
 		route_list = self.delivery_trip.form_route_list(optimize=False)
 

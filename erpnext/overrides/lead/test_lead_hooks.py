@@ -26,6 +26,10 @@ class TestLeadHooks(FrappeTestCase):
 		customer = make_customer(lead.name)
 		self.assertEqual((customer.customer_type, customer.customer_name), ("Individual", lead.lead_name))
 
+		lead = make_lead(do_not_contact=1, do_not_contact_reason="Asked not to be called")
+		customer = make_customer(lead.name)
+		self.assertEqual((customer.do_not_contact, customer.do_not_contact_reason), (1, "Asked not to be called"))
+
 	def test_customer_for_lead(self):
 		lead = make_lead()
 		self.assertIsNone(get_customer_from_lead(lead.name))

@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, get_datetime, get_link_to_form
+from frappe.utils.blocked_recipients import get_blocked_recipients
 
 from erpnext.accounts.party import render_address
 from erpnext.permissions import check_form_permission
@@ -352,6 +353,7 @@ def notify_customers(delivery_trip: str):
 		context.update(frappe.db.get_value("Driver", delivery_trip.driver, "cell_number", as_dict=1))
 
 	email_recipients = []
+	blocked_recipients = []
 
 	for stop in delivery_trip.delivery_stops:
 		contact_info = frappe.db.get_value("Contact", stop.contact, ["first_name", "last_name", "email_id"], as_dict=1)
@@ -362,6 +364,12 @@ def notify_customers(delivery_trip: str):
 			context.update({"items": items})
 
 		if contact_info and contact_info.email_id:
+			if get_blocked_recipients(
+				[contact_info.email_id], "Email", "Delivery Trip", delivery_trip.name, party_doctype="Customer", party=stop.customer,
+			):
+				blocked_recipients.append(contact_info.email_id)
+				continue
+
 			context.update(stop.as_dict())
 			context.update(contact_info)
 
@@ -376,10 +384,13 @@ def notify_customers(delivery_trip: str):
 			stop.db_set("email_sent_to", contact_info.email_id)
 			email_recipients.append(contact_info.email_id)
 
+	if blocked_recipients:
+		frappe.msgprint(_("Email not sent to {0} (do not contact)").format(", ".join(blocked_recipients)))
+
 	if email_recipients:
 		frappe.msgprint(_("Email sent to {0}").format(", ".join(email_recipients)))
 		delivery_trip.db_set("email_notification_sent", True)
-	else:
+	elif not blocked_recipients:
 		frappe.msgprint(_("No contacts with email IDs found."))
 
 

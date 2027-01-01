@@ -233,6 +233,11 @@ class TestMaintenanceSchedule(FrappeTestCase):
 			rows = get_maintenance_schedules_for_opportunity_creation()
 			self.assertEqual([d.row_name for d in rows], [doc.schedules[0].name])
 
+			# Customers marked as Do Not Contact are skipped
+			frappe.db.set_value("Customer", self.customer, "do_not_contact", 1)
+			self.assertEqual(get_maintenance_schedules_for_opportunity_creation(), [])
+			frappe.db.set_value("Customer", self.customer, "do_not_contact", 0)
+
 			# Without the setting or a notification, nothing is triggered
 			with patch.object(MaintenanceSchedule, "trigger_maintenance_schedule_opportunity") as trigger:
 				trigger_maintenance_schedule_opportunities()

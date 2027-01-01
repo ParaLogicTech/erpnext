@@ -46,6 +46,8 @@
   "column_break_50",
   "email_id",
   "customer_primary_contact",
+  "do_not_contact",
+  "do_not_contact_reason",
   "sec_primary_address_and_contact",
   "primary_address",
   "address_line1",
@@ -753,13 +755,26 @@
    "label": "Tax ID Non Mandatory",
    "no_copy": 1,
    "print_hide": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "do_not_contact",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Do Not Contact"
+  },
+  {
+   "depends_on": "do_not_contact",
+   "fieldname": "do_not_contact_reason",
+   "fieldtype": "Small Text",
+   "label": "Do Not Contact Reason"
   }
  ],
  "icon": "fa fa-user",
  "idx": 363,
  "image_field": "image",
  "links": [],
- "modified": "2026-10-19 11:22:00.563704",
+ "modified": "2026-12-25 20:17:04.722796",
  "modified_by": "Administrator",
  "module": "Selling",
  "name": "Customer",

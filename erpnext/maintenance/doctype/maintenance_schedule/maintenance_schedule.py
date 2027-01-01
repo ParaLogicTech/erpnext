@@ -486,8 +486,10 @@ def get_maintenance_schedules_for_opportunity_creation(for_date=None):
 		select ms.name AS ms_name, msd.name AS row_name, msd.scheduled_date
 		from `tabMaintenance Schedule Detail` msd
 		inner join `tabMaintenance Schedule` ms on ms.name = msd.parent
+		left join `tabCustomer` c on c.name = ms.customer
 		where ms.status = 'Active'
 			and msd.scheduled_date = %s
+			and ifnull(c.do_not_contact, 0) = 0
 			and not exists(select opp.name from `tabOpportunity` opp
 				where opp.maintenance_schedule = ms.name and opp.maintenance_schedule_row = msd.name
 			)
