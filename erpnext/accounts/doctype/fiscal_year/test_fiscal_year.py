@@ -4,7 +4,6 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import now_datetime
 
 from erpnext.accounts.doctype.fiscal_year.fiscal_year import FiscalYearIncorrectDate
 
@@ -29,9 +28,8 @@ class TestFiscalYear(FrappeTestCase):
 def test_record_generator():
 	test_records = []
 
-	start = 2012
-	end = now_datetime().year + 25
-	for year in range(start, end):
+	# tests create their own fiscal years from 2051
+	for year in range(2012, 2051):
 		test_records.append({
 			"doctype": "Fiscal Year",
 			"year": f"_Test Fiscal Year {year}",
