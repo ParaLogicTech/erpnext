@@ -5,7 +5,6 @@ from datetime import date
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import nowdate
 
 
 class TestAttendanceRequest(FrappeTestCase):
@@ -14,19 +13,20 @@ class TestAttendanceRequest(FrappeTestCase):
 			frappe.db.sql("delete from `tab{doctype}`".format(doctype=doctype))
 
 	def test_attendance_request(self):
-		nowdate()
+		# attendance can't be marked for future dates
+		last_year = date.today().year - 1
 		employee = get_employee()
 		attendance_request = frappe.new_doc("Attendance Request")
 		attendance_request.employee = employee.name
-		attendance_request.from_date = date(date.today().year, 1, 1)
-		attendance_request.to_date = date(date.today().year, 1, 2)
+		attendance_request.from_date = date(last_year, 1, 1)
+		attendance_request.to_date = date(last_year, 1, 2)
 		attendance_request.reason = "Work From Home"
 		attendance_request.company = "_Test Company"
 		attendance_request.insert()
 		attendance_request.submit()
 		attendance = frappe.get_doc("Attendance", {
 			"employee": employee.name,
-			"attendance_date": date(date.today().year, 1, 1),
+			"attendance_date": date(last_year, 1, 1),
 			"docstatus": 1,
 		})
 		self.assertEqual(attendance.status, "Present")
