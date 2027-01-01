@@ -20,11 +20,13 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 	validate_closed_accounting_period,
 )
 from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+	JOB_ERRORS,
 	add_stock_accounting_reposts,
 	delete_failed_stock_accounting_reposts,
 	get_stock_accounting_repost_status,
 	get_voucher_stock_accounting_repost_status,
 	is_over_stock_accounting_repost_limit,
+	log_unexpected_error,
 )
 from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 from erpnext.accounts.general_ledger import (
@@ -920,27 +922,35 @@ def update_gl_entries_for_stock_voucher(
 			adjustable_vouchers.append((voucher_type, voucher_no))
 
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
-		try:
-			total_gle = voucher_obj.get_gl_entries() or []
-		except frappe.ValidationError as e:
-			if refused_vouchers is None:
-				raise
-			refused_vouchers[voucher_type, voucher_no] = e
-			continue
-
 		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
 		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.company, voucher_obj.posting_date,
 			adjustment_args)
+		should_adjust = should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args)
+
+		difference_rows = None
+		try:
+			total_gle = voucher_obj.get_gl_entries() or []
+			if should_adjust:
+				# also fails if they don't balance
+				difference_rows = get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle,
+					voucher_adjustments)
+		except JOB_ERRORS:
+			raise
+		except Exception as e:
+			if refused_vouchers is None:
+				raise
+			log_unexpected_error(e)
+			refused_vouchers[voucher_type, voucher_no] = e
+			continue
 
 		# even without a difference: adjustments just posted are read later
-		if should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args):
-			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) is not None:
-				vouchers_to_adjust.append(frappe._dict({
-					"doc": voucher_obj,
-					"expected_gle": total_gle,
-					"existing_gle": existing_gle,
-				}))
-				continue
+		if difference_rows is not None:
+			vouchers_to_adjust.append(frappe._dict({
+				"doc": voucher_obj,
+				"expected_gle": total_gle,
+				"existing_gle": existing_gle,
+			}))
+			continue
 
 		expected_gle = get_gl_entries_for_stock_repost(voucher_obj, total_gle, voucher_adjustments)
 		is_revalued_receipt = (voucher_type, voucher_no) in (revalued_receipts or [])

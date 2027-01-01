@@ -4,7 +4,7 @@
 frappe.ui.form.on("Stock Accounting Repost", {
 	refresh: function(frm) {
 		let is_failed = frm.doc.status == "Failed";
-		let is_overdue = moment(frappe.datetime.now_datetime()).diff(moment(frm.doc.creation), "hours") >= 1;
+		let is_overdue = moment(frappe.datetime.system_datetime()).diff(moment(frm.doc.creation), "hours") >= 1;
 
 		if (is_failed || is_overdue) {
 			frm.add_custom_button(__("Retry"), () => frm.events.retry(frm));
@@ -19,7 +19,8 @@ frappe.ui.form.on("Stock Accounting Repost", {
 			method: "erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.retry_for_form",
 			args: {names: [frm.doc.name]},
 			freeze: true,
-			callback: () => frm.reload_doc(),
+			// the record is deleted once it's updated
+			callback: () => frappe.set_route("List", "Stock Accounting Repost"),
 		});
 	},
 
@@ -29,7 +30,7 @@ frappe.ui.form.on("Stock Accounting Repost", {
 				fieldtype: "Small Text",
 				fieldname: "reason",
 				label: __("Reason"),
-				description: __("The voucher's accounting entries will keep the old cost"),
+				description: __("The voucher's accounting entries will keep the old cost. If you posted the difference yourself, a later change to this voucher's cost can post it again."),
 				reqd: 1,
 			},
 		];

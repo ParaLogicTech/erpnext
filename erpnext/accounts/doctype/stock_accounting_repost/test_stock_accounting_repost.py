@@ -13,6 +13,7 @@ from erpnext.accounts.doctype.stock_accounting_repost import stock_accounting_re
 from erpnext.accounts.general_ledger import StockAccountInvalidTransaction
 from erpnext.controllers import stock_controller
 from erpnext.setup.doctype.company.company import freeze_accounts
+from erpnext.stock.doctype.delivery_note.delivery_note import DeliveryNote
 from erpnext.stock.report.stock_and_account_value_comparison.stock_and_account_value_comparison import execute
 from erpnext.stock.tests.test_stock_accounting_adjustment import COMPANY, StockAccountingTestCase
 from erpnext.tests.utils import make_restricted_user
@@ -235,8 +236,11 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 	def test_open_forms_are_reloaded(self):
 		sales_invoice = self.deliver(self.day3)[0]
 		reconciliation = self.reconcile(150)
-		repost_name = self.get_reposts()[sales_invoice.name].name
-		with patch.object(repost, "notify_doc_update") as notify_doc_update:
+		reposts = self.get_reposts()
+		with (
+			patch.object(repost, "notify_doc_update") as notify_doc_update,
+			self.error_in(sales_invoice, frappe.ValidationError("Cost Center is disabled")),
+		):
 			self.run_jobs()
 
 		notify_list = {}
@@ -246,7 +250,9 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 
 		self.assertFalse(notify_list["Sales Invoice", sales_invoice.name])
 		self.assertFalse(notify_list["Stock Reconciliation", reconciliation.name])
-		self.assertTrue(notify_list["Stock Accounting Repost", repost_name])
+		self.assertTrue(notify_list["Stock Accounting Repost", reposts[sales_invoice.name].name])
+		# deleted, as it was updated
+		self.assertNotIn(("Stock Accounting Repost", reposts[self.delivery_note.name].name), notify_list)
 
 	def test_affected_voucher_shows_its_status(self):
 		def get_status():
@@ -325,6 +331,20 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 			"creation": add_to_date(now_datetime(), hours=-2),
 		})
 		self.assertIn("Administrator", fail_retry("test_restricted@example.com"))
+
+	def test_failure_is_only_notified_to_users_of_the_company(self):
+		_sales_invoice, reconciliation = self.fail_open_invoice()
+		for company, is_notified in ((COMPANY, True), ("_Test Company 1", False)):
+			with self.subTest(company):
+				make_restricted_user(self, ["Accounts Manager"], allow="Company", for_value=company)
+				frappe.set_user("Administrator")
+				frappe.db.delete("Notification Log", {"document_name": reconciliation.name})
+				frappe.db.set_value("Stock Accounting Repost", {"source": reconciliation.name}, "notified", 0)
+				with self.transactions_as_savepoints():
+					repost.notify_failed_reposts(reconciliation.doctype, reconciliation.name, "Administrator")
+				users = frappe.get_all("Notification Log", filters={"document_name": reconciliation.name}, pluck="for_user")
+				self.assertIn("Administrator", users)
+				self.assertEqual("test_restricted@example.com" in users, is_notified)
 
 	def test_submitter_without_access_is_sent_to_the_transaction(self):
 		make_restricted_user(self, ["Stock User"])
@@ -442,6 +462,36 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assert_adjustments(sales_invoices[1], [50])
 		self.assertEqual({k: d.error for k, d in self.get_reposts().items()}, {sales_invoices[0].name: "Expense Account not set"})
 
+	def test_other_closed_vouchers_are_adjusted_without_a_broken_one(self):
+		get_gl_entries = DeliveryNote.get_gl_entries
+
+		def get_unbalanced(doc, *args, **kwargs):
+			gl_entries = get_gl_entries(doc, *args, **kwargs)
+			gl_entries[0].debit += 5
+			return gl_entries
+
+		def raise_error(doc, *args, **kwargs):
+			raise TypeError("unsupported operand")
+
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		self.close_stock_vouchers(self.day1)
+		for method, error in ((get_unbalanced, "Debit and Credit not equal"), (raise_error, "unsupported operand")):
+			with self.subTest(error):
+				landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+				landed_cost_voucher.submit()
+				with patch.object(DeliveryNote, "get_gl_entries", method):
+					self.run_jobs()
+				((voucher_no, failed),) = self.get_reposts().items()
+				self.assertEqual(voucher_no, self.delivery_note.name)
+				self.assertIn(error, failed.error)
+				self.assertEqual(len(self.get_adjustments_of_transaction(landed_cost_voucher)), 1)
+
+				repost.retry_for_form([failed.name])
+				self.run_jobs()
+				self.assertFalse(self.get_reposts())
+				self.assert_accounts_follow_stock(*vouchers)
+
 	def test_failure_leaves_records_of_other_sources(self):
 		(sales_invoice,) = self.deliver(self.day3)
 		first, second = self.reconcile(150), self.reconcile(200, "11:00:00")
@@ -502,6 +552,32 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assert_billed_cost(open_invoice, 100)
 		self.assertEqual(self.get_balance(self.delivery_note, self.unbilled_account), 400)
 
+	def test_source_can_not_be_deleted_before_its_adjustment(self):
+		self.allow_adjustments()
+		vouchers = self.receive_and_deliver_on_day1()
+		landed_cost_voucher = self.make_transaction("Landed Cost Voucher")
+		landed_cost_voucher.submit()
+		self.run_jobs()
+
+		self.close_stock_vouchers(self.day1)
+		landed_cost_voucher.reload()
+		landed_cost_voucher.cancel()
+		message = self.assert_refused(frappe.LinkExistsError, landed_cost_voucher.delete)
+		self.assertIn("adjusted", message)
+
+		self.run_jobs()
+		self.assertFalse(self.get_reposts())
+		self.assert_accounts_follow_stock(*vouchers)
+
+	def test_source_without_adjustments_can_be_deleted(self):
+		(sales_invoice,) = self.deliver(self.day3)
+		reconciliation = self.reconcile(150)
+		reconciliation.cancel()
+		reconciliation.delete()
+		self.run_jobs()
+		self.assertFalse(self.get_reposts())
+		self.assert_billed_cost(sales_invoice, 100)
+
 	def test_accounts_can_not_be_closed_while_vouchers_wait(self):
 		self.deliver(self.day3)
 		self.reconcile(150)
@@ -535,7 +611,8 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		sales_invoice, _reconciliation = self.fail_open_invoice()
 		name = self.get_reposts()[sales_invoice.name].name
 
-		self.assert_refused(frappe.PermissionError, repost.dismiss_for_form, name, "Too old")
+		message = self.assert_refused(frappe.PermissionError, repost.dismiss_for_form, name, "Too old")
+		self.assertIn("Please set the role", message)
 		self.allow_adjustments()
 		self.assert_refused(frappe.ValidationError, repost.dismiss_for_form, name, "Too old")
 

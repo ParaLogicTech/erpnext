@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import frappe
 from frappe import _
 from frappe.model.document import Document, notify_doc_update
+from frappe.permissions import get_allowed_docs_for_doctype, get_user_permissions
 from frappe.utils import add_to_date, cint, cstr, formatdate, getdate, now, now_datetime, strip_html_tags
 from frappe.utils.scheduler import is_scheduler_inactive
 from frappe.utils.user import get_users_with_role
@@ -23,6 +24,7 @@ from rq.timeouts import JobTimeoutException
 import erpnext
 from erpnext.accounts.doctype.accounting_period.accounting_period import get_closed_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import is_frozen_for_user, is_in_frozen_period
+from erpnext.accounts.general_ledger import StockAccountInvalidTransaction
 from erpnext.accounts.stock_accounting_adjustment import (
 	ADJUSTABLE_STOCK_VOUCHER_TYPES,
 	can_post_stock_accounting_adjustment,
@@ -38,6 +40,8 @@ JOB_TIMEOUT = 3600
 LOCK_WAIT_TIMEOUT = 2
 
 BUSY_ERRORS = (frappe.QueryDeadlockError, frappe.QueryTimeoutError)
+# not caused by the voucher
+JOB_ERRORS = (*BUSY_ERRORS, JobTimeoutException)
 
 exclude_from_linked_with = True
 
@@ -350,17 +354,22 @@ def reset_attempts(names):
 def repost_or_fail(batch, names, adjustment_args, revalued_receipts):
 	try:
 		repost_vouchers(batch, adjustment_args, revalued_receipts)
-	except (*BUSY_ERRORS, JobTimeoutException):
+	except JOB_ERRORS:
 		raise
 	except Exception as e:
 		frappe.db.rollback()
-		if not isinstance(e, frappe.ValidationError):
-			frappe.log_error(title=_("Stock Accounting Repost failed"))
+		log_unexpected_error(e)
 		set_failed(names, get_error_message(e))
+
+
+def log_unexpected_error(error):
+	if not isinstance(error, frappe.ValidationError):
+		frappe.log_error(title=_("Stock Accounting Repost failed"))
 
 
 def repost_vouchers(batch, adjustment_args, revalued_receipts):
 	from erpnext.controllers.stock_controller import get_voucherwise_gl_entries, update_gl_entries_for_stock_voucher
+	from erpnext.stock.stock_ledger import lock_stock_ledger_entries
 
 	# before any other read, to see what others saved until now, and in the same order in every job
 	submitted_vouchers = []
@@ -369,6 +378,8 @@ def repost_vouchers(batch, adjustment_args, revalued_receipts):
 		if docstatus == 1:
 			submitted_vouchers.append(voucher)
 
+	# before the accounts, like transactions do, or both can wait for each other
+	lock_stock_ledger_entries(submitted_vouchers)
 	# locked by transactions that are still posting their adjustments
 	get_voucherwise_gl_entries(submitted_vouchers)
 
@@ -446,26 +457,44 @@ def notify_failed_reposts(source_type, source, repost_user):
 		"source_type": source_type,
 		"source": source,
 		"owner": repost_user,
-	}, fields=["name", "voucher_type", "voucher_no", "retried_by"])
+	}, fields=["name", "voucher_type", "voucher_no", "company", "retried_by"])
 	if not reposts:
 		return
 
-	frappe.db.sql("update `tabStock Accounting Repost` set notified = 1 where name in %s", [[d.name for d in reposts]])
+	# not those retried meanwhile
+	frappe.db.sql("""
+		update `tabStock Accounting Repost`
+		set notified = 1
+		where name in %s and status = 'Failed'
+	""", [[d.name for d in reposts]])
 
-	failed_vouchers = {}
+	failed_reposts = {}
 	for d in reposts:
-		failed_vouchers.setdefault(d.retried_by, set()).add((d.voucher_type, d.voucher_no))
+		failed_reposts.setdefault(d.retried_by, []).append(d)
 
-	for retried_by, vouchers in failed_vouchers.items():
+	for retried_by, user_reposts in failed_reposts.items():
 		if retried_by:
 			users = {retried_by}
 		else:
-			role = get_stock_accounting_adjustment_role() or "Accounts Manager"
-			users = {repost_user, *get_users_with_role(role)}
+			companies = {d.company for d in user_reposts}
+			users = {repost_user, *get_users_to_notify(companies)}
+
+		vouchers = {(d.voucher_type, d.voucher_no) for d in user_reposts}
 		create_failure_notification(users, len(vouchers), source_type, source)
 
 	# at the end of the job, so that it isn't sent twice
 	frappe.db.commit()  # nosemgrep
+
+
+def get_users_to_notify(companies):
+	role = get_stock_accounting_adjustment_role() or "Accounts Manager"
+	return [d for d in get_users_with_role(role) if has_access_to_any_company(d, companies)]
+
+
+def has_access_to_any_company(user, companies):
+	company_permissions = get_user_permissions(user).get("Company", [])
+	allowed_companies = get_allowed_docs_for_doctype(company_permissions, "Stock Accounting Repost")
+	return not allowed_companies or bool(companies.intersection(allowed_companies))
 
 
 def create_failure_notification(users, no_of_vouchers, source_type, source):
@@ -522,8 +551,18 @@ def get_voucher_count_label(count):
 
 def notify_updated_documents(reposts, source_type, source):
 	"""Reloads their open forms"""
-	for d in reposts:
-		notify_doc_update("Stock Accounting Repost", d.name, now_datetime())
+	names = [d.name for d in reposts]
+	remaining = frappe.get_all("Stock Accounting Repost", filters={"name": ["in", names]}, pluck="name")
+	for name in names:
+		if name in remaining:
+			notify_doc_update("Stock Accounting Repost", name, now_datetime())
+		else:
+			# only removed from lists, as an open form can't reload a deleted record
+			frappe.publish_realtime("list_update", {
+				"doctype": "Stock Accounting Repost",
+				"name": name,
+				"user": frappe.session.user,
+			}, after_commit=True)
 
 	transactions = {(d.voucher_type, d.voucher_no) for d in reposts}
 	transactions.add((source_type, source))
@@ -534,6 +573,10 @@ def notify_updated_documents(reposts, source_type, source):
 
 def get_repost_list_route(**filters):
 	return "/app/stock-accounting-repost?" + urlencode(filters)
+
+
+def get_repost_list_link(**filters):
+	return f'<a href="{get_repost_list_route(**filters)}">{_("Stock Accounting Repost")}</a>'
 
 
 def get_stock_accounting_repost_status(source_type, source):
@@ -593,14 +636,35 @@ def validate_no_stock_accounting_reposts(company, to_date, from_date=None, vouch
 		"voucher_types": voucher_types or [""],
 	})[0][0]
 	if count:
-		link = f'<a href="{get_repost_list_route(company=company)}">{_("Stock Accounting Repost")}</a>'
+		link = get_repost_list_link(company=company)
 		count_label = frappe.bold(get_voucher_count_label(count))
 		frappe.throw(_("Accounting entries of {0} up to {1} are still to be updated after a stock transaction. Try again once they are done, or see {2} for those that failed.").format(
 			count_label, frappe.bold(formatdate(to_date)), link))
 
 
-def has_waiting_stock_accounting_reposts(company):
-	return bool(frappe.db.exists("Stock Accounting Repost", {"company": company, "status": "Waiting"}))
+def validate_no_waiting_stock_accounting_reposts(company):
+	if not frappe.db.exists("Stock Accounting Repost", {"company": company, "status": "Waiting"}):
+		return
+
+	link = get_repost_list_link(company=company, status="Waiting")
+	frappe.throw(_("Accounting entries of stock transactions are being updated in the background. Please try again once they are done, see {0}.").format(link),
+		exc=StockAccountInvalidTransaction)
+
+
+def validate_no_waiting_stock_accounting_adjustments(source_type, source):
+	"""Before the transaction is deleted: its Journal Entry needs its date"""
+	count = frappe.db.sql("""
+		select count(distinct voucher_type, voucher_no)
+		from `tabStock Accounting Repost`
+		where source_type = %s and source = %s and adjustment_posting_date is not null
+	""", [source_type, source])[0][0]
+	if not count:
+		return
+
+	link = get_repost_list_link(source=source)
+	count_label = frappe.bold(get_voucher_count_label(count))
+	frappe.throw(_("{0} can't be deleted while the accounting entries of {1} are still to be adjusted by a Journal Entry. Try again once they are done, or see {2} for those that failed.").format(
+		frappe.bold(source), count_label, link), exc=frappe.LinkExistsError)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -639,8 +703,11 @@ def dismiss_for_form(name: str, reason: str):
 	"""Its accounting entries keep the old cost. Only where the cause can't be fixed, or closing would be refused forever"""
 	doc = frappe.get_doc("Stock Accounting Repost", name)
 	doc.check_permission("read")
+	settings_label = frappe.bold(_("Accounts Settings"))
+	if not get_stock_accounting_adjustment_role():
+		frappe.throw(_("Please set the role allowed to post Stock Accounting Adjustments in {0}").format(settings_label),
+			exc=frappe.PermissionError)
 	if not is_stock_accounting_adjustment_allowed():
-		settings_label = frappe.bold(_("Accounts Settings"))
 		frappe.throw(_("You need the role set in {0} to post Stock Accounting Adjustments").format(settings_label),
 			exc=frappe.PermissionError)
 

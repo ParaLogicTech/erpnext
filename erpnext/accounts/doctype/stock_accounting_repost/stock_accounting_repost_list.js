@@ -6,7 +6,7 @@ frappe.listview_settings["Stock Accounting Repost"] = {
 			return [__("Failed"), "red", "status,=,Failed"];
 		}
 
-		let is_overdue = moment(frappe.datetime.now_datetime()).diff(moment(doc.creation), "hours") >= 1;
+		let is_overdue = moment(frappe.datetime.system_datetime()).diff(moment(doc.creation), "hours") >= 1;
 		return [is_overdue ? __("Overdue") : __("Waiting"), is_overdue ? "red" : "orange", "status,=,Waiting"];
 	},
 

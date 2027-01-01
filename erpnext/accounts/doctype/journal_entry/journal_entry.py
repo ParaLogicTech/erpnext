@@ -16,7 +16,7 @@ from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 )
 from erpnext.accounts.doctype.mode_of_payment.mode_of_payment import get_mode_of_payment_account
 from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
-	has_waiting_stock_accounting_reposts,
+	validate_no_waiting_stock_accounting_reposts,
 )
 from erpnext.accounts.party import get_party_account, get_party_name
 from erpnext.accounts.stock_accounting_adjustment import (
@@ -722,9 +722,8 @@ class JournalEntry(AccountsController):
 					get_link_to_report("Stock and Account Value Comparison"),
 				), StockAccountInvalidTransaction)
 
-		if stock_accounts and has_waiting_stock_accounting_reposts(self.company):
-			frappe.throw(_("Accounting entries of stock transactions are being updated in the background. Please try again once they are done."),
-				StockAccountInvalidTransaction)
+		if stock_accounts:
+			validate_no_waiting_stock_accounting_reposts(self.company)
 
 		for account in sorted(stock_accounts):
 			account_balance, stock_value, _warehouses = get_stock_and_account_balance(account, self.posting_date,
