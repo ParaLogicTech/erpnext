@@ -59,7 +59,7 @@ class TransactionController(StockController):
 		]
 
 		self.force_item_fields = [
-			"item_group", "brand", "item_source",
+			"item_group", "brand", "brand_manager", "item_source",
 			"stock_uom", "alt_uom", "alt_uom_size", "conversion_factor",
 			"item_tax_rate", "pricing_rules", "allow_zero_valuation_rate",
 			"is_stock_item", "is_fixed_asset", "has_batch_no", "has_serial_no", "is_vehicle",
