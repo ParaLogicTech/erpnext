@@ -141,7 +141,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-30 05:31:06.130204",
+ "modified": "2027-01-01 03:46:42.965910",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Stock Accounting Repost",
@@ -177,5 +177,6 @@
  "rows_threshold_for_grid_search": 20,
  "sort_field": "posting_date",
  "sort_order": "ASC",
- "states": []
+ "states": [],
+ "title_field": "voucher_no"
 }
