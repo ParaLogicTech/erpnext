@@ -375,6 +375,8 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assertEqual(len(self.get_reposts()), 3)
 		reconciliation.cancel()
 		self.assertEqual(len(self.jobs), 2)
+		self.assertEqual(repost.get_stock_accounting_repost_status("Stock Reconciliation", reconciliation.name),
+			{"waiting": 3, "failed": 0, "overdue": 0})
 
 		self.run_jobs()
 		self.assertFalse(self.get_reposts())

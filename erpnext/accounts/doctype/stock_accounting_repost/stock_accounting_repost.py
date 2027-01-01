@@ -376,21 +376,22 @@ def notify_failed_reposts(source_type, source, repost_user):
 	"""Once for all that failed since the last time, also in a job that was stopped"""
 	from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 
-	names = frappe.get_all("Stock Accounting Repost", filters={
+	reposts = frappe.get_all("Stock Accounting Repost", filters={
 		"status": "Failed",
 		"notified": 0,
 		"source_type": source_type,
 		"source": source,
 		"owner": repost_user,
-	}, pluck="name")
-	if not names:
+	}, fields=["name", "voucher_type", "voucher_no"])
+	if not reposts:
 		return
 
 	role = get_stock_accounting_adjustment_role() or "Accounts Manager"
 	users = {repost_user, *get_users_with_role(role)}
 	users_with_list = {d for d in users if frappe.has_permission("Stock Accounting Repost", "read", user=d)}
 
-	frappe.db.sql("update `tabStock Accounting Repost` set notified = 1 where name in %s", [names])
+	frappe.db.sql("update `tabStock Accounting Repost` set notified = 1 where name in %s", [[d.name for d in reposts]])
+	vouchers = {(d.voucher_type, d.voucher_no) for d in reposts}
 	# the others are sent to the transaction
 	for recipients, link in ((users_with_list, get_repost_list_route(source=source)), (users - users_with_list, None)):
 		if not recipients:
@@ -403,7 +404,7 @@ def notify_failed_reposts(source_type, source, repost_user):
 			"document_type": source_type,
 			"document_name": source,
 			"subject": _("Accounting entries of {0} vouchers could not be updated after {1} {2}").format(
-				frappe.bold(len(names)), _(source_type), frappe.bold(source)),
+				frappe.bold(len(vouchers)), _(source_type), frappe.bold(source)),
 			"link": link,
 			"from_user": "Administrator",
 		})
@@ -418,13 +419,15 @@ def get_repost_list_route(**filters):
 def get_stock_accounting_repost_status(source_type, source):
 	"""Shown on the transaction's form"""
 	overdue_before = add_to_date(now_datetime(), hours=-OVERDUE_AFTER_HOURS)
+	# a voucher is there twice if the transaction was cancelled while it was waiting
 	status = frappe.db.sql("""
-		select sum(status = 'Waiting') as waiting, sum(status = 'Failed') as failed,
-			sum(status = 'Waiting' and creation < %s) as overdue
+		select count(distinct if(status = 'Waiting', voucher_type, null), voucher_no) as waiting,
+			count(distinct if(status = 'Failed', voucher_type, null), voucher_no) as failed,
+			count(distinct if(status = 'Waiting' and creation < %s, voucher_type, null), voucher_no) as overdue
 		from `tabStock Accounting Repost`
 		where source_type = %s and source = %s
 	""", [overdue_before, source_type, source], as_dict=True)[0]
-	return {k: cint(v) for k, v in status.items()} if status.waiting or status.failed else None
+	return dict(status) if status.waiting or status.failed else None
 
 
 def validate_no_stock_accounting_reposts(company, to_date, from_date=None, voucher_types=None):
