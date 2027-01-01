@@ -5,13 +5,16 @@ from collections import OrderedDict
 
 import frappe
 from frappe import _
+from frappe.model import numeric_fieldtypes
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
-from frappe.utils import cint, flt, fmt_money
+from frappe.utils import cint, cstr, flt, fmt_money
 
 import erpnext
 from erpnext.accounts.doctype.accounting_dimension.accounting_dimension import get_accounting_dimensions
 from erpnext.accounts.doctype.budget.budget import validate_expense_against_budget
+
+GL_AMOUNT_FIELDS = ["debit", "credit", "debit_in_account_currency", "credit_in_account_currency"]
 
 
 class StockAccountInvalidTransaction(frappe.ValidationError):
@@ -25,17 +28,19 @@ class StockValueAndAccountBalanceOutOfSync(frappe.ValidationError):
 def make_gl_entries(gl_map, cancel=False, adv_adj=False, merge_entries=True, update_outstanding="Yes", from_repost=False, ignore_mandatory_dimension=False):
 	if gl_map:
 		if not cancel:
+			voucher_type, voucher_no = gl_map[0].voucher_type, gl_map[0].voucher_no
 			gl_map = process_gl_map(gl_map, merge_entries)
-			if gl_map and len(gl_map) > 1:
+			if len(gl_map) == 1:
+				frappe.throw(_("Incorrect number of General Ledger Entries found. You might have selected a wrong Account in the transaction."))
+			elif from_repost:
+				update_changed_gl_entries(voucher_type, voucher_no, gl_map)
+			elif gl_map:
 				save_entries(
 					gl_map,
 					adv_adj,
 					update_outstanding,
-					from_repost,
 					ignore_mandatory_dimension=ignore_mandatory_dimension,
 				)
-			elif gl_map:
-				frappe.throw(_("Incorrect number of General Ledger Entries found. You might have selected a wrong Account in the transaction."))
 		else:
 			delete_gl_entries(
 				gl_map,
@@ -139,25 +144,113 @@ def get_account_head_key_fields(dimensions=None):
 	return account_head_key_fields
 
 
-def save_entries(gl_map, adv_adj, update_outstanding, from_repost=False, ignore_mandatory_dimension=False):
-	if not from_repost:
-		validate_cwip_accounts(gl_map)
+def save_entries(gl_map, adv_adj, update_outstanding, ignore_mandatory_dimension=False):
+	validate_cwip_accounts(gl_map)
 
 	round_off_debit_credit(gl_map)
 
 	reference_documents_for_update = set()
 	for entry in gl_map:
-		make_entry(entry, adv_adj, from_repost, ignore_mandatory_dimension=ignore_mandatory_dimension)
+		make_entry(entry, adv_adj, ignore_mandatory_dimension=ignore_mandatory_dimension)
 
 		# check against budget
-		if not from_repost:
-			validate_expense_against_budget(entry)
+		validate_expense_against_budget(entry)
 
-		if update_outstanding and not from_repost:
+		if update_outstanding:
 			add_to_reference_documents_for_update(reference_documents_for_update, entry)
 
 	for voucher_type, voucher_no, account, party_type, party in reference_documents_for_update:
 		update_voucher_on_gl_posting(voucher_type, voucher_no, account, party_type, party, on_cancel=False)
+
+
+def update_changed_gl_entries(voucher_type, voucher_no, gl_map):
+	"""Gives the same result as deleting the voucher's entries and making them again"""
+	from erpnext.accounts.doctype.gl_entry.gl_entry import validate_balance_type, validate_frozen_account
+
+	if gl_map:
+		round_off_debit_credit(gl_map)
+
+	existing_entries = get_existing_entries_by_account(voucher_type, voucher_no)
+	changed_accounts = []
+	for entry in gl_map:
+		account_entries = existing_entries.get(entry.account)
+		if not account_entries:
+			make_entry(entry, adv_adj=False, from_repost=True)
+		elif update_entry(account_entries.pop(0), entry):
+			changed_accounts.append(entry.account)
+
+	for account, account_entries in existing_entries.items():
+		for existing_entry in account_entries:
+			validate_frozen_account(account)
+			frappe.db.delete("GL Entry", existing_entry.name)
+			changed_accounts.append(account)
+
+	for account in dict.fromkeys(changed_accounts):
+		validate_balance_type(account)
+
+
+def get_existing_entries_by_account(voucher_type, voucher_no):
+	entries = frappe.db.sql("""
+		select *
+		from `tabGL Entry`
+		where voucher_type = %s and voucher_no = %s
+		order by creation
+		for update
+	""", (voucher_type, voucher_no), as_dict=True)
+
+	entries_by_account = {}
+	for d in entries:
+		entries_by_account.setdefault(d.account, []).append(d)
+
+	return entries_by_account
+
+
+def update_entry(existing_entry, args):
+	"""Returns whether its amount changed"""
+	from erpnext.accounts.doctype.gl_entry.gl_entry import remove_dimensions_not_allowed_for_bs_account
+
+	gle = frappe.new_doc("GL Entry")
+	gle.update(args)
+	# its currency, and so its precision, is cached by name
+	gle.name = existing_entry.name
+	gle.validate_and_set_fiscal_year()
+	remove_dimensions_not_allowed_for_bs_account(gle)
+	# remarks can hold HTML, and set_value stores it as it is
+	gle._sanitize_content()
+
+	changed_values = get_changed_values(existing_entry, gle)
+	if not changed_values:
+		return False
+
+	# an account whose amount stays the same can be frozen
+	is_amount_changed = bool(set(changed_values).intersection(GL_AMOUNT_FIELDS))
+	if is_amount_changed:
+		gle.flags.from_repost = True
+		gle.validate()
+
+	frappe.db.set_value("GL Entry", existing_entry.name, changed_values)
+	return is_amount_changed
+
+
+def get_changed_values(existing_entry, gle):
+	changed_values = {}
+	for df in gle.meta.fields:
+		if df.fieldname not in existing_entry:
+			continue
+
+		old_value, new_value = existing_entry.get(df.fieldname), gle.get(df.fieldname)
+		if df.fieldtype in numeric_fieldtypes:
+			# a custom field can have no value, which the database refuses
+			new_value = flt(new_value)
+			precision = gle.precision(df.fieldname)
+			is_changed = flt(old_value, precision) != flt(new_value, precision)
+		else:
+			is_changed = cstr(old_value) != cstr(new_value)
+
+		if is_changed:
+			changed_values[df.fieldname] = new_value
+
+	return changed_values
 
 
 def make_entry(args, adv_adj, from_repost=False, ignore_mandatory_dimension=False):
