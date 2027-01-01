@@ -2,7 +2,8 @@
 # License: GNU General Public License v3. See license.txt
 
 import frappe
-from frappe.utils import cstr, flt, nowdate, nowtime
+from frappe import _
+from frappe.utils import cstr, flt, getdate, nowdate, nowtime
 
 from erpnext.controllers.stock_controller import update_gl_entries_after
 from erpnext.stock.stock_ledger import update_entries_after
@@ -64,6 +65,7 @@ def repost_stock(item_code, warehouse, allow_zero_rate=False,
 			"planned_qty": get_planned_qty(item_code, warehouse),
 			"in_transit_qty": get_in_transit_qty(item_code, warehouse),
 			"packed_qty_for_customers": get_packed_qty_for_customers(item_code, warehouse),
+			"expired_qty": get_expired_qty(item_code, warehouse),
 		}
 		if only_bin:
 			last_sle = get_last_sle(item_code, warehouse)
@@ -219,6 +221,77 @@ def update_bin_packed_qty_for_customers(item_warehouses):
 		update_bin_qty(item_code, warehouse, {
 			"packed_qty_for_customers": get_packed_qty_for_customers(item_code, warehouse),
 		})
+
+
+def update_expired_qty_in_bins():
+	"""Stock expires by the calendar, without a transaction"""
+	for item_code, warehouse in get_item_warehouses_with_expired_qty():
+		try:
+			update_bin_expired_qty([(item_code, warehouse)])
+			if not frappe.flags.in_test:
+				# Releases the Bin
+				frappe.db.commit()  # nosemgrep
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=_("Expired Qty not updated for {0} in {1}").format(item_code, warehouse))
+
+
+def get_item_warehouses_with_expired_qty():
+	"""Also those with a stored qty that is no longer expired"""
+	return frappe.db.sql("""
+		select sle.item_code, sle.warehouse
+		from `tabBatch` b
+		inner join `tabStock Ledger Entry` sle on sle.batch_no = b.name
+		where b.expiry_date < %s and sle.is_cancelled = 'No'
+		group by sle.item_code, sle.warehouse, sle.batch_no
+		having sum(sle.actual_qty) > 0
+		union
+		select item_code, warehouse
+		from `tabBin`
+		where expired_qty != 0
+	""", getdate())
+
+
+def update_bin_expired_qty_for_batch(batch_no):
+	item_warehouses = frappe.db.sql("""
+		select distinct item_code, warehouse
+		from `tabStock Ledger Entry`
+		where batch_no = %s
+	""", batch_no)
+
+	update_bin_expired_qty(item_warehouses)
+
+
+def update_bin_expired_qty(item_warehouses):
+	for item_code, warehouse in item_warehouses:
+		# Locked first, so the qty isn't from before another user's stock update
+		get_bin(item_code, warehouse)
+		update_bin_qty(item_code, warehouse, {"expired_qty": get_expired_qty(item_code, warehouse)})
+
+
+def get_expired_qty(item_code, warehouse):
+	"""Loose stock of batches past their expiry date. Packages are left out: other quantities count them."""
+	if not frappe.get_cached_value("Item", item_code, "has_batch_no"):
+		return 0
+
+	expired_batches = frappe.db.sql_list("""
+		select name
+		from `tabBatch`
+		where item = %s and expiry_date < %s
+	""", (item_code, getdate()))
+	if not expired_batches:
+		return 0
+
+	batch_qtys = frappe.db.sql_list("""
+		select sum(actual_qty)
+		from `tabStock Ledger Entry`
+		where batch_no in %(batches)s and warehouse = %(warehouse)s and item_code = %(item_code)s
+			and ifnull(packing_slip, '') = '' and is_cancelled = 'No'
+		group by batch_no
+		for update
+	""", {"batches": expired_batches, "warehouse": warehouse, "item_code": item_code})
+
+	return flt(sum(max(flt(qty), 0) for qty in batch_qtys), 9)
 
 
 def get_ordered_qty(item_code, warehouse):

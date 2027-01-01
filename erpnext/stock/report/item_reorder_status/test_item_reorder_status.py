@@ -156,6 +156,33 @@ class TestItemReorderStatus(FrappeTestCase):
 		# Only stock that can still be promised is excess
 		self.assertEqual(row.excess_qty, 2)
 
+	def test_expired_stock(self):
+		make_report_data()
+		columns, _data = run_report()
+		self.assertNotIn("expired_qty", [c["fieldname"] for c in columns])
+
+		# All 3 in stock expired: nothing left to use
+		bin = get_bin(FAST_ITEM, WAREHOUSE)
+		bin.db_set({"expired_qty": 3, "projected_qty": bin.projected_qty - 3})
+		columns, data = run_report()
+		self.assertIn("expired_qty", [c["fieldname"] for c in columns])
+		row = next(d for d in data if d.item_code == FAST_ITEM)
+		self.assertEqual((row.actual_qty, row.expired_qty, row.available_qty, row.projected_qty), (3, 3, 0, 0))
+		self.assertEqual((row.status, row.suggested_qty, row.stock_cover_months), ("Out of Stock", 8, 0))
+
+		# Enough on order
+		bin.db_set({"ordered_qty": 5, "projected_qty": 5})
+		row = next(d for d in run_report()[1] if d.item_code == FAST_ITEM)
+		self.assertEqual((row.status, row.suggested_qty), ("On Order", 0))
+
+		# Expired stock isn't excess
+		bin = get_bin(SLOW_ITEM, WAREHOUSE)
+		row = next(d for d in run_report()[1] if d.item_code == SLOW_ITEM)
+		excess_qty = row.excess_qty
+		bin.db_set({"expired_qty": 1, "projected_qty": bin.projected_qty - 1})
+		row = next(d for d in run_report()[1] if d.item_code == SLOW_ITEM)
+		self.assertEqual(row.excess_qty, excess_qty - 1)
+
 	def test_grouped(self):
 		make_report_data()
 

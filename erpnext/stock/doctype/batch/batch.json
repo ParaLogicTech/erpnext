@@ -84,7 +84,8 @@
    "fieldtype": "Date",
    "label": "Expiry Date",
    "oldfieldname": "expiry_date",
-   "oldfieldtype": "Date"
+   "oldfieldtype": "Date",
+   "search_index": 1
   },
   {
    "fieldname": "source",
@@ -159,7 +160,7 @@
  "idx": 1,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-28 16:48:26.124665",
+ "modified": "2027-01-01 02:26:29.280584",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Batch",

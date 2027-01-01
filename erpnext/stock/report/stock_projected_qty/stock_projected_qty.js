@@ -128,7 +128,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 			}
 		}
 
-		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
+		if (["total_reserved_qty", "reserved_qty", "packed_qty_for_customers", "expired_qty", "reserved_qty_for_production", "reserved_qty_for_sub_contract"].includes(column.fieldname)) {
 			if (flt(value) > 0) {
 				options.css["color"] = "var(--red-500)";
 			} else if (flt(value) < 0) {
@@ -168,6 +168,7 @@ frappe.query_reports["Stock Projected Qty"] = {
 				receipt_status: "To Receive",
 			}],
 			packed_qty: ["query-report/Packed Items To Be Delivered", item_warehouse],
+			expired_qty: ["query-report/Batch Item Expiry Status", {...item_warehouse, status: "Expired"}],
 			packed_qty_for_customers: ["query-report/Packed Items To Be Delivered", {...item_warehouse, packed_for_customers: 1}],
 		};
 
