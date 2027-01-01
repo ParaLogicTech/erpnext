@@ -27,6 +27,10 @@ class TransactionType(Document):
 		validate_party_accounts(self, is_party_doc=False, account_type=account_type, allow_multiple=allow_multiple)
 
 
+def is_expired_stock_allowed(transaction_type):
+	return bool(transaction_type and frappe.get_cached_value("Transaction Type", transaction_type, "allow_expired_stock"))
+
+
 @frappe.whitelist()
 def get_transaction_type_details(args: str | dict, items: str | list):
 	from erpnext.accounts.party import get_party_account_details

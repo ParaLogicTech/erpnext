@@ -100,9 +100,7 @@
   "column_break_82",
   "has_expiry_date",
   "shelf_life_in_days",
-  "cb_85",
-  "retain_sample",
-  "sample_quantity",
+  "near_expiry_days",
   "serial_no_configuration_section",
   "warranty_period",
   "column_break_88",
@@ -447,21 +445,7 @@
    "depends_on": "has_batch_no",
    "fieldname": "has_expiry_date",
    "fieldtype": "Check",
-   "label": "Has Expiry Date"
-  },
-  {
-   "default": "0",
-   "depends_on": "has_batch_no",
-   "fieldname": "retain_sample",
-   "fieldtype": "Check",
-   "label": "Retain Sample"
-  },
-  {
-   "depends_on": "eval: (doc.retain_sample && doc.has_batch_no)",
-   "description": "Maximum sample quantity that can be retained",
-   "fieldname": "sample_quantity",
-   "fieldtype": "Int",
-   "label": "Max Sample Quantity"
+   "label": "Expiry Date Required"
   },
   {
    "default": "0",
@@ -993,10 +977,6 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "cb_85",
-   "fieldtype": "Column Break"
-  },
-  {
    "depends_on": "is_stock_item",
    "fieldname": "tare_weight_per_unit",
    "fieldtype": "Float",
@@ -1124,6 +1104,14 @@
    "fieldtype": "Link",
    "label": "Item Tax Template",
    "options": "Item Tax Template"
+  },
+  {
+   "depends_on": "has_batch_no",
+   "description": "If not set, the value from Item Default Rule is used",
+   "fieldname": "near_expiry_days",
+   "fieldtype": "Int",
+   "label": "Near Expiry Days",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 500,
@@ -1131,7 +1119,7 @@
  "idx": 2,
  "image_field": "image",
  "links": [],
- "modified": "2026-12-25 07:55:32.089886",
+ "modified": "2026-12-30 09:43:05.451417",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item",

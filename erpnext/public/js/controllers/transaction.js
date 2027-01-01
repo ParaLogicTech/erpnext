@@ -2484,6 +2484,7 @@ erpnext.TransactionController = class TransactionController extends erpnext.taxe
 			let filters = {
 				"item_code": item.item_code,
 				"posting_date": me.frm.doc.posting_date || frappe.datetime.nowdate(),
+				"transaction_type": doc.transaction_type,
 			};
 
 			if (doc.is_return) {

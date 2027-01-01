@@ -6,6 +6,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
 
+from erpnext.stock.doctype.batch.test_batch import make_transaction_type
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.purchase_receipt.test_purchase_receipt import make_purchase_receipt
 
@@ -18,6 +19,13 @@ class TestStockLedgerEntry(FrappeTestCase):
 
 		purchase_receipt = make_batch_receipt(item_code, "_TBS SLE Expired", expiry_date=add_days(today(), -1))
 		self.assertRaisesRegex(frappe.ValidationError, "has expired", purchase_receipt.submit)
+
+		# bought with a type that allows it
+		purchase_receipt = make_batch_receipt(item_code, "_TBS SLE Expired Allowed", expiry_date=add_days(today(), -1))
+		make_transaction_type("_Test Expired Purchase", allow_expired_stock=1)
+		purchase_receipt.transaction_type = "_Test Expired Purchase"
+		purchase_receipt.submit()
+		self.assertEqual(purchase_receipt.docstatus, 1)
 
 		# usable on its expiry date
 		purchase_receipt = make_batch_receipt(item_code, "_TBS SLE Expiring Today", expiry_date=today())

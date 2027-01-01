@@ -9,6 +9,7 @@ from erpnext.buying.report.item_default_supplier.item_default_supplier import (
 	ItemDefaultSupplier,
 	set_default_suppliers,
 )
+from erpnext.setup.doctype.item_default_rule.test_item_default_rule import GLOBAL_DEFAULTS, set_global_defaults
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.tests.utils import get_user_without_roles
 
@@ -92,6 +93,15 @@ class TestItemDefaultSupplier(FrappeTestCase):
 		row = suggest(item_code=ITEM)
 		set_actions([row], ["item_code"])
 		self.assertEqual(row.action, "Set on Item")
+
+	def test_created_rule_sets_only_the_supplier(self):
+		set_global_defaults(self, GLOBAL_DEFAULTS)
+		set_default_suppliers(COMPANY, [{"brand": OTHER_BRAND, "supplier": SUPPLIER}])
+
+		rule = frappe.get_doc("Item Default Rule", {"brand": OTHER_BRAND})
+		self.assertEqual(rule.default_supplier, SUPPLIER)
+		for fieldname in GLOBAL_DEFAULTS:
+			self.assertFalse(rule.get(fieldname), fieldname)
 
 	def test_set_default_suppliers(self):
 		result = set_default_suppliers(COMPANY, [

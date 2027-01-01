@@ -34,6 +34,7 @@
   "force_default_warehouse",
   "column_break_14",
   "allow_zero_valuation_rate",
+  "near_expiry_days",
   "column_break_6",
   "validate_min_margin",
   "min_margin",
@@ -481,11 +482,17 @@
    "fieldtype": "Select",
    "label": "Validate Minimum Margin",
    "options": "\nNo\nYes"
+  },
+  {
+   "fieldname": "near_expiry_days",
+   "fieldtype": "Int",
+   "label": "Near Expiry Days",
+   "non_negative": 1
   }
  ],
  "grid_page_length": 500,
  "links": [],
- "modified": "2026-12-25 01:04:21.626723",
+ "modified": "2026-12-30 05:42:01.689127",
  "modified_by": "Administrator",
  "module": "Setup",
  "name": "Item Default Rule",

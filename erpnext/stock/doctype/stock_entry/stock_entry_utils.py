@@ -22,6 +22,7 @@ def make_stock_entry(**args):
 	:posting_date: Optional
 	:posting_time: Optional
 	:purpose: Optional
+	:stock_entry_type: Optional, the purpose's default type if not given
 	:do_not_save: Optional flag
 	:do_not_submit: Optional flag
 	"""
@@ -125,7 +126,10 @@ def make_stock_entry(**args):
 		"expense_account": args.expense_account,
 	})
 
-	s.set_stock_entry_type()
+	if args.stock_entry_type:
+		s.stock_entry_type = args.stock_entry_type
+	else:
+		s.set_stock_entry_type()
 	if not args.do_not_save:
 		s.insert()
 		if not args.do_not_submit:

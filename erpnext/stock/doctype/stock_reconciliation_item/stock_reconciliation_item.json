@@ -12,6 +12,7 @@
   "column_break_6",
   "warehouse",
   "batch_no",
+  "expiry_date",
   "section_break_6",
   "qty",
   "stock_uom",
@@ -279,12 +280,20 @@
    "label": "Packed Qty",
    "precision": "6",
    "read_only": 1
+  },
+  {
+   "depends_on": "batch_no",
+   "fetch_from": "batch_no.expiry_date",
+   "fieldname": "expiry_date",
+   "fieldtype": "Date",
+   "label": "Expiry Date",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "istable": 1,
  "links": [],
- "modified": "2026-09-12 16:26:52.805286",
+ "modified": "2026-12-30 08:28:53.180888",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Reconciliation Item",
