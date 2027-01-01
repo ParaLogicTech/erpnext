@@ -497,7 +497,7 @@ def get_available_in_other_areas(area, item_codes):
 	qty = {}
 	for chunk in create_batch(item_codes, 5000):
 		qty.update(frappe.db.sql("""
-			select item_code, sum(actual_qty)
+			select item_code, sum(actual_qty - expired_qty)
 			from `tabBin`
 			where warehouse in %s and item_code in %s
 			group by item_code
