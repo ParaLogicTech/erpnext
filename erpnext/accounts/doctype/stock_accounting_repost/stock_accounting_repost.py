@@ -562,7 +562,7 @@ def notify_updated_documents(reposts, source_type, source):
 				"doctype": "Stock Accounting Repost",
 				"name": name,
 				"user": frappe.session.user,
-			}, after_commit=True)
+			}, doctype="Stock Accounting Repost", after_commit=True)
 
 	transactions = {(d.voucher_type, d.voucher_no) for d in reposts}
 	transactions.add((source_type, source))
