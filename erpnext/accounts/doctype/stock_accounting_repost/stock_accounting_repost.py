@@ -97,8 +97,8 @@ def add_stock_accounting_reposts(vouchers, source, adjustment_args=None, revalue
 	if waiting_vouchers:
 		insert_stock_accounting_reposts(waiting_vouchers, details, source, adjustment_args, vouchers_to_adjust)
 		enqueue_stock_accounting_repost(*source, frappe.session.user)
-		frappe.msgprint(_("Accounting entries of {0} are being updated in the background").format(
-			get_voucher_count_label(len(waiting_vouchers))), alert=True)
+		count_label = get_voucher_count_label(len(waiting_vouchers))
+		frappe.msgprint(_("Accounting entries of {0} are being updated in the background").format(count_label), alert=True)
 
 
 def get_voucher_details(vouchers):
@@ -395,7 +395,6 @@ def notify_failed_reposts(source_type, source, repost_user):
 
 	for retried_by, vouchers in failed_vouchers.items():
 		if retried_by:
-			# the others were notified the first time
 			users = {retried_by}
 		else:
 			role = get_stock_accounting_adjustment_role() or "Accounts Manager"
@@ -409,6 +408,10 @@ def notify_failed_reposts(source_type, source, repost_user):
 def create_failure_notification(users, no_of_vouchers, source_type, source):
 	from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 
+	count_label = frappe.bold(get_voucher_count_label(no_of_vouchers))
+	subject = _("Accounting entries of {0} could not be updated after {1} {2}").format(
+		count_label, _(source_type), frappe.bold(source))
+
 	users_with_list = {d for d in users if frappe.has_permission("Stock Accounting Repost", "read", user=d)}
 	# the others are sent to the transaction
 	for recipients, link in ((users_with_list, get_repost_list_route(source=source)), (users - users_with_list, None)):
@@ -421,25 +424,30 @@ def create_failure_notification(users, no_of_vouchers, source_type, source):
 			"type": "Alert",
 			"document_type": source_type,
 			"document_name": source,
-			"subject": _("Accounting entries of {0} could not be updated after {1} {2}").format(
-				frappe.bold(get_voucher_count_label(no_of_vouchers)), _(source_type), frappe.bold(source)),
+			"subject": subject,
 			"link": link,
 			"from_user": "Administrator",
 		})
 
 
 def show_updated_message(reposts, source_type, source, repost_user):
-	remaining = frappe.get_all("Stock Accounting Repost", filters={"name": ["in", [d.name for d in reposts]]}, pluck="name")
+	names = [d.name for d in reposts]
+	remaining = frappe.get_all("Stock Accounting Repost", filters={"name": ["in", names]}, pluck="name")
 
 	updated_vouchers = {}
 	for d in reposts:
-		if d.name not in remaining:
-			updated_vouchers.setdefault(d.retried_by or repost_user, set()).add((d.voucher_type, d.voucher_no))
+		if d.name in remaining:
+			continue
+
+		user = d.retried_by or repost_user
+		updated_vouchers.setdefault(user, set()).add((d.voucher_type, d.voucher_no))
 
 	for user, vouchers in updated_vouchers.items():
+		count_label = frappe.bold(get_voucher_count_label(len(vouchers)))
+		message = _("Accounting entries of {0} were updated after {1} {2}").format(
+			count_label, _(source_type), frappe.bold(source))
 		frappe.publish_realtime("msgprint", {
-			"message": _("Accounting entries of {0} were updated after {1} {2}").format(
-				frappe.bold(get_voucher_count_label(len(vouchers))), _(source_type), frappe.bold(source)),
+			"message": message,
 			"alert": True,
 			"indicator": "green",
 		}, user=user, after_commit=True)
@@ -450,12 +458,15 @@ def get_voucher_count_label(count):
 
 
 def notify_updated_documents(reposts, source_type, source):
-	"""Reloads their open forms, as the records are changed directly in the database"""
-	documents = {(source_type, source)}
+	"""Reloads their open forms"""
 	for d in reposts:
-		documents.update([(d.voucher_type, d.voucher_no), ("Stock Accounting Repost", d.name)])
-	for doctype, name in documents:
-		notify_doc_update(doctype, name, now_datetime())
+		notify_doc_update("Stock Accounting Repost", d.name, now_datetime())
+
+	transactions = {(d.voucher_type, d.voucher_no) for d in reposts}
+	transactions.add((source_type, source))
+	for doctype, name in transactions:
+		# open lists would show old vouchers
+		notify_doc_update(doctype, name, now_datetime(), notify_list=False)
 
 
 def get_repost_list_route(**filters):
@@ -477,7 +488,6 @@ def get_stock_accounting_repost_status(source_type, source):
 
 
 def get_voucher_repost_status(voucher_type, voucher_no):
-	"""Shown on the form of the voucher that is to be updated"""
 	repost = frappe.db.get_value("Stock Accounting Repost", {
 		"voucher_type": voucher_type,
 		"voucher_no": voucher_no,
@@ -485,9 +495,10 @@ def get_voucher_repost_status(voucher_type, voucher_no):
 	if not repost:
 		return None
 
+	overdue_before = add_to_date(now_datetime(), hours=-OVERDUE_AFTER_HOURS)
 	status = {
 		"failed": repost.status == "Failed",
-		"overdue": repost.status == "Waiting" and repost.creation < add_to_date(now_datetime(), hours=-OVERDUE_AFTER_HOURS),
+		"overdue": repost.status == "Waiting" and repost.creation < overdue_before,
 	}
 	if frappe.has_permission("Stock Accounting Repost", "read"):
 		status.update({"source_type": repost.source_type, "source": repost.source, "error": repost.error})
@@ -520,8 +531,9 @@ def validate_no_stock_accounting_reposts(company, to_date, from_date=None, vouch
 	})[0][0]
 	if count:
 		link = f'<a href="{get_repost_list_route(company=company)}">{_("Stock Accounting Repost")}</a>'
+		count_label = frappe.bold(get_voucher_count_label(count))
 		frappe.throw(_("Accounting entries of {0} up to {1} are still to be updated after a stock transaction. Try again once they are done, or see {2} for those that failed.").format(
-			frappe.bold(get_voucher_count_label(count)), frappe.bold(formatdate(to_date)), link))
+			count_label, frappe.bold(formatdate(to_date)), link))
 
 
 def has_waiting_stock_accounting_reposts(company):
@@ -542,7 +554,7 @@ def retry_for_form(names: str | list):
 	if not reposts:
 		frappe.throw(_("Please select vouchers that failed or are overdue"))
 
-	# retried_by is set first, as it depends on notified. Empty if nobody knows yet that it failed
+	# retried_by depends on the old value of notified
 	frappe.db.sql("""
 		update `tabStock Accounting Repost`
 		set retried_by = if(notified = 1 or ifnull(retried_by, '') != '', %s, null),
@@ -553,7 +565,8 @@ def retry_for_form(names: str | list):
 	for source in dict.fromkeys((d.source_type, d.source, d.owner) for d in reposts):
 		enqueue_stock_accounting_repost(*source)
 	vouchers = {(d.voucher_type, d.voucher_no) for d in reposts}
-	frappe.msgprint(_("{0} will be tried again in the background").format(get_voucher_count_label(len(vouchers))), alert=True)
+	count_label = get_voucher_count_label(len(vouchers))
+	frappe.msgprint(_("{0} will be tried again in the background").format(count_label), alert=True)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -30,13 +30,15 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		let get_count_label = (count) => count == 1 ? __("1 voucher") : __("{0} vouchers", [count]);
 		let messages = [];
 		if (status.waiting) {
-			messages.push(__("Accounting entries of {0} are being updated in the background.", [get_count_label(status.waiting)]));
+			let count_label = get_count_label(status.waiting);
+			messages.push(__("Accounting entries of {0} are being updated in the background.", [count_label]));
 		}
 		if (status.overdue) {
 			messages.push(__("Some have been waiting for over an hour."));
 		}
 		if (status.failed) {
-			messages.push(__("Accounting entries of {0} could not be updated.", [get_count_label(status.failed)]));
+			let count_label = get_count_label(status.failed);
+			messages.push(__("Accounting entries of {0} could not be updated.", [count_label]));
 		}
 
 		if (frappe.model.can_read("Stock Accounting Repost")) {
@@ -61,10 +63,12 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 			messages.push(__("It has been waiting for over an hour."));
 		}
 		if (status.error) {
-			messages.push(__("Error: {0}.", [frappe.utils.escape_html(status.error.replace(/\.$/, ""))]));
+			let error = status.error.replace(/\.$/, "");
+			messages.push(__("Error: {0}.", [frappe.utils.escape_html(error)]));
 		}
 		if (status.source) {
-			messages.push(__("Changed by {0}.", [frappe.utils.get_form_link(status.source_type, status.source, true)]));
+			let source_link = frappe.utils.get_form_link(status.source_type, status.source, true);
+			messages.push(__("Changed by {0}.", [source_link]));
 		}
 
 		if (frappe.model.can_read("Stock Accounting Repost")) {

@@ -239,11 +239,14 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		with patch.object(repost, "notify_doc_update") as notify_doc_update:
 			self.run_jobs()
 
-		self.assertLessEqual({
-			("Sales Invoice", sales_invoice.name),
-			("Stock Reconciliation", reconciliation.name),
-			("Stock Accounting Repost", repost_name),
-		}, {call.args[:2] for call in notify_doc_update.call_args_list})
+		notify_list = {}
+		for call in notify_doc_update.call_args_list:
+			doctype, name = call.args[:2]
+			notify_list[doctype, name] = call.kwargs.get("notify_list", True)
+
+		self.assertFalse(notify_list["Sales Invoice", sales_invoice.name])
+		self.assertFalse(notify_list["Stock Reconciliation", reconciliation.name])
+		self.assertTrue(notify_list["Stock Accounting Repost", repost_name])
 
 	def test_affected_voucher_shows_its_status(self):
 		def get_status():
