@@ -63,6 +63,12 @@ class Batch(Document):
 					frappe.bold("Batch Expiry Date")),
 				title=_("Expiry Date Mandatory"))
 
+	def on_update(self):
+		from erpnext.stock.stock_balance import update_bin_expired_qty_for_batch
+
+		if self.get_doc_before_save() and self.has_value_changed("expiry_date"):
+			update_bin_expired_qty_for_batch(self.name)
+
 
 def get_batch_naming_series(item_code):
 	item_details = None

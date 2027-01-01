@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, today
 
 from erpnext.controllers.stock_controller import (
 	WarehouseRequired,
@@ -11,6 +12,7 @@ from erpnext.controllers.stock_controller import (
 	update_gl_entries_after,
 	update_item_qty_from_availability,
 )
+from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock, make_transaction_type
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.packing_slip.packing_slip import make_delivery_note as make_delivery_note_from_packing_slip
@@ -87,6 +89,19 @@ class TestStockController(FrappeTestCase):
 			"row2": {"actual_qty": 10},
 			"row3": {"actual_qty": 10, "qty": 1},
 		})
+
+	def test_item_qty_from_availability_with_expired_stock(self):
+		item = make_item("_Test Stock Controller Expiry Item", {"is_stock_item": 1, "has_batch_no": 1}).name
+		make_batch_with_stock(item, "_Test Stock Controller Usable", qty=4)
+		make_batch_with_stock(item, "_Test Stock Controller Expired", qty=6, expiry_date=add_days(today(), -1), days_ago=5)
+		make_transaction_type("_Test Stock Controller Expired Sales", allow_expired_stock=1)
+
+		rows = frappe.as_json([
+			{"name": "row1", "item_code": item, "warehouse": WAREHOUSE, "stock_qty": 20, "conversion_factor": 1},
+		])
+		self.assertEqual(update_item_qty_from_availability(rows), {"row1": {"actual_qty": 10, "qty": 4}})
+		self.assertEqual(update_item_qty_from_availability(rows, "_Test Stock Controller Expired Sales"),
+			{"row1": {"actual_qty": 10, "qty": 10}})
 
 	def test_gl_entries_reposted(self):
 		se = make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=1, basic_rate=100, posting_date="2025-01-10")

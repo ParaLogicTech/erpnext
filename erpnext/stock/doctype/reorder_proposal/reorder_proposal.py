@@ -439,6 +439,7 @@ def get_row_details(
 	status = frappe._dict(details)
 	status.update({
 		"actual_qty": flt(stock.get("actual_qty")),
+		"expired_qty": flt(stock.get("expired_qty")),
 		"available_qty": flt(stock.get("available_qty")),
 		"valuation_rate": valuation_rate,
 		"excluded_from_reordering": plan.excluded_from_reordering if plan else 0,

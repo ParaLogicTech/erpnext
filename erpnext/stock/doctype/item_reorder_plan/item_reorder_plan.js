@@ -29,7 +29,7 @@ erpnext.stock.ItemReorderPlanController = class ItemReorderPlanController extend
 	setup_formatters() {
 		let fieldnames = [
 			"status", "movement_class", "lead_time_source", "picks_12m", "returned_picks_12m", "qty_12m", "valuation_rate",
-			"actual_qty", "projected_qty", "suggested_qty", "excess_qty", "excess_value", "stock_value",
+			"actual_qty", "expired_qty", "projected_qty", "suggested_qty", "excess_qty", "excess_value", "stock_value",
 		];
 		for (let fieldname of fieldnames) {
 			let df = frappe.meta.get_docfield(this.frm.doctype, fieldname);
@@ -68,6 +68,8 @@ erpnext.stock.ItemReorderPlanController = class ItemReorderPlanController extend
 				let is_shortage = flt(doc.actual_qty) < 0 || (flt(doc.actual_qty) == 0 && flt(doc.reorder_level) > 0);
 				return is_shortage ? {color: "var(--red-600)"} : {};
 			}
+			case "expired_qty":
+				return flt(doc.expired_qty) > 0 ? {color: "var(--red-600)"} : {};
 			case "projected_qty":
 				return flt(doc.projected_qty) < 0 ? {color: "var(--red-600)"} : {};
 			case "suggested_qty":
