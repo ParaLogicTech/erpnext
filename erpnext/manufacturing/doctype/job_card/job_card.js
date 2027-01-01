@@ -10,17 +10,8 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 
 	refresh() {
 		erpnext.hide_company(this.frm);
-
-		frappe.flags.pause_job = 0;
-		frappe.flags.resume_job = 0;
-
+		clearInterval(this.timer_interval);
 		this.setup_buttons();
-	}
-
-	validate() {
-		if ((!this.frm.doc.time_logs || !this.frm.doc.time_logs.length) && this.frm.doc.started_time) {
-			this.reset_timer();
-		}
 	}
 
 	setup_queries() {
@@ -62,13 +53,11 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 
 		this.toggle_operation_number();
 
-		let completed_qty = flt(this.frm.doc.total_completed_qty) + flt(this.frm.doc.process_loss_qty);
-
 		if (
 			!this.frm.is_new()
 			&& this.frm.doc.docstatus == 0
 			&& this.frm.doc.track_time
-			&& (completed_qty < this.frm.doc.for_quantity || !this.frm.doc.for_quantity)
+			&& this.frm.has_perm("write")
 		) {
 			if (this.frm.doc.work_order) {
 				frappe.db.get_value("Work Order", this.frm.doc.work_order, ["skip_transfer", "status"], (result) => {
@@ -179,165 +168,121 @@ erpnext.manufacturing.JobCard = class JobCard extends frappe.ui.form.Controller 
 		}
 	}
 
-	employee() {
-		if (this.frm.doc.job_started && !this.frm.doc.current_time) {
-			this.reset_timer();
-		} else {
-			this.start_job();
-		}
-	}
-
 	prepare_timer_buttons() {
-		this.make_dashboard();
-		if (!this.frm.doc.job_started) {
+		this.show_timer();
+
+		let can_finish = this.frm.has_perm("submit");
+
+		let is_running = this.frm.doc.time_logs.some(d => !d.to_time);
+
+		if (!this.frm.doc.time_logs.length) {
 			this.frm.add_custom_button(__("Start"), () => {
-				if (!this.frm.doc.employee) {
-					frappe.prompt(
-						{fieldtype: "Link", label: __("Employee"), options: "Employee", fieldname: "employee"},
-						(d) => {
-							if (d.employee) {
-								this.frm.set_value("employee", d.employee);
-							} else {
-								this.start_job();
-							}
-						},
-						__("Enter Value"),
-						__("Start"),
-					);
-				} else {
-					this.start_job();
-				}
-			}).addClass("btn-primary");
-		} else if (this.frm.doc.status == "On Hold") {
+				this.call_timer_method("start_job_card");
+			});
+			this.frm.change_custom_button_type(__("Start"), null, "primary");
+		} else if (!is_running) {
 			this.frm.add_custom_button(__("Resume"), () => {
-				frappe.flags.resume_job = 1;
-				this.start_job();
-			}).addClass("btn-primary");
+				this.call_timer_method("resume_job_card");
+			});
+			this.frm.change_custom_button_type(__("Resume"), null, "primary");
+
+			if (can_finish) {
+				this.frm.add_custom_button(__("Finish"), () => {
+					this.prompt_finish();
+				});
+			}
 		} else {
 			this.frm.add_custom_button(__("Pause"), () => {
-				frappe.flags.pause_job = 1;
-				this.frm.set_value("status", "On Hold");
-				this.complete_job();
+				this.prompt_pause();
 			});
 
-			this.frm.add_custom_button(__("Complete"), () => {
-				let completed_time = frappe.datetime.now_datetime();
-				this.hide_timer();
-
-				if (this.frm.doc.for_quantity) {
-					frappe.prompt({fieldtype: "Float", label: __("Completed Quantity"),
-						fieldname: "qty", reqd: 1, default: this.frm.doc.for_quantity}, data => {
-						this.complete_job(completed_time, data.qty);
-					}, __("Enter Value"), __("Complete"));
-				} else {
-					this.complete_job(completed_time, 0);
-				}
-			}).addClass("btn-primary");
-		}
-	}
-
-	start_job() {
-		let row = frappe.model.add_child(this.frm.doc, "Job Card Time Log", "time_logs");
-		row.from_time = frappe.datetime.now_datetime();
-		this.frm.set_value("job_started", 1);
-		this.frm.set_value("started_time", row.from_time);
-		this.frm.set_value("status", "Work In Progress");
-
-		if (!frappe.flags.resume_job) {
-			this.frm.set_value("current_time", 0);
-		}
-
-		this.frm.save();
-	}
-
-	complete_job(completed_time, completed_qty) {
-		this.frm.doc.time_logs.forEach(d => {
-			if (d.from_time && !d.to_time) {
-				d.to_time = completed_time || frappe.datetime.now_datetime();
-				d.completed_qty = completed_qty || 0;
-
-				if (frappe.flags.pause_job) {
-					let currentIncrement = moment(d.to_time).diff(moment(d.from_time), "seconds") || 0;
-					this.frm.set_value("current_time", currentIncrement + (this.frm.doc.current_time || 0));
-				} else {
-					this.frm.set_value("started_time", "");
-					this.frm.set_value("job_started", 0);
-					this.frm.set_value("current_time", 0);
-				}
-
-				this.frm.save();
+			if (can_finish) {
+				this.frm.add_custom_button(__("Finish"), () => {
+					this.prompt_finish();
+				});
+				this.frm.change_custom_button_type(__("Finish"), null, "primary");
 			}
-		});
-	}
-
-	reset_timer() {
-		this.frm.set_value("started_time", "");
-		this.frm.set_value("job_started", 0);
-		this.frm.set_value("current_time", 0);
-	}
-
-	make_dashboard() {
-		if (this.frm.doc.__islocal) {
-			return;
 		}
+	}
 
-		this.frm.dashboard.refresh();
-		const timer = `
-			<div class="stopwatch" style="font-weight:bold;margin:0px 13px 0px 2px;
-				color:#545454;font-size:18px;display:inline-block;vertical-align:text-bottom;>
-				<span class="hours">00</span>
-				<span class="colon">:</span>
-				<span class="minutes">00</span>
-				<span class="colon">:</span>
-				<span class="seconds">00</span>
-			</div>`;
+	prompt_pause() {
+		frappe.prompt(
+			{fieldtype: "Float", label: __("Completed Qty"), fieldname: "completed_qty", default: 0},
+			(data) => {
+				this.call_timer_method("pause_job_card", {completed_qty: flt(data.completed_qty)});
+			},
+			__("Pause"),
+			__("Pause"),
+		);
+	}
 
-		let section = this.frm.toolbar.page.add_inner_message(timer);
+	prompt_finish() {
+		// A paused Job Card already asked for the qty made, so nothing more is assumed
+		let is_running = this.frm.doc.time_logs.some(d => !d.to_time);
+		let pending_qty = is_running
+			? flt(this.frm.doc.for_quantity) - flt(this.frm.doc.total_completed_qty) - flt(this.frm.doc.process_loss_qty)
+			: 0;
 
-		let currentIncrement = this.frm.doc.current_time || 0;
-		if (this.frm.doc.started_time || this.frm.doc.current_time) {
-			if (this.frm.doc.status == "On Hold") {
-				updateStopwatch(currentIncrement);
+		frappe.prompt([
+			{
+				fieldtype: "Float", label: __("Completed Qty"), fieldname: "completed_qty",
+				default: Math.max(pending_qty, 0),
+			},
+			{
+				fieldtype: "Float", label: __("Process Loss Qty"), fieldname: "process_loss_qty",
+				default: flt(this.frm.doc.process_loss_qty),
+			},
+		], (data) => {
+			this.call_timer_method("finish_job_card", {
+				completed_qty: flt(data.completed_qty),
+				process_loss_qty: flt(data.process_loss_qty),
+			});
+		}, __("Finish"), __("Finish"));
+	}
+
+	call_timer_method(method, args) {
+		// The server saves the document it is sent, so unsaved edits are saved first, not along the way
+		return frappe.run_serially([
+			() => this.frm.is_dirty() && this.frm.save(),
+			() => this.frm.call({method: method, doc: this.frm.doc, args: args, freeze: true}),
+			() => this.frm.reload_doc(),
+		]);
+	}
+
+	show_timer() {
+		let $timer = this.frm.page.add_inner_message("00:00:00");
+		$timer.css({"font-weight": "bold", "font-size": "var(--text-lg)"});
+
+		let logged_seconds = 0;
+		let open_log = null;
+		for (let d of this.frm.doc.time_logs) {
+			if (d.to_time) {
+				logged_seconds += moment(d.to_time).diff(moment(d.from_time), "seconds");
 			} else {
-				currentIncrement += moment(frappe.datetime.now_datetime()).diff(moment(this.frm.doc.started_time), "seconds");
-				initialiseTimer();
-			}
-
-			function initialiseTimer() {
-				const interval = setInterval(function() {
-					var current = setCurrentIncrement();
-					updateStopwatch(current);
-				}, 1000);
-			}
-
-			function updateStopwatch(increment) {
-				var hours = Math.floor(increment / 3600);
-				var minutes = Math.floor((increment - (hours * 3600)) / 60);
-				var seconds = increment - (hours * 3600) - (minutes * 60);
-
-				$(section).find(".hours").text(hours < 10 ? ("0" + hours.toString()) : hours.toString());
-				$(section).find(".minutes").text(minutes < 10 ? ("0" + minutes.toString()) : minutes.toString());
-				$(section).find(".seconds").text(seconds < 10 ? ("0" + seconds.toString()) : seconds.toString());
-			}
-
-			function setCurrentIncrement() {
-				currentIncrement += 1;
-				return currentIncrement;
+				open_log = d;
 			}
 		}
-	}
 
-	hide_timer() {
-		this.frm.toolbar.page.inner_toolbar.find(".stopwatch").remove();
+		const update_timer = () => {
+			let seconds = logged_seconds;
+			if (open_log) {
+				// The browser's clock can be a little behind the server's
+				seconds += Math.max(moment(frappe.datetime.now_datetime()).diff(moment(open_log.from_time), "seconds"), 0);
+			}
+
+			let hours = String(Math.floor(seconds / 3600)).padStart(2, "0");
+			let minutes = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+			$timer.text(`${hours}:${minutes}:${String(seconds % 60).padStart(2, "0")}`);
+		};
+
+		update_timer();
+		if (open_log) {
+			this.timer_interval = setInterval(update_timer, 1000);
+		}
 	}
 
 	completed_qty() {
 		this.set_total_completed_qty();
-	}
-
-	to_time() {
-		this.frm.set_value("job_started", 0);
-		this.frm.set_value("started_time", "");
 	}
 
 	set_total_completed_qty() {
