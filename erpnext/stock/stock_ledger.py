@@ -1078,6 +1078,15 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 	), previous_sle, as_dict=1, debug=debug)
 
 
+def lock_stock_ledger_entries(vouchers):
+	voucher_nos = [voucher_no for _voucher_type, voucher_no in vouchers]
+	# only the index would be locked without a field that isn't in it
+	fields = ["name", "stock_value_difference"]
+	# a long list can scan the whole table, and lock it
+	for batch in create_batch(voucher_nos, 100):
+		get_current_sles({"voucher_no": ["in", batch]}, fields, find_with_lock=True)
+
+
 def get_current_sles(filters, fields, find_with_lock=False):
 	"""Entries with their values as they are now, not as they were when this transaction started
 

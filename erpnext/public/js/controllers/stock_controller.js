@@ -19,6 +19,65 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		});
 	}
 
+	show_stock_accounting_reposts() {
+		this.show_voucher_stock_accounting_repost();
+
+		let status = this.frm.doc.__onload?.stock_accounting_reposts;
+		if (!status) {
+			return;
+		}
+
+		let get_count_label = (count) => count == 1 ? __("1 voucher") : __("{0} vouchers", [count]);
+		let messages = [];
+		if (status.waiting) {
+			let count_label = get_count_label(status.waiting);
+			messages.push(__("Accounting entries of {0} are being updated in the background.", [count_label]));
+		}
+		if (status.overdue) {
+			messages.push(__("Some have been waiting for over an hour."));
+		}
+		if (status.failed) {
+			let count_label = get_count_label(status.failed);
+			messages.push(__("Accounting entries of {0} could not be updated.", [count_label]));
+		}
+
+		if (frappe.model.can_read("Stock Accounting Repost")) {
+			let route = `/app/stock-accounting-repost?source=${encodeURIComponent(this.frm.doc.name)}`;
+			messages.push(`<a href="${route}">${__("View")}</a>`);
+		}
+		this.frm.dashboard.add_comment(messages.join(" "), status.failed || status.overdue ? "red" : "orange", true);
+	}
+
+	show_voucher_stock_accounting_repost() {
+		let status = this.frm.doc.__onload?.voucher_stock_accounting_repost;
+		if (!status) {
+			return;
+		}
+
+		let messages = [
+			status.failed
+				? __("The accounting entries of this transaction could not be updated after its stock cost changed.")
+				: __("The accounting entries of this transaction are being updated in the background."),
+		];
+		if (status.overdue) {
+			messages.push(__("It has been waiting for over an hour."));
+		}
+		if (status.error) {
+			let error = status.error.replace(/\.$/, "");
+			messages.push(__("Error: {0}.", [frappe.utils.escape_html(error)]));
+		}
+		if (status.source) {
+			let source_link = frappe.utils.get_form_link(status.source_type, status.source, true);
+			messages.push(__("Changed by {0}.", [source_link]));
+		}
+
+		if (frappe.model.can_read("Stock Accounting Repost")) {
+			let route = `/app/stock-accounting-repost?voucher_no=${encodeURIComponent(this.frm.doc.name)}`;
+			messages.push(`<a href="${route}">${__("View")}</a>`);
+		}
+		this.frm.dashboard.add_comment(messages.join(" "), status.failed || status.overdue ? "red" : "orange", true);
+	}
+
 	show_stock_accounting_adjustments() {
 		let journal_entries = this.frm.doc.__onload?.stock_accounting_adjustments;
 		if (this.frm.doc.docstatus == 1 && journal_entries?.length) {

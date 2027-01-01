@@ -19,6 +19,15 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 	get_accounts_frozen_till_date,
 	validate_closed_accounting_period,
 )
+from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+	JOB_ERRORS,
+	add_stock_accounting_reposts,
+	delete_failed_stock_accounting_reposts,
+	get_stock_accounting_repost_status,
+	get_voucher_stock_accounting_repost_status,
+	is_over_stock_accounting_repost_limit,
+	log_unexpected_error,
+)
 from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
@@ -69,6 +78,7 @@ class StockController(AccountsController):
 	def onload(self):
 		super().onload()
 		self.set_stock_accounting_adjustments_onload()
+		self.set_stock_accounting_reposts_onload()
 
 	def validate(self):
 		super().validate()
@@ -340,6 +350,12 @@ class StockController(AccountsController):
 			via_landed_cost_voucher=via_landed_cost_voucher,
 		)
 
+	def set_stock_accounting_reposts_onload(self):
+		if self.docstatus != 0:
+			self.set_onload("stock_accounting_reposts", get_stock_accounting_repost_status(self.doctype, self.name))
+			self.set_onload("voucher_stock_accounting_repost",
+				get_voucher_stock_accounting_repost_status(self.doctype, self.name))
+
 	def set_stock_accounting_adjustments_onload(self):
 		if (
 			self.docstatus == 1
@@ -359,6 +375,7 @@ class StockController(AccountsController):
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
 		validate_no_stock_accounting_adjustments(self)
+		delete_failed_stock_accounting_reposts([(self.doctype, self.name)])
 
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
 			self.make_gl_entries(repost_future_gle=False)
@@ -756,6 +773,7 @@ def update_gl_entries_for_reposted_stock_vouchers(
 	verbose=False,
 	adjustment_args=None,
 	revalued_receipts=None,
+	source=None,
 ):
 	# also without a changed stock value, e.g. for assets
 	revalued_receipts = revalued_receipts or []
@@ -773,19 +791,24 @@ def update_gl_entries_for_reposted_stock_vouchers(
 		if isinstance(excluded_vouchers, tuple):
 			excluded_vouchers = [excluded_vouchers]
 
-		# together, to post one Journal Entry
-		all_stock_vouchers = bool(adjustment_args and adjustment_args.all_stock_vouchers)
-		if not all_stock_vouchers:
-			update_gl_entries_for_stock_voucher(vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
-				revalued_receipts=revalued_receipts)
-
 		# a delivery being submitted has no invoices yet, and looking for them would block those of later deliveries
 		vouchers = [d for d in vouchers if d not in (excluded_vouchers or [])]
-		unbilled_stock_vouchers = get_unbilled_stock_vouchers(vouchers)
-		if all_stock_vouchers:
-			unbilled_stock_vouchers = list(dict.fromkeys(vouchers + unbilled_stock_vouchers))
-		update_gl_entries_for_stock_voucher(unbilled_stock_vouchers, excluded_vouchers=excluded_vouchers, verbose=verbose,
-			adjustment_args=adjustment_args, revalued_receipts=revalued_receipts)
+		if not source and excluded_vouchers:
+			source = excluded_vouchers[0]
+
+		unbilled_stock_vouchers = [d for d in get_unbilled_stock_vouchers(vouchers) if d not in (excluded_vouchers or [])]
+		all_vouchers = list(dict.fromkeys(vouchers + unbilled_stock_vouchers))
+
+		if source and is_over_stock_accounting_repost_limit(all_vouchers):
+			add_stock_accounting_reposts(all_vouchers, source, adjustment_args, revalued_receipts)
+		elif adjustment_args and adjustment_args.all_stock_vouchers:
+			# together, to post one Journal Entry
+			update_gl_entries_for_stock_voucher(all_vouchers, verbose=verbose, adjustment_args=adjustment_args,
+				revalued_receipts=revalued_receipts)
+		else:
+			update_gl_entries_for_stock_voucher(vouchers, verbose=verbose, revalued_receipts=revalued_receipts)
+			update_gl_entries_for_stock_voucher(unbilled_stock_vouchers, verbose=verbose, adjustment_args=adjustment_args,
+				revalued_receipts=revalued_receipts)
 
 		frappe.flags.stock_ledger_vouchers_reposted = None
 
@@ -853,8 +876,12 @@ def update_gl_entries_for_stock_voucher(
 	adjustment_args=None,
 	adjustments=None,
 	revalued_receipts=None,
+	stop_when_refused=False,
+	refused_vouchers=None,
 ):
-	"""Returns the vouchers it corrected"""
+	"""Returns the vouchers it corrected. With a dict as `refused_vouchers`, those it can't correct are added to it with
+	their error, or None in a closed period, instead of refusing all. With `stop_when_refused`, vouchers after the first
+	refused one are only listed: all have to be in a closed or frozen period"""
 	gle = get_voucherwise_gl_entries(stock_vouchers)
 	if adjustments is None:
 		adjustments = get_stock_accounting_adjustment_rows(stock_vouchers)
@@ -871,6 +898,17 @@ def update_gl_entries_for_stock_voucher(
 		if excluded_vouchers and (voucher_type, voucher_no) in excluded_vouchers:
 			continue
 
+		if stop_when_refused and (vouchers_in_closed_period or frozen_vouchers):
+			voucher = frappe.db.get_value(voucher_type, voucher_no, ["company", "posting_date"], as_dict=True)
+			if voucher:
+				voucher.update({"doctype": voucher_type, "name": voucher_no})
+				closed_period = get_closed_accounting_period(voucher.company, voucher.posting_date, voucher_type)
+				if closed_period:
+					vouchers_in_closed_period.append((voucher, closed_period))
+				else:
+					frozen_vouchers.append(voucher)
+			continue
+
 		existing_gle = gle.get((voucher_type, voucher_no), [])
 		# submitted by someone else since this transaction started: only a locking read finds it
 		submitted_concurrently = frappe.db.get_value(voucher_type, voucher_no, "docstatus") != 1
@@ -884,20 +922,35 @@ def update_gl_entries_for_stock_voucher(
 			adjustable_vouchers.append((voucher_type, voucher_no))
 
 		voucher_adjustments = adjustments.get((voucher_type, voucher_no), [])
-		total_gle = voucher_obj.get_gl_entries() or []
 		closed_period = get_closed_accounting_period(voucher_obj.company, voucher_obj.posting_date, voucher_type)
 		is_blocked = closed_period or is_frozen_for_stock_accounting(voucher_obj.company, voucher_obj.posting_date,
 			adjustment_args)
+		should_adjust = should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args)
+
+		difference_rows = None
+		try:
+			total_gle = voucher_obj.get_gl_entries() or []
+			if should_adjust:
+				# also fails if they don't balance
+				difference_rows = get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle,
+					voucher_adjustments)
+		except JOB_ERRORS:
+			raise
+		except Exception as e:
+			if refused_vouchers is None:
+				raise
+			log_unexpected_error(e)
+			refused_vouchers[voucher_type, voucher_no] = e
+			continue
 
 		# even without a difference: adjustments just posted are read later
-		if should_adjust_stock_accounting(voucher_obj, is_blocked, voucher_adjustments, adjustment_args):
-			if get_stock_accounting_difference_rows(voucher_obj, total_gle, existing_gle, voucher_adjustments) is not None:
-				vouchers_to_adjust.append(frappe._dict({
-					"doc": voucher_obj,
-					"expected_gle": total_gle,
-					"existing_gle": existing_gle,
-				}))
-				continue
+		if difference_rows is not None:
+			vouchers_to_adjust.append(frappe._dict({
+				"doc": voucher_obj,
+				"expected_gle": total_gle,
+				"existing_gle": existing_gle,
+			}))
+			continue
 
 		expected_gle = get_gl_entries_for_stock_repost(voucher_obj, total_gle, voucher_adjustments)
 		is_revalued_receipt = (voucher_type, voucher_no) in (revalued_receipts or [])
@@ -917,13 +970,13 @@ def update_gl_entries_for_stock_voucher(
 
 		if closed_period:
 			vouchers_in_closed_period.append((voucher_obj, closed_period))
-			continue
-		if is_blocked:
+		elif is_blocked:
 			frozen_vouchers.append(voucher_obj)
+		if is_blocked:
 			continue
 
 		# only look for other blocked vouchers: an error in this one would replace the list
-		if vouchers_in_closed_period or frozen_vouchers:
+		if (vouchers_in_closed_period or frozen_vouchers) and refused_vouchers is None:
 			continue
 
 		if expected_gle:
@@ -939,8 +992,15 @@ def update_gl_entries_for_stock_voucher(
 
 		corrected_vouchers.add((voucher_type, voucher_no))
 
-	if vouchers_in_closed_period or frozen_vouchers:
+	if refused_vouchers is not None:
+		blocked_vouchers = [doc for doc, _closed_period in vouchers_in_closed_period] + frozen_vouchers
+		refused_vouchers.update({(doc.doctype, doc.name): None for doc in blocked_vouchers})
+	elif vouchers_in_closed_period or frozen_vouchers:
 		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment_args)
+
+	skipped_vouchers = [*(excluded_vouchers or []), *(refused_vouchers or {})]
+	correct_vouchers = [d for d in stock_vouchers if d not in skipped_vouchers]
+	delete_failed_stock_accounting_reposts(correct_vouchers)
 
 	# last, as other Journal Entries wait for these locks
 	if not adjustable_vouchers or not is_stock_accounting_adjustment_in_use():
@@ -958,6 +1018,7 @@ def update_gl_entries_for_stock_voucher(
 			adjustment_args=adjustment_args,
 			adjustments=concurrent_adjustments,
 			revalued_receipts=revalued_receipts,
+			refused_vouchers=refused_vouchers,
 		))
 
 	if vouchers_to_adjust:

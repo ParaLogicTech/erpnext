@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-30 05:07:17.218218",
+ "description": "Stock vouchers whose accounting entries are still to be updated in the background, after a transaction changed their stock value",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "status",
+  "attempts",
+  "retried_by",
+  "column_break_1",
+  "company",
+  "voucher_section",
+  "voucher_type",
+  "voucher_no",
+  "posting_date",
+  "column_break_2",
+  "source_type",
+  "source",
+  "adjustment_posting_date",
+  "error_section",
+  "error",
+  "notified"
+ ],
+ "fields": [
+  {
+   "default": "Waiting",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Waiting\nFailed",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "voucher_section",
+   "fieldtype": "Section Break",
+   "label": "Voucher"
+  },
+  {
+   "fieldname": "voucher_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Voucher Type",
+   "options": "DocType",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "voucher_no",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Voucher No",
+   "options": "voucher_type",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Posting Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source_type",
+   "fieldtype": "Link",
+   "label": "Changed By Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Changed By",
+   "options": "source_type",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "depends_on": "error",
+   "fieldname": "error_section",
+   "fieldtype": "Section Break",
+   "label": "Error"
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  },
+  {
+   "description": "Date of the Journal Entry, for vouchers in a closed or frozen period",
+   "fieldname": "adjustment_posting_date",
+   "fieldtype": "Date",
+   "label": "Adjustment Posting Date",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "notified",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Notified",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retried_by",
+   "fieldtype": "Link",
+   "label": "Retried By",
+   "options": "User",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 500,
+ "in_create": 1,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2027-01-01 04:31:46.407819",
+ "modified_by": "Administrator",
+ "module": "Accounts",
+ "name": "Stock Accounting Repost",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "posting_date",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "voucher_no"
+}

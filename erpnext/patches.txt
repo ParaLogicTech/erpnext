@@ -482,3 +482,4 @@ erpnext.patches.v15_0.move_accounts_frozen_date_to_company
 erpnext.patches.v15_0.set_valid_brand_in_invoice_items
 erpnext.patches.v15_0.create_expired_stock_entry_type
 erpnext.patches.v15_0.set_bin_expired_qty
+erpnext.patches.v15_0.set_stock_accounting_repost_limit

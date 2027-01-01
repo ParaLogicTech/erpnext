@@ -51,6 +51,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
   Voucher or Purchase Invoice changes, on the date of that transaction. They can also post them for any stock voucher
   from the Stock and Account Value Comparison report, which also compares invoices with the deliveries they bill.
   Once the role is set, only its users can post other Journal Entries to stock accounts.
+- **Stock Accounting Repost**: when a stock transaction changes the cost of more vouchers than a limit in Accounts
+  Settings, their accounting entries are updated in the background, one voucher at a time. This list shows those still
+  waiting and those that failed, and accounts can't be frozen or closed until they are done.
 - **Letter of Credit**, advances on Landed Cost Vouchers, goodwill customers and accounts, and card types on
   payments.
 - **Sales commissions**: commission categories, commission withheld while an invoice is unpaid, and deductions for

@@ -634,6 +634,7 @@ erpnext.stock.StockEntry = class StockEntry extends erpnext.stock.StockControlle
 		this.add_stock_ledger_report_button();
 		this.setup_buttons();
 		this.show_stock_accounting_adjustments();
+		this.show_stock_accounting_reposts();
 
 		if (this.frm.doc.company) {
 			this.frm.trigger("toggle_display_account_head");

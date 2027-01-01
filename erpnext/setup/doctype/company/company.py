@@ -523,6 +523,10 @@ class Company(NestedSet):
 @frappe.whitelist(methods=["POST"])
 def freeze_accounts(company: str, frozen_till_date: str | None = None, reason: str | None = None):
 	"""Without a date, all periods are opened"""
+	from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+		validate_no_stock_accounting_reposts,
+	)
+
 	frappe.has_permission("Company", "read", company, throw=True)
 
 	doc = frappe.get_doc("Company", company)
@@ -538,6 +542,9 @@ def freeze_accounts(company: str, frozen_till_date: str | None = None, reason: s
 	new_date = getdate(frozen_till_date) if frozen_till_date else None
 	if new_date == previous_date:
 		frappe.throw(_("The frozen date is already {0}").format(frappe.bold(formatdate(new_date) or _("empty"))))
+
+	if new_date and (not previous_date or new_date > previous_date):
+		validate_no_stock_accounting_reposts(company, new_date)
 
 	doc.db_set("accounts_frozen_till_date", new_date, notify=True)
 	doc.add_comment("Label", _("Changed Accounts Frozen Till Date from {0} to {1}. Reason: {2}").format(

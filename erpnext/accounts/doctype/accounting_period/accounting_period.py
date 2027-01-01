@@ -15,6 +15,7 @@ class AccountingPeriod(Document):
 	def validate(self):
 		self.validate_dates()
 		self.validate_overlap()
+		self.validate_stock_accounting_reposts()
 
 	def before_insert(self):
 		self.bootstrap_doctypes_for_closing()
@@ -46,6 +47,26 @@ class AccountingPeriod(Document):
 			frappe.throw(_("Accounting Period overlaps with {0}").format(
 				existing_accounting_period[0].get("name"),
 			), OverlapError)
+
+	def validate_stock_accounting_reposts(self):
+		from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+			validate_no_stock_accounting_reposts,
+		)
+
+		previous = self.get_doc_before_save()
+		closed_doctypes = self.get_closed_doctypes()
+		if (
+			previous and previous.company == self.company
+			and getdate(previous.start_date) <= getdate(self.start_date)
+			and getdate(previous.end_date) >= getdate(self.end_date)
+		):
+			closed_doctypes -= previous.get_closed_doctypes()
+
+		if closed_doctypes:
+			validate_no_stock_accounting_reposts(self.company, self.end_date, self.start_date, list(closed_doctypes))
+
+	def get_closed_doctypes(self):
+		return {d.document_type for d in self.closed_documents if d.closed}
 
 	@frappe.whitelist()
 	def get_doctypes_for_closing(self):

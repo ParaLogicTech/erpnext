@@ -9,6 +9,7 @@ from frappe.utils import flt, fmt_money
 
 import erpnext
 from erpnext.accounts.doctype.account.account import get_account_currency
+from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import get_stock_accounting_repost_status
 from erpnext.accounts.general_ledger import make_gl_entries
 from erpnext.accounts.party import (
 	get_party_account,
@@ -36,6 +37,11 @@ class LandedCostVoucher(AccountsController):
 			["Cancelled", "eval:self.docstatus==2"],
 		]
 
+	def onload(self):
+		super().onload()
+		if self.docstatus != 0:
+			self.set_onload("stock_accounting_reposts", get_stock_accounting_repost_status(self.doctype, self.name))
+
 	def validate(self):
 		super().validate()
 		self.check_mandatory()
@@ -62,7 +68,10 @@ class LandedCostVoucher(AccountsController):
 		self.lock_receipts()
 
 	def lock_receipts(self):
-		lock_receipts_to_revalue([(d.receipt_document_type, d.receipt_document) for d in self.get("purchase_receipts")])
+		lock_receipts_to_revalue(self.get_receipts_to_revalue())
+
+	def get_receipts_to_revalue(self):
+		return [(d.receipt_document_type, d.receipt_document) for d in self.get("purchase_receipts")]
 
 	def on_submit(self):
 		self.validate_applicable_charges_for_item()
