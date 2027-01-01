@@ -8,6 +8,7 @@ from frappe.utils import cstr, flt
 from erpnext.accounts.doctype.account.test_account import create_account
 from erpnext.accounts.doctype.accounting_period.test_accounting_period import create_accounting_period
 from erpnext.accounts.doctype.gl_entry.gl_entry import ClosedAccountingPeriod
+from erpnext.accounts.doctype.journal_entry.test_journal_entry import make_journal_entry
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.accounts.general_ledger import (
 	GL_AMOUNT_FIELDS,
@@ -220,6 +221,24 @@ class TestUpdateChangedGLEntries(FrappeTestCase):
 		assert_raises_and_rollback(self, ClosedAccountingPeriod, self.repost,
 			[self.entry(STOCK, 120), self.entry(COST, -120), self.entry(CHARGES, 10), self.entry(ROUND_OFF, -10)])
 
+	def test_journal_entry_in_a_closed_period(self):
+		"""Entries whose reference changes are made again with adv_adj, which closed periods allow"""
+		journal_entry = make_journal_entry(COST, CHARGES, 100, posting_date=POSTING_DATE, submit=True)
+		posted = self.get_entries(journal_entry.name)
+		period = create_accounting_period(period_name="_Test General Ledger Period", start_date=POSTING_DATE, end_date=POSTING_DATE)
+		period.append("closed_documents", {"document_type": "Journal Entry", "closed": 1})
+		period.insert()
+		frappe.db.set_value("Account", CHARGES, "freeze_account", "Yes")
+		frappe.local.cache.pop("get_closed_accounting_period", None)
+		self.addCleanup(frappe.local.cache.pop, "get_closed_accounting_period", None)
+
+		delete_voucher_gl_entries("Journal Entry", journal_entry.name)
+		journal_entry.flags.stock_accounting_adjustment = True
+		assert_raises_and_rollback(self, ClosedAccountingPeriod, journal_entry.make_gl_entries)
+		journal_entry.make_gl_entries(adv_adj=1)
+		self.assertEqual([(d.account, d.debit, d.credit) for d in self.get_entries(journal_entry.name)],
+			[(d.account, d.debit, d.credit) for d in posted])
+
 	def test_balance_that_must_be_debit(self):
 		self.post([self.entry(STOCK, 120), self.entry(COST, -120)])
 		frappe.db.set_value("Account", STOCK, "balance_must_be", "Debit")
@@ -282,6 +301,24 @@ class TestUpdateChangedGLEntries(FrappeTestCase):
 
 		receipt.cancel()
 		self.assertEqual(self.get_entries(sales_invoice.name), without_cost)
+
+	def test_frozen_account_of_an_issue_that_loses_its_cost(self):
+		self.receive(rate=0, posting_date="2026-03-05", allow_zero_valuation_rate=1)
+		issue = make_stock_entry(item_code=self.item, source=WAREHOUSE, qty=1, expense_account=COST, posting_date=POSTING_DATE)
+		receipt = self.receive(rate=250, posting_date="2026-03-01")
+		posted = self.get_entries(issue.name)
+		self.assertEqual([d.debit for d in posted if d.account == COST], [250])
+
+		frappe.db.set_value("Account", COST, "freeze_account", "Yes")
+		frappe.db.savepoint("before_cancel")
+		self.assertRaisesRegex(frappe.ValidationError, f"Account {COST} is frozen", receipt.cancel)
+		frappe.db.rollback(save_point="before_cancel")
+		self.assertEqual(self.get_entries(issue.name), posted)
+
+		frappe.db.set_value("Account", COST, "freeze_account", "No")
+		receipt.reload()
+		receipt.cancel()
+		self.assertEqual(self.get_entries(issue.name), [])
 
 	def receive(self, rate, posting_date, **kwargs):
 		receipt = make_stock_entry(item_code=self.item, target=WAREHOUSE, qty=5, basic_rate=rate, posting_date=posting_date,

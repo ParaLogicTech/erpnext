@@ -34,6 +34,7 @@ from erpnext.accounts.general_ledger import (
 	delete_voucher_gl_entries,
 	make_gl_entries,
 	process_gl_map,
+	update_changed_gl_entries,
 )
 from erpnext.accounts.stock_accounting_adjustment import (
 	ADJUSTABLE_STOCK_VOUCHER_TYPES,
@@ -987,7 +988,7 @@ def update_gl_entries_for_stock_voucher(
 		else:
 			if verbose:
 				print("Deleting GLEs for {0} {1} because expected GLEs is empty".format(voucher_type, voucher_no))
-			delete_voucher_gl_entries(voucher_type, voucher_no)
+			update_changed_gl_entries(voucher_type, voucher_no, [])
 
 		corrected_vouchers.add((voucher_type, voucher_no))
 

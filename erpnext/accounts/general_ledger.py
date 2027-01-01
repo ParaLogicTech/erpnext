@@ -32,13 +32,15 @@ def make_gl_entries(gl_map, cancel=False, adv_adj=False, merge_entries=True, upd
 			gl_map = process_gl_map(gl_map, merge_entries)
 			if len(gl_map) == 1:
 				frappe.throw(_("Incorrect number of General Ledger Entries found. You might have selected a wrong Account in the transaction."))
-			elif from_repost:
+			# a stock accounting adjustment is new, and looking for its entries would lock the next number
+			elif from_repost and voucher_type != "Journal Entry":
 				update_changed_gl_entries(voucher_type, voucher_no, gl_map)
 			elif gl_map:
 				save_entries(
 					gl_map,
 					adv_adj,
 					update_outstanding,
+					from_repost,
 					ignore_mandatory_dimension=ignore_mandatory_dimension,
 				)
 		else:
@@ -144,19 +146,21 @@ def get_account_head_key_fields(dimensions=None):
 	return account_head_key_fields
 
 
-def save_entries(gl_map, adv_adj, update_outstanding, ignore_mandatory_dimension=False):
-	validate_cwip_accounts(gl_map)
+def save_entries(gl_map, adv_adj, update_outstanding, from_repost=False, ignore_mandatory_dimension=False):
+	if not from_repost:
+		validate_cwip_accounts(gl_map)
 
 	round_off_debit_credit(gl_map)
 
 	reference_documents_for_update = set()
 	for entry in gl_map:
-		make_entry(entry, adv_adj, ignore_mandatory_dimension=ignore_mandatory_dimension)
+		make_entry(entry, adv_adj, from_repost, ignore_mandatory_dimension=ignore_mandatory_dimension)
 
 		# check against budget
-		validate_expense_against_budget(entry)
+		if not from_repost:
+			validate_expense_against_budget(entry)
 
-		if update_outstanding:
+		if update_outstanding and not from_repost:
 			add_to_reference_documents_for_update(reference_documents_for_update, entry)
 
 	for voucher_type, voucher_no, account, party_type, party in reference_documents_for_update:
@@ -245,6 +249,8 @@ def get_changed_values(existing_entry, gle):
 			precision = gle.precision(df.fieldname)
 			is_changed = flt(old_value, precision) != flt(new_value, precision)
 		else:
+			# an empty date has to be None
+			new_value = new_value or None
 			is_changed = cstr(old_value) != cstr(new_value)
 
 		if is_changed:
