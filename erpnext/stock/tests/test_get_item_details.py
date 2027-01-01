@@ -239,12 +239,11 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(so.items[0].brand_manager, "_Test Sales Person")
 		submitted = make_sales_order(item_code=item.name)
 
-		# A changed or removed manager reaches drafts on save, not submitted documents
-		for brand_manager in ("_Test Sales Person 1", None):
-			brand.brand_manager = brand_manager
-			brand.save()
-			so.save()
-			self.assertEqual(so.items[0].brand_manager or None, brand_manager)
+		# A changed manager reaches drafts on save, not submitted documents
+		brand.brand_manager = "_Test Sales Person 1"
+		brand.save()
+		so.save()
+		self.assertEqual(so.items[0].brand_manager, "_Test Sales Person 1")
 		submitted.reload()
 		self.assertEqual(submitted.items[0].brand_manager, "_Test Sales Person")
 

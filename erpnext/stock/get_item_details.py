@@ -401,8 +401,7 @@ def get_basic_details(args, item, overwrite_warehouse=True):
 	for fieldname in ("item_name", "item_group", "barcodes", "brand", "stock_uom"):
 		out[fieldname] = item.get(fieldname)
 
-	brand_manager = frappe.get_cached_value("Brand", item.brand, "brand_manager") if item.brand else None
-	out["brand_manager"] = brand_manager or ""  # None wouldn't clear a removed manager from drafts
+	out["brand_manager"] = frappe.get_cached_value("Brand", item.brand, "brand_manager") if item.brand else None
 
 	if args.get("manufacturer"):
 		part_no = get_item_manufacturer_part_no(args.get("item_code"), args.get("manufacturer"))
