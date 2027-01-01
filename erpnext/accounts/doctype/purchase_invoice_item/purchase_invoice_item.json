@@ -17,6 +17,7 @@
   "description",
   "item_group",
   "brand",
+  "brand_manager",
   "image_section",
   "image",
   "image_view",
@@ -1397,13 +1398,23 @@
    "fieldtype": "Date",
    "label": "Batch Expiry",
    "no_copy": 1
+  },
+  {
+   "depends_on": "brand_manager",
+   "fieldname": "brand_manager",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "label": "Brand Manager",
+   "options": "Sales Person",
+   "print_hide": 1,
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-30 06:05:34.596484",
+ "modified": "2027-01-01 01:54:19.416104",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Purchase Invoice Item",

@@ -93,10 +93,14 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Bin Packed Qty: how much of the stock in a warehouse is in packages, shown in Stock Projected Qty.
 - Packages for external customers with no open Sales Order (packed without one, or for an order that is Closed or
   delivered) are taken out of projected qty (Bin Packed for Customers), like stock reserved by an open order.
+- Bin Expired Qty: loose stock of batches past their expiry date. It stays in stock but is taken out of projected and
+  available qty, and counts as used up in reorder planning's status and cover. Updated with stock movements, when a
+  batch's expiry date changes and by a daily job.
 - Available Qty on sales documents, Material Requests and bundled items: in stock, less what open orders, other
   customers' packages, production and subcontracting hold, with the document's own orders and its customer's
   packages added back. Stock Projected Qty shows it for a customer or document, with Pickable Qty (loose stock and
-  packages that aren't someone else's). Update Qty from Availability on Delivery Notes shares only loose stock.
+  packages that aren't someone else's). Update Qty from Availability on Delivery Notes shares only loose stock that
+  isn't expired, unless the Transaction Type allows expired stock.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.

@@ -14,7 +14,7 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_status import (
 
 # Filled only when the form opens
 STOCK_FIELDS = (
-	"actual_qty", "total_ordered_qty", "indented_qty", "in_transit_qty", "total_reserved_qty", "projected_qty",
+	"actual_qty", "expired_qty", "total_ordered_qty", "indented_qty", "in_transit_qty", "total_reserved_qty", "projected_qty",
 	"available_qty", "stock_value", "suggested_qty", "excess_qty", "excess_value", "stock_cover_months", "status",
 )
 

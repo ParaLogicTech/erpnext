@@ -5,6 +5,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, nowdate
 
+from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 from erpnext.stock.doctype.delivery_note.test_delivery_note import create_delivery_note
 from erpnext.stock.doctype.item.test_item import make_item
@@ -12,12 +13,17 @@ from erpnext.stock.doctype.item_reorder_plan.reorder_planning import calculate_a
 from erpnext.stock.doctype.item_reorder_plan.test_reorder_planning import (
 	AREA,
 	FAST_ITEM,
+	OUTSIDE_WAREHOUSE,
 	SLOW_ITEM,
 	WAREHOUSE,
 	clear_reorder_caches,
 	make_reorder_setup,
 )
-from erpnext.stock.doctype.reorder_proposal.reorder_proposal import get_item_details_for_form, get_order_qty
+from erpnext.stock.doctype.reorder_proposal.reorder_proposal import (
+	get_available_in_other_areas,
+	get_item_details_for_form,
+	get_order_qty,
+)
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.report.item_reorder_status.test_item_reorder_status import make_report_data
 from erpnext.stock.utils import get_bin
@@ -376,6 +382,24 @@ class TestReorderProposal(FrappeTestCase):
 		amended.items[0].item_reorder_plan = order.items[0].item_reorder_plan
 		amended.insert()
 		self.assertFalse(amended.items[0].item_reorder_plan)
+
+	def test_expired_stock_in_other_areas(self):
+		area = frappe.get_doc("Reorder Area", AREA)
+		other_area = frappe.copy_doc(area)
+		other_area.update({
+			"area_name": "_Test Other Reorder Area",
+			"planning_warehouse": OUTSIDE_WAREHOUSE,
+			"receiving_warehouse": OUTSIDE_WAREHOUSE,
+			"excluded_warehouses": [],
+		})
+		other_area.insert()
+
+		item_code = make_item("_Test Expiry Item in Other Area", {"is_stock_item": 1, "has_batch_no": 1}).name
+		make_batch_with_stock(item_code, "_Test Other Area Usable", qty=4, warehouse=OUTSIDE_WAREHOUSE)
+		make_batch_with_stock(item_code, "_Test Other Area Expired", qty=6, warehouse=OUTSIDE_WAREHOUSE,
+			expiry_date=add_days(nowdate(), -1), days_ago=5)
+
+		self.assertEqual(get_available_in_other_areas(area, [item_code]), {item_code: 4})
 
 	def test_customer_provided(self):
 		frappe.db.set_value("Item", FAST_ITEM, "default_material_request_type", "Customer Provided")

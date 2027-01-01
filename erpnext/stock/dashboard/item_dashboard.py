@@ -63,6 +63,7 @@ def get_data(
 			"reserved_qty_for_production",
 			"reserved_qty_for_sub_contract",
 			"actual_qty",
+			"expired_qty",
 		],
 		or_filters={
 			"projected_qty": ["!=", 0],
@@ -81,6 +82,7 @@ def get_data(
 		item.update({
 			"item_name": frappe.get_cached_value("Item", item.item_code, "item_name"),
 			"actual_qty": flt(item.actual_qty, 6),
+			"expired_qty": flt(item.expired_qty, 6),
 			"projected_qty": flt(item.projected_qty, 6),
 			"reserved_qty": flt(item.reserved_qty, 6),
 			"reserved_qty_for_production": flt(item.reserved_qty_for_production, 6),

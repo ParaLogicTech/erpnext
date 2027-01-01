@@ -24,6 +24,7 @@ from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost im
 	get_stock_accounting_repost_status,
 	is_over_stock_accounting_repost_limit,
 )
+from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 from erpnext.accounts.general_ledger import (
 	delete_gl_entries,
 	delete_voucher_gl_entries,
@@ -224,6 +225,8 @@ class StockController(AccountsController):
 
 	def auto_create_batches(self, warehouse_field, item_condition=None, set_manufacturing_date=False):
 		"""Create batches if required. Called before submit"""
+		from erpnext.stock.stock_balance import update_bin_expired_qty_for_batch
+
 		for d in self.items:
 			if not d.get(warehouse_field):
 				continue
@@ -255,6 +258,7 @@ class StockController(AccountsController):
 			elif d.get("batch_expiry_date"):
 				if d.batch_expiry_date != frappe.db.get_value("Batch", d.batch_no, "expiry_date"):
 					frappe.db.set_value("Batch", d.batch_no, "expiry_date", d.batch_expiry_date, notify=1)
+					update_bin_expired_qty_for_batch(d.batch_no)
 
 	def unlink_auto_created_batches(self):
 		auto_created_batches = frappe.get_all("Batch", filters={
@@ -1159,9 +1163,11 @@ def get_voucherwise_gl_entries(stock_vouchers):
 
 
 @frappe.whitelist()
-def update_item_qty_from_availability(items: str | list):
+def update_item_qty_from_availability(items: str | list, transaction_type: str | None = None):
 	if isinstance(items, str):
 		items = json.loads(items)
+
+	allow_expired = is_expired_stock_allowed(transaction_type)
 
 	# Rows delivering a package keep their qty, the others share loose stock
 	out = {}
@@ -1174,7 +1180,8 @@ def update_item_qty_from_availability(items: str | list):
 		bin_qty = get_cached_bin_qty(d.item_code, d.warehouse) or frappe._dict()
 		key = (d.item_code, d.warehouse)
 		if key not in loose_qty_map:
-			loose_qty_map[key] = max(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty), 0)
+			expired_qty = 0 if allow_expired else flt(bin_qty.expired_qty)
+			loose_qty_map[key] = max(flt(bin_qty.actual_qty) - flt(bin_qty.packed_qty) - expired_qty, 0)
 
 		row = out.setdefault(d.name, frappe._dict())
 		row.actual_qty = flt(bin_qty.actual_qty)

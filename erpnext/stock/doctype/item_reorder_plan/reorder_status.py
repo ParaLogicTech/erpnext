@@ -64,17 +64,19 @@ def set_status(row):
 		row.suggested_qty = flt(max(shortfall, 0), precision)
 	needs_order = needs_order and row.suggested_qty > 0
 
+	usable_qty = flt(flt(row.actual_qty) - flt(row.expired_qty), precision)
+
 	# Their stock isn't excess
 	is_excess_possible = row.movement_class != FIXED_NEW and not cint(row.excluded_from_reordering)
 	row.excess_qty = max(flt(row.available_qty) - flt(row.max_level), 0) if is_excess_possible else 0
 	row.excess_value = flt(row.excess_qty * flt(row.valuation_rate), 2)
-	row.stock_cover_months = flt(flt(row.actual_qty) / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
+	row.stock_cover_months = flt(usable_qty / flt(row.forecast), 1) if flt(row.forecast) > 0 else None
 
 	if needs_order and not has_levels:
 		row.status = "Backorder"
 	elif needs_order:
-		row.status = "Out of Stock" if flt(row.actual_qty) <= 0 else "Low Stock"
-	elif is_on_order(row, has_levels):
+		row.status = "Out of Stock" if usable_qty <= 0 else "Low Stock"
+	elif is_on_order(row, has_levels, usable_qty):
 		row.status = "On Order"
 	elif row.excess_qty > 0:
 		row.status = "Excess"
@@ -84,8 +86,8 @@ def set_status(row):
 		row.status = "OK"
 
 
-def is_on_order(row, has_levels):
+def is_on_order(row, has_levels, usable_qty):
 	if has_levels:
-		return flt(row.actual_qty) <= flt(row.reorder_level) and flt(row.projected_qty) > flt(row.actual_qty)
+		return usable_qty <= flt(row.reorder_level) and flt(row.projected_qty) > usable_qty
 
 	return flt(row.available_qty) <= 0 and flt(row.projected_qty) > flt(row.available_qty)

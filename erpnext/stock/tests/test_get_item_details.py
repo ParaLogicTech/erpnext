@@ -6,6 +6,7 @@ from frappe.utils import add_days, add_months, getdate, nowdate
 
 from erpnext.accounts.doctype.sales_invoice.test_sales_invoice import create_sales_invoice
 from erpnext.selling.doctype.product_bundle.test_product_bundle import make_product_bundle
+from erpnext.selling.doctype.sales_order.test_sales_order import make_sales_order
 from erpnext.stock.doctype.item.test_item import create_item_default_rule, make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.get_item_details import (
@@ -226,6 +227,25 @@ class TestGetItemDetails(FrappeTestCase):
 		self.assertEqual(out["row-1"]["income_account"], frappe.db.get_value("Company", COMPANY, "default_income_account"))
 		self.assertIn("warehouse", out["row-1"])
 		self.assertNotIn("warehouse", get_item_defaults_info(args, items, set_warehouse=0)["row-1"])
+
+	def test_brand_manager(self):
+		self.addCleanup(frappe.clear_document_cache, "Brand", "_Test Brand")
+		item = make_item("_Test Item Details Brand Item", {"brand": "_Test Brand"})
+		brand = frappe.get_doc("Brand", "_Test Brand")
+		brand.brand_manager = "_Test Sales Person"
+		brand.save()
+
+		so = make_sales_order(item_code=item.name, do_not_submit=True)
+		self.assertEqual(so.items[0].brand_manager, "_Test Sales Person")
+		submitted = make_sales_order(item_code=item.name)
+
+		# A changed manager reaches drafts on save, not submitted documents
+		brand.brand_manager = "_Test Sales Person 1"
+		brand.save()
+		so.save()
+		self.assertEqual(so.items[0].brand_manager, "_Test Sales Person 1")
+		submitted.reload()
+		self.assertEqual(submitted.items[0].brand_manager, "_Test Sales Person")
 
 	def test_service_end_date(self):
 		item = make_item("_Test Item Details Deferred Item", {

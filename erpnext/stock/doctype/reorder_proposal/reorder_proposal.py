@@ -439,6 +439,7 @@ def get_row_details(
 	status = frappe._dict(details)
 	status.update({
 		"actual_qty": flt(stock.get("actual_qty")),
+		"expired_qty": flt(stock.get("expired_qty")),
 		"available_qty": flt(stock.get("available_qty")),
 		"valuation_rate": valuation_rate,
 		"excluded_from_reordering": plan.excluded_from_reordering if plan else 0,
@@ -496,7 +497,7 @@ def get_available_in_other_areas(area, item_codes):
 	qty = {}
 	for chunk in create_batch(item_codes, 5000):
 		qty.update(frappe.db.sql("""
-			select item_code, sum(actual_qty)
+			select item_code, sum(actual_qty - expired_qty)
 			from `tabBin`
 			where warehouse in %s and item_code in %s
 			group by item_code

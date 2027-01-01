@@ -65,7 +65,7 @@ DEMAND_CONDITION = """(
 
 STOCK_POSITION_FIELDS = (
 	"actual_qty", "ordered_qty", "indented_qty", "in_transit_qty", "planned_qty", "reserved_qty",
-	"packed_qty_for_customers", "reserved_qty_for_production", "reserved_qty_for_sub_contract",
+	"packed_qty_for_customers", "expired_qty", "reserved_qty_for_production", "reserved_qty_for_sub_contract",
 )
 BIN_FIELDS = (*STOCK_POSITION_FIELDS, "projected_qty", "stock_value")
 

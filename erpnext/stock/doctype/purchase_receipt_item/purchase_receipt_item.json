@@ -15,6 +15,7 @@
   "section_break_4",
   "hide_item_code",
   "description",
+  "brand_manager",
   "image_section",
   "image",
   "image_view",
@@ -1483,13 +1484,23 @@
    "fieldtype": "Date",
    "label": "Batch Expiry",
    "no_copy": 1
+  },
+  {
+   "depends_on": "brand_manager",
+   "fieldname": "brand_manager",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "label": "Brand Manager",
+   "options": "Sales Person",
+   "print_hide": 1,
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "idx": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-30 09:37:45.570469",
+ "modified": "2027-01-01 01:54:19.182117",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Purchase Receipt Item",

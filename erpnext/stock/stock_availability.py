@@ -93,6 +93,7 @@ def set_availability(row):
 		flt(row.actual_qty)
 		- (flt(row.reserved_qty) - flt(row.reserved_qty_covered_by_production))
 		- flt(row.packed_qty_for_customers)
+		- flt(row.expired_qty)
 		- flt(row.reserved_qty_for_production)
 		- flt(row.reserved_qty_for_sub_contract)
 		+ row.own_reserved_qty

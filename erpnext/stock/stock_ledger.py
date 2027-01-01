@@ -307,10 +307,13 @@ class BinRepost:
 		return self.dependent_entries.pop(sle.name, [])
 
 	def update_bin(self):
+		from erpnext.stock.stock_balance import get_expired_qty
+
 		self.bin_doc.update({
 			"valuation_rate": self.valuation_rate,
 			"actual_qty": self.qty_after_transaction,
 			"packed_qty": self.total_packed_qty_after_transaction,
+			"expired_qty": get_expired_qty(self.item_code, self.warehouse),
 			"stock_value": self.stock_value,
 		})
 		self.bin_doc.flags.via_stock_ledger_entry = True
