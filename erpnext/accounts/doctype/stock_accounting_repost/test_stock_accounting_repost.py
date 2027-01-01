@@ -232,6 +232,97 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		self.assertFalse(self.get_reposts())
 		self.assert_billed_cost(sales_invoice, 150)
 
+	def test_open_forms_are_reloaded(self):
+		sales_invoice = self.deliver(self.day3)[0]
+		reconciliation = self.reconcile(150)
+		repost_name = self.get_reposts()[sales_invoice.name].name
+		with patch.object(repost, "notify_doc_update") as notify_doc_update:
+			self.run_jobs()
+
+		self.assertLessEqual({
+			("Sales Invoice", sales_invoice.name),
+			("Stock Reconciliation", reconciliation.name),
+			("Stock Accounting Repost", repost_name),
+		}, {call.args[:2] for call in notify_doc_update.call_args_list})
+
+	def test_affected_voucher_shows_its_status(self):
+		def get_status():
+			doc = frappe.get_doc("Sales Invoice", sales_invoice.name)
+			doc.run_method("onload")
+			return doc.get_onload("voucher_repost_status")
+
+		sales_invoice, reconciliation = self.fail_open_invoice()
+		self.assertEqual(get_status(), {
+			"failed": True,
+			"overdue": False,
+			"source_type": "Stock Reconciliation",
+			"source": reconciliation.name,
+			"error": "Cost Center is disabled",
+		})
+
+		make_restricted_user(self, ["Sales User"])
+		self.assertEqual(get_status(), {"failed": True, "overdue": False})
+
+		frappe.set_user("Administrator")
+		repost.retry_for_form([self.get_reposts()[sales_invoice.name].name])
+		self.assertFalse(get_status()["failed"])
+		self.run_jobs()
+		self.assertIsNone(get_status())
+
+	def test_updated_message_is_shown_to_who_started_it(self):
+		def get_messages():
+			with patch.object(frappe, "publish_realtime") as publish_realtime:
+				self.run_jobs()
+			return {
+				call.kwargs["user"]: call.args[1]["message"]
+				for call in publish_realtime.call_args_list if call.args[0] == "msgprint"
+			}
+
+		make_restricted_user(self, ["Stock Manager"])
+		frappe.set_user("Administrator")
+		(sales_invoice,) = self.deliver(self.day3)
+		self.reconcile(150)
+		with self.error_in(sales_invoice, frappe.ValidationError("Cost Center is disabled")):
+			messages = get_messages()
+		# only the delivery note was updated
+		self.assertEqual(set(messages), {"Administrator"})
+		self.assertIn("<strong>1 voucher</strong>", messages["Administrator"])
+
+		frappe.set_user("test_restricted@example.com")
+		repost.retry_for_form([self.get_reposts()[sales_invoice.name].name])
+		frappe.set_user("Administrator")
+		self.assertEqual(set(get_messages()), {"test_restricted@example.com"})
+
+	def test_failed_retry_notifies_only_who_retried(self):
+		make_restricted_user(self, ["Stock Manager"])
+		frappe.set_user("Administrator")
+		sales_invoice, reconciliation = self.fail_open_invoice()
+		name = self.get_reposts()[sales_invoice.name].name
+
+		def fail_retry(user):
+			frappe.db.delete("Notification Log", {"document_name": reconciliation.name})
+			frappe.set_user(user)
+			repost.retry_for_form([name])
+			frappe.set_user("Administrator")
+			with self.error_in(sales_invoice, frappe.ValidationError("Cost Center is disabled")):
+				self.run_jobs()
+			return dict(frappe.get_all("Notification Log", filters={"document_name": reconciliation.name},
+				fields=["for_user", "subject"], as_list=True))
+
+		subjects = fail_retry("test_restricted@example.com")
+		self.assertEqual(set(subjects), {"test_restricted@example.com"})
+		self.assertIn("<strong>1 voucher</strong>", subjects["test_restricted@example.com"])
+		self.assertEqual(set(fail_retry("Administrator")), {"Administrator"})
+
+		# overdue, and never notified
+		frappe.db.set_value("Stock Accounting Repost", name, {
+			"status": "Waiting",
+			"retried_by": None,
+			"notified": 0,
+			"creation": add_to_date(now_datetime(), hours=-2),
+		})
+		self.assertIn("Administrator", fail_retry("test_restricted@example.com"))
+
 	def test_submitter_without_access_is_sent_to_the_transaction(self):
 		make_restricted_user(self, ["Stock User"])
 		frappe.set_user("Administrator")

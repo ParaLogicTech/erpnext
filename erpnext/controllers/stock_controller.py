@@ -22,6 +22,7 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
 	add_stock_accounting_reposts,
 	get_stock_accounting_repost_status,
+	get_voucher_repost_status,
 	is_over_stock_accounting_repost_limit,
 )
 from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
@@ -349,6 +350,7 @@ class StockController(AccountsController):
 	def set_stock_accounting_reposts_onload(self):
 		if self.docstatus != 0:
 			self.set_onload("stock_accounting_reposts", get_stock_accounting_repost_status(self.doctype, self.name))
+			self.set_onload("voucher_repost_status", get_voucher_repost_status(self.doctype, self.name))
 
 	def set_stock_accounting_adjustments_onload(self):
 		if (

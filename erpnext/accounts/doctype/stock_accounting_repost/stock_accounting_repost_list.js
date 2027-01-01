@@ -16,7 +16,10 @@ frappe.listview_settings["Stock Accounting Repost"] = {
 				method: "erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.retry_for_form",
 				args: {names: listview.get_checked_items(true)},
 				freeze: true,
-				callback: () => listview.refresh(),
+				callback: function() {
+					listview.clear_checked_items();
+					listview.refresh();
+				},
 			});
 		});
 	},

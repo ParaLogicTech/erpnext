@@ -9,6 +9,7 @@
  "field_order": [
   "status",
   "attempts",
+  "retried_by",
   "column_break_1",
   "company",
   "voucher_section",
@@ -135,13 +136,20 @@
    "hidden": 1,
    "label": "Notified",
    "read_only": 1
+  },
+  {
+   "fieldname": "retried_by",
+   "fieldtype": "Link",
+   "label": "Retried By",
+   "options": "User",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2027-01-01 03:46:42.965910",
+ "modified": "2027-01-01 04:31:46.407819",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Stock Accounting Repost",
