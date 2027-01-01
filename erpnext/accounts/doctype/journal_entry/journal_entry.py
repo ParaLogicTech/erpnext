@@ -994,7 +994,11 @@ class JournalEntry(AccountsController):
 		party_balance = {}
 		for d in self.get("accounts"):
 			if d.account not in account_balance:
-				account_balance[d.account] = get_balance_on(account=d.account, date=self.posting_date)
+				account_balance[d.account] = get_balance_on(
+					account=d.account,
+					date=self.posting_date,
+					ignore_account_permission=self.flags.ignore_permissions,
+				)
 
 			if (d.party_type, d.party) not in party_balance:
 				party_balance[d.party_type, d.party] = get_balance_on(party_type=d.party_type,

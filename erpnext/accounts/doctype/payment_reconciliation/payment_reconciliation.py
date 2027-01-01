@@ -1413,6 +1413,7 @@ def create_payment_reconciliation_journal_entry(args, payment_doc, allocate_paym
 			"credit_in_account_currency": abs(args.difference_amount) if flt(args.difference_amount) < 0 else 0,
 		})
 
+	jv.flags.ignore_permissions = True
 	jv.flags.ignore_mandatory_dimension = True
 	jv.submit()
 
