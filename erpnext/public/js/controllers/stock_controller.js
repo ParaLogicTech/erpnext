@@ -20,7 +20,7 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 	}
 
 	show_stock_accounting_reposts() {
-		this.show_voucher_repost_status();
+		this.show_voucher_stock_accounting_repost();
 
 		let status = this.frm.doc.__onload?.stock_accounting_reposts;
 		if (!status) {
@@ -48,8 +48,8 @@ erpnext.stock.StockController = class StockController extends frappe.ui.form.Con
 		this.frm.dashboard.add_comment(messages.join(" "), status.failed || status.overdue ? "red" : "orange", true);
 	}
 
-	show_voucher_repost_status() {
-		let status = this.frm.doc.__onload?.voucher_repost_status;
+	show_voucher_stock_accounting_repost() {
+		let status = this.frm.doc.__onload?.voucher_stock_accounting_repost;
 		if (!status) {
 			return;
 		}

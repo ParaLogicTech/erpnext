@@ -252,7 +252,7 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 		def get_status():
 			doc = frappe.get_doc("Sales Invoice", sales_invoice.name)
 			doc.run_method("onload")
-			return doc.get_onload("voucher_repost_status")
+			return doc.get_onload("voucher_stock_accounting_repost")
 
 		sales_invoice, reconciliation = self.fail_open_invoice()
 		self.assertEqual(get_status(), {
@@ -450,6 +450,29 @@ class TestStockAccountingRepost(StockAccountingTestCase):
 			self.run_jobs()
 		self.assertEqual(self.get_reposts(source=first.name)[sales_invoice.name].status, "Failed")
 		self.assertEqual(self.get_reposts(source=second.name)[sales_invoice.name].status, "Waiting")
+
+	def test_failure_is_cleared_by_a_later_transaction(self):
+		sales_invoice, _reconciliation = self.fail_open_invoice()
+		self.set_limit(0)
+		self.reconcile(200, "11:00:00")
+		self.assert_billed_cost(sales_invoice, 200)
+		self.assertFalse(self.get_reposts())
+
+	def test_failure_is_cleared_when_corrected_from_the_report(self):
+		sales_invoice, _reconciliation = self.fail_open_invoice()
+		voucher = ("Sales Invoice", sales_invoice.name)
+		stock_controller.update_gl_entries_for_stock_voucher([voucher], excluded_vouchers=[voucher])
+		self.assertTrue(self.get_reposts())
+
+		stock_controller.update_gl_entries_for_stock_voucher([voucher])
+		self.assert_billed_cost(sales_invoice, 150)
+		self.assertFalse(self.get_reposts())
+
+	def test_failure_is_cleared_when_the_voucher_is_cancelled(self):
+		sales_invoice, _reconciliation = self.fail_open_invoice()
+		sales_invoice.reload()
+		sales_invoice.cancel()
+		self.assertFalse(self.get_reposts())
 
 	def test_voucher_cancelled_and_deleted_while_waiting(self):
 		(sales_invoice,) = self.deliver(self.day3)

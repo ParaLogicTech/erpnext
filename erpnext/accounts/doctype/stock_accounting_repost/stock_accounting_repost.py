@@ -417,6 +417,23 @@ def set_failed(names, error):
 	""", [error, now(), names])
 
 
+def delete_failed_stock_accounting_reposts(vouchers):
+	"""Once their accounting entries are right, or they are cancelled"""
+	voucher_nos = [voucher_no for _voucher_type, voucher_no in vouchers]
+	if not voucher_nos:
+		return
+
+	reposts = frappe.get_all("Stock Accounting Repost", filters={
+		"status": "Failed",
+		"voucher_no": ["in", voucher_nos],
+	}, fields=["name", "voucher_type", "voucher_no"])
+
+	names = [d.name for d in reposts if (d.voucher_type, d.voucher_no) in vouchers]
+	# by name, to lock nothing when there are none
+	if names:
+		frappe.db.delete("Stock Accounting Repost", {"name": ["in", names], "status": "Failed"})
+
+
 def get_error_message(error):
 	return strip_html_tags(cstr(error)).strip() or type(error).__name__
 
@@ -533,7 +550,7 @@ def get_stock_accounting_repost_status(source_type, source):
 	return dict(status) if status.waiting or status.failed else None
 
 
-def get_voucher_repost_status(voucher_type, voucher_no):
+def get_voucher_stock_accounting_repost_status(voucher_type, voucher_no):
 	repost = frappe.db.get_value("Stock Accounting Repost", {
 		"voucher_type": voucher_type,
 		"voucher_no": voucher_no,

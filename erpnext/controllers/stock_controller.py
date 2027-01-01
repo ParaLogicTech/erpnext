@@ -21,8 +21,9 @@ from erpnext.accounts.doctype.gl_entry.gl_entry import (
 )
 from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
 	add_stock_accounting_reposts,
+	delete_failed_stock_accounting_reposts,
 	get_stock_accounting_repost_status,
-	get_voucher_repost_status,
+	get_voucher_stock_accounting_repost_status,
 	is_over_stock_accounting_repost_limit,
 )
 from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
@@ -350,7 +351,8 @@ class StockController(AccountsController):
 	def set_stock_accounting_reposts_onload(self):
 		if self.docstatus != 0:
 			self.set_onload("stock_accounting_reposts", get_stock_accounting_repost_status(self.doctype, self.name))
-			self.set_onload("voucher_repost_status", get_voucher_repost_status(self.doctype, self.name))
+			self.set_onload("voucher_stock_accounting_repost",
+				get_voucher_stock_accounting_repost_status(self.doctype, self.name))
 
 	def set_stock_accounting_adjustments_onload(self):
 		if (
@@ -371,6 +373,7 @@ class StockController(AccountsController):
 
 	def make_gl_entries_on_cancel(self, repost_future_gle=True):
 		validate_no_stock_accounting_adjustments(self)
+		delete_failed_stock_accounting_reposts([(self.doctype, self.name)])
 
 		if frappe.db.exists("GL Entry", {"voucher_type": self.doctype, "voucher_no": self.name}):
 			self.make_gl_entries(repost_future_gle=False)
@@ -984,6 +987,10 @@ def update_gl_entries_for_stock_voucher(
 		refused_vouchers.update({(doc.doctype, doc.name): None for doc in blocked_vouchers})
 	elif vouchers_in_closed_period or frozen_vouchers:
 		throw_closed_vouchers(vouchers_in_closed_period, frozen_vouchers, adjustment_args)
+
+	skipped_vouchers = [*(excluded_vouchers or []), *(refused_vouchers or {})]
+	correct_vouchers = [d for d in stock_vouchers if d not in skipped_vouchers]
+	delete_failed_stock_accounting_reposts(correct_vouchers)
 
 	# last, as other Journal Entries wait for these locks
 	if not adjustable_vouchers or not is_stock_accounting_adjustment_in_use():
