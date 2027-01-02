@@ -1285,7 +1285,7 @@ erpnext.utils.update_child_items = function(opts) {
 			columns: 2,
 			get_query: () => {
 				let filters = {};
-				if (frm.doc.doctype == "Sales Order") {
+				if (["Quotation", "Sales Order"].includes(frm.doc.doctype)) {
 					filters["is_sales_item"] = 1;
 				} else if (frm.doc.doctype == "Purchase Order") {
 					filters["is_purchase_item"] = 1;

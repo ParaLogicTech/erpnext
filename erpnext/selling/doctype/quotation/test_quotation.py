@@ -2,11 +2,14 @@
 # License: GNU General Public License v3. See license.txt
 
 
+import json
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import add_days, add_months, flt, getdate, nowdate
+
+from erpnext.controllers.transaction_controller import update_child_items
 
 test_dependencies = ["Product Bundle"]
 
@@ -222,6 +225,80 @@ class TestQuotation(FrappeTestCase):
 		quotation.run_method("onload")
 		self.assertEqual(quotation.items[0].actual_qty, 110)
 		self.assertEqual(quotation.items[0].available_qty, 55)
+
+	def test_update_child_items(self):
+		quotation = make_quotation(qty=5, rate=100)
+		first_row = quotation.items[0]
+
+		data = json.dumps([
+			{"item_code": first_row.item_code, "qty": 7, "rate": 150, "docname": first_row.name},
+			{"item_code": "_Test Item 2", "qty": 2, "rate": 200},
+		])
+		update_child_items("Quotation", quotation.name, data)
+
+		quotation.reload()
+		self.assertEqual(len(quotation.items), 2)
+		self.assertEqual(quotation.items[0].qty, 7)
+		self.assertEqual(quotation.items[0].amount, 1050)
+		self.assertEqual(quotation.items[1].item_code, "_Test Item 2")
+		self.assertEqual(quotation.items[1].amount, 400)
+		self.assertEqual(quotation.total, 1450)
+		self.assertEqual(quotation.status, "Open")
+
+		data = json.dumps([{"item_code": first_row.item_code, "qty": 7, "rate": 150, "docname": first_row.name}])
+		update_child_items("Quotation", quotation.name, data)
+
+		quotation.reload()
+		self.assertEqual(len(quotation.items), 1)
+		self.assertEqual(quotation.total, 1050)
+
+	def test_update_child_items_updates_project(self):
+		from erpnext.projects.doctype.project.test_project import create_project
+
+		project = create_project()
+		quotation = make_quotation(qty=5, rate=100, do_not_save=1)
+		quotation.project = project.name
+		quotation.insert()
+		quotation.submit()
+		self.assertEqual(project.db_get("pending_quotation_amount"), 500)
+
+		row = quotation.items[0]
+		data = json.dumps([{"item_code": row.item_code, "qty": 7, "rate": 150, "docname": row.name}])
+		update_child_items("Quotation", quotation.name, data)
+		self.assertEqual(project.db_get("pending_quotation_amount"), 1050)
+
+	def test_update_child_items_after_ordered(self):
+		quotation = make_quotation(qty=5, rate=100)
+		first_row = quotation.items[0]
+
+		data = json.dumps([
+			{"item_code": first_row.item_code, "qty": 5, "rate": 100, "docname": first_row.name},
+			{"item_code": "_Test Item 2", "qty": 2, "rate": 200},
+		])
+		update_child_items("Quotation", quotation.name, data)
+		quotation.reload()
+
+		so = make_sales_order_from_quotation(quotation.name, submit=False)
+		so.items = [d for d in so.items if d.quotation_item == first_row.name]
+		so.insert()
+		so.submit()
+		quotation.reload()
+		second_row = quotation.items[1]
+		self.assertEqual(quotation.items[0].ordered_qty, 5)
+
+		data = json.dumps([
+			{"item_code": first_row.item_code, "qty": 4, "rate": 100, "docname": first_row.name},
+			{"item_code": second_row.item_code, "qty": 2, "rate": 200, "docname": second_row.name},
+		])
+		self.assertRaises(frappe.ValidationError, update_child_items, "Quotation", quotation.name, data)
+
+		data = json.dumps([{"item_code": second_row.item_code, "qty": 2, "rate": 200, "docname": second_row.name}])
+		self.assertRaises(frappe.ValidationError, update_child_items, "Quotation", quotation.name, data)
+
+		data = json.dumps([{"item_code": first_row.item_code, "qty": 5, "rate": 100, "docname": first_row.name}])
+		update_child_items("Quotation", quotation.name, data)
+		quotation.reload()
+		self.assertEqual(len(quotation.items), 1)
 
 
 test_records = frappe.get_test_records("Quotation")

@@ -82,6 +82,15 @@ erpnext.selling.QuotationController = class QuotationController extends erpnext.
 
 		if (me.frm.doc.docstatus == 1 && me.frm.doc.status !== "Lost") {
 			if (me.frm.doc.status !== "Ordered" && me.frm.has_perm("write")) {
+				if (me.frm.doc.status !== "Approved" && me.frm.has_perm("cancel")) {
+					me.frm.add_custom_button(__("Update Items"), () => {
+						erpnext.utils.update_child_items({
+							frm: me.frm,
+							cannot_add_row: false,
+						});
+					});
+				}
+
 				me.frm.add_custom_button(__("Mark As Lost"), () => {
 					crm.utils.set_as_lost_dialog(me.frm);
 				}, __("Status"));
