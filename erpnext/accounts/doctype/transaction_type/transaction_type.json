@@ -19,6 +19,7 @@
   "document_types_not_allowed",
   "disable_rounded_total",
   "validate_zero_outstanding",
+  "allow_expired_stock",
   "allow_non_profit_and_loss_expense_account",
   "column_break_8",
   "calculate_tax_on_company_currency",
@@ -169,10 +170,17 @@
   {
    "fieldname": "column_break_7",
    "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "Expired batches can only be sold, bought or returned with a type that allows them",
+   "fieldname": "allow_expired_stock",
+   "fieldtype": "Check",
+   "label": "Allow Expired Stock"
   }
  ],
  "links": [],
- "modified": "2026-09-12 16:49:04.153094",
+ "modified": "2026-12-30 09:37:42.914271",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Transaction Type",

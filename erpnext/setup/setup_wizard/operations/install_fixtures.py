@@ -81,6 +81,8 @@ def install(country=None):
 
 		# Stock Entry Type
 		{"doctype": "Stock Entry Type", "name": "Material Issue", "purpose": "Material Issue"},
+		{"doctype": "Stock Entry Type", "name": "Expired Stock Write Off", "purpose": "Material Issue",
+			"allow_expired_stock": 1, "not_demand": 1, "disabled": 1},
 		{"doctype": "Stock Entry Type", "name": "Material Receipt", "purpose": "Material Receipt"},
 		{"doctype": "Stock Entry Type", "name": "Material Transfer", "purpose": "Material Transfer"},
 		{"doctype": "Stock Entry Type", "name": "Manufacture", "purpose": "Manufacture"},

@@ -10,6 +10,7 @@ from frappe.utils import combine_datetime, format_datetime, getdate, today
 
 from erpnext import is_perpetual_inventory_enabled
 from erpnext.accounts.doctype.gl_entry.gl_entry import check_freezing_date
+from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 from erpnext.accounts.utils import get_fiscal_year
 from erpnext.controllers.item_variant import ItemTemplateCannotHaveStock
 from erpnext.stock.doctype.stock_ledger_entry_dependency.stock_ledger_entry_dependency import is_dependency_source
@@ -107,10 +108,20 @@ class StockLedgerEntry(Document):
 		if not batch or batch.item != self.item_code:
 			frappe.throw(_("{0} is not a valid Batch Number for Item {1}").format(self.batch_no, frappe.bold(item_label)))
 
-		# Stock Entries can move or write off expired stock
 		expired = batch.expiry_date and getdate(self.posting_date) > getdate(batch.expiry_date)
-		if expired and self.voucher_type != "Stock Entry":
+		if expired and not self.is_expired_batch_allowed():
 			frappe.throw(_("Batch {0} of Item {1} has expired.").format(self.batch_no, self.item_code))
+
+	def is_expired_batch_allowed(self):
+		# Stock Entries can move or write off expired stock, and a stock count can correct it
+		if self.voucher_type in ("Stock Entry", "Stock Reconciliation"):
+			return True
+
+		if not frappe.get_meta(self.voucher_type).has_field("transaction_type"):
+			return False
+
+		transaction_type = frappe.db.get_value(self.voucher_type, self.voucher_no, "transaction_type", cache=True)
+		return is_expired_stock_allowed(transaction_type)
 
 	def validate_dependency(self):
 		# this validation also prevents circular dependency when checking whether dependency reference exists

@@ -7,40 +7,46 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "frozen_accounts_modifier",
+  "freezing_section",
   "role_allowed_to_freeze_accounts",
+  "freezing_column_break",
+  "frozen_accounts_modifier",
+  "stock_accounting_section",
   "stock_accounting_adjustment_role",
   "column_break_3",
+  "stock_accounting_repost_limit",
   "auto_accounting_for_stock",
+  "accounting_entries_section",
   "allow_cost_center_in_entry_of_bs_account",
   "cost_center_mandatory_in_entry_of_bs_account",
+  "accounting_entries_column_break",
   "allow_project_in_entry_of_bs_account",
   "book_asset_depreciation_entry_automatically",
   "section_break_5",
   "credit_controller",
   "over_billing_allowance",
-  "restrict_unlink_payments_to_role",
+  "role_allowed_to_create_zero_amount_sales_invoice",
   "column_break_10",
+  "validate_over_billing_in_sales_invoice",
+  "validate_over_billing_in_purchase_invoice",
+  "restrict_zero_amount_sales_invoice",
   "allow_invoicing_without_updating_stock",
+  "automatically_fetch_payment_terms",
+  "check_supplier_invoice_uniqueness",
+  "purchase_invoice_receipt_same_fy",
+  "payments_section",
+  "restrict_unlink_payments_to_role",
+  "payments_column_break",
   "make_payment_via_journal_entry",
+  "apply_taxes_on_advance_payment",
   "unlink_payment_on_cancellation_of_invoice",
   "unlink_advance_on_cancellation_of_payment",
   "unlink_advance_payment_on_cancelation_of_order",
-  "apply_taxes_on_advance_payment",
-  "validate_over_billing_in_sales_invoice",
-  "validate_over_billing_in_purchase_invoice",
-  "check_supplier_invoice_uniqueness",
-  "automatically_fetch_payment_terms",
-  "purchase_invoice_receipt_same_fy",
   "section_break_18",
   "determine_address_tax_category_from",
+  "validate_sales_invoice_tax_id",
   "column_break_22",
   "add_taxes_from_item_tax_template",
-  "permissions_section",
-  "restrict_zero_amount_sales_invoice",
-  "role_allowed_to_create_zero_amount_sales_invoice",
-  "column_break_eypy",
-  "validate_sales_invoice_tax_id",
   "print_settings",
   "show_inclusive_tax_in_print",
   "column_break_12",
@@ -220,7 +226,7 @@
   {
    "fieldname": "section_break_5",
    "fieldtype": "Section Break",
-   "label": "Billing and Payments"
+   "label": "Invoicing"
   },
   {
    "fieldname": "column_break_3",
@@ -258,11 +264,6 @@
    "label": "Purchase Invoice must be in same Fiscal Year as Purchase Receipts"
   },
   {
-   "fieldname": "permissions_section",
-   "fieldtype": "Section Break",
-   "label": "Permissions"
-  },
-  {
    "default": "0",
    "fieldname": "restrict_zero_amount_sales_invoice",
    "fieldtype": "Check",
@@ -273,10 +274,6 @@
    "fieldtype": "Link",
    "label": "Role Allowed To Create Zero-Amount Sales Invoice",
    "options": "Role"
-  },
-  {
-   "fieldname": "column_break_eypy",
-   "fieldtype": "Column Break"
   },
   {
    "fieldname": "validate_sales_invoice_tax_id",
@@ -325,6 +322,46 @@
    "fieldtype": "Link",
    "label": "Role Allowed to Freeze Accounts",
    "options": "Role"
+  },
+  {
+   "default": "100",
+   "description": "If a stock transaction changes the cost of more vouchers than this, their accounting entries are updated in the background. 0 for no limit",
+   "fieldname": "stock_accounting_repost_limit",
+   "fieldtype": "Int",
+   "label": "Vouchers to Update Within a Stock Transaction",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "freezing_section",
+   "fieldtype": "Section Break",
+   "label": "Freezing Accounts"
+  },
+  {
+   "fieldname": "freezing_column_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stock_accounting_section",
+   "fieldtype": "Section Break",
+   "label": "Stock Accounting"
+  },
+  {
+   "fieldname": "accounting_entries_section",
+   "fieldtype": "Section Break",
+   "label": "Accounting Entries"
+  },
+  {
+   "fieldname": "accounting_entries_column_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments"
+  },
+  {
+   "fieldname": "payments_column_break",
+   "fieldtype": "Column Break"
   }
  ],
  "grid_page_length": 500,
@@ -332,7 +369,7 @@
  "idx": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-30 02:39:42.770848",
+ "modified": "2026-12-30 06:31:43.066146",
  "modified_by": "Administrator",
  "module": "Accounts",
  "name": "Accounts Settings",

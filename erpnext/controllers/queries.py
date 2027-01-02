@@ -1,6 +1,7 @@
 # Copyright (c) 2015, Frappe Technologies Pvt. Ltd. and Contributors
 # License: GNU General Public License v3. See license.txt
 
+import datetime
 from collections import defaultdict
 
 import frappe
@@ -9,6 +10,7 @@ from frappe.desk.reportview import get_filters_cond, get_match_cond
 from frappe.utils import cint, cstr, flt, getdate, nowdate, unique
 
 import erpnext
+from erpnext.accounts.doctype.transaction_type.transaction_type import is_expired_stock_allowed
 
 
 # searches for active employees
@@ -768,17 +770,25 @@ def get_projects_to_be_billed(
 @frappe.validate_and_sanitize_search_inputs
 def get_batch_no(doctype: str, txt: str, searchfield: str, start: int, page_len: int, filters: dict | None):
 	cond = ""
-	if filters.get("posting_date"):
+	if filters.get("posting_date") and not is_expired_stock_allowed(filters.get("transaction_type")):
 		cond += " and (batch.expiry_date is null or batch.expiry_date >= %(posting_date)s)"
 
 	if filters.get("warehouse") and (not filters.get("is_return") or filters.get("is_receipt")):
 		cond += " and sle.warehouse = %(warehouse)s"
+
+	# a backdated document shows the stock at that time
+	qty_field = "sle.actual_qty"
+	if filters.get("qty_as_on_date"):
+		qty_field = """if(timestamp(sle.posting_date, sle.posting_time) <= timestamp(%(qty_as_on_date)s, %(qty_as_on_time)s),
+			sle.actual_qty, 0)"""
 
 	batch_nos = None
 	args = {
 		"item_code": filters.get("item_code"),
 		"warehouse": filters.get("warehouse"),
 		"posting_date": filters.get("posting_date"),
+		"qty_as_on_date": filters.get("qty_as_on_date"),
+		"qty_as_on_time": filters.get("qty_as_on_time") or datetime.time.max,
 		"txt": "%{0}%".format(txt),
 		"start": start,
 		"page_len": page_len,
@@ -787,16 +797,17 @@ def get_batch_no(doctype: str, txt: str, searchfield: str, start: int, page_len:
 	if filters.get("show_all") or filters.get("is_return"):
 		having_clause = ""
 	elif filters.get("show_negative"):
-		having_clause = "having sum(sle.actual_qty) != 0"
+		having_clause = "having batch_qty != 0"
 	else:
-		having_clause = "having sum(sle.actual_qty) > 0"
+		# in stock then and still in stock now
+		having_clause = "having batch_qty > 0 and sum(sle.actual_qty) > 0"
 
 	if filters.get("is_return") or filters.get("is_receipt"):
 		having_clause = ""
 
 	batch_nos = frappe.db.sql("""
 		select batch.name,
-			ifnull(sum(sle.actual_qty), 0) as actual_qty,
+			ifnull(sum({qty_field}), 0) as batch_qty,
 			item.stock_uom,
 			min(timestamp(sle.posting_date, sle.posting_time)) as received_dt,
 			batch.manufacturing_date,
@@ -811,9 +822,10 @@ def get_batch_no(doctype: str, txt: str, searchfield: str, start: int, page_len:
 			{cond}
 		group by batch_no
 		{having_clause}
-		order by actual_qty <= 0, batch.expiry_date, received_dt, batch.name desc
+		order by ifnull(sum({qty_field}), 0) <= 0, batch.expiry_date, received_dt, batch.name desc
 		limit %(start)s, %(page_len)s
 	""".format(
+		qty_field=qty_field,
 		cond=cond,
 		having_clause=having_clause,
 	), args, as_list=1)

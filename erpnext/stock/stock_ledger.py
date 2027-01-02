@@ -307,10 +307,13 @@ class BinRepost:
 		return self.dependent_entries.pop(sle.name, [])
 
 	def update_bin(self):
+		from erpnext.stock.stock_balance import get_expired_qty
+
 		self.bin_doc.update({
 			"valuation_rate": self.valuation_rate,
 			"actual_qty": self.qty_after_transaction,
 			"packed_qty": self.total_packed_qty_after_transaction,
+			"expired_qty": get_expired_qty(self.item_code, self.warehouse),
 			"stock_value": self.stock_value,
 		})
 		self.bin_doc.flags.via_stock_ledger_entry = True
@@ -1073,6 +1076,15 @@ def get_stock_ledger_entries(previous_sle, operator=None,
 		for_update=(for_update and "for update") or "",
 		order=order,
 	), previous_sle, as_dict=1, debug=debug)
+
+
+def lock_stock_ledger_entries(vouchers):
+	voucher_nos = [voucher_no for _voucher_type, voucher_no in vouchers]
+	# only the index would be locked without a field that isn't in it
+	fields = ["name", "stock_value_difference"]
+	# a long list can scan the whole table, and lock it
+	for batch in create_batch(voucher_nos, 100):
+		get_current_sles({"voucher_no": ["in", batch]}, fields, find_with_lock=True)
 
 
 def get_current_sles(filters, fields, find_with_lock=False):

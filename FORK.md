@@ -51,6 +51,9 @@ under [Hooks for other apps](#hooks-for-other-apps).
   Voucher or Purchase Invoice changes, on the date of that transaction. They can also post them for any stock voucher
   from the Stock and Account Value Comparison report, which also compares invoices with the deliveries they bill.
   Once the role is set, only its users can post other Journal Entries to stock accounts.
+- **Stock Accounting Repost**: when a stock transaction changes the cost of more vouchers than a limit in Accounts
+  Settings, their accounting entries are updated in the background, one voucher at a time. This list shows those still
+  waiting and those that failed, and accounts can't be frozen or closed until they are done.
 - **Letter of Credit**, advances on Landed Cost Vouchers, goodwill customers and accounts, and card types on
   payments.
 - **Sales commissions**: commission categories, commission withheld while an invoice is unpaid, and deductions for
@@ -90,10 +93,14 @@ under [Hooks for other apps](#hooks-for-other-apps).
 - Bin Packed Qty: how much of the stock in a warehouse is in packages, shown in Stock Projected Qty.
 - Packages for external customers with no open Sales Order (packed without one, or for an order that is Closed or
   delivered) are taken out of projected qty (Bin Packed for Customers), like stock reserved by an open order.
+- Bin Expired Qty: loose stock of batches past their expiry date. It stays in stock but is taken out of projected and
+  available qty, and counts as used up in reorder planning's status and cover. Updated with stock movements, when a
+  batch's expiry date changes and by a daily job.
 - Available Qty on sales documents, Material Requests and bundled items: in stock, less what open orders, other
   customers' packages, production and subcontracting hold, with the document's own orders and its customer's
   packages added back. Stock Projected Qty shows it for a customer or document, with Pickable Qty (loose stock and
-  packages that aren't someone else's). Update Qty from Availability on Delivery Notes shares only loose stock.
+  packages that aren't someone else's). Update Qty from Availability on Delivery Notes shares only loose stock that
+  isn't expired, unless the Transaction Type allows expired stock.
 
 ### Orders
 - % completed (billed and returned), packed and billed, with packing and billing statuses, on orders.
@@ -191,7 +198,7 @@ Upstream added these after the split; they aren't here, or the fork does the sam
 - **Stock**: Serial and Batch Bundle, Stock Reservation, Inventory Dimension, Putaway Rule, Shipment, Repost Item
   Valuation. Item reorder levels (the Item Reorder table), automatic Material Requests from them and the Itemwise
   Recommended Reorder Level report were removed: stock reordering by area replaces them. The target warehouse on
-  Sales Orders, Delivery Notes and Sales Invoices was removed too.
+  Sales Orders, Delivery Notes and Sales Invoices, and sample retention, were removed too.
 - **Manufacturing**: the Subcontracting module (Subcontracting Order and Receipt; this fork subcontracts from the
   Work Order), BOM Creator, Plant Floor, Downtime Entry.
 - **Assets**: Asset Capitalization and Asset Depreciation Schedule.

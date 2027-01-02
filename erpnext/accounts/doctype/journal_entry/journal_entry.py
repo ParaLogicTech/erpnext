@@ -15,6 +15,9 @@ from erpnext.accounts.doctype.invoice_discounting.invoice_discounting import (
 	get_party_account_based_on_invoice_discounting,
 )
 from erpnext.accounts.doctype.mode_of_payment.mode_of_payment import get_mode_of_payment_account
+from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+	validate_no_waiting_stock_accounting_reposts,
+)
 from erpnext.accounts.party import get_party_account, get_party_name
 from erpnext.accounts.stock_accounting_adjustment import (
 	ADJUSTMENT_ENTRY_TYPE,
@@ -719,6 +722,9 @@ class JournalEntry(AccountsController):
 					get_link_to_report("Stock and Account Value Comparison"),
 				), StockAccountInvalidTransaction)
 
+		if stock_accounts:
+			validate_no_waiting_stock_accounting_reposts(self.company)
+
 		for account in sorted(stock_accounts):
 			account_balance, stock_value, _warehouses = get_stock_and_account_balance(account, self.posting_date,
 				self.company)
@@ -994,7 +1000,11 @@ class JournalEntry(AccountsController):
 		party_balance = {}
 		for d in self.get("accounts"):
 			if d.account not in account_balance:
-				account_balance[d.account] = get_balance_on(account=d.account, date=self.posting_date)
+				account_balance[d.account] = get_balance_on(
+					account=d.account,
+					date=self.posting_date,
+					ignore_account_permission=self.flags.ignore_permissions,
+				)
 
 			if (d.party_type, d.party) not in party_balance:
 				party_balance[d.party_type, d.party] = get_balance_on(party_type=d.party_type,

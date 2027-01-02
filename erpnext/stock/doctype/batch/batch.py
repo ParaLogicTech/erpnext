@@ -63,6 +63,12 @@ class Batch(Document):
 					frappe.bold("Batch Expiry Date")),
 				title=_("Expiry Date Mandatory"))
 
+	def on_update(self):
+		from erpnext.stock.stock_balance import update_bin_expired_qty_for_batch
+
+		if self.get_doc_before_save() and self.has_value_changed("expiry_date"):
+			update_bin_expired_qty_for_batch(self.name)
+
 
 def get_batch_naming_series(item_code):
 	item_details = None
@@ -643,11 +649,10 @@ def get_batches(item_code, warehouse, posting_date=None, posting_time=None, qty_
 
 	date_cond = ""
 	if posting_date:
-		date_cond = "and (b.expiry_date is null or b.expiry_date >= %(posting_date)s)"
 		if posting_time:
-			date_cond += " and (sle.posting_date, sle.posting_time) <= (%(posting_date)s, %(posting_time)s)"
+			date_cond = "and (sle.posting_date, sle.posting_time) <= (%(posting_date)s, %(posting_time)s)"
 		else:
-			date_cond += " and sle.posting_date <= %(posting_date)s"
+			date_cond = "and sle.posting_date <= %(posting_date)s"
 
 	args = {
 		"item_code": item_code,
@@ -683,7 +688,7 @@ def validate_serial_no_with_batch(serial_nos, item_code):
 		.format(message, serial_no_link))
 
 
-def validate_batches(doc, tables, transaction_date=None):
+def validate_batches(doc, tables, transaction_date=None, allow_expired=False):
 	for table in tables:
 		table_label = _(doc.meta.get_label(table))
 		for d in doc.get(table) or []:
@@ -691,10 +696,16 @@ def validate_batches(doc, tables, transaction_date=None):
 				continue
 
 			row_label = _("{0} Row #{1}").format(table_label, d.idx)
-			validate_batch_no(d.batch_no, d.item_code, transaction_date=transaction_date, row_label=row_label)
+			validate_batch_no(
+				d.batch_no,
+				d.item_code,
+				transaction_date=transaction_date,
+				row_label=row_label,
+				allow_expired=allow_expired,
+			)
 
 
-def validate_batch_no(batch_no, item_code, transaction_date=None, row_label=None):
+def validate_batch_no(batch_no, item_code, transaction_date=None, row_label=None, allow_expired=False):
 	if not batch_no:
 		return
 
@@ -711,6 +722,9 @@ def validate_batch_no(batch_no, item_code, transaction_date=None, row_label=None
 
 	if batch_details.disabled:
 		frappe.throw(prefix + _("{0} of {1} is disabled").format(batch_link, item_link))
+
+	if allow_expired:
+		return
 
 	transaction_date = getdate(transaction_date)
 	if batch_details.expiry_date and transaction_date > getdate(batch_details.expiry_date):

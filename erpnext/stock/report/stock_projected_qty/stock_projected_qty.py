@@ -72,6 +72,7 @@ def execute(filters=None):
 			"uom": item.alt_uom or item.stock_uom if filters.qty_field == "Contents Qty" else item.stock_uom,
 			"actual_qty": bin.actual_qty * alt_uom_size,
 			"packed_qty": bin.packed_qty * alt_uom_size,
+			"expired_qty": bin.expired_qty * alt_uom_size,
 			"total_ordered_qty": (flt(bin.ordered_qty) + flt(bin.planned_qty)) * alt_uom_size,
 			"total_reserved_qty": (flt(bin.reserved_qty) + flt(bin.packed_qty_for_customers)
 				+ flt(bin.reserved_qty_for_production) + flt(bin.reserved_qty_for_sub_contract)) * alt_uom_size,
@@ -98,7 +99,7 @@ def execute(filters=None):
 			conversion_factors.append(flt(item.conversion_factor) * alt_uom_size)
 
 	columns = get_columns(filters, show_item_name, has_context)
-	for fieldname in ("packed_qty", "reserved_qty_covered_by_production"):
+	for fieldname in ("packed_qty", "expired_qty", "reserved_qty_covered_by_production"):
 		if not any(flt(d[fieldname]) for d in data):
 			columns = [c for c in columns if c["fieldname"] != fieldname]
 
@@ -194,6 +195,7 @@ def get_columns(filters, show_item_name=True, has_context=False):
 			"width": 100, "convertible": "qty"},
 		{"label": _("Reserved (Subcontracting)"), "fieldname": "reserved_qty_for_sub_contract", "fieldtype": "Float",
 			"width": 110, "convertible": "qty"},
+		{"label": _("Expired Qty"), "fieldname": "expired_qty", "fieldtype": "Float", "width": 90, "convertible": "qty"},
 		{"label": _("Reserved (Own)"), "fieldname": "own_reserved_qty", "fieldtype": "Float", "width": 105,
 			"convertible": "qty"},
 		{"label": _("Packed (Own)"), "fieldname": "own_packed_qty", "fieldtype": "Float", "width": 90,
@@ -236,7 +238,7 @@ def get_bin_list(filters, items):
 
 	bin_list = frappe.db.sql("""
 		select item_code, warehouse,
-			actual_qty, packed_qty, projected_qty,
+			actual_qty, packed_qty, expired_qty, projected_qty,
 			ordered_qty, reserved_qty, packed_qty_for_customers,
 			planned_qty, indented_qty, in_transit_qty,
 			reserved_qty_for_production,

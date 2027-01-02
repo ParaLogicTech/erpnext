@@ -342,6 +342,7 @@ erpnext.stock.DeliveryNoteController = class DeliveryNoteController extends erpn
 				method: "erpnext.controllers.stock_controller.update_item_qty_from_availability",
 				args: {
 					"items": items,
+					"transaction_type": me.frm.doc.transaction_type,
 				},
 				freeze: true,
 				callback: function(r) {

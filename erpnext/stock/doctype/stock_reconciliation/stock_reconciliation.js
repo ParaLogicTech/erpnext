@@ -23,11 +23,13 @@ frappe.ui.form.on("Stock Reconciliation", {
 			var item = frappe.get_doc(cdt, cdn);
 			let filters = {
 				"item_code": item.item_code,
-				"posting_date": doc.posting_date || frappe.datetime.nowdate(),
-				"posting_time": doc.posting_time,
 				"show_all": 1,
 			};
 			if (item.warehouse) filters["warehouse"] = item.warehouse;
+			if (doc.set_posting_time) {
+				filters["qty_as_on_date"] = doc.posting_date;
+				filters["qty_as_on_time"] = doc.posting_time;
+			}
 			return {
 				query: "erpnext.controllers.queries.get_batch_no",
 				filters: filters,
@@ -68,6 +70,11 @@ frappe.ui.form.on("Stock Reconciliation", {
 		if (frm.doc.company) {
 			frm.trigger("toggle_display_account_head");
 		}
+
+		// expired batches
+		frm.set_indicator_formatter("item_code", (doc, parent) => {
+			return doc.expiry_date && doc.expiry_date < parent.posting_date ? "red" : "";
+		});
 	},
 
 	group_warehouse: function(frm) {
@@ -301,6 +308,7 @@ erpnext.stock.StockReconciliation = class StockReconciliation extends erpnext.st
 
 	refresh() {
 		this.show_stock_accounting_adjustments();
+		this.show_stock_accounting_reposts();
 
 		if (this.frm.doc.docstatus == 0) {
 			this.frm.add_custom_button(__("Set Qty as Packed Qty"), () => {

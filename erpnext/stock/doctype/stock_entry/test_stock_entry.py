@@ -13,13 +13,16 @@ from frappe.utils import add_days, flt, nowdate, nowtime
 from erpnext import set_perpetual_inventory
 from erpnext.accounts.doctype.account.test_account import get_inventory_account
 from erpnext.accounts.doctype.gl_entry.gl_entry import AccountsFrozen
+from erpnext.stock.doctype.batch.batch import get_batch_qty
 from erpnext.stock.doctype.item.test_item import create_item, make_item, make_item_variant
 from erpnext.stock.doctype.serial_no.serial_no import *
 from erpnext.stock.doctype.serial_no.serial_no import get_serial_nos
 from erpnext.stock.doctype.stock_entry.stock_entry import (
+	get_expired_batch_items,
+	get_expired_batches,
 	get_work_order_details,
+	make_expired_stock_write_off,
 	make_stock_in_entry,
-	move_sample_to_retention_warehouse,
 )
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.stock.doctype.stock_reconciliation.stock_reconciliation import OpeningEntryAccountError
@@ -38,6 +41,11 @@ def get_sle(**args):
 	return frappe.db.sql("""select * from `tabStock Ledger Entry` %s
 		order by timestamp(posting_date, posting_time) desc, creation desc limit 1""" % condition,
 		values, as_dict=1)
+
+
+def make_stock_entry_type(test, name, **values):
+	test.addCleanup(frappe.clear_document_cache, "Stock Entry Type", name)
+	return frappe.get_doc({"doctype": "Stock Entry Type", "name": name, **values}).insert()
 
 
 class TestStockEntry(FrappeTestCase):
@@ -379,24 +387,119 @@ class TestStockEntry(FrappeTestCase):
 
 		set_perpetual_inventory(0, repack.company)
 
-	def test_expired_batch_is_written_off_but_not_repacked(self):
-		from frappe.utils import add_days
-
+	def test_expired_batch_is_issued_only_with_an_allowed_type(self):
 		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
 
 		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		warehouse = "_Test Warehouse - _TC"
 		batch_no = make_batch_with_stock(item_code, "_TBS Stock Entry Expired", expiry_date=add_days(nowdate(), -1))
+		write_off_type = make_stock_entry_type(self, "_Test SE Write-off", purpose="Material Issue", allow_expired_stock=1)
 
-		repack = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=1, batch_no=batch_no,
-			purpose="Repack", do_not_save=True)
-		repack.append("items", {
-			"item_code": "_Test Item", "t_warehouse": "_Test Warehouse - _TC", "qty": 1, "basic_rate": 10,
-			"conversion_factor": 1,
-		})
-		self.assertRaisesRegex(frappe.ValidationError, "Row #1: .* has expired", repack.insert)
+		for purpose in ("Repack", "Material Consumption for Manufacture"):
+			entry = make_stock_entry(item_code=item_code, source=warehouse, qty=1, batch_no=batch_no,
+				purpose=purpose, do_not_save=True)
+			self.assertRaisesRegex(frappe.ValidationError, "Row #1: .* has expired", entry.validate_batch)
 
-		issue = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=1, batch_no=batch_no)
+		issue = make_stock_entry(item_code=item_code, source=warehouse, qty=1, batch_no=batch_no, do_not_save=True)
+		self.assertEqual(issue.stock_entry_type, "Material Issue")
+		self.assertRaisesRegex(frappe.ValidationError, "Row #1: .* has expired", issue.insert)
+
+		issue.stock_entry_type = write_off_type.name
+		issue.insert()
+		issue.submit()
+		self.assertEqual(get_batch_qty(batch_no, warehouse), 4)
+
+		# still moved, e.g. to a scrap warehouse
+		transfer = make_stock_entry(item_code=item_code, source=warehouse, target="_Test Warehouse 1 - _TC", qty=1,
+			batch_no=batch_no)
+		self.assertEqual(transfer.docstatus, 1)
+
+	def test_disabled_batch_is_issued_only_with_an_allowed_type(self):
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		batch_no = make_batch_with_stock(item_code, "_TBS Stock Entry Disabled", disabled=1)
+		write_off_type = make_stock_entry_type(self, "_Test SE Write-off", purpose="Material Issue", allow_expired_stock=1)
+
+		issue = make_stock_entry(item_code=item_code, source="_Test Warehouse - _TC", qty=1, batch_no=batch_no,
+			do_not_save=True)
+		self.assertRaisesRegex(frappe.ValidationError, "Row #1: .* is disabled", issue.insert)
+
+		issue.stock_entry_type = write_off_type.name
+		issue.insert()
+		issue.submit()
 		self.assertEqual(issue.docstatus, 1)
+
+	def test_get_expired_batch_items(self):
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		warehouse = "_Test Warehouse - _TC"
+		expired = make_batch_with_stock(item_code, "_TBS Expired", expiry_date=add_days(nowdate(), -1))
+		written_off = make_batch_with_stock(item_code, "_TBS Written Off", expiry_date=add_days(nowdate(), -1))
+		make_batch_with_stock(item_code, "_TBS Expires Today", expiry_date=nowdate())
+
+		write_off_type = make_stock_entry_type(self, "_Test SE Write-off", purpose="Material Issue", allow_expired_stock=1)
+		make_stock_entry(item_code=item_code, source=warehouse, qty=5, batch_no=written_off,
+			stock_entry_type=write_off_type.name)
+
+		def get_batches(**filters):
+			return [d.batch_no for d in get_expired_batch_items({"item_code": item_code, **filters})]
+
+		self.assertEqual(get_batches(company="_Test Company"), [expired])
+		self.assertEqual(get_batches(company="_Test Company 1"), [])
+		self.assertEqual(get_batches(item_group="All Item Groups", warehouse=warehouse), [expired])
+		self.assertEqual(get_batches(warehouse=["subtree of", "_Test Warehouse 1 - _TC"]), [])
+		self.assertEqual(get_batches(brand="_Test Brand"), [])
+
+	def test_expired_batches_dialog_and_rows(self):
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		warehouse, other_warehouse = "_Test Warehouse - _TC", "_Test Warehouse 1 - _TC"
+		first = make_batch_with_stock(item_code, "_TBS Expired 1", expiry_date=add_days(nowdate(), -2))
+		second = make_batch_with_stock(item_code, "_TBS Expired 2", expiry_date=add_days(nowdate(), -1))
+		make_stock_entry(item_code=item_code, source=warehouse, target=other_warehouse, qty=2, batch_no=first)
+
+		filters = {"company": "_Test Company", "item_code": item_code}
+		batches = get_expired_batches("Batch", "", "name", 0, 20, filters, as_dict=True)
+		self.assertEqual([(d.name, d.warehouse) for d in batches], [
+			(first, f"{warehouse}, {other_warehouse}"), (second, warehouse),
+		])
+		self.assertEqual(len(get_expired_batches("Batch", "expired 2", "name", 0, 20, filters, as_dict=True)), 1)
+
+		write_off_type = make_stock_entry_type(self, "_Test SE Write-off", purpose="Material Issue", allow_expired_stock=1)
+		entry = frappe.new_doc("Stock Entry")
+		entry.update({"company": "_Test Company", "stock_entry_type": write_off_type.name, "purpose": "Material Issue"})
+		entry.append("items", {})
+		entry.add_expired_batches(batches=[first], filters={"warehouse": other_warehouse})
+		entry.add_expired_batches(batches=[first, second])
+
+		# the warehouse already added isn't repeated
+		self.assertEqual([(d.batch_no, d.s_warehouse, d.qty, d.stock_qty) for d in entry.items], [
+			(first, other_warehouse, 2, 2), (first, warehouse, 3, 3), (second, warehouse, 5, 5),
+		])
+		self.assertTrue(all(d.basic_rate and d.expense_account and d.item_name for d in entry.items))
+		entry.insert()
+
+	def test_make_expired_stock_write_off(self):
+		from erpnext.stock.doctype.batch.test_batch import make_batch_with_stock
+
+		item_code = make_item("_Test Stock Entry Expired Batch Item", {"has_batch_no": 1, "is_stock_item": 1}).name
+		filters = {"company": "_Test Company", "item_code": item_code}
+
+		frappe.db.set_value("Stock Entry Type", {"allow_expired_stock": 1}, "disabled", 1)
+		self.assertRaisesRegex(frappe.ValidationError, "enable a Stock Entry Type", make_expired_stock_write_off, filters)
+
+		write_off_type = make_stock_entry_type(self, "_Test SE Write-off", purpose="Material Issue", allow_expired_stock=1)
+		self.assertRaisesRegex(frappe.ValidationError, "No expired stock", make_expired_stock_write_off, filters)
+
+		batch_no = make_batch_with_stock(item_code, "_TBS Expired", expiry_date=add_days(nowdate(), -1))
+		entry = make_expired_stock_write_off(filters)
+		self.assertEqual((entry.stock_entry_type, entry.items[0].batch_no), (write_off_type.name, batch_no))
+		entry.insert()
+		entry.submit()
+		self.assertEqual(get_batch_qty(batch_no, "_Test Warehouse - _TC"), 0)
 
 	def test_repack_with_additional_costs(self):
 		company = frappe.db.get_value("Warehouse", "Stores - TCP1", "company")
@@ -863,65 +966,6 @@ class TestStockEntry(FrappeTestCase):
 		stock_entry.insert()
 		self.assertTrue("_Test Variant Item-S" in [d.item_code for d in stock_entry.items])
 
-	def test_retain_sample(self):
-		from erpnext.stock.doctype.batch.batch import get_batch_qty
-		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
-
-		create_warehouse("Test Warehouse for Sample Retention")
-		frappe.db.set_single_value("Stock Settings", "sample_retention_warehouse", "Test Warehouse for Sample Retention - _TC")
-
-		test_item_code = "Retain Sample Item"
-		if not frappe.db.exists("Item", test_item_code):
-			item = frappe.new_doc("Item")
-			item.item_code = test_item_code
-			item.item_name = "Retain Sample Item"
-			item.description = "Retain Sample Item"
-			item.item_group = "All Item Groups"
-			item.is_stock_item = 1
-			item.has_batch_no = 1
-			item.create_new_batch = 1
-			item.retain_sample = 1
-			item.sample_quantity = 4
-			item.save()
-
-		receipt_entry = frappe.new_doc("Stock Entry")
-		receipt_entry.company = "_Test Company"
-		receipt_entry.purpose = "Material Receipt"
-		receipt_entry.append("items", {
-			"item_code": test_item_code,
-			"t_warehouse": "_Test Warehouse - _TC",
-			"qty": 40,
-			"basic_rate": 12,
-			"cost_center": "_Test Cost Center - _TC",
-			"sample_quantity": 4,
-		})
-		receipt_entry.set_stock_entry_type()
-		receipt_entry.insert()
-		receipt_entry.submit()
-
-		retention_data = move_sample_to_retention_warehouse(receipt_entry.company, receipt_entry.get("items"))
-		retention_entry = frappe.new_doc("Stock Entry")
-		retention_entry.company = retention_data.company
-		retention_entry.purpose = retention_data.purpose
-		retention_entry.append("items", {
-			"item_code": test_item_code,
-			"t_warehouse": "Test Warehouse for Sample Retention - _TC",
-			"s_warehouse": "_Test Warehouse - _TC",
-			"qty": 4,
-			"basic_rate": 12,
-			"cost_center": "_Test Cost Center - _TC",
-			"batch_no": receipt_entry.get("items")[0].batch_no,
-		})
-		retention_entry.set_stock_entry_type()
-		retention_entry.insert()
-		retention_entry.submit()
-
-		qty_in_usable_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "_Test Warehouse - _TC", test_item_code)
-		qty_in_retention_warehouse = get_batch_qty(receipt_entry.get("items")[0].batch_no, "Test Warehouse for Sample Retention - _TC", test_item_code)
-
-		self.assertEqual(qty_in_usable_warehouse, 36)
-		self.assertEqual(qty_in_retention_warehouse, 4)
-
 	def test_quality_check(self):
 		item_code = "_Test Item For QC"
 		if not frappe.db.exists("Item", item_code):
@@ -1227,17 +1271,13 @@ class TestStockEntryForkCode(FrappeTestCase):
 		issue = make_stock_entry(item_code=item_code, source=warehouse, qty=1, batch_no=batch_no, do_not_submit=True)
 		self.assertEqual(issue.items[0].actual_batch_qty, 15)
 
-	def make_stock_entry_type(self, name, **values):
-		self.addCleanup(frappe.clear_document_cache, "Stock Entry Type", name)
-		return frappe.get_doc({"doctype": "Stock Entry Type", "name": name, **values}).insert()
-
 	def test_stock_entry_type_settings(self):
 		from erpnext.stock.doctype.stock_entry.stock_entry import get_expense_account, get_item_expense_accounts
 		from erpnext.stock.doctype.warehouse.test_warehouse import create_warehouse
 
 		frappe.get_doc({"doctype": "Warehouse Type", "name": "_Test SE Store"}).insert()
 		store = create_warehouse("_Test SE Typed Store", {"warehouse_type": "_Test SE Store"})
-		receipt_type = self.make_stock_entry_type("_Test SE Receipt", purpose="Material Receipt",
+		receipt_type = make_stock_entry_type(self, "_Test SE Receipt", purpose="Material Receipt",
 			posting_date="2025-01-15", customer_provided="Yes", target_warehouse_type="_Test SE Store",
 			expense_account="_Test Account Cost for Goods Sold - _TC")
 
@@ -1259,7 +1299,7 @@ class TestStockEntryForkCode(FrappeTestCase):
 		self.assertEqual(get_item_expense_accounts("_Test Company", json.dumps([{"name": "row1"}]), is_opening="No"),
 			{"row1": frappe.get_cached_value("Company", "_Test Company", "stock_adjustment_account")})
 
-		issue_type = self.make_stock_entry_type("_Test SE Issue", purpose="Material Issue", is_opening="No",
+		issue_type = make_stock_entry_type(self, "_Test SE Issue", purpose="Material Issue", is_opening="No",
 			source_warehouse_type="_Test SE Store")
 		se = make_stock_entry(item_code="_Test Item", source="_Test Warehouse - _TC", qty=1, do_not_save=True)
 		se.stock_entry_type = issue_type.name

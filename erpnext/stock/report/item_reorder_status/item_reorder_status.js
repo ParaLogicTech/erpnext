@@ -166,6 +166,10 @@ frappe.query_reports["Item Reorder Status"] = {
 			}
 		}
 
+		if (data && column.fieldname == "expired_qty") {
+			style["color"] = flt(value) > 0 ? "var(--red-600)" : "var(--gray-500)";
+		}
+
 		if (data && column.fieldname == "valuation_rate" && flt(value) <= 0) {
 			style["color"] = "var(--red-600)";
 		}
@@ -196,6 +200,7 @@ frappe.query_reports["Item Reorder Status"] = {
 		let company = data.company;
 		let links = {
 			actual_qty: ["query-report/Stock Balance", {company, item_code}],
+			expired_qty: ["query-report/Batch Item Expiry Status", {company, item_code, status: "Expired"}],
 			projected_qty: ["query-report/Stock Projected Qty", {company, item_code}],
 			ordered_qty: ["query-report/Purchase Items To Be Received", {company, item_code}],
 			planned_qty: ["query-report/Production Items To Be Produced", {company, item_code}],

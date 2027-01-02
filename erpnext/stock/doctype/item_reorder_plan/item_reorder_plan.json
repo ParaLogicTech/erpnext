@@ -77,6 +77,7 @@
   "in_transit_qty",
   "total_reserved_qty",
   "column_break_stock_2",
+  "expired_qty",
   "projected_qty",
   "available_qty",
   "suggested_qty",
@@ -659,6 +660,14 @@
    "fieldtype": "Float",
    "label": "Max Cover (Months)",
    "read_only": 1
+  },
+  {
+   "depends_on": "expired_qty",
+   "fieldname": "expired_qty",
+   "fieldtype": "Float",
+   "is_virtual": 1,
+   "label": "Expired Qty",
+   "read_only": 1
   }
  ],
  "grid_page_length": 500,
@@ -666,7 +675,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-21 14:18:57.875936",
+ "modified": "2027-01-01 02:36:24.832835",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Item Reorder Plan",

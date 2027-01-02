@@ -66,6 +66,15 @@ class TestStockProjectedQty(FrappeTestCase):
 		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": WAREHOUSE}, "packed_qty", 2)
 		self.assertIn("packed_qty", get_report_fieldnames())
 
+	def test_expired_qty(self):
+		make_stock_entry(item_code=ITEM, target=WAREHOUSE, qty=5, basic_rate=10, company="_Test Company")
+		self.assertNotIn("expired_qty", get_report_fieldnames())
+
+		frappe.db.set_value("Bin", {"item_code": ITEM, "warehouse": WAREHOUSE}, "expired_qty", 2)
+		self.assertIn("expired_qty", get_report_fieldnames())
+		row = frappe._dict(run_report()[0])
+		self.assertEqual((row.actual_qty, row.expired_qty, row.available_qty), (5, 2, 3))
+
 	def test_availability(self):
 		from erpnext.stock.tests.test_stock_availability import WAREHOUSE as EXAMPLE_WAREHOUSE
 		from erpnext.stock.tests.test_stock_availability import make_availability_example

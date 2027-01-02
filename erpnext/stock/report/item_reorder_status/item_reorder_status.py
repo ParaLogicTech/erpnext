@@ -252,6 +252,7 @@ class ItemReorderStatus:
 			{"label": _("Requested Qty"), "fieldname": "indented_qty", "fieldtype": "Float", "width": 98},
 			{"label": _("In Transit"), "fieldname": "in_transit_qty", "fieldtype": "Float", "width": 75},
 			{"label": _("Reserved Qty"), "fieldname": "total_reserved_qty", "fieldtype": "Float", "width": 92},
+			{"label": _("Expired Qty"), "fieldname": "expired_qty", "fieldtype": "Float", "width": 88},
 			{"label": _("Excess Qty"), "fieldname": "excess_qty", "fieldtype": "Float", "width": 85},
 			{"label": _("Valuation Rate"), "fieldname": "valuation_rate", "fieldtype": "Currency", "width": 100, "is_value": True, "disable_total": True},
 			{"label": _("Stock Value"), "fieldname": "stock_value", "fieldtype": "Currency", "width": 110, "is_value": True},
@@ -266,5 +267,8 @@ class ItemReorderStatus:
 			{"label": _("Brand"), "fieldname": "brand", "fieldtype": "Link", "options": "Brand", "width": 100},
 			{"label": _("Dismissed"), "fieldname": "dismissed_until_movement", "fieldtype": "Check", "width": 70},
 		]
+
+		if not any(flt(d.expired_qty) for d in self.data):
+			columns = [c for c in columns if c["fieldname"] != "expired_qty"]
 
 		return columns

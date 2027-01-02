@@ -11,6 +11,7 @@
   "column_break_2",
   "disabled",
   "not_demand",
+  "allow_expired_stock",
   "section_break_4",
   "is_opening",
   "posting_date",
@@ -101,11 +102,19 @@
    "fieldname": "not_demand",
    "fieldtype": "Check",
    "label": "Not Demand"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.purpose == 'Material Issue'",
+   "description": "Expired and disabled batches can only be issued with a type that allows them",
+   "fieldname": "allow_expired_stock",
+   "fieldtype": "Check",
+   "label": "Allow Expired Stock"
   }
  ],
  "grid_page_length": 500,
  "links": [],
- "modified": "2026-12-11 15:27:11.767281",
+ "modified": "2026-12-30 09:37:43.656883",
  "modified_by": "Administrator",
  "module": "Stock",
  "name": "Stock Entry Type",

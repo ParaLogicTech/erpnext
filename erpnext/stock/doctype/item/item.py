@@ -114,7 +114,6 @@ class Item(Document):
 		self.validate_variant_attributes()
 		self.validate_variant_based_on_change()
 		self.validate_fixed_asset()
-		self.validate_retain_sample()
 		self.validate_uom_conversion_factor()
 		self.validate_default_uom_is_convertible()
 		self.validate_weight()
@@ -174,13 +173,6 @@ class Item(Document):
 			asset = frappe.db.get_all("Asset", filters={"item_code": self.name, "docstatus": 1}, limit=1)
 			if asset:
 				frappe.throw(_('"Is Fixed Asset" cannot be unchecked, as Asset record exists against the item'))
-
-	def validate_retain_sample(self):
-		if self.retain_sample and not frappe.db.get_single_value("Stock Settings", "sample_retention_warehouse"):
-			frappe.throw(_("Please select Sample Retention Warehouse in Stock Settings first"))
-		if self.retain_sample and not self.has_batch_no:
-			frappe.throw(_(" {0} Retain Sample is based on batch, please check Has Batch No to retain sample of item").format(
-				self.item_code))
 
 	def calculate_uom_conversion_factors(self):
 		# Get list of all UOMs, stock UOM being index 0
@@ -480,7 +472,7 @@ class Item(Document):
 		for warehouse in repost_stock_for_warehouses:
 			repost_stock(new_name, warehouse)
 
-		update_gl_entries_for_reposted_stock_vouchers()
+		update_gl_entries_for_reposted_stock_vouchers(source=("Item", new_name))
 
 		# frappe.db.set_single_value("Stock Settings, "allow_negative_stock", existing_allow_negative_stock)
 		# frappe.db.auto_commit_on_many_writes = 0

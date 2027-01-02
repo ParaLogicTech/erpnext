@@ -216,11 +216,14 @@ naming_series_variables = {
 	"BR": "erpnext.accounts.utils.parse_naming_series_variable",
 }
 
+ignore_links_on_delete = ["Stock Accounting Repost"]
+
 scheduler_events = {
 	"cron": {
 		"0/15 * * * *": [
 			"erpnext.maintenance.doctype.maintenance_schedule.maintenance_schedule.send_maintenance_schedule_reminder_notifications",
 			"erpnext.selling.doctype.quotation.quotation.send_quotation_reminder_notifications",
+			"erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost.resume_stock_accounting_reposts",
 		],
 	},
 	"hourly": [
@@ -239,6 +242,7 @@ scheduler_events = {
 		"erpnext.projects.doctype.task.task.set_tasks_as_overdue",
 		"erpnext.hr.doctype.daily_work_summary_group.daily_work_summary_group.send_summary",
 		"erpnext.stock.doctype.serial_no.serial_no.update_warranty_status",
+		"erpnext.stock.stock_balance.update_expired_qty_in_bins",
 		"erpnext.buying.doctype.supplier_scorecard.supplier_scorecard.refresh_scorecards",
 		"erpnext.setup.doctype.company.company.cache_companies_monthly_sales_history",
 		"erpnext.assets.doctype.asset.asset.update_maintenance_status",

@@ -34,6 +34,9 @@ from erpnext.accounts.doctype.payment_terms_template.payment_terms_template impo
 	get_payment_term_due_date,
 	get_payment_terms,
 )
+from erpnext.accounts.doctype.stock_accounting_repost.stock_accounting_repost import (
+	validate_no_waiting_stock_accounting_adjustments,
+)
 from erpnext.accounts.party import get_party_account, get_party_account_currency, validate_party_frozen_disabled
 from erpnext.accounts.utils import get_account_currency, get_fiscal_years, validate_fiscal_year
 from erpnext.exceptions import InvalidCurrency
@@ -83,6 +86,9 @@ class AccountsController(TransactionBase):
 		# not in validate, which many controllers override without calling this one
 		if self._action == "save" and self.meta.has_field("posting_date") and self.makes_ledger_entries():
 			warn_about_closed_posting_date(self.company, self.posting_date, self.doctype)
+
+	def on_trash(self):
+		validate_no_waiting_stock_accounting_adjustments(self.doctype, self.name)
 
 	def makes_ledger_entries(self):
 		"""Whether submitting it makes GL Entries or Stock Ledger Entries"""
