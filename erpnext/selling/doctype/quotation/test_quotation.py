@@ -252,6 +252,21 @@ class TestQuotation(FrappeTestCase):
 		self.assertEqual(len(quotation.items), 1)
 		self.assertEqual(quotation.total, 1050)
 
+	def test_update_child_items_updates_project(self):
+		from erpnext.projects.doctype.project.test_project import create_project
+
+		project = create_project()
+		quotation = make_quotation(qty=5, rate=100, do_not_save=1)
+		quotation.project = project.name
+		quotation.insert()
+		quotation.submit()
+		self.assertEqual(project.db_get("pending_quotation_amount"), 500)
+
+		row = quotation.items[0]
+		data = json.dumps([{"item_code": row.item_code, "qty": 7, "rate": 150, "docname": row.name}])
+		update_child_items("Quotation", quotation.name, data)
+		self.assertEqual(project.db_get("pending_quotation_amount"), 1050)
+
 	def test_update_child_items_after_ordered(self):
 		quotation = make_quotation(qty=5, rate=100)
 		first_row = quotation.items[0]

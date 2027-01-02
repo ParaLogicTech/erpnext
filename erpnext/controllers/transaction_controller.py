@@ -1663,6 +1663,11 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	if parent_doctype not in allowed_doctypes:
 		frappe.throw(_("Not allowed to update {0} items after submission").format(parent_doctype))
 
+	completed_qty_fields = ["packed_qty", "delivered_qty", "received_qty", "proforma_qty", "billed_qty"]
+	# In Sales Order, ordered_qty is the Purchase Order qty, which can be more than the qty
+	if parent_doctype == "Quotation":
+		completed_qty_fields.append("ordered_qty")
+
 	user_data = json.loads(data)
 
 	parent_doc = frappe.get_doc(parent_doctype, parent_name, for_update=True)
@@ -1719,7 +1724,7 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 					frappe.bold(doc_row.item_code),
 				))
 
-			for field in ["ordered_qty", "packed_qty", "delivered_qty", "received_qty", "proforma_qty", "billed_qty"]:
+			for field in completed_qty_fields:
 				if doc_row.meta.has_field(field):
 					if doc_row.qty < flt(doc_row.get(field), doc_row.precision("qty")):
 						frappe.throw(_("Row #{0}: Cannot set Qty less than {1} for Item {2}").format(
@@ -1830,7 +1835,9 @@ def update_child_items(parent_doctype: str, parent_name: str, data: str):
 	validate_workflow_conditions(parent_doc)
 
 	parent_doc.set_status(update=True)
-	if parent_doctype == "Sales Order":
+	if parent_doctype == "Quotation":
+		parent_doc.update_project_quotation_status()
+	elif parent_doctype == "Sales Order":
 		parent_doc.update_previous_doc_status()
 
 	update_removed_item_rows(parent_doc.get_doc_before_save(), parent_doc)

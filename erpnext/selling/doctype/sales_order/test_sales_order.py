@@ -521,7 +521,33 @@ class TestSalesOrder(FrappeTestCase):
 		with change_settings("Selling Settings", {"maintain_same_sales_rate": 1}):
 			self.assertRaises(frappe.ValidationError, update_rate, 130)
 
-		self.assertRaises(frappe.ValidationError, update_child_items, "Quotation", so.name, "[]")
+		with self.assertRaisesRegex(frappe.ValidationError, "Not allowed to update"):
+			update_child_items("Delivery Note", so.name, "[]")
+
+	def test_update_child_qty_with_purchase_order(self):
+		so = make_sales_order(item_code="_Test Item", qty=10, rate=100)
+		row = so.items[0]
+
+		frappe.flags.args = frappe._dict({"default_supplier": "_Test Supplier"})
+		self.addCleanup(setattr, frappe.flags, "args", None)
+		po = make_purchase_order(so.name)
+		po.items[0].qty = 12
+		po.insert()
+		po.submit()
+		so.reload()
+		self.assertEqual(so.items[0].ordered_qty, 12)
+
+		# The qty can stay below the Purchase Order qty
+		update_child_items("Sales Order", so.name, json.dumps([
+			{"item_code": row.item_code, "qty": 11, "rate": 100, "docname": row.name},
+		]))
+		so.reload()
+		self.assertEqual(so.items[0].qty, 11)
+
+		# But the row can't be removed
+		self.assertRaises(frappe.ValidationError, update_child_items, "Sales Order", so.name, json.dumps([
+			{"item_code": "_Test Item 2", "qty": 1, "rate": 100},
+		]))
 
 	def test_update_child_qty_rate_perm(self):
 		so = make_sales_order(item_code="_Test Item", qty=4)
